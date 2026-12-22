@@ -52,6 +52,8 @@ pub enum After {
     Nothing,
     Save,
     Loader,
+    #[cfg(feature = "maintenance")]
+    Maintenance(protocol::Maintenance),
 }
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
@@ -139,7 +141,7 @@ fn read_table(model: &Model, table: Table, offset: usize, out: &mut [u8]) {
     match table {
         Table::Keys => put_words(out, &mut |i| model.key(i).unwrap_or(0)),
         Table::MultiActions => put_words(out, &mut |i| model.multi_actions()[i]),
-        Table::Combos => put_words(out, &mut |i| model.combos()[i]),
+        Table::Chords => put_words(out, &mut |i| model.chords()[i]),
         Table::Macros => out.copy_from_slice(&model.macros()[offset..offset + out.len()]),
         Table::Palette => out.copy_from_slice(&model.palette()[offset..offset + out.len()]),
         Table::Colors => out.copy_from_slice(&model.colors()[offset..offset + out.len()]),
@@ -158,7 +160,7 @@ fn write_table(
     let result = match table {
         Table::Keys => model.set_keys(offset / 2, &buffer[..n]),
         Table::MultiActions => model.set_multi_actions(offset / 2, &buffer[..n]),
-        Table::Combos => model.set_combo_words(offset / 2, &buffer[..n]),
+        Table::Chords => model.set_chord_words(offset / 2, &buffer[..n]),
         Table::Macros => model.set_macros(offset, data),
         Table::Palette => model.set_palette(offset, data),
         Table::Colors => model.set_colors(offset, data),
@@ -167,7 +169,7 @@ fn write_table(
 }
 
 fn word_table(table: Table) -> bool {
-    matches!(table, Table::Keys | Table::MultiActions | Table::Combos)
+    matches!(table, Table::Keys | Table::MultiActions | Table::Chords)
 }
 
 fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
@@ -368,7 +370,38 @@ pub fn handle<'s>(
         }
         Request::Diagnostics(kind) => return diagnostics(kind, config, scratch),
         Request::Save => return save(config),
-        Request::Loader(step) => return loader(step, config, events, platform),
+        Request::Loader(step) => return loader(step, None, config, events, platform),
+        #[cfg(feature = "maintenance")]
+        Request::Maintenance(action) if platform.maintenance_available() => {
+            use protocol::Maintenance::*;
+            let (step, side) = match action {
+                LeftRecovery(step) => (step, dygma_protocol::Side::Left),
+                RightRecovery(step) => (step, dygma_protocol::Side::Right),
+                #[cfg(feature = "radio-trial")]
+                RadioStatus => {
+                    let Some(report) = events.maintenance.radio_status.get() else {
+                        return reject(Reason::Busy);
+                    };
+                    scratch[..16].copy_from_slice(&report.bytes());
+                    return (Response::Table(&scratch[..16]), After::Nothing);
+                }
+                #[cfg(feature = "radio-trial")]
+                TestRf | TestBle | TestPair => {
+                    if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
+                        return reject(Reason::Busy);
+                    }
+                    return (Response::Done, After::Maintenance(action));
+                }
+                RestartController | RestartHalves => {
+                    return (Response::Done, After::Maintenance(action));
+                }
+                #[cfg(not(feature = "radio-trial"))]
+                #[allow(unreachable_patterns)]
+                _ => return reject(Reason::Unsupported),
+            };
+            return loader(step, Some(side), config, events, platform);
+        }
+        Request::Maintenance(_) => return reject(Reason::Unsupported),
     };
     (response, After::Nothing)
 }
@@ -415,20 +448,37 @@ fn save<'s>(config: &mut Configuration) -> (Response<'s>, After) {
 
 fn loader<'s>(
     step: LoaderStep,
+    _recovery: Option<dygma_protocol::Side>,
     config: &mut Configuration,
     events: &Events,
     platform: &impl Platform,
 ) -> (Response<'s>, After) {
     if !config.loader_available() {
         #[cfg(feature = "key-confirm")]
-        events.boot_key.cancel();
+        events.cancel_confirmation();
         return (Response::Loader(LoaderState::Unavailable), After::Nothing);
     }
     #[cfg(feature = "key-confirm")]
     {
         use keyboard_settings::boot_key::KeyStatus;
         let now = platform.now_ms();
+        #[cfg(not(feature = "maintenance"))]
         let key = &events.boot_key;
+        #[cfg(feature = "maintenance")]
+        let key = {
+            if step != LoaderStep::Arm && events.maintenance.recovery_armed.get() != _recovery {
+                return (Response::Loader(LoaderState::KeyRequired), After::Nothing);
+            }
+            let (key, other) = if _recovery == Some(dygma_protocol::Side::Left) {
+                (&events.maintenance.right_key, &events.boot_key)
+            } else {
+                (&events.boot_key, &events.maintenance.right_key)
+            };
+            if step == LoaderStep::Arm {
+                other.cancel();
+            }
+            key
+        };
         let state = |status| match status {
             KeyStatus::KeyRequired => LoaderState::KeyRequired,
             KeyStatus::Waiting => LoaderState::Waiting,
@@ -437,10 +487,27 @@ fn loader<'s>(
         match step {
             LoaderStep::Status => (Response::Loader(state(key.status(now))), After::Nothing),
             LoaderStep::Arm if key.arm(now) => {
+                #[cfg(feature = "maintenance")]
+                events.maintenance.recovery_armed.set(_recovery);
                 (Response::Loader(LoaderState::Waiting), After::Nothing)
             }
-            LoaderStep::Confirm if key.confirm(now) && config.request_loader() => {
-                (Response::Loader(LoaderState::Entering), After::Loader)
+            LoaderStep::Confirm if key.confirm(now) => {
+                #[cfg(feature = "maintenance")]
+                if let Some(side) = _recovery {
+                    let action = match side {
+                        dygma_protocol::Side::Left => protocol::Maintenance::LeftRecovery(step),
+                        dygma_protocol::Side::Right => protocol::Maintenance::RightRecovery(step),
+                    };
+                    return (
+                        Response::Loader(LoaderState::Entering),
+                        After::Maintenance(action),
+                    );
+                }
+                if config.request_loader() {
+                    (Response::Loader(LoaderState::Entering), After::Loader)
+                } else {
+                    (Response::Loader(LoaderState::Unavailable), After::Nothing)
+                }
             }
             _ => (Response::Loader(LoaderState::Unavailable), After::Nothing),
         }
@@ -493,7 +560,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         #[cfg(has_battery)]
         events.watch_battery(false);
         #[cfg(feature = "key-confirm")]
-        events.boot_key.cancel();
+        events.cancel_confirmation();
         platform.session(config);
         while config.remap_step() {
             yield_now().await;
@@ -555,6 +622,40 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         }
         match after {
             After::Nothing => {}
+            #[cfg(feature = "maintenance")]
+            After::Maintenance(action) => {
+                use protocol::Maintenance::*;
+                platform.drain_reply().await;
+                if platform.maintenance_available() {
+                    events.cancel_confirmation();
+                    match action {
+                        RestartHalves => events.maintenance.restart_halves.set(true),
+                        #[cfg(feature = "radio-trial")]
+                        TestRf | TestBle | TestPair => {
+                            use dygma_device::defy::trial::Mode;
+                            events.maintenance.radio.set(Some(match action {
+                                TestRf => Mode::Rf,
+                                TestBle => Mode::Ble,
+                                TestPair => Mode::Pair,
+                                _ => unreachable!(),
+                            }));
+                            events.maintenance.stop.signal(());
+                            core::future::pending::<()>().await;
+                        }
+                        RestartController | RightRecovery(_) | LeftRecovery(_) => {
+                            events.maintenance.recover.set(match action {
+                                LeftRecovery(_) => Some(dygma_protocol::Side::Left),
+                                RightRecovery(_) => Some(dygma_protocol::Side::Right),
+                                _ => None,
+                            });
+                            events.maintenance.stop.signal(());
+                            core::future::pending::<()>().await;
+                        }
+                        #[allow(unreachable_patterns)]
+                        _ => (),
+                    }
+                }
+            }
             After::Save => {
                 #[cfg(feature = "first-save")]
                 {
@@ -607,4 +708,27 @@ fn battery_subscription_matches_the_compiled_manifest() {
     t.left.level = Some(48);
     events.set_telemetry(t);
     assert_eq!(events.take_config_event(), None);
+}
+
+#[test]
+fn live_reports_match_every_switch_on_the_compiled_board() {
+    let board = &keyboards::BOARD;
+    let events = Events::new();
+    events.watch_keys(true);
+    let up = protocol::Event::Keys([0; protocol::KEY_BYTES]);
+    assert_eq!(events.take_config_event(), Some(up));
+    for key in board.keys {
+        let mut rows = [0; dygma_protocol::ROWS];
+        rows[usize::from(key.row)] = 1 << key.column;
+        events.scan_rows(rows, &mut || {});
+        let (byte, mask) = protocol::key_bit(board.rows, board.columns, board.index(key)).unwrap();
+        let mut expected = [0; protocol::KEY_BYTES];
+        expected[byte] = mask;
+        assert_eq!(
+            events.take_config_event(),
+            Some(protocol::Event::Keys(expected))
+        );
+        events.scan_rows([0; dygma_protocol::ROWS], &mut || {});
+        assert_eq!(events.take_config_event(), Some(up));
+    }
 }

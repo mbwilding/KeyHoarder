@@ -20,10 +20,16 @@ name = "half-capture"
 path = "src/capture.rs"
 required-features = ["half-capture"]
 
+[[bin]]
+name = "half-recovery"
+path = "src/half_recovery.rs"
+required-features = ["half-recovery"]
+
 [features]
+half-recovery = ["half-capture", "defy-half-loader/rescue"]
 half-capture = ["dep:keyboards", "defy-half-loader/host", "dep:serialport"]
 recovery = ["dep:serde_json"]
-flash = ["dep:keyboards", "config-protocol/half-probe", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
+flash = ["dep:keyboards", "config-protocol/half-probe", "config-protocol/radio-trial", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
 
 [dependencies]
 dygma-rf-gateway.workspace = true

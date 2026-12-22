@@ -18,7 +18,7 @@ const REGION: settings_store::Layout = settings_store::Layout {
 const TABLES: [(Table, usize); 6] = [
     (Table::MultiActions, 774 * 2),
     (Table::Keys, 800 * 2),
-    (Table::Combos, 289 * 2),
+    (Table::Chords, 289 * 2),
     (Table::Macros, 2048),
     (Table::Palette, 64),
     (Table::Colors, 1780),
@@ -26,7 +26,7 @@ const TABLES: [(Table, usize); 6] = [
 const SCALARS: [(&str, u16); 6] = [
     ("led.brightness", 42),
     ("led.brightnessUG", 200),
-    ("combos.window", 40),
+    ("chords.window", 40),
     ("capsword.timeout", 3000),
     ("taphold.hold", 300),
     ("mouse.speed", 3),
@@ -111,7 +111,7 @@ fn table(model: &Model, table: Table) -> Vec<u8> {
                 .collect::<Vec<_>>(),
         ),
         Table::MultiActions => bytes(model.multi_actions()),
-        Table::Combos => bytes(model.combos()),
+        Table::Chords => bytes(model.chords()),
         Table::Macros => model.macros().to_vec(),
         Table::Palette => model.palette().to_vec(),
         Table::Colors => model.colors().to_vec(),
@@ -170,7 +170,7 @@ fn apply(model: &mut Model, request: &Request<'_>) -> Result<()> {
             match table {
                 Table::Keys => model.set_keys(offset / 2, &words(data)),
                 Table::MultiActions => model.set_multi_actions(offset / 2, &words(data)),
-                Table::Combos => model.set_combo_words(offset / 2, &words(data)),
+                Table::Chords => model.set_chord_words(offset / 2, &words(data)),
                 Table::Macros => model.set_macros(offset, data),
                 Table::Palette => model.set_palette(offset, data),
                 Table::Colors => model.set_colors(offset, data),

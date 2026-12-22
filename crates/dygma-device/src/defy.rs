@@ -2,6 +2,7 @@
 
 pub mod memory;
 pub mod n2;
+pub mod trial;
 pub mod usb;
 
 /// Help text of the stock 2.6.0 Neuron, in its original grouping.

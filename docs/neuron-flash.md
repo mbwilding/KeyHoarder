@@ -61,6 +61,78 @@ The only permitted requests are four fixed CRC32 comparisons in this order.
 
 Each comparison requires a complete `ACK\r\n` or `ERR\r\n` within two seconds. An error reply leaves that match unconfirmed. Unexpected data, missing replies and contradictory pointer matches stop the session. A live run succeeds only if both the code and the unique upper pointer match. An erased MBR word leaves UICR unresolved. [Historical replay](n2-bootloader.md#identifying-historical-code-by-crc32) demonstrates why neither result authenticates the installed loader. No result grants write approval.
 
+### S140 comparison
+
+`cargo flash-neuron --identify-s140` previews a separate comparison. With `--port <bootloader-port>` it asks an already running Defy loader to compare CRC32 `f49eac19` over `0x1000..0x26634`. The 153,140 bytes match both the historical N2 bundle and Nordic SDK 17.1.0 S140 7.2.0. The request excludes the MBR, padding and RF host. This command does not enter the loader, retry, erase, upload or start the application.
+
+The [identity guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs) used the Rust command stream against the historical loader. It confirmed the original, rejected separate changes to the first and last words, then confirmed the restored bytes. The memory snapshots matched across each comparison. Entry and exit can separately update loader state.
+
+On 21 December 2026 the owner confirmed entry with the top left key. The attached Neuron acknowledged the comparison. `--guarded-start` verified the loader, MBR pointer, RF prefix and installed `319d4fa5` application and started it. Both sockets returned, the attached Configurator test passed and all 7,852 settings bytes matched. No erase or upload was sent. The checksum supports using the 7.2.0 interface for [offline Bluetooth work](connection.md#s140-events). It cannot authenticate the stack or establish that Bluetooth works.
+
+## Neuron radio trial
+
+**Revised on 22 December 2026.** The [test modes](connection.md#neuron-radio-tests) only run on request. Keep both scanners cabled, battery switches off, USB connected and the Neuron recovery button accessible. Save or discard live edits and close the Configurator and Bazecor. A failed install may need the internal button. These tests leave both scanner loaders untouched.
+
+Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The current wired application must be archived. The guard accepts precisely the following pair of applications.
+
+```sh
+cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
+  --settings-diagnostics --first-save --upgrade --radio-trial
+prior=72eac14c5ac85c5fcb1da5b6624a83c5c7f6b3b2a5bf34c9b97867c1c11a7129
+trial=816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
+cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
+```
+
+Both commands preview only. The first trial replaced wired CRC32 `319d4fa5` with `5f469079` on 22 December. The revised trial installed 113,632 bytes with CRC32 `6c9ce380`. The first pairing trial installed 137,688 bytes with CRC32 `ce715a62`. The guard checks `c3b60360` and installs 137,736 bytes with CRC32 `0e7ec221`. Return restores `c3b60360`. Both directions end the erase at `0x50000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call.
+
+**First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
+
+1. Back up and compare the live settings before the [guarded upgrade](#guarded-hid-upgrade). From the first pairing trial, use the normal wired top left key confirmation. Verify the loader on the same port and append `--write <verified-loader-port> "$trial"` to the trial preview. Use the matching return preview with `"$prior"` only if a return is needed and the trial image verifies.
+2. Check both wired links, typing, lighting and a fresh backup before testing a radio. Check that the live record matches. With all keys released, run `cargo flash-neuron --check-loader-keys --device <hidraw>`. This arms then cancels each request and verifies that confirmation is still required. It never sends Confirm. Each radio test restarts twice and temporarily stops typing. Use the current configuration HID path each time.
+3. Run `cargo flash-neuron --test-rf --device <hidraw> --confirm-restart`. Require the RF completion report, matching settings, transfers on both ports and normal typing. Stop on any failure.
+4. Start a Bluetooth LE observer that can show nonconnectable advertisements. Run `cargo flash-neuron --test-ble --device <hidraw> --confirm-restart`. Look for a fresh `Defy Test` advertisement, then its end. Verify the reported RAM base, settings, both hands, lighting and a layer hold. No pairing prompt is expected.
+5. For a temporary [pairing test](connection.md#bluetooth-passkey-entry), open Bluetooth settings on a host with a display. This can be the USB computer. Run `cargo flash-neuron --test-pair --device <hidraw> --confirm-restart`. Choose `Defy Trial` within a minute. Enter the six digits from that host on the physical top row within 28 seconds of connecting. The sixth release submits the code. Keep it private. Try both hands and a layer hold in a blank editor. Type for at least a minute. Hold both outer top corners together for one second, then release both to return to USB. If left alone, the trial ends 180 seconds after authentication. Verify which event ended the session. Remove the temporary device on the host afterwards if it was remembered.
+6. The tool waits for a fresh USB instance with the same serial and port. The limit is 305 seconds for pairing and 30 seconds for the other tests. It checks the entire settings record, prints both link counters and verifies the reported test mode. To read the report again before another reset, use `cargo flash-neuron --radio-status --device <hidraw>`. If USB fails to return, power cycle once and check the wired mode. The internal recovery button remains the fallback.
+
+**Hardware result, 22 December 2026.** Physical entry on the original USB port reached N2. S140 matched, the guarded update verified CRC32 `6c9ce380` and the Neuron returned to wired operation. The owner confirmed typing and layer lighting. The Configurator loaded the board. Both [radio tests](connection.md#neuron-radio-tests) passed. The original 7,852 settings bytes matched after the install and both radio tests. Neuron, left and right requests armed and cancelled successfully both before and after the tests. Pass `--press` to `--check-loader-keys --device <hidraw>` to also verify a real top left press without entering N2. The scanners were unchanged.
+
+The owner also confirmed the physical top left key with `--press`. The first checker tried to arm the right scanner request while the key was still held and got `Unavailable`. After release all three requests passed. The checker now runs the physical press last. The USB instance stayed unchanged. The mixed input test verifies that wireless rows cannot confirm a request even with both cables present.
+
+**First pairing attempt, 22 December 2026.** The top left key reached N2 from `6c9ce380`. The guarded installer verified `ce715a62`. Both links and all three confirmation paths passed, and the owner verified typing and lighting. The second host saw `Defy Trial`. Selecting it reached the passkey request but the Neuron cancelled entry with result 1. Wired mode returned with all 7,852 settings bytes unchanged. This result did not distinguish Escape from a missing link. The revised test computes its public key before advertising, waits for both links before the first digit and distinguishes Escape (3), a lost link during entry (4) and an invalid entry state (5 or 6). The guest now reproduces a link interruption before entry.
+
+**Pairing startup and scanner interruption, 22 December 2026.** Installed `7a2c681e` and verified wired typing, lighting and all three confirmation paths. Both attempts timed out after 135 seconds without a USB return. A USB power cycle restored each. In the archived ELF, the main task, settings load and nested model constructor reserve 10,272, 26,304 and 7,920 bytes. Their sum exceeds the 40,612 bytes above static RAM. This establishes an overflow but does not establish the exact instruction that stalled the controller.
+
+The guarded update to `969eb983` verified 138,208 bytes by CRC. In place settings decoding removed the nested constructor. The [trial check](../tools/xtask/src/trial/stack.rs) measures the main and load prologues in the target ELF, now 19,904 bytes combined, and requires 12 KiB of reserve. This is a regression check on two frames. Other call paths and interrupt depth still need independent review. Both hands, layer lighting and the three confirmation requests passed. BlueZ observed the advertisement, connected and displayed a passkey. A lost scanner link during entry returned result 4. USB returned automatically with all 7,852 settings bytes intact.
+
+**Scanner reconnect trial, 22 December 2026.** Installed `6c42a6a8` (138,520 bytes). All three confirmation paths, hands, lights and settings passed. Both local Bluetooth attempts reached passkey display. One hit the authentication timeout and another cancelled on a scanner interruption. Both automatically returned to USB. The 250 ms reconnect limit was shorter than the [scanner's 300 ms retry](../keyboards/dygma/defy/rp2040/src/lib.rs). We did not capture which scanner dropped or why.
+
+**Scanner timing trial, 22 December 2026.** Installed `a4e9362c` (138,440 bytes). The [keypad](connection.md#bluetooth-passkey-entry) tracks each scanner separately. During pairing the SPI interrupts run at priority 5, ahead of the RTC1 and Bluetooth event handlers at priority 6. Both hands and layer lighting worked. All three confirmation requests armed and cancelled. The computer displayed a private code. The owner entered it and saw both strips flash blue. S140 reported confirmation failure `0x84` in authentication event `0x19`. The cause remains unknown. Wired mode returned automatically and all 7,852 settings bytes matched.
+
+**Pairing lights, 22 December 2026.** Installed `6f4a4731` (135,840 bytes) and verified the [revised scanners](defy-halves.md#brief-wired-interruptions) on both halves. Two local BlueZ attempts displayed the code and timed out after 28 seconds. The owner entered six digits and saw the left strip moving with the left top keys lit. The right strip did not animate. This build did not report which stage timed out. Both attempts returned to USB with matching settings and all three confirmation paths working.
+
+**First authenticated session, 22 December 2026.** Installed `90aa3b15` and verified both wired links and the three confirmation requests. The owner confirmed typing, layer changes and both moving strips. The local BlueZ host paired, resolved HID services and registered input devices. S140 accepted 461 reports in the temporary session. The owner reported repeated letters from single taps. The automatic USB return preserved all 7,852 settings bytes. The host had no saved trial peer.
+
+**Repeated scanner handshakes, 22 December 2026.** Installed 136,904 bytes with CRC32 `fe2ba030` after simulating 6,814 states per erase limit. The first attempt ended during digit entry. The second paired and S140 accepted 150 HID reports in 30 seconds. Both scanner handshake counters saturated at 255. The owner reported interruptions to typing and lighting during Bluetooth and normal typing after USB resumed. All 7,852 settings bytes still matched. The private archive is `~/Documents/Dygma/defy-2026-12-22-typing-ZkjgwC`.
+
+**Scanner retry trial, 22 December 2026.** In wired mode on `fe2ba030` the handshake counters rose from 12 and 8 at 11:01 AWST to 66 and 61 at 15:23 with no recorded expiry. Rechecked the saved settings and installed `33f47051` after the owner's physical confirmation. The application CRC matched, the Neuron restarted and all three loader requests armed and cancelled. Both cabled scanners were online. All 7,852 settings bytes matched. Private archive `~/Documents/Dygma/defy-2026-12-22-busy-igQiZa`.
+
+With separate physical confirmations we installed the [scanner retry build](defy-halves.md#brief-wired-interruptions) on the right then the left. Each matched all 221,184 bytes. The owner verified wired typing and lighting after each restart. Three Bluetooth attempts found the keyboard and displayed a private passkey. Each stopped at `TIMEOUT` result 2 detail `0x17` before the sixth digit registered. All three returned to USB with identical settings and both links active. The owner reported entering the digits in order. These results give no per socket counters during authentication.
+
+**Entry diagnostics, 22 December 2026.** After 6,828 simulated recovery states per erase limit, installed `fbdc1f64` with the owner's confirmation. The first timeout recorded three accepted digits, no ignored or early press and at least 255 handshakes on each cable. Another session ended at authentication with status `0x84`. In wired mode the physical switch checker confirmed press and release on all four right digit positions using `--remaining 1e00`. It took multiple attempts.
+
+For a separate right hand test the host displayed instructions to tap just those four switches. This should time out and return the accepted count. The first run stopped when the left scanner failed to report for one second before the owner typed. The second returned three accepted digits, an early press and both counters saturated. In a third run the owner pressed additional keys and authentication failed. That run cannot establish a repeat. USB returned with matching settings and working loader requests after every run. The private archive is `~/Documents/Dygma/defy-2026-12-22-counts-KTq9z0`.
+
+**Cable clock trial, 22 December 2026.** The owner confirmed the installation of 137,344 bytes with CRC32 `c3b60360` on the Neuron after 6,832 recovery states per erase limit and 17 S140 guest cases. Both scanners stayed on `17bccf53…8605`. The Neuron booted, the settings matched and the loader requests armed and cancelled. The first controlled four key test during Bluetooth authentication accepted four digits and recorded one handshake per side in 28 seconds. USB returned automatically with all 7,852 settings bytes identical. This compares to three accepted digits, an early press and at least 255 handshakes per side before the changes. These results do not isolate the effect of the clock request from constant latency mode or the entry change. Private archive `~/Documents/Dygma/defy-2026-12-22-clock-KZpS57`.
+
+The owner confirmed moving or unplugging USB before the four key test. Settings matched on reconnection. Two subsequent live BlueZ sessions paired, resolved HID services and ran the full 30 seconds of typing. S140 accepted 156 and 356 reports respectively. Each socket recorded zero additional handshakes during each typing window. The owner reported that the second test worked perfectly. Both trials automatically returned to USB with identical settings and three working recovery requests. The attached Configurator loaded the Defy. BlueZ listed no saved trial device. No bond was written on the Neuron.
+
+**Extended trial prepared, 22 December 2026.** The guarded update from `c3b60360` to `0e7ec221` passed 18 simulated S140 cases and 6,844 recovery states per erase limit. It extends the session to three minutes with [deliberate USB return](connection.md#returning-from-the-bluetooth-trial). The private archive is `~/Documents/Dygma/defy-2026-12-22-extended-ZrVL13`. The USB Configurator load, both link checks, all three loader request cancellations and the 7,852 byte settings comparison passed on the installed clock trial. No installation was started.
+
+The [typing trial](connection.md#bluetooth-passkey-entry) requires both halves on cables. No bond is stored. RF typing still needs scanner coprocessor and power checks.
+
 ## Stock CRC check
 
 Preview the [six stock comparisons](../tools/neuron-inspect/src/guarded.rs) offline using the [pinned input paths](#offline-plans).
@@ -96,6 +168,8 @@ The retired format 1 application occupied 97,032 bytes from `0x2E000` to `0x45B0
 
 ### Reading the snapshot
 
+For recent HID builds with SPI diagnostics use `cargo flash-neuron --half-links --device <hidraw>`. The command checks the Defy identity and decodes a format 2 snapshot without reading key data or resetting a half. The first side and connection flags reflect history since startup. Compare two snapshots for current activity. Look for rising transfer counts, rejected packets, overflows and expiries. A socket with no traffic does not identify which stage of scanner startup failed.
+
 The optional `spi-diagnostics` feature adds a read only Focus extension outside stock help and backup lists. The reply starts with the format number (1 or 2), LFCLKSRC, LFCLKSRCCOPY, LFCLKSTAT source plus 256 when running, LFCLKRUN and a reset high mask for pins 28 and 29. Clock and initial pin samples come after HAL and socket setup. Source 0 is RC and 1 is crystal. They cannot prove actual pin ownership.
 
 Each socket then reports eleven unsigned words in [snapshot order](../crates/dygma-split-link/src/diagnostics.rs). These original counters saturate at 65535. Reads are individually atomic and may span transfers. The interrupt timestamp wraps every 65,536 ms. Socket order need not match hand order.
@@ -110,7 +184,7 @@ Format 1 ends here. [Format 2](../crates/dygma-device/src/diagnostic_wire.rs) ap
 | --- | --- |
 | Arm 0, 1 or 2 | No first RELEASE yet, already owned the semaphore, or armed after an ACQUIRED interrupt |
 | Completed transfers, first and latest RX length, invalid DMA count | Zero completions can mean no clocks or a missing interrupt. A length of 65535 marks an invalid or overflowed transfer |
-| Rejected slots, first side ID, ever connected | Slot parsing or dispatch failures include CRC errors. First ID survives a later disconnect. An ID can precede CONNECTED |
+| Rejected slots, first side ID, connections | Slot parsing or dispatch failures include CRC errors. First ID survives a later disconnect. From `6f4a4731`, each successful handshake increments the count even if a half rejoined before its timeout. Earlier images record only whether a connection ever succeeded. |
 | Idle timeouts and last completion time | Distinguish prior activity from a silent socket. A timeout can also follow status polls without a known side |
 | Latest register sample | Bits 0 and 1 encode SEMSTAT, bit 2 ACQUIRED, bit 3 END and bit 4 reset high. Housekeeping samples can miss short events |
 
@@ -194,7 +268,7 @@ cargo xtask image bin <application.elf> <output.bin>
 
 | Step | Check |
 | --- | --- |
-| Choose image | whole words, a stack pointer in RAM, a Thumb reset address inside the image, an end below `0x6E000` |
+| Choose image | whole words, a stack pointer in RAM, a Thumb reset address inside the image, a padded image within the [application ceiling](memory.md#bluetooth-and-settings-pages) of `0x6B000` |
 | Install | the keyboard identifies as `dygma defy` on `neuron-wireless` over HID; any version of this firmware is accepted |
 | Loader entry | `Loader(Arm)`, the top left key, `Loader(Confirm)`, as the command line does |
 | Before erase | historical N2 at `0x77000`, the MBR pointer and the radio host's CRC32 all match |
@@ -241,6 +315,155 @@ On 21 December 2026 the historical loader simulation passed twice at both erase 
 2. Use the [HID entry procedure](#guarded-hid-upgrade) with the top left key. Use the capture install direction above with `--write`, the newly identified N2 port and `"$capture"`. First let the diagnostic window expire. Verify HID, typing and the settings bytes before requesting a capture.
 3. For a capture, start `target/release/half-capture "$release/keyscanner.bin" /private/path/new-directory` before restarting the Neuron. The receiver waits up to 45 seconds for a single matching device. Both halves will reset. Expect up to 90 seconds per side. Check the two files with the [offline checker](defy-halves.md#stock-backup-preparation). A failed capture does not authorise a write.
 4. Once HID returns, identify and back up again. Return through HID entry and the capture return direction with `--write`, the newly identified N2 port and `"$normal"`. Check the settings byte for byte, test typing and power cycle. A failed source guard must be investigated. After an interrupted transfer, the guarded return requires an intact capture image. Only the separate stock rollback was rehearsed for arbitrary partial images.
+
+### Physical capture on 21 December 2026
+
+With the owner's approval the cabled Defy ran the round trip above. The original HID build reported Saved. All three settings reads before loader entry were identical. Both entries used the top left key and matched the historical N2 CRC and MBR pointer at `0x77000`. The guarded installer checked the RF prefix and source application before each erase. N2 acknowledged CRC32 `48ce1e26` and start for the diagnostic, then `d54abd9a` and start for the original application.
+
+The first diagnostic window expired without a capture. HID returned, the Configurator loaded all ten layers and the owner confirmed both sides typed. After a USB reconnect the [receiver verified both stock applications](defy-halves.md#usb-stock-capture). HID returned after the read and again after restoring the original Neuron application. All seven settings records matched the original 7,852 bytes. The last Configurator check reported Loaded and the owner reported normal typing on both sides after reconnecting. The final USB device number was unchanged between reads, so the host log does not independently establish a cold start after the return.
+
+Neither scanner was written. The backups cover the scanner application erase spans. They exclude the loaders, pairing sectors and radio processors.
+
+## Guarded scanner recovery
+
+The [scanner service](defy-halves.md#forced-scanner-recovery) is built into the Neuron application with `first-save` and `half-recovery`. The new image starts HID directly. It can reset both cabled halves and write four sectors of one selected scanner. Keep the battery switches off during tests. The top left key confirms Neuron entry and right recovery. The top right key confirms left recovery. Keep power connected throughout each transfer. If the half loader cannot respond, restoring the Neuron alone cannot repair it. The [first](#right-half-trial-on-21-december-2026) and [revised](#revised-right-trial) trials used earlier images with a recovery window at boot.
+
+| Direction | Required source CRC32 | Target CRC32 | Target bytes | Erase range |
+| --- | --- | --- | ---: | --- |
+| `--guarded-recovery-install` | `d54abd9a` | `319d4fa5` | 105,424 | `0x2E000..0x48000` |
+| `--guarded-recovery-update` | `4689216f` | `319d4fa5` | 105,424 | `0x2E000..0x48000` |
+| `--guarded-recovery-undo` | `319d4fa5` | `4689216f` | 103,760 | `0x2E000..0x48000` |
+| `--guarded-recovery-return` | `319d4fa5` | `d54abd9a` | 85,168 | `0x2E000..0x43000` |
+
+### Offline recovery rehearsal
+
+Use the same release, radio and normal ELF as the stock capture rehearsal. Set `left` and `right` to their verified captures. Keep the previous keys build in `target/half/defy-keys-verified.bin` for direct update tests. Retain the [first lab packages](#right-underglow-trial) and the three SPI builds at `target/half/defy-{keys,wired,strip}-spi.bin`. Keep the previous brightness builds at `target/half/defy-{keys,wired,strip,bright}-levels.bin` for the [brief interruption tests](defy-halves.md#brief-wired-interruptions). The working strip image is `72102095…0d71`. Use `--recovery-update` in place of `--half-recovery` for the direct migration from the earlier recovery Neuron. These checks run offline.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --historical --candidate --rc-trial \
+  --n2-reboot --spi-diagnostics --settings-diagnostics --first-save --upgrade --half-recovery
+cargo build --locked --release -p neuron-inspect --features flash,half-recovery --bins
+cargo test --locked --release -p dygma-neuron-wireless --features half-recovery --test capture -- --include-ignored
+previous=7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d
+rescue=606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e
+target/release/neuron-flash --guarded-recovery-update "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$rescue/neuron-wireless.elf"
+target/release/neuron-flash --guarded-recovery-undo "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$previous/neuron-wireless.elf"
+target/release/neuron-flash --guarded-recovery-install "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$rescue/neuron-wireless.elf"
+target/release/neuron-flash --guarded-recovery-return "$release/Wireless_neuron.hex" "$radio" "target/trial-candidate/$normal/neuron-wireless.elf"
+target/release/half-recovery --check-left "$left"
+target/release/half-recovery --restore-left "$left"
+target/release/half-recovery --key-leds-left "$left" target/half/defy-wired-lab.bin
+target/release/half-recovery --underglow-left "$left" target/half/defy-strip-lab.bin
+target/release/half-recovery --bright-left "$left" target/half/defy-bright-lab.bin
+target/release/half-recovery --check-right "$right"
+target/release/half-recovery --restore-right "$right"
+target/release/half-recovery --keys-right "$right" target/half/defy-keys-lab.bin
+target/release/half-recovery --key-leds-right "$right" target/half/defy-wired-lab.bin
+target/release/half-recovery --underglow-right "$right" target/half/defy-strip-lab.bin
+target/release/half-recovery --bright-right "$right" target/half/defy-bright-lab.bin
+target/release/half-recovery --previous-right "$right" target/half/defy-keys-verified.bin
+```
+
+The 21 December 2026 direct migration rehearsal covered 850 installs, 837 returns and 1,204 stock rollbacks per erase limit with two settings patterns. It checked stock recovery from all 5,782 states at each limit. Starting from the sixth HID build covered 687 returns and 5,482 states per limit. Both rehearsals produced the same ELF. All four direction previews rejected the swapped ELF.
+
+### Restarting over HID
+
+Identify the intended Defy configuration interface and save any wanted edits first. Use the following commands individually on recovery builds `ad66904f`, `c107bbbc`, `d5bae8ba`, `977d1eb7`, `4689216f` and `319d4fa5`. Each requires explicit confirmation. Neither writes flash.
+
+```sh
+cargo flash-neuron --restart-neuron --device "$hid" --confirm-restart
+cargo flash-neuron --restart-halves --device "$hid" --confirm-restart
+```
+
+Restarting the Neuron detaches USB and resets the processor. Find the configuration interface again. Restarting the halves leaves HID running and pulses both reset lines low together for 10 ms if both read high. It discards old link state and releases held keys. Verify both hands with [link snapshots](#reading-the-snapshot) and typing. A software reset does not remove power.
+
+### Right trial sequence
+
+1. Back up settings and check both captures. If needed, follow the [physical trial sequence](#physical-trial-sequence) with the matching install or update direction and its digest. Verify settings. Keep the return archive, verified capture and settings outside the build tree.
+2. Start the check preview with `--connect` added. In another terminal run `target/release/neuron-flash --right-recovery --device "$hid" --confirm-recovery` and tap the top left key. The receiver searches for a single matching recovery port for 15 seconds. The controller gives the receiver ten seconds to start a session after HID detaches. Without a session it restarts normally. The check reads all 221,184 bytes.
+3. For a separately authorised keys install, append `--write-right` and the SHA256 of the selected [keys](defy-halves.md#keys-only), [key LED](defy-halves.md#wired-lab-build), [dim strip](defy-halves.md#underglow) or [stock brightness](defy-halves.md#stock-brightness) package to its preview. Open recovery again as above. The host and controller check the source and target before the first erase. Never disconnect during a transfer.
+4. Wait for verified readback and HID to return. Compare settings, measure both links and test typing. Leave a working build installed for the next authorised iteration. Switch directly between the two pinned keys images as needed.
+5. For a forced stock restore use the restore preview with `--write-right` and the full SHA256 of the right capture. Open recovery as above. Even identical stock is rewritten. Verify stock and settings and test both hands. Returning the Neuron to the sixth HID build is a separate operation.
+
+### Left trial sequence
+
+Use the same backup and verification steps with the left capture and the `--check-left`, `--key-leds-left`, `--underglow-left`, `--bright-left` and `--restore-left` previews. Open each session separately with `--left-recovery --device "$hid" --confirm-recovery`. Tap the top right key on the right half. Verify all 221,184 bytes with `--connect` first. An authorised write requires `--write-left` and the exact SHA256 of the intended file. A mismatched target fails before reset. The right scanner is reset along with the left but its flash is never addressed.
+
+### Right half trial on 21 December 2026
+
+The owner authorised a cabled trial with the left scanner on stock. This trial used the original temporary Neuron image (CRC32 `4aaf8ff1`). N2 confirmed the temporary Neuron image but USB did not appear after the first start. A USB reconnect brought up the recovery interface. After ten seconds without a session it returned to HID with all settings intact. A receiver search expired without seeing a reconnect. The next check read the entire stock right application and tail.
+
+| Right operation | Readback across 221,184 bytes | Owner's typing test |
+| --- | --- | --- |
+| Forced restore over identical stock | Exact stock | Both hands typed |
+| 14,848 byte keys image, SHA256 `c52ccca6…86a1` | Exact trial, erased padding and stock suffix | Right did not type |
+| Forced restore after the failed typing test | Exact stock | Both hands typed again |
+
+The [lights during the write](defy-halves.md#loader-lights) do not show whether the scanner started. No SPI counters were collected before restoring stock. The fault could be in startup, the first SPI exchange or later input handling. The next test needs [socket snapshots](#reading-the-snapshot) on stock and immediately after trial startup, plus a way to identify the startup stage if a socket is quiet. Keep deliberate interruption tests in simulation until independent recovery is available.
+
+The normal Neuron returned via the left confirmation key. Both controller writes passed the N2, pointer, RF, source CRC and target checks. The five attached Configurator checks passed and all ten settings records matched the initial 7,852 bytes. The owner reported normal typing after reconnecting. The host saw USB device 78 after returning to the normal image and no further enumeration during the final check, so a separate power cycle was not independently verified. Neither the left scanner flash nor either scanner loader was written.
+
+### Revised right trial
+
+On 21 December 2026 the owner approved a second cabled trial. The Neuron started with CRC32 `049a36b5`. Before writing, both stock sockets reported the correct hands. The new right scanner drove GPIO 18 high before enabling the shared SPI clock. The earlier image failed that check in ARM replay. We did not measure the physical pin during the failed trial, so its cause remains unconfirmed.
+
+The owner reported success on the wired typing test with SHA256 `7a21961d…7865`. Readback matched all 221,184 bytes after installation and again after returning the right scanner to stock. The left scanner flash and both loaders stayed untouched. Both attached Configurator reads passed and all settings snapshots matched the original 7,852 bytes.
+
+The right socket connected and stayed active. Later snapshots counted 2,120 two byte transfers in 1,063 ms, with no increase in the 34 byte count. The left stock socket recorded 15 two byte transfers and one 66 byte transfer over a similar interval. The first right snapshot already included 28 single byte transfers and three other lengths. Neither count rose again. Neither side reported an expiry, overflow or rejected slot. These are controller observations. They do not measure battery life or key latency.
+
+### On demand recovery on hardware
+
+On 21 December 2026 the guarded update replaced Neuron CRC32 `049a36b5` with `ad66904f`. The N2 checks passed and the new application started directly in HID. With both halves cabled and battery switches off, `--restart-halves` brought back both stock links without detaching USB. Then `--restart-neuron` brought the Defy back on the same port as a new USB device. No cable reconnect was needed.
+
+Two separate top left key confirmations opened right recovery. The first session verified the entire stock right span. The second installed the 15,104 byte [keys package](defy-halves.md#keys-only) with SHA256 `5154c01e…50f3` at right address `0x5B`. Only `0x5000..0x9000` was rewritten. Readback matched all 221,184 bytes including the preserved suffix. Both sessions returned to HID. The left scanner and both loaders remained untouched.
+
+The right socket recorded 532 two byte transfers in 2,134 ms at idle, about 249 per second compared with 1,994 in the [previous trial](#revised-right-trial). The stock left socket still had much less traffic. The first right snapshot included 45 single byte transfers and five other lengths. Neither count increased through the second halves restart and typing check. Both hands stayed connected with no recorded expiry, overflow, rejected slot or invalid length. These counts do not establish power draw or latency.
+
+After the second halves restart the owner confirmed typing on both hands, a right thumb layer change affecting a left key, normal output after release and the right lights staying off. The attached Configurator test passed. All 14 settings records matched the initial 7,852 bytes. That trial left the Neuron and right scanner installed until the [key LED trial](#key-led-trial).
+
+### Key LED trial
+
+On 21 December 2026 the unlit right scanner and stock left scanner registered all 70 physical presses and releases over several passes. The owner confirmed a single R after roughly 110 seconds idle. This does not establish deep sleep. `cargo flash-neuron --check-switches --device "$hid"` tracks released positions after a clear baseline for up to three minutes. Pass its missing mask with `--remaining` to check only outstanding positions. Use a blank editor during the check.
+
+The guarded Neuron update from `ad66904f` to `c107bbbc` passed after 5,696 simulated states per erase limit. Right recovery installed the [key LED build](defy-halves.md#wired-lab-build). All 221,184 bytes verified, settings matched the original 7,852 bytes and the attached Configurator read passed. The owner confirmed both hands typed and colours changed with the layer.
+
+The stock left link had already stopped delivering regular frames during the switch sweep. Restarting both halves did not immediately recover it. A Neuron restart brought both links back. After installing the right lighting build the stock left link expired seven times and the owner reported missed presses or red pulsing. No right expiry appeared. The cause is unknown.
+
+### Both halves on our firmware
+
+On 21 December 2026 the owner authorised the first left install. The Neuron upgrade from `c107bbbc` to `d5bae8ba` passed the loader, pointer, RF and application checks. The top right key opened left recovery twice. The first session matched the full left stock capture. The second installed the same 16,384 byte package as the right, SHA256 `611b7fd7…a467`. Readback verified all 221,184 bytes. Both sessions returned to HID and preserved the settings. The attached Configurator read passed.
+
+The owner reported instant layer changes. Across 90 consecutive link snapshots, neither socket reported an expiry, overflow, rejected slot or invalid length. The cause of the earlier left interruptions remains open. Both sockets showed about 1,994 short transfers per second at idle. This is a link traffic count. Power, the exact time to visible light and long term stability remain unmeasured. Leave both halves cabled with battery switches off. Recovery needs a working Neuron, the opposite confirmation key and a reachable loader. A physical forced stock restore has only been tested on the right.
+
+### Right underglow trial
+
+On 21 December 2026 the owner reconnected USB with both key LED scanners installed. Both sockets returned, the attached Configurator read passed and the 7,852 byte settings record matched. The owner then confirmed the Neuron update from `d5bae8ba` to `977d1eb7` and the first right strip install. Readback matched all 221,184 bytes. Both sockets returned without expiry, rejection or overflow. The left scanner was unchanged.
+
+Keep these earlier lab packages for the migration tests. Each filename is relative to `target/half`.
+
+| File | SHA256 |
+| --- | --- |
+| `defy-keys-first.bin` | `5154c01effcf7dc4fe1c6c2b07b061d2d7e11747a8cdd3e4312d12fd933950f3` |
+| `defy-wired-first.bin` | `611b7fd76470248aeda07b9f1d91e90251b98415a953f370418d450f64d8a467` |
+| `defy-strip-first.bin` | `6e4c89ef7fbb1d8e6b3c82162f276cfb7ab1f44f196f420c10c40d5a12a3db8c` |
+
+The owner saw layer colours on the right keys and no underglow, even with temporary green and white frames. Stock underglow had worked. The layer requested blue at full wired brightness. Both previews restored the exact original settings without saving. The right socket counted 19 unusual transfer lengths during startup. No more appeared during the previews. This count alone cannot establish a scanner timeout.
+
+Two register tests reproduced rendering 53 pixels with an SPI header in progress and a header timeout shutting down the strip. Both pass with the [revised scanner](defy-halves.md#underglow). The channel limit remains 4. The controller checks the old revision as a migration source and accepts only the new lab package as the underglow target.
+
+The subsequent Neuron update from `977d1eb7` to `4689216f` and direct right scanner update both passed. The revised image read back exactly over the entire 221,184 byte span. Both sockets returned, the attached Configurator test passed and settings matched. The right socket reported zero unusual transfer lengths after this startup. The owner saw blue underglow, normal typing and layer colours, then white, blue, off and green in a repeating preview. This confirms visible output without raising the channel limit. Current, physical timing and individual colour order across all 53 positions remain unmeasured.
+
+### Both strips on hardware
+
+The top right key confirmed the direct left upgrade from `611b7fd7…a467` to `72102095…0d71` on 21 December 2026. The Neuron read back the entire 221,184 byte span and returned to HID. The owner confirmed both edges lit up, both hands typed and holding the right thumb layer key switched both strips together. The test temporarily assigned green to layer 2 on both sides. Both returned to blue on release. All 7,852 settings bytes matched after removing the temporary edit. No save was sent. The attached Configurator read passed. After over 950,000 short transfers per socket, neither side reported unusual lengths, expiry, overflow, rejection or invalid transfers. The owner power cycled the pair and confirmed both hands typed and lit correctly. Both links returned, all 7,852 settings bytes matched and the attached Configurator read passed.
+
+### Stock brightness on hardware
+
+On 21 December 2026 the top left key confirmed the Neuron update from CRC32 `4689216f` to `319d4fa5`. The 105,424 byte application had SHA256 `606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e`. Both stored brightness levels were already 255.
+
+Both scanners went directly from `72102095…0d71` to the [stock brightness package](defy-halves.md#stock-brightness) `0c63d2c3…3f1c`. The top left key confirmed the right install first. The owner confirmed the brighter right lighting and both hands worked before the top right key confirmed the left install. Each readback matched all 221,184 bytes. Both links returned. A USB power cycle then brought back matching keys and strips, typing and layer changes on both sides. The attached Configurator read passed and all 7,852 settings bytes matched the original backup. After more than 2.38 million short transfers per socket, both links reported zero expiries, invalid lengths, overflows or rejections.
+
+This was a cabled trial with both battery switches off. Keep both halves cabled and switches off. The trial did not measure the combined current or exercise wireless operation.
 
 ## Guarded HID upgrade
 
@@ -433,7 +656,7 @@ The trial payload SHA256 was `e6ef41c1bacdd3406b6e322ab8ebcfc337b6d86ad44a35915c
 
 ## Application rollback in QEMU
 
-The two candidate layouts allow the same application ranges. Both end below the conservative common ceiling of `0x6E000`. Selecting a range is independent of identifying the installed binary. Using it on hardware still depends on the loader honouring the sized request, accepting the application start, and allowing recovery after an incomplete write. The hardware guard still requires independent layout evidence.
+The two candidate layouts allow the same application ranges. Both end below the current application ceiling of `0x6B000`. Selecting a range is independent of identifying the installed binary. Using it on hardware still depends on the loader honouring the sized request, accepting the application start, and allowing recovery after an incomplete write. The hardware guard still requires independent layout evidence.
 
 The extended rehearsal runs the [rollback guest](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) against the [historical command callback](n2-bootloader.md#page-and-word-requests-in-qemu) at both limits. The lower limit uses the same historical code with adjusted region and driver bounds. No lower loader binary was available. The guest checks the RF prefix against the pinned stock release before redirecting RF peripherals.
 

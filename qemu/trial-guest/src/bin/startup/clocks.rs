@@ -51,7 +51,25 @@ pub fn selected() -> bool {
     read(CASE) != 0
 }
 
+#[cfg(feature = "rc-replay")]
+fn test_mail() -> [u32; 6] {
+    use dygma_device::defy::trial::{Mail, Mode, Report, Stage};
+    Mail::Result(Report {
+        mode: Mode::Ble,
+        stage: Stage::COMPLETE,
+        result: 0,
+        detail: 0x20005000,
+    })
+    .encode()
+}
+
 pub fn prepare() {
+    #[cfg(feature = "rc-replay")]
+    if crate::RADIO_MAIL != 0 {
+        for (i, word) in test_mail().into_iter().enumerate() {
+            write(crate::RADIO_MAIL + 4 * i, word);
+        }
+    }
     #[cfg(feature = "bounded")]
     bounded::install();
     assert!((read(MPU) >> 8) & 255 >= 8);
@@ -94,6 +112,12 @@ pub fn prepare() {
 
 pub fn handoff(stage: u32) {
     if selected() {
+        #[cfg(feature = "rc-replay")]
+        if crate::RADIO_MAIL != 0 {
+            for (i, word) in test_mail().into_iter().enumerate() {
+                assert_eq!(read(crate::RADIO_MAIL + 4 * i), word);
+            }
+        }
         assert_eq!(read(STAGE) + 1, stage);
         assert_eq!(read(PHASE), ClearHf as u32);
         #[cfg(feature = "rc-replay")]

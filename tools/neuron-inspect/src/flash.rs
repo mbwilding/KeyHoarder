@@ -42,6 +42,12 @@ cargo flash-neuron --guarded-reinstall <release.hex> <radio.hex> <candidate.elf>
 cargo flash-neuron --guarded-upgrade <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <upgrade-sha256>]
 cargo flash-neuron --guarded-capture-install <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <capture-install-sha256>]
 cargo flash-neuron --guarded-capture-return <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <capture-return-sha256>]
+cargo flash-neuron --guarded-recovery-install <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
+cargo flash-neuron --guarded-recovery-return <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <hid-sha256>]
+cargo flash-neuron --guarded-radio-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
+cargo flash-neuron --guarded-radio-return <release.hex> <radio.hex> <wired.elf> [--write <bootloader-port> <wired-sha256>]
+cargo flash-neuron --guarded-recovery-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
+cargo flash-neuron --guarded-recovery-undo <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <previous-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
 Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
@@ -49,6 +55,7 @@ cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm
 Entry previews offline. Stock resets both halves, can erase settings and can change flash.
 The Rust firmware enters the loader with --enter-bootloader and no target.
 cargo flash-neuron --identify-crc [--port <bootloader-port>]
+cargo flash-neuron --identify-s140 [--port <bootloader-port>]
 Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.
 Experimental. Do not write until bootloader erase behaviour and recovery are verified.";
@@ -250,6 +257,12 @@ fn main() -> Result<()> {
             || arg == "--guarded-upgrade"
             || arg == "--guarded-capture-install"
             || arg == "--guarded-capture-return"
+            || arg == "--guarded-recovery-install"
+            || arg == "--guarded-recovery-return"
+            || arg == "--guarded-radio-trial"
+            || arg == "--guarded-radio-return"
+            || arg == "--guarded-recovery-update"
+            || arg == "--guarded-recovery-undo"
             || arg == "--guarded-rollback"
     }) {
         return guarded::run(&args);
@@ -264,7 +277,24 @@ fn main() -> Result<()> {
         .is_some_and(|a| a == "stock" || a == "persistence");
     if matches!(
         first,
-        Some("--identify" | "--half-loaders" | "--backup" | "--restore" | "--save")
+        Some(
+            "--identify"
+                | "--half-loaders"
+                | "--half-links"
+                | "--check-switches"
+                | "--check-loader-keys"
+                | "--backup"
+                | "--restore"
+                | "--save"
+                | "--radio-status"
+                | "--test-rf"
+                | "--test-ble"
+                | "--test-pair"
+                | "--restart-neuron"
+                | "--restart-halves"
+                | "--left-recovery"
+                | "--right-recovery"
+        )
     ) || (first == Some("--enter-bootloader") && !text)
     {
         return hid::run(&args);
@@ -272,7 +302,10 @@ fn main() -> Result<()> {
     if args.iter().any(|a| a == "--enter-bootloader") {
         return entry::run(&args);
     }
-    if args.iter().any(|a| a == "--identify-crc") {
+    if args
+        .iter()
+        .any(|a| a == "--identify-crc" || a == "--identify-s140")
+    {
         return identify::run(&args);
     }
     let [release, radio, options @ ..] = args.as_slice() else {

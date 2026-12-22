@@ -4,10 +4,19 @@ const RF: usize = 0x27000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
+    Forwarding,
+    Vector(usize),
     Directory(&'static str),
     Marker(&'static str),
     Slot(&'static str, usize),
 }
+
+// IRQ number, Thumb vector and the branch to the release handler.
+const ROUTES: [(usize, u32, u32); 3] = [
+    (1, 0x28779, 0xbbc6_f002),
+    (26, 0x2877d, 0xb98c_f000),
+    (25, 0x28781, 0xb96c_f003),
+];
 
 const DIRECTORY: usize = 0x27200 - RF;
 
@@ -46,6 +55,15 @@ const TABLES: [Table; 4] = [
 ];
 
 pub fn verify(image: &[u8]) -> Result<(), Error> {
+    for (line, vector, branch) in ROUTES {
+        let at = (16 + line) * 4;
+        let entry = (vector as usize & !1) - RF;
+        if image.get(at..at + 4) != Some(&vector.to_le_bytes())
+            || image.get(entry..entry + 4) != Some(&branch.to_le_bytes())
+        {
+            return Err(Error::Vector(line));
+        }
+    }
     for (index, table) in TABLES.iter().enumerate() {
         let position = DIRECTORY + 4 * index;
         if image.get(position..position + 4) != Some(&(table.address as u32).to_le_bytes()) {
@@ -111,9 +129,16 @@ pub struct Api {
 impl Api {
     /// # Safety
     /// The pinned 2.6.0 RF image must occupy readable executable flash at 0x27000.
+    /// VTOR and the two forwarding words at 0x20000000 must be readable and stable.
     /// Calls require exclusive peripheral ownership and the vendor initialisation order.
     pub unsafe fn bind() -> Result<Self, Error> {
         const _: () = assert!(size_of::<Config>() == 20 && size_of::<Gateway>() == 17 * 4);
+        let read = |at: usize| unsafe { core::ptr::read_volatile(at as *const u32) as usize };
+        match read(0xe000_ed08) {
+            RF => (),
+            0 if read(0x2000_0000) == 0x1000 && read(0x2000_0004) == RF => (),
+            _ => return Err(Error::Forwarding),
+        }
         verify(unsafe { core::slice::from_raw_parts(RF as *const u8, 0x7000) })?;
         Ok(Self {
             init: unsafe { core::ptr::read((TABLES[0].address + 16) as *const _) },
@@ -125,7 +150,7 @@ impl Api {
 mod host;
 pub use host::Host;
 mod radio;
-pub use radio::{Radio, StartError};
+pub use radio::{Radio, StartError, Stopping};
 
 #[cfg(test)]
 mod tests {
@@ -134,6 +159,12 @@ mod tests {
     #[test]
     fn verifies_every_declared_slot_and_rejects_truncation() {
         let mut bytes = [0xff; 0x5cd0];
+        for (line, vector, branch) in ROUTES {
+            let at = (16 + line) * 4;
+            let entry = (vector as usize & !1) - RF;
+            bytes[at..at + 4].copy_from_slice(&vector.to_le_bytes());
+            bytes[entry..entry + 4].copy_from_slice(&branch.to_le_bytes());
+        }
         let mut checked = 0;
         for (index, table) in TABLES.iter().enumerate() {
             let at = DIRECTORY + index * 4;
@@ -151,6 +182,16 @@ mod tests {
         }
         assert_eq!(checked, 28);
         verify(&bytes).unwrap();
+        for (line, vector, _) in ROUTES {
+            for start in [(16 + line) * 4, (vector as usize & !1) - RF] {
+                for offset in start..start + 4 {
+                    assert!(matches!(verify(&bytes[..offset]), Err(Error::Vector(_))));
+                    bytes[offset] ^= 1;
+                    assert_eq!(verify(&bytes), Err(Error::Vector(line)));
+                    bytes[offset] ^= 1;
+                }
+            }
+        }
         for (index, table) in TABLES.iter().enumerate() {
             let at = table.address - RF;
             let end = at + 16 + table.functions.len() * 4;

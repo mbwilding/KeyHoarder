@@ -42,7 +42,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, combos: {}, mouse_keys: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, chords: {}, mouse_keys: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.keyboard.model,
                 m.keyboard.name,
@@ -56,7 +56,7 @@ fn main() {
                 height,
                 m.features.macros,
                 m.features.multi_actions,
-                m.features.combos,
+                m.features.chords,
                 m.features.mouse_keys,
                 m.features.lighting,
                 m.features.battery,

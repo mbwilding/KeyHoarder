@@ -81,7 +81,7 @@ fn configured() -> Model {
     let colors: Vec<u8> = (0..model.colors().len()).map(|i| (i % 16) as u8).collect();
     model.set_colors(0, &colors).unwrap();
     model
-        .set_combos(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
+        .set_chords(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
         .unwrap();
     model.set_mode(4).unwrap();
     model.set_scalar(scalar("mouse.speedLimit"), 90).unwrap();
@@ -89,6 +89,37 @@ fn configured() -> Model {
     while model.remap_step() {}
     model.set_layer_name(2, "Gaming").unwrap();
     model
+}
+
+#[test]
+fn s_with_right_ctrl_survives_removing_the_equivalent_multi_action_and_restarting() {
+    let position = 46;
+    let packed = 0xc427;
+    for remove_first in [true, false] {
+        let mut model = Model::default();
+        model.set_multi_actions(0, &[22, 228, 1, 1, 1, 0]).unwrap();
+        while model.remap_step() {}
+        model.set_keys(position, &[entries::MULTI_ACTION]).unwrap();
+        assert_eq!(model.key(position), Some(entries::MULTI_ACTION));
+        model
+            .set_keys(position, &[if remove_first { 22 } else { packed }])
+            .unwrap();
+        model.set_multi_actions(0, &[u16::MAX; 6]).unwrap();
+        while model.remap_step() {}
+        if remove_first {
+            model.set_keys(position, &[packed]).unwrap();
+        }
+        let mut record = std::vec![0; MAX_RECORD];
+        let n = model.encode_record(&mut record).unwrap();
+        let mut cold = Model::decode_record(&record[..n]).unwrap();
+        while cold.remap_step() {}
+        assert_eq!(
+            cold.key(position),
+            Some(packed),
+            "remove first {remove_first}"
+        );
+        assert_eq!(model.key(position), Some(packed));
+    }
 }
 
 #[test]
@@ -105,7 +136,7 @@ fn records_round_trip_the_configured_model() {
     assert_eq!(loaded.settings.macros, model.settings.macros);
     assert_eq!(loaded.settings.palette, model.settings.palette);
     assert_eq!(loaded.settings.colors, model.settings.colors);
-    assert_eq!(loaded.settings.combos, model.settings.combos);
+    assert_eq!(loaded.settings.chords, model.settings.chords);
     assert_eq!(loaded.settings.mode, 4);
     assert_eq!(loaded.keyscan, 9);
     assert_eq!(loaded.layer_name(2), Some("Gaming"));
@@ -173,8 +204,8 @@ fn tables_reject_writes_past_their_end() {
     assert_eq!(model.set_palette(63, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_colors(1779, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_multi_actions(773, &[1, 2]), Err(Rejected));
-    assert_eq!(model.set_combo_words(288, &[1, 2]), Err(Rejected));
-    assert_eq!(model.set_combos(&[]), Err(Rejected));
+    assert_eq!(model.set_chord_words(288, &[1, 2]), Err(Rejected));
+    assert_eq!(model.set_chords(&[]), Err(Rejected));
 }
 
 #[test]
@@ -204,8 +235,8 @@ fn a_session_reset_fails_a_pending_save_and_drops_requests() {
 }
 
 #[test]
-fn a_saved_combo_window_overrides_the_factory_default() {
-    let window = scalar("combos.window");
+fn a_saved_chord_window_overrides_the_factory_default() {
+    let window = scalar("chords.window");
     let mut model = Model::default();
     model.set_scalar(window, 10).unwrap();
     let mut record = std::vec![0u8; MAX_RECORD];
@@ -214,7 +245,7 @@ fn a_saved_combo_window_overrides_the_factory_default() {
     let mut keyboard = Keyboard::default();
     loaded.apply_settings(&mut keyboard, &mut |_| {});
     assert_eq!(loaded.scalar(window), Some(10));
-    assert_eq!(keyboard.combos.status()[1], 10);
+    assert_eq!(keyboard.chords.status()[1], 10);
 }
 
 #[test]
@@ -222,11 +253,11 @@ fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
     let get = |name| model.scalar(scalar(name)).unwrap();
     let keyboard = Keyboard::default();
-    assert_eq!(get("combos.window"), 30);
-    assert_eq!(keyboard.combos.status()[1], get("combos.window"));
+    assert_eq!(get("chords.window"), 30);
+    assert_eq!(keyboard.chords.status()[1], get("chords.window"));
     assert_eq!(
         Configuration::new().engine_state(0),
-        keyboard.combos.status()
+        keyboard.chords.status()
     );
     assert_eq!(get("autoshift.enabled"), 0);
     assert_eq!(

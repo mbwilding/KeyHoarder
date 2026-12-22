@@ -1,0 +1,193 @@
+use super::{LEVEL, Link, Pairing, Step, word};
+use crate::ble_host::bonds::{Bonds, COUNT, Error};
+use embedded_storage_async::nor_flash::NorFlash;
+use zeroize::Zeroizing;
+
+pub const PARAMETERS: [u8; 5] = [0x27, 16, 16, 1, 2];
+const FORMAT: u8 = 1;
+const RECORD: usize = 2 + 17 + 23;
+
+pub struct Bonding {
+    slot: u8,
+    pairing: Pairing,
+}
+
+pub struct Pending {
+    slot: u8,
+    record: Zeroizing<[u8; RECORD]>,
+}
+
+pub struct Peer<'a> {
+    encryption: &'a [u8; 17],
+    identity: &'a [u8; 23],
+}
+
+impl Bonding {
+    pub fn start(store: &Bonds, slot: u8) -> Result<Self, Error> {
+        if usize::from(slot) >= COUNT {
+            return Err(Error::Slot);
+        }
+        if store.peer_at(usize::from(slot)).is_some() {
+            return Err(Error::Occupied);
+        }
+        Ok(Self {
+            slot,
+            pairing: Pairing::default(),
+        })
+    }
+
+    pub fn receive(&mut self, link: &Link, data: &[u8]) -> Step {
+        self.pairing.advance(link, data, true)
+    }
+
+    pub fn submitted(&mut self) -> bool {
+        self.pairing.submitted()
+    }
+
+    pub fn finish(
+        self,
+        link: Link,
+        encryption: &[u8; 17],
+        identity: &[u8; 23],
+    ) -> Option<(Link, Pending)> {
+        let link = self.pairing.authorise(link)?;
+        Peer::new(encryption, identity)?;
+        let mut record = Zeroizing::new([0; RECORD]);
+        record[..2].copy_from_slice(&[FORMAT, self.slot]);
+        record[2..19].copy_from_slice(encryption);
+        record[19..].copy_from_slice(identity);
+        Some((
+            link,
+            Pending {
+                slot: self.slot,
+                record,
+            },
+        ))
+    }
+}
+
+impl Pending {
+    pub async fn save(self, store: Bonds, flash: &mut impl NorFlash) -> Result<Bonds, Error> {
+        store
+            .pair_new(flash, self.slot, self.record.as_slice())
+            .await
+    }
+}
+
+impl<'a> Peer<'a> {
+    fn new(encryption: &'a [u8; 17], identity: &'a [u8; 23]) -> Option<Self> {
+        let address = &identity[16..];
+        if encryption[16] != (16 << 2 | 3)
+            || encryption[..16] == [0; 16]
+            || identity[..16] == [0; 16]
+            || !matches!(address[0], 0 | 2)
+            || address[1..] == [0; 6]
+            || address[1..] == [0xff; 6]
+            || address[0] == 2 && address[6] & 0xc0 != 0xc0
+        {
+            return None;
+        }
+        Some(Self {
+            encryption,
+            identity,
+        })
+    }
+
+    pub fn load(store: &'a Bonds) -> Result<Self, Error> {
+        let slot = store.selected();
+        let raw = store.peer().ok_or(Error::Slot)?;
+        if raw.len() != RECORD || raw[..2] != [FORMAT, slot] {
+            return Err(Error::Format);
+        }
+        Self::new(raw[2..].first_chunk().unwrap(), raw.last_chunk().unwrap()).ok_or(Error::Format)
+    }
+
+    pub fn identity(&self) -> &[u8; 23] {
+        self.identity
+    }
+
+    fn matches(&self, address: &[u8]) -> bool {
+        address.len() == 7
+            && address[0] & !1 == self.identity[16]
+            && address[1..] == self.identity[17..]
+    }
+
+    pub fn reconnect(&self, link: &Link, connected: &[u8]) -> Option<Reconnect<'_>> {
+        if link.closed
+            || link.encrypted
+            || !event(link.handle, connected)
+            || word(connected, 0)? != 0x10
+            || connected.len() < 25
+            || connected[15] != 1
+            || !self.matches(&connected[8..15])
+        {
+            return None;
+        }
+        Some(Reconnect {
+            handle: link.handle,
+            peer: self,
+            state: State::Waiting,
+        })
+    }
+}
+
+fn event(handle: u16, bytes: &[u8]) -> bool {
+    word(bytes, 4) == Some(handle) && word(bytes, 2).map(usize::from) == Some(bytes.len())
+}
+
+enum State {
+    Waiting,
+    Replied,
+    Encrypted,
+    Rejected,
+}
+
+pub struct Reconnect<'a> {
+    handle: u16,
+    peer: &'a Peer<'a>,
+    state: State,
+}
+
+impl Reconnect<'_> {
+    pub fn receive(&mut self, data: &[u8], reply: impl FnOnce(u16, &[u8; 17]) -> bool) -> Step {
+        if event(self.handle, data) && matches!(self.state, State::Waiting | State::Replied) {
+            match word(data, 0) {
+                Some(0x14)
+                    if matches!(self.state, State::Waiting)
+                        && data.len() >= 27
+                        && self.peer.matches(&data[8..15])
+                        && data[16..26] == [0; 10]
+                        && data[26] == 1
+                        && reply(self.handle, self.peer.encryption) =>
+                {
+                    self.state = State::Replied;
+                    return Step::Waiting;
+                }
+                Some(super::super::SECURITY)
+                    if matches!(self.state, State::Replied)
+                        && data.get(8..10) == Some(&[LEVEL, 16]) =>
+                {
+                    self.state = State::Encrypted;
+                    return Step::Ready;
+                }
+                Some(0x21 | 0x23 | 0x52 | super::super::MTU_REQUEST) => return Step::Forward,
+                _ => (),
+            }
+        }
+        self.state = State::Rejected;
+        Step::Reject
+    }
+
+    pub fn authorise(self, mut link: Link) -> Option<Link> {
+        if !matches!(self.state, State::Encrypted)
+            || link.closed
+            || link.encrypted
+            || link.handle != self.handle
+        {
+            return None;
+        }
+        link.encrypted = true;
+        link.secure_only = true;
+        Some(link)
+    }
+}

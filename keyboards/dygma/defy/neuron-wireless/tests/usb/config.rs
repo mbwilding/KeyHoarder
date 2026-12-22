@@ -1,4 +1,4 @@
-use crate::{Io, request, session};
+use crate::{Io, commands::Sim, request, session};
 use config_protocol::{
     self as protocol, Assembler, Event, LoaderState, LoaderStep, MAX_MESSAGE, Reason, Request,
     Response, SaveState, Table,
@@ -194,7 +194,7 @@ fn scalars_and_layer_names_round_trip() {
         assert_eq!(
             response(&reply),
             Response::ScalarInfo {
-                name: "combos.window",
+                name: "chords.window",
                 min: 5,
                 max: 500,
             }
@@ -209,8 +209,8 @@ fn scalars_and_layer_names_round_trip() {
             },
         );
         assert_eq!(response(&reply), Response::Done);
-        assert_eq!(request(io, poll, "combos.window\n"), b"77 ");
-        request(io, poll, "combos.window 99\n");
+        assert_eq!(request(io, poll, "chords.window\n"), b"77 ");
+        request(io, poll, "chords.window 99\n");
         let reply = link.ask(poll, &Request::ReadScalar { index: 0 });
         assert_eq!(response(&reply), Response::Scalar(99));
         let reply = link.ask(
@@ -286,29 +286,6 @@ fn held_keys_are_reported_only_while_watched() {
         link.listen(poll);
         assert_eq!(keys(&link).len(), 3);
     });
-}
-
-struct Sim<'a, 'p> {
-    io: &'a Io,
-    poll: &'p mut dyn FnMut(),
-}
-
-impl config_client::Transport for Sim<'_, '_> {
-    fn write(&mut self, frame: &[u8; protocol::REPORT]) -> std::io::Result<()> {
-        self.io.send(0x01, frame);
-        (self.poll)();
-        Ok(())
-    }
-
-    fn read(&mut self, _: std::time::Duration) -> std::io::Result<Option<[u8; protocol::REPORT]>> {
-        for _ in 0..8 {
-            if let Some(frame) = self.io.recv(0x82) {
-                return Ok(Some(frame.try_into().unwrap()));
-            }
-            (self.poll)();
-        }
-        Ok(None)
-    }
 }
 
 #[test]
@@ -422,4 +399,245 @@ fn battery_events_are_opt_in_and_coalesce_across_both_halves() {
         link.listen(poll);
         assert!(link.events.is_empty());
     });
+}
+
+#[test]
+fn no_maintenance_on_an_unsupported_controller() {
+    use protocol::Maintenance::*;
+    session(|io, _, poll| {
+        let mut link = Link::new(io);
+        for action in [
+            RestartController,
+            RestartHalves,
+            #[cfg(feature = "radio-trial")]
+            TestRf,
+            #[cfg(feature = "radio-trial")]
+            TestBle,
+            #[cfg(feature = "radio-trial")]
+            TestPair,
+            #[cfg(feature = "radio-trial")]
+            RadioStatus,
+            LeftRecovery(LoaderStep::Arm),
+            RightRecovery(LoaderStep::Arm),
+        ] {
+            let reply = link.ask(poll, &Request::Maintenance(action));
+            assert_eq!(response(&reply), Response::Rejected(Reason::Unsupported));
+        }
+    });
+}
+
+#[cfg(feature = "half-recovery")]
+#[test]
+fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
+    use crate::{
+        configure,
+        support::{MockDriver, drain},
+    };
+    use dygma_neuron_wireless::{Events, Neuron, Platform};
+    use dygma_split_link::wired::Port;
+    use protocol::{LoaderStep::*, Maintenance::*};
+    use std::{cell::Cell, future::poll_fn, task::Poll};
+
+    struct Board<'a>(&'a Cell<bool>);
+    impl Platform for Board<'_> {
+        fn identity(&self) -> usb_composite::Identity {
+            Neuron::default().identity()
+        }
+        fn loader_available(&self) -> bool {
+            true
+        }
+        fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
+            config.save_state = keyboard_settings::SaveState::Loaded;
+        }
+        fn maintenance_available(&self) -> bool {
+            true
+        }
+        async fn drain_reply(&self) {
+            poll_fn(|_| {
+                if self.0.get() {
+                    Poll::Ready(())
+                } else {
+                    Poll::Pending
+                }
+            })
+            .await
+        }
+        async fn enter_loader(&mut self) {
+            panic!("entered N2")
+        }
+        fn now_ms(&self) -> u64 {
+            100
+        }
+    }
+    use dygma_protocol::Side;
+    for action in [
+        RestartController,
+        RestartHalves,
+        RightRecovery(Confirm),
+        LeftRecovery(Confirm),
+        #[cfg(feature = "radio-trial")]
+        TestRf,
+        #[cfg(feature = "radio-trial")]
+        TestBle,
+        #[cfg(feature = "radio-trial")]
+        TestPair,
+    ] {
+        let driver = MockDriver::default();
+        let io = driver.io();
+        let events = Events::new();
+        let sent = Cell::new(false);
+        let mut device = usb_composite::Usb::with_platform([1, 2], &events, &io, Board(&sent));
+        let mut usb = std::pin::pin!(async {
+            device.run(driver).await;
+            std::future::pending::<()>().await;
+        });
+        let mut poll = || drain(usb.as_mut());
+        configure(&io, &mut poll);
+        let mut link = Link::new(&io);
+        if action == RestartController {
+            use crate::typing::{connect, send};
+            use dygma_neuron_wireless::bridge::Bridge;
+            use dygma_protocol::HAS_KEYS;
+            let bridge = Bridge::new(&events);
+            bridge.tick(100, [true; 2]);
+            connect(&bridge, Port::Two, 100);
+            connect(&bridge, Port::One, 100);
+            assert_eq!(bridge.connected(Port::Two), Some(Side::Left));
+            assert_eq!(bridge.connected(Port::One), Some(Side::Right));
+            for (ms, port, recovery) in [
+                (101, Port::One, Some(Side::Left)),
+                (103, Port::Two, Some(Side::Right)),
+                (105, Port::Two, None),
+            ] {
+                let mut check = |step, state| {
+                    let request = match recovery {
+                        Some(Side::Left) => Request::Maintenance(LeftRecovery(step)),
+                        Some(Side::Right) => Request::Maintenance(RightRecovery(step)),
+                        None => Request::Loader(step),
+                    };
+                    assert_eq!(
+                        response(&link.ask(&mut poll, &request)),
+                        Response::Loader(state),
+                        "{request:?} on {port:?}"
+                    );
+                };
+                check(Status, LoaderState::KeyRequired);
+                check(Arm, LoaderState::Waiting);
+                check(Arm, LoaderState::Unavailable);
+                check(Status, LoaderState::KeyRequired);
+                check(Arm, LoaderState::Waiting);
+                send(&bridge, port, ms, HAS_KEYS, &[&[1, 0, 0, 0, 0]]);
+                check(Status, LoaderState::Confirmed);
+                check(Arm, LoaderState::Unavailable);
+                check(Status, LoaderState::KeyRequired);
+                send(&bridge, port, ms + 1, HAS_KEYS, &[&[0; 5]]);
+            }
+        }
+        #[cfg(feature = "radio-trial")]
+        {
+            use dygma_device::defy::trial::{Mode, Report, Stage};
+            let request = Request::Maintenance(RadioStatus);
+            assert_eq!(
+                response(&link.ask(&mut poll, &request)),
+                Response::Rejected(Reason::Busy)
+            );
+            let report = Report {
+                mode: Mode::Ble,
+                stage: Stage::COMPLETE,
+                result: 0,
+                detail: 0x20005110,
+            };
+            events.maintenance.radio_status.set(Some(report));
+            assert_eq!(
+                response(&link.ask(&mut poll, &request)),
+                Response::Table(&report.bytes())
+            );
+        }
+        let mut ask = |request| {
+            response(&link.ask(&mut poll, &request)) == Response::Loader(LoaderState::Entering)
+        };
+        assert!(!ask(Request::Maintenance(RightRecovery(Confirm))));
+        if action == RightRecovery(Confirm) {
+            let sample =
+                |mut row: u16, time| events.boot_key.sample(Some(Port::One), &mut row, || time);
+            sample(0, 100);
+            assert!(!ask(Request::Loader(Arm)));
+            sample(1, 101);
+            assert!(!ask(Request::Maintenance(RightRecovery(Confirm))));
+            events.boot_key.cancel();
+            sample(0, 101);
+            assert!(!ask(Request::Maintenance(RightRecovery(Arm))));
+            sample(1, 102);
+            assert!(!ask(Request::Loader(Confirm)));
+        }
+        if action == LeftRecovery(Confirm) {
+            let sample = |mut row: u16, port, time| {
+                events
+                    .maintenance
+                    .right_key
+                    .sample_mask(port, &mut row, 1 << 15, || time);
+                row
+            };
+            let port = Some(Port::Two);
+            sample(0, port, 100);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Arm))));
+            assert_eq!(sample(1, port, 101), 1);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
+            assert!(!ask(Request::Maintenance(LeftRecovery(Arm))));
+            assert_eq!(sample(0x8000, port, 102), 0);
+            sample(0, None, 103);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
+            sample(0, port, 104);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Arm))));
+            assert_eq!(sample(0x8001, port, 105), 1);
+            assert!(!ask(Request::Maintenance(RightRecovery(Confirm))));
+            assert!(!ask(Request::Loader(Confirm)));
+        }
+        let reply = link.ask(&mut poll, &Request::Maintenance(action));
+        let recovery = match action {
+            LeftRecovery(_) => Some(Side::Left),
+            RightRecovery(_) => Some(Side::Right),
+            _ => None,
+        };
+        assert_eq!(
+            response(&reply),
+            if recovery.is_some() {
+                Response::Loader(LoaderState::Entering)
+            } else {
+                Response::Done
+            }
+        );
+        assert!(io.pullup());
+        assert!(!events.maintenance.take_half_restart());
+        assert_eq!(events.maintenance.recovery_requested(), None);
+        #[cfg(feature = "radio-trial")]
+        assert_eq!(events.maintenance.radio_requested(), None);
+        sent.set(true);
+        poll();
+        #[cfg(feature = "radio-trial")]
+        {
+            use dygma_device::defy::trial::Mode;
+            let expected = match action {
+                TestRf => Some(Mode::Rf),
+                TestBle => Some(Mode::Ble),
+                TestPair => Some(Mode::Pair),
+                _ => None,
+            };
+            assert_eq!(events.maintenance.radio_requested(), expected);
+            assert_eq!(events.maintenance.radio_requested(), None);
+        }
+        assert_eq!(io.pullup(), action == RestartHalves);
+        assert_eq!(
+            events.maintenance.take_half_restart(),
+            action == RestartHalves
+        );
+        assert!(!events.maintenance.take_half_restart());
+        assert_eq!(events.maintenance.recovery_requested(), recovery);
+        if action == RestartHalves {
+            assert!(matches!(
+                response(&link.ask(&mut poll, &Request::Describe)),
+                Response::Description(_)
+            ));
+        }
+    }
 }

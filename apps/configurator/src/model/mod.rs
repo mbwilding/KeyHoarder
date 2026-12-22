@@ -1,6 +1,6 @@
 //! Settings as the firmware stores them, decoded for the editors. No device access here.
 
-pub mod combos;
+pub mod chords;
 pub mod keycode;
 pub mod macros;
 pub mod multi_actions;

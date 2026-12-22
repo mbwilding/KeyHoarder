@@ -1,9 +1,9 @@
 //! Edits. Each one updates the local copy and writes to the keyboard, where it applies at once.
 //! Nothing reaches flash until [`State::save`].
 
-use super::{ComboFocus, Dialog, Page, State, Tone};
+use super::{ChordDraft, Dialog, Page, State, Tone};
 use crate::model::{
-    combos::{self, Combo},
+    chords::{self, Chord},
     keycode,
     macros::{self, Macro, Step},
     multi_actions::{self, MultiAction},
@@ -13,6 +13,32 @@ use config_protocol::{MAX_CHUNK, Request, Response, SaveState, Table};
 
 fn bytes(words: &[u16]) -> Vec<u8> {
     words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+impl ChordDraft {
+    fn new(code: u16) -> Self {
+        let (base, mods) = match keycode::decode(code) {
+            keycode::Action::Key { usage, mods } => (u16::from(usage), mods),
+            _ => (code, 0),
+        };
+        Self {
+            base,
+            mods,
+            listening: false,
+        }
+    }
+
+    pub fn code(self) -> u16 {
+        if self.base == 0 {
+            0
+        } else {
+            self.base | self.mods
+        }
+    }
+
+    pub fn can_apply(self) -> bool {
+        !self.listening && (self.base != 0 || self.mods == 0)
+    }
 }
 
 impl State {
@@ -102,7 +128,7 @@ impl State {
 
     pub fn open_colors(&mut self) {
         self.ui.picker = crate::ui::components::picker::PickerTab::Colors;
-        self.ui.combo_focus = ComboFocus::Keys;
+        self.ui.chord_result = None;
         self.choose_color(self.ui.color);
     }
 
@@ -281,6 +307,7 @@ impl State {
     }
 
     pub fn open_dialog(&mut self, dialog: Dialog) {
+        self.stop_capture();
         if dialog == Dialog::RenameLayer {
             let name = self
                 .kb
@@ -311,6 +338,7 @@ impl State {
     }
 
     pub fn toggle_expanded(&mut self) {
+        self.stop_capture();
         self.close_menus();
         self.ui.expanded = !self.ui.expanded;
     }
@@ -330,8 +358,7 @@ impl State {
         match self.page {
             Page::Layout if self.ui.macro_open => self.add_steps(vec![Step::Tap(code)]),
             Page::Layout if self.picking_result() => {
-                self.set_combo_action(code);
-                self.open_combos();
+                self.ui.chord_result = Some(ChordDraft::new(code));
             }
             Page::Layout => self.set_slot(code),
             _ => {}
@@ -342,7 +369,7 @@ impl State {
     pub fn picked(&self) -> Option<u16> {
         let kb = self.kb.as_ref()?;
         match self.page {
-            Page::Layout if self.picking_result() => kb.combos.get(self.ui.combo).map(|c| c.action),
+            Page::Layout if self.picking_result() => self.ui.chord_result.map(ChordDraft::code),
             Page::Layout => {
                 let slots = kb.slots(kb.key(self.ui.layer, self.ui.selected?));
                 Some(slots[self.ui.slot.min(4)])
@@ -490,22 +517,30 @@ impl State {
         self.ui.macro_recording = !self.ui.macro_recording;
     }
 
-    /// Adds a key typed in the window to the macro while recording. Returns whether the key
-    /// was taken. The window reports presses only, so each key becomes a tap inside the
-    /// modifiers held with it, without timing.
+    pub fn capturing_chord(&self) -> bool {
+        self.page == Page::Layout
+            && !self.ui.macro_open
+            && !self.ui.expanded
+            && self.ui.dialog.is_none()
+            && self.ui.chord_result.is_some_and(|d| d.listening)
+            && self.picking_result()
+    }
+
     pub fn record_key(&mut self, event: &rune::KeyEvent) -> bool {
         use rune::Key;
-        if !self.ui.macro_recording || !self.ui.macro_open {
+        let capture = self.capturing_chord();
+        if !(capture || self.ui.macro_recording && self.ui.macro_open) {
             return false;
         }
         let mods = &event.mods;
         let mut shift = mods.shift;
         let usage = match &event.key {
             Key::Escape => {
+                self.stop_capture();
                 self.ui.macro_recording = false;
                 return true;
             }
-            Key::Text(t) if !(mods.ctrl || mods.alt || mods.logo) => {
+            Key::Text(t) if !(capture || mods.ctrl || mods.alt || mods.logo) => {
                 let (steps, _) = text::steps(t);
                 if !steps.is_empty() {
                     self.add_steps(steps);
@@ -523,6 +558,11 @@ impl State {
             Key::Enter => Some(40),
             Key::Backspace => Some(42),
             Key::Tab => Some(43),
+            Key::Function(n @ 1..=12) => Some(57 + u16::from(*n)),
+            Key::Function(n @ 13..=24) => Some(91 + u16::from(*n)),
+            Key::PrintScreen => Some(70),
+            Key::ScrollLock => Some(71),
+            Key::Pause => Some(72),
             Key::Insert => Some(73),
             Key::Home => Some(74),
             Key::PageUp => Some(75),
@@ -536,6 +576,15 @@ impl State {
             _ => None,
         };
         let Some(usage) = usage else { return true };
+        if capture {
+            let code = usage
+                | (u16::from(mods.ctrl) * keycode::CTRL)
+                | (u16::from(shift) * keycode::SHIFT)
+                | (u16::from(mods.alt) * keycode::ALT)
+                | (u16::from(mods.logo) * keycode::GUI);
+            self.pick(code);
+            return true;
+        }
         let held: Vec<u16> = [
             (mods.ctrl, 224),
             (shift, 225),
@@ -641,9 +690,9 @@ impl State {
     }
 
     pub fn select_slot(&mut self, slot: usize) {
-        if self.coloring() || self.comboing() || self.picking_result() {
+        if self.coloring() || self.editing_chord() || self.picking_result() {
             self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
-            self.ui.combo_focus = ComboFocus::Keys;
+            self.ui.chord_result = None;
         }
         self.ui.slot = slot;
     }
@@ -719,100 +768,143 @@ impl State {
         }
     }
 
-    // Combos.
+    // Chords.
 
-    fn edit_combos(&mut self, change: impl FnOnce(&mut Vec<Combo>)) -> bool {
+    fn edit_chords(&mut self, change: impl FnOnce(&mut Vec<Chord>)) -> bool {
         let Some(kb) = &mut self.kb else { return false };
-        let mut next = kb.combos.clone();
+        let mut next = kb.chords.clone();
         change(&mut next);
-        let words = kb.tables[Table::Combos as usize].len() / 2;
-        let Some(encoded) = combos::encode(&next, words) else {
-            self.notify(Tone::Bad, "All combos are in use.");
+        let words = kb.tables[Table::Chords as usize].len() / 2;
+        let Some(encoded) = chords::encode(&next, words) else {
+            self.notify(Tone::Bad, "All chords are in use.");
             return false;
         };
-        kb.combos = next;
-        self.write_table(Table::Combos, bytes(&encoded));
+        kb.chords = next;
+        self.write_table(Table::Chords, bytes(&encoded));
         true
     }
 
-    pub fn add_combo(&mut self) {
-        let count = self.kb.as_ref().map_or(0, |kb| kb.combos.len());
+    pub fn add_chord(&mut self) {
+        let count = self.kb.as_ref().map_or(0, |kb| kb.chords.len());
         let layer = self.ui.layer;
-        if self.edit_combos(|c| c.push(Combo::new(layer))) {
-            self.ui.combo = count;
-            self.ui.combo_focus = ComboFocus::Keys;
+        if self.edit_chords(|c| c.push(Chord::new(layer))) {
+            self.ui.chord = count;
+            self.ui.chord_result = None;
         }
     }
 
-    pub fn delete_combo(&mut self) {
-        let index = self.ui.combo;
-        if self.kb.as_ref().is_some_and(|kb| index < kb.combos.len())
-            && self.edit_combos(|c| {
+    pub fn delete_chord(&mut self) {
+        let index = self.ui.chord;
+        if self.kb.as_ref().is_some_and(|kb| index < kb.chords.len())
+            && self.edit_chords(|c| {
                 c.remove(index);
             })
         {
-            self.ui.combo = index.saturating_sub(1);
+            self.ui.chord = index.saturating_sub(1);
         }
     }
 
-    fn edit_combo(&mut self, change: impl FnOnce(&mut Combo)) {
-        let index = self.ui.combo;
-        if self.kb.as_ref().is_some_and(|kb| index < kb.combos.len()) {
-            self.edit_combos(|c| change(&mut c[index]));
+    fn edit_chord(&mut self, change: impl FnOnce(&mut Chord)) {
+        let index = self.ui.chord;
+        if self.kb.as_ref().is_some_and(|kb| index < kb.chords.len()) {
+            self.edit_chords(|c| change(&mut c[index]));
         }
     }
 
-    /// Whether clicks on the Layout Editor's keyboard choose the keys of a combo.
-    pub fn comboing(&self) -> bool {
-        self.ui.picker == crate::ui::components::picker::PickerTab::Combos
+    /// Whether clicks on the Layout Editor's keyboard choose the keys of a chord.
+    pub fn editing_chord(&self) -> bool {
+        self.ui.picker == crate::ui::components::picker::PickerTab::Chords
     }
 
-    /// Whether the picker is choosing what the selected combo does.
+    /// Whether the picker is choosing what the selected chord does.
     pub fn picking_result(&self) -> bool {
-        self.ui.combo_focus == ComboFocus::Action
-            && !self.comboing()
+        self.ui.chord_result.is_some()
+            && !self.editing_chord()
             && !self.coloring()
             && self
                 .kb
                 .as_ref()
-                .is_some_and(|kb| self.ui.combo < kb.combos.len())
+                .is_some_and(|kb| self.ui.chord < kb.chords.len())
     }
 
-    pub fn open_combos(&mut self) {
-        self.ui.picker = crate::ui::components::picker::PickerTab::Combos;
-        self.ui.combo_focus = ComboFocus::Keys;
+    pub fn open_chords(&mut self) {
+        self.ui.picker = crate::ui::components::picker::PickerTab::Chords;
+        self.ui.chord_result = None;
     }
 
-    /// Chooses a combo and shows the layer it is on.
-    pub fn choose_combo(&mut self, index: usize) {
+    /// Chooses a chord and shows the layer it is on.
+    pub fn choose_chord(&mut self, index: usize) {
         let layer = self
             .kb
             .as_ref()
-            .and_then(|kb| kb.combos.get(index))
+            .and_then(|kb| kb.chords.get(index))
             .map(|c| c.layer);
         if let Some(layer) = layer {
-            self.ui.combo = index;
+            self.ui.chord = index;
             self.ui.layer = layer;
         }
     }
 
-    /// Sends the picker to its keys so the next pick becomes the combo's result.
-    pub fn pick_combo_result(&mut self) {
-        self.ui.combo_focus = ComboFocus::Action;
-        self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
+    pub fn pick_chord_result(&mut self) {
+        if let Some(chord) = self.ready().and_then(|kb| kb.chords.get(self.ui.chord)) {
+            self.ui.chord_result = Some(ChordDraft::new(chord.action));
+            self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
+        }
     }
 
-    /// Adds or removes a key of the selected combo.
-    pub fn toggle_combo_key(&mut self, position: u8) {
+    pub fn pending_chord_result(&self) -> bool {
+        self.ui.chord_result.is_some_and(|draft| {
+            self.ready()
+                .and_then(|kb| kb.chords.get(self.ui.chord))
+                .is_some_and(|c| !draft.can_apply() || c.action != draft.code())
+        })
+    }
+
+    pub fn apply_chord_result(&mut self) {
+        let Some(draft) = self.ui.chord_result.filter(|d| d.can_apply()) else {
+            return;
+        };
+        if self.pending_chord_result() {
+            self.set_chord_action(draft.code());
+        }
+        self.open_chords();
+    }
+
+    pub fn toggle_capture(&mut self) {
+        if let Some(draft) = &mut self.ui.chord_result {
+            draft.listening = !draft.listening;
+            self.ui.picker = crate::ui::components::picker::PickerTab::Keys;
+            self.close_menus();
+        }
+    }
+
+    pub fn stop_capture(&mut self) {
+        if let Some(draft) = &mut self.ui.chord_result {
+            draft.listening = false;
+        }
+    }
+
+    pub fn escape_chord_result(&mut self) {
+        if self.manager.menu || self.ui.menu || self.ui.fn_menu || self.ui.layout_menu {
+            self.close_menus();
+        } else if self.ui.chord_result.is_some_and(|d| d.listening) {
+            self.stop_capture();
+        } else {
+            self.open_chords();
+        }
+    }
+
+    /// Adds or removes a key of the selected chord.
+    pub fn toggle_chord_key(&mut self, position: u8) {
         let full = self
             .kb
             .as_ref()
-            .and_then(|kb| kb.combos.get(self.ui.combo))
-            .is_some_and(|c| c.keys.len() >= combos::KEYS && !c.keys.contains(&position));
+            .and_then(|kb| kb.chords.get(self.ui.chord))
+            .is_some_and(|c| c.keys.len() >= chords::KEYS && !c.keys.contains(&position));
         if full {
-            return self.notify(Tone::Bad, "A combo has at most six keys.");
+            return self.notify(Tone::Bad, "A chord has at most six keys.");
         }
-        self.edit_combo(|c| match c.keys.iter().position(|&k| k == position) {
+        self.edit_chord(|c| match c.keys.iter().position(|&k| k == position) {
             Some(i) => {
                 c.keys.remove(i);
             }
@@ -820,16 +912,16 @@ impl State {
         });
     }
 
-    pub fn set_combo_action(&mut self, code: u16) {
-        self.edit_combo(|c| c.action = code);
+    pub fn set_chord_action(&mut self, code: u16) {
+        self.edit_chord(|c| c.action = code);
     }
 
-    pub fn set_combo_layer(&mut self, layer: u8) {
-        self.edit_combo(|c| c.layer = layer);
+    pub fn set_chord_layer(&mut self, layer: u8) {
+        self.edit_chord(|c| c.layer = layer);
     }
 
-    pub fn toggle_combo(&mut self) {
-        self.edit_combo(|c| c.enabled = !c.enabled);
+    pub fn toggle_chord(&mut self) {
+        self.edit_chord(|c| c.enabled = !c.enabled);
     }
 
     /// After entry `removed` of a numbered family is deleted, keys that ran it become empty and
@@ -867,12 +959,12 @@ impl State {
             self.edit_multi_actions(|k| *k = supers);
         }
         let Some(kb) = &self.kb else { return };
-        let mut list = kb.combos.clone();
+        let mut list = kb.chords.clone();
         let changed = list
             .iter_mut()
             .fold(false, |any, c| fix(&mut c.action, 0) | any);
         if changed {
-            self.edit_combos(|c| *c = list);
+            self.edit_chords(|c| *c = list);
         }
     }
 
@@ -918,12 +1010,48 @@ impl State {
 
     /// Writes the live settings to flash. The keyboard answers once it has verified them.
     pub fn save(&mut self) {
-        if self.saving || self.kb.is_none() {
+        if self.saving || self.ready().is_none() || self.pending_chord_result() {
             return;
         }
         self.saving = true;
         self.working("Saving to the keyboard");
-        self.send_within(&Request::Save, 15_000, |s, response| {
+        self.verify_keys(Table::MultiActions, 0);
+    }
+
+    fn verify_keys(&mut self, table: Table, offset: usize) {
+        let Some(kb) = self.ready() else {
+            self.saving = false;
+            return;
+        };
+        let len = (kb.tables[table as usize].len() - offset).min(MAX_CHUNK);
+        if len == 0 {
+            return if table == Table::MultiActions {
+                self.verify_keys(Table::Keys, 0)
+            } else {
+                self.commit_save()
+            };
+        }
+        let request = Request::ReadTable {
+            table,
+            offset: offset as u16,
+            len: len as u16,
+        };
+        self.send(&request, move |s, response| {
+            if !s.saving {
+                return;
+            }
+            let expected = s.ready().and_then(|kb| kb.tables[table as usize].get(offset..offset + len));
+            if !matches!(response, Response::Table(data) if Some(data) == expected) {
+                s.saving = false;
+                return s.notify(Tone::Bad, "Save stopped. The keyboard reported different key assignments. Reconnect and check your changes.");
+            }
+            s.verify_keys(table, offset + len);
+        });
+    }
+
+    fn commit_save(&mut self) {
+        let baseline = self.record().ok();
+        self.send_within(&Request::Save, 15_000, move |s, response| {
             s.saving = false;
             let Response::Save(state) = response else {
                 return s.notify(
@@ -931,14 +1059,18 @@ impl State {
                     "The keyboard gave an unexpected reply to the save.",
                 );
             };
+            let changed = s.record().ok() != baseline;
             if let Some(kb) = &mut s.kb {
                 kb.save = Some(state);
-                kb.dirty = state != SaveState::Saved;
+                kb.dirty = state != SaveState::Saved || changed;
             }
             if state == SaveState::Saved {
-                s.baseline = s.record().ok();
+                s.baseline = baseline;
             }
             match state {
+                SaveState::Saved if changed => {
+                    s.notify(Tone::Good, "Saved. Newer edits still need saving.")
+                }
                 SaveState::Saved => s.notify(Tone::Good, "Saved to the keyboard."),
                 SaveState::Disabled => s.notify(
                     Tone::Bad,

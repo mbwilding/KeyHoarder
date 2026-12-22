@@ -119,7 +119,7 @@ impl Default for KeyColors {
 pub struct Features {
     pub macros: bool,
     pub multi_actions: bool,
-    pub combos: bool,
+    pub chords: bool,
     pub mouse_keys: bool,
     pub lighting: bool,
     pub battery: bool,

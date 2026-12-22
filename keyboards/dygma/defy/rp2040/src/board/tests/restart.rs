@@ -12,7 +12,7 @@ fn assert_lights(board: &Driver<Model>, held: bool) {
     for key in 0..35 {
         assert_eq!(lights.rgbw(key), colour);
     }
-    let strip = if held { 0x7f000000 } else { 0x007f0000 };
+    let strip = if held { 0x3f000000 } else { 0x003f0000 };
     assert_eq!(regs.strips.last().unwrap().1, [strip; 53]);
 }
 
@@ -24,8 +24,8 @@ fn trial(active: usize, reset: usize, downtime: u32, keep: bool, load: Load) -> 
     let mut transitions = Vec::new();
     let mut layer = 0;
     let mut restored = 0;
-    let colour = if keep { [0, 255, 0, 0] } else { [255, 0, 0, 0] };
-    let strip = if keep { 0x7f000000 } else { 0x007f0000 };
+    let colour = if keep { [0, 204, 0, 0] } else { [204, 0, 0, 0] };
+    let strip = if keep { 0x3f000000 } else { 0x003f0000 };
     for board in &mut boards {
         board.matrix.0.regs.load = load;
         board.matrix.0.enable_strip(255).unwrap();

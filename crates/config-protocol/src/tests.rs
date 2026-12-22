@@ -3,6 +3,23 @@ extern crate std;
 use super::*;
 use std::vec::Vec;
 
+#[test]
+fn live_keys_keep_the_firmware_row_stride_and_stay_in_bounds() {
+    assert_eq!(key_bit(5, 12, 11), Some((1, 8)));
+    assert_eq!(key_bit(5, 12, 12), Some((2, 1)));
+    assert_eq!(key_bit(8, 16, 127), Some((15, 128)));
+    for (rows, columns, index) in [
+        (0, 12, 0),
+        (5, 0, 0),
+        (5, 17, 0),
+        (5, 12, 60),
+        (9, 16, 128),
+        (5, 12, usize::MAX),
+    ] {
+        assert_eq!(key_bit(rows, columns, index), None);
+    }
+}
+
 fn roundtrip(id: u16, event: bool, message: &[u8]) -> Vec<u8> {
     let mut assembler = Assembler::<MAX_MESSAGE>::default();
     let mut out = None;
@@ -86,6 +103,10 @@ fn requests_and_responses_round_trip_through_postcard() {
             name: "Gaming",
         },
         Request::Loader(LoaderStep::Arm),
+        Request::Maintenance(Maintenance::RestartController),
+        Request::Maintenance(Maintenance::RestartHalves),
+        Request::Maintenance(Maintenance::RightRecovery(LoaderStep::Arm)),
+        Request::Maintenance(Maintenance::LeftRecovery(LoaderStep::Arm)),
     ];
     let mut buf = [0u8; MAX_MESSAGE];
     for request in requests {

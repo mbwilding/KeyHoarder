@@ -111,13 +111,13 @@ fn demo_multi_actions(s: &mut State) {
     s.pick(41);
 }
 
-fn demo_combos(s: &mut State) {
+fn demo_chords(s: &mut State) {
     demo(s);
-    s.open_combos();
-    s.add_combo();
-    s.toggle_combo_key(17);
-    s.toggle_combo_key(18);
-    s.set_combo_action(41);
+    s.open_chords();
+    s.add_chord();
+    s.toggle_chord_key(17);
+    s.toggle_chord_key(18);
+    s.set_chord_action(41);
 }
 
 fn demo_settings(s: &mut State) {
@@ -172,7 +172,12 @@ pub fn start() {
             ("rename", demo_rename),
             ("macros", demo_macros),
             ("multi_actions", demo_multi_actions),
-            ("combos", demo_combos),
+            ("chords", demo_chords),
+            ("chord-result", |s| {
+                demo_chords(s);
+                s.pick_chord_result();
+                s.pick(crate::model::keycode::GUI | 18);
+            }),
             ("settings", demo_settings),
             ("power", demo_power),
             ("firmware", demo_firmware),

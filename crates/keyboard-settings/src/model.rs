@@ -9,7 +9,7 @@ pub struct Model {
     pub(crate) custom: [u16; keyboard_engine::geometry::KEYS],
     pub(crate) transparency: Transparency,
     pub(crate) default_layer: u16,
-    pub(crate) combo_dirty: bool,
+    pub(crate) chord_dirty: bool,
     pub(crate) entry_map_dirty: bool,
     pub(crate) entry_end: usize,
     pub(crate) pending_entry_end: usize,
@@ -41,7 +41,7 @@ impl Model {
             custom: keyboard_engine::layout::default_keys(),
             transparency: Transparency::new(),
             default_layer: 0,
-            combo_dirty: false,
+            chord_dirty: false,
             entry_map_dirty: false,
             entry_end: 0,
             pending_entry_end: 0,
@@ -121,11 +121,11 @@ impl Model {
                     .scalar_at(const { Settings::scalar_index($name) })
             };
         }
-        if core::mem::take(&mut self.combo_dirty) {
-            keyboard.combos.configure(
-                &self.settings.combos,
-                get!("combos.window"),
-                get!("combos.idleTime"),
+        if core::mem::take(&mut self.chord_dirty) {
+            keyboard.chords.configure(
+                &self.settings.chords,
+                get!("chords.window"),
+                get!("chords.idleTime"),
             );
         }
         if core::mem::take(&mut self.entry_map_dirty) {
@@ -230,7 +230,7 @@ impl Model {
         }
         self.tap_hold_dirty |= name.starts_with("taphold.");
         self.pointer_dirty |= name.starts_with("mouse.");
-        self.combo_dirty |= name.starts_with("combos.");
+        self.chord_dirty |= name.starts_with("chords.");
         self.shift_dirty |= name.starts_with("capsword.") || name.starts_with("autoshift.");
     }
 
@@ -327,13 +327,13 @@ impl Model {
         Ok(())
     }
 
-    /// Combo upload: the first combo index, then entries.
-    pub fn set_combos(&mut self, args: &[u16]) -> Result<(), Rejected> {
+    /// Chord upload: the first chord index, then entries.
+    pub fn set_chords(&mut self, args: &[u16]) -> Result<(), Rejected> {
         if !(1..=289).contains(&args.len()) {
             return Err(Rejected);
         }
-        crate::combos::upload(&mut self.settings.combos, args[0], &args[1..]);
-        self.scalar_changed("combos.map");
+        crate::chords::upload(&mut self.settings.chords, args[0], &args[1..]);
+        self.scalar_changed("chords.map");
         Ok(())
     }
 
@@ -355,8 +355,8 @@ impl Model {
         &self.settings.multi_actions
     }
 
-    pub fn combos(&self) -> &[u16] {
-        &self.settings.combos
+    pub fn chords(&self) -> &[u16] {
+        &self.settings.chords
     }
 
     pub fn macros(&self) -> &[u8] {
@@ -375,15 +375,15 @@ impl Model {
         self.settings.mode
     }
 
-    /// Raw combo table words, as stored rather than in the upload form.
-    pub fn set_combo_words(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
+    /// Raw chord table words, as stored rather than in the upload form.
+    pub fn set_chord_words(&mut self, offset: usize, words: &[u16]) -> Result<(), Rejected> {
         let slot = self
             .settings
-            .combos
+            .chords
             .get_mut(offset..offset + words.len())
             .ok_or(Rejected)?;
         slot.copy_from_slice(words);
-        self.scalar_changed("combos.map");
+        self.scalar_changed("chords.map");
         Ok(())
     }
 }

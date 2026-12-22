@@ -48,7 +48,11 @@ The keyboard should return as **ZSA Voyager** (`3297:1977`). Check the saved lay
 
 This guide covers the **Wireless Neuron** controller. The wired Neuron and the two half controllers use different firmware. If the keyboard still runs stock firmware, start with the [recovery checklist](docs/recovery.md#approval-and-rollback-checklist) and [stock trial and rollback notes](docs/neuron-flash.md#guarded-trial-and-stock-rollback). Stock software loader entry can erase settings.
 
-The separate [Defy half lab build](docs/defy-halves.md#wired-lab-build) is for offline tests only. Keep stock firmware on both halves.
+The [right scanner trial](docs/neuron-flash.md#revised-right-trial) demonstrated cabled typing and a forced return to stock through the Neuron. The [key LED trial](docs/neuron-flash.md#key-led-trial) also demonstrated layer colours. These builds require both halves cabled and battery switches off. The [underglow trial on both halves](docs/neuron-flash.md#both-strips-on-hardware) limits each strip channel to 4 of 255. Radio remains disabled.
+
+The [on demand recovery build](docs/neuron-flash.md#guarded-scanner-recovery) starts directly in HID mode. Its [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB. Scanner recovery requires the opposite half’s outermost top key and a separate host request before writing.
+
+To [return to stock with Bazecor](docs/neuron-flash.md#return-to-stock-with-bazecor), use the Defy Wireless Neuron’s physical recovery button and desktop Bazecor. Bazecor restores the controller first and checks the cabled halves on a second update. Recovery of custom halves remains unverified on hardware.
 
 ### Check the build
 
@@ -58,9 +62,11 @@ cargo xtask firmware dygma/defy
 
 This produces `target/thumbv7em-none-eabihf/release/dygma-neuron-wireless`. **Do not install this standard build on the trial keyboard.** It lacks the trial clock changes, persistent Save and key entry to the loader.
 
+The [Neuron radio trial](docs/neuron-flash.md#neuron-radio-trial) checks RF startup and Bluetooth advertising with both halves cabled. The wired build remains the default.
+
 ### Prepare an upgrade
 
-**Verified upgrade, 20 December 2026.** The [guarded installer](tools/neuron-inspect/src/guarded.rs) pins CRC32 `0019b822` to `d54abd9a`. The owner's Defy now runs the latter. For a later upgrade, update the source and candidate pins and rehearse again before entering the loader.
+**Verified upgrade, 20 December 2026.** The [guarded installer](tools/neuron-inspect/src/guarded.rs) pinned CRC32 `0019b822` to `d54abd9a`. For the later recovery builds use the [matching source and target](docs/neuron-flash.md#guarded-scanner-recovery) and rehearse again before entering the loader.
 
 1. Close Bazecor and the Configurator. Check access to the Neuron's internal recovery button. Use the matching client to [identify the device and back up settings](docs/neuron-flash.md#settings-backup-and-restore).
 2. Prepare the [offline harness](docs/harness.md) with `qemu-system-arm`, cached Cargo dependencies, the pinned local `official/` inputs and the installed ELF archived as `target/trial-candidate/<installed-application-sha256>/neuron-wireless.elf`. The [trial code](tools/xtask/src/trial.rs) checks the application digest. Set `DYGMA_BACKUP` to the private Bazecor JSON export, separate from the HID settings record.

@@ -92,12 +92,11 @@ pub enum MacroAction {
     Delay,
 }
 
-/// Which part of a combo the next click edits.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ComboFocus {
-    #[default]
-    Keys,
-    Action,
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChordDraft {
+    pub base: u16,
+    pub mods: u16,
+    pub listening: bool,
 }
 
 /// Selections and text fields of the editors.
@@ -131,8 +130,8 @@ pub struct Ui {
     pub macro_delay: TextEdit,
     /// Which action of the selected key the picker edits.
     pub slot: usize,
-    pub combo: usize,
-    pub combo_focus: ComboFocus,
+    pub chord: usize,
+    pub chord_result: Option<ChordDraft>,
     pub prefs: PrefsTab,
     /// Whether the header selector's list is open.
     pub menu: bool,
@@ -165,8 +164,8 @@ impl Default for Ui {
             macro_text: TextEdit::new(""),
             macro_delay: TextEdit::new("100"),
             slot: 0,
-            combo: 0,
-            combo_focus: ComboFocus::default(),
+            chord: 0,
+            chord_result: None,
             prefs: PrefsTab::default(),
             menu: false,
         }
@@ -242,6 +241,7 @@ impl State {
     }
 
     pub fn go(&mut self, page: Page) {
+        self.stop_capture();
         self.page = page;
         self.ui.choosing_virtual = false;
         self.ui.dialog = None;

@@ -14,15 +14,13 @@ use embedded_storage::nor_flash::{NorFlash as _, ReadNorFlash as _};
 use embedded_storage_async::nor_flash::{
     ErrorType, NorFlash, NorFlashErrorKind as Error, ReadNorFlash,
 };
-use keyboard_settings::{Configuration, MAX_RECORD, Model, SaveState};
+use keyboard_settings::{Configuration, MAX_RECORD, SaveState};
 use settings_store::{Found, Layout};
 
-const LOADER: u32 = 0x77000;
-const PAGE: u32 = 4096;
-const STOCK: u32 = LOADER - 2 * PAGE;
+use dygma_device::defy::memory::{LOADER, PAGE, SETTINGS_START, SLOT_SIZE};
 pub(crate) const LAYOUT: Layout = Layout {
-    base: STOCK - 6 * PAGE,
-    slot_size: 3 * PAGE,
+    base: SETTINGS_START,
+    slot_size: SLOT_SIZE,
 };
 const END: u32 = LAYOUT.base + 2 * LAYOUT.slot_size;
 /// Partial erase slices, in milliseconds, and how many add up to a full page erase.
@@ -30,7 +28,7 @@ const SLICE_MS: u8 = 10;
 const SLICES: usize = 10;
 const RECORD: usize = (MAX_RECORD + 3) & !3;
 
-struct Region<'a>(&'a mut Nvmc<'static>);
+struct Region<'a, 'd>(&'a mut Nvmc<'d>);
 
 fn bounds(offset: u32, len: usize) -> Result<(), Error> {
     let end = (offset as usize)
@@ -42,11 +40,11 @@ fn bounds(offset: u32, len: usize) -> Result<(), Error> {
     Ok(())
 }
 
-impl ErrorType for Region<'_> {
+impl ErrorType for Region<'_, '_> {
     type Error = Error;
 }
 
-impl ReadNorFlash for Region<'_> {
+impl ReadNorFlash for Region<'_, '_> {
     const READ_SIZE: usize = 1;
     fn capacity(&self) -> usize {
         512 * 1024
@@ -68,7 +66,7 @@ fn ready() {
     while !pac::NVMC.ready().read().ready() {}
 }
 
-impl NorFlash for Region<'_> {
+impl NorFlash for Region<'_, '_> {
     const WRITE_SIZE: usize = 4;
     const ERASE_SIZE: usize = PAGE as usize;
 
@@ -134,16 +132,17 @@ pub fn boot(
     let (Some(loader), SettingsPages::Scanned { loader: LOADER, .. }) = (loader, pages) else {
         return;
     };
+    load(config, loader.flash(), current);
+}
+
+pub(crate) fn load(config: &mut Configuration, flash: &mut Nvmc<'_>, current: &mut Option<Found>) {
     let mut record = [0u8; RECORD];
-    let mut region = Region(loader.flash());
+    let mut region = Region(flash);
     config.save_state = match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
         Ok(Some(found)) => {
             *current = Some(found);
-            match Model::decode_record(&record[..found.len]) {
-                Ok(model) => {
-                    *config.model_mut() = model;
-                    SaveState::Loaded
-                }
+            match config.model_mut().load_record(&record[..found.len]) {
+                Ok(()) => SaveState::Loaded,
                 Err(_) => SaveState::Failed,
             }
         }

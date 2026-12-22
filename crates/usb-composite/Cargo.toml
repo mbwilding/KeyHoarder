@@ -5,7 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+radio-trial = ["maintenance", "config-protocol/radio-trial"]
+ble-replay = []
 half-probe = ["config-protocol/half-probe"]
+maintenance = ["key-confirm"]
 host-model = ["rf-replay", "dygma-connection/host-model", "keyboard-settings/host-model"]
 rf-replay = ["dep:dygma-connection", "keyboard-settings/rf-replay"]
 hid-tracking = []

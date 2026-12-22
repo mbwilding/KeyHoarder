@@ -4,6 +4,21 @@ use dygma_protocol::{MAX_PAYLOAD, Packet, Side};
 use keyboard_engine::lighting::{BRIGHTNESS, Lighting, SLEEP, Update};
 
 const NEURON: u8 = 5;
+const PAIRING: u32 = 0x1f808ed4;
+
+#[cfg(feature = "rf-replay")]
+pub(crate) fn advertising_slot(channel: u8, more: bool) -> Option<[u8; dygma_protocol::SLOT_SIZE]> {
+    let mut payload = [0, 0, 0, 0, 0, 0, 0, 20, 0, 5, channel, 0, 0];
+    payload[..4].copy_from_slice(&PAIRING.to_le_bytes());
+    Packet {
+        command: 21,
+        device: NEURON,
+        more,
+        payload: &payload,
+    }
+    .to_spi_slot()
+    .ok()
+}
 
 pub trait HalfLighting {
     fn packet<'a>(
@@ -89,7 +104,7 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
         4..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(lighting.mode - 4)]),
         9 => (0xe7b65707, 0, 255, &[0]),
         // Display only, with no connected or advertising channel.
-        10 => (0x1f808ed4, 0, 20, &[0, 5, 6, 0, 0]),
+        10 => (PAIRING, 0, 20, &[0, 5, 6, 0, 0]),
         _ => return None,
     };
     buf[..4].copy_from_slice(&id.to_le_bytes());

@@ -19,6 +19,8 @@ use std::{
     time::Duration,
 };
 
+mod stack;
+
 const RADIO: &str =
     "official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex";
 const HISTORY: &str = "official/boot-audit/releases/Bootloader_v0.0.11_s140.hex";
@@ -32,6 +34,8 @@ const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a
 const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed553713c9bf261a879e7f";
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
+const PRIOR_RADIO: &str = "72eac14c5ac85c5fcb1da5b6624a83c5c7f6b3b2a5bf34c9b97867c1c11a7129";
+const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
@@ -40,6 +44,9 @@ const FORBIDDEN_STARTUP: [&str; 3] = ["78650", "78680", "7ca50"];
 pub enum HalfDiagnostic {
     Probe,
     Capture,
+    Recovery,
+    RecoveryUpdate,
+    RadioTrial,
 }
 
 #[derive(Default, Clone)]
@@ -71,14 +78,17 @@ impl Options {
                 "--spi-diagnostics" => o.spi_diagnostics = Some(true),
                 "--settings-diagnostics" => o.settings_diagnostics = true,
                 "--first-save" => o.first_save = true,
-                "--half-probe" | "--half-capture" => {
+                "--half-probe" | "--half-capture" | "--half-recovery" | "--recovery-update"
+                | "--radio-trial" => {
                     if o.half.is_some() {
                         return Err("choose one half diagnostic".into());
                     }
-                    o.half = Some(if *arg == "--half-probe" {
-                        HalfDiagnostic::Probe
-                    } else {
-                        HalfDiagnostic::Capture
+                    o.half = Some(match *arg {
+                        "--half-probe" => HalfDiagnostic::Probe,
+                        "--half-capture" => HalfDiagnostic::Capture,
+                        "--radio-trial" => HalfDiagnostic::RadioTrial,
+                        "--recovery-update" => HalfDiagnostic::RecoveryUpdate,
+                        _ => HalfDiagnostic::Recovery,
                     });
                 }
                 "--upgrade" => o.upgrade = true,
@@ -97,6 +107,18 @@ impl Options {
 
     fn spi(&self) -> bool {
         self.spi_diagnostics.unwrap_or(self.n2_reboot)
+    }
+
+    fn round_trip(&self) -> bool {
+        matches!(
+            self.half,
+            Some(
+                HalfDiagnostic::Capture
+                    | HalfDiagnostic::Recovery
+                    | HalfDiagnostic::RecoveryUpdate
+                    | HalfDiagnostic::RadioTrial
+            )
+        )
     }
 }
 
@@ -280,9 +302,18 @@ impl Trial {
             ("TRIAL_DIR", dir.as_os_str()),
             ("FIRST_SAVE", bit(self.o.first_save)),
             ("UPGRADE", bit(self.o.upgrade)),
+            ("HALF_CAPTURE", bit(self.o.round_trip())),
             (
-                "HALF_CAPTURE",
-                bit(self.o.half == Some(HalfDiagnostic::Capture)),
+                "RADIO_TRIAL",
+                bit(self.o.half == Some(HalfDiagnostic::RadioTrial)),
+            ),
+            (
+                "RECOVERY_UPDATE",
+                bit(self.o.half == Some(HalfDiagnostic::RecoveryUpdate)),
+            ),
+            (
+                "HALF_RECOVERY",
+                bit(self.o.half == Some(HalfDiagnostic::Recovery)),
             ),
             ("SETTINGS_DIAGNOSTICS", bit(self.o.settings_diagnostics)),
             ("N2_REBOOT", bit(self.o.n2_reboot)),
@@ -338,6 +369,7 @@ impl Trial {
             return Err("S140 differs from the historical package".into());
         }
         fs::write(self.p("vectors.bin"), &sdk[8..])?;
+        fs::write(self.p("s140.bin"), &sdk[0x1000..0x26634])?;
         let n2 = &reference[0x77000..];
         if sha256(n2) != N2_SHA256 {
             return Err("historical N2 digest mismatch".into());
@@ -433,12 +465,56 @@ impl Trial {
         Ok(())
     }
 
+    fn radio_guest(&self) -> Result<()> {
+        cargo(
+            &self.root,
+            &[
+                "build",
+                "--release",
+                "--target",
+                TARGET,
+                "-p",
+                "dygma-neuron-wireless",
+                "--features",
+                "radio-guest",
+                "--bin",
+                "radio-guest",
+            ],
+            &[],
+        )?;
+        let guest = thumb_dir(&self.root)
+            .join(TARGET)
+            .join("release/radio-guest");
+        let vectors = self.p("radio-vectors.bin");
+        fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
+        for case in 0..18 {
+            Guest {
+                machine: "mps2-an386",
+                kernel: &guest,
+                loads: vec![Load::File(&vectors, 0), Load::Word(0x2004_0000, case)],
+                extra: vec![],
+                timeout: Duration::from_secs(5),
+                semihosting: true,
+            }
+            .run()
+            .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
+        }
+        println!(
+            "S140 SVC rehearsal passed eighteen simulated cases including cable clock errors, delayed scanner startup, secure pairing, scanner reconnection, refusal, cabled typing and deliberate USB return."
+        );
+        Ok(())
+    }
+
     fn loader(&self) -> Result<()> {
         let root = &self.root;
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics {
-            let prior = if self.o.half == Some(HalfDiagnostic::Capture) {
+            let prior = if self.o.half == Some(HalfDiagnostic::RadioTrial) {
+                PRIOR_RADIO
+            } else if self.o.half == Some(HalfDiagnostic::RecoveryUpdate) {
+                PRIOR_RECOVERY
+            } else if self.o.round_trip() {
                 CAPTURE_SOURCE
             } else if self.o.upgrade {
                 INSTALLED_HID
@@ -509,6 +585,7 @@ impl Trial {
                 machine: "mps2-an386",
                 kernel: &loader,
                 loads: vec![
+                    Load::Owned(self.p("s140.bin"), 0x1000),
                     Load::Owned(self.p("stock.bin"), 0x27000),
                     Load::Owned(self.p("n2.bin"), 0x77000),
                     Load::Word(0x2004_0000, 1),
@@ -542,7 +619,7 @@ impl Trial {
         println!(
             "Guarded install and rollback CRC prefixes passed with the expected source, damaged application, damaged RF and mismatched loader controls."
         );
-        if self.o.half == Some(HalfDiagnostic::Capture) {
+        if self.o.round_trip() {
             println!(
                 "Capture return guard passed with occupied settings, damaged application and damaged RF controls."
             );
@@ -552,7 +629,7 @@ impl Trial {
             );
         }
         println!(
-            "Five Rust CRC identification streams passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
+            "Five N2 identification streams and S140 comparisons passed with matching snapshots and no observed NVMC calls. These simulations do not identify the installed device."
         );
         let entry_trace = self.p("entry.trace");
         eprint!(
@@ -738,10 +815,10 @@ impl Trial {
             let len = fs::metadata(self.p("application.bin"))?.len() as usize;
             let cuts = |len: usize| len.div_ceil(4096) + len.div_ceil(128);
             let (install, rollback) = (cuts(len), cuts(0x52758 - 0x2e000));
-            if self.o.half == Some(HalfDiagnostic::Capture) {
+            if self.o.round_trip() {
                 let restore = cuts(fs::metadata(self.p("prior.bin"))?.len() as usize);
                 println!(
-                    "Per limit, {install} capture installs, {restore} HID returns and {rollback} stock rollbacks each with blank and saved settings. Stock recovery checked over all {} states from address 4.",
+                    "Per limit, {install} diagnostic installs, {restore} HID returns and {rollback} stock rollbacks each with blank and saved settings. Stock recovery checked over all {} states from address 4.",
                     2 * (install + restore + rollback)
                 );
             } else {
@@ -759,11 +836,7 @@ impl Trial {
         println!(
             "Historical parser accepted the application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
         );
-        let replays = if self.o.half == Some(HalfDiagnostic::Capture) {
-            6
-        } else {
-            2
-        };
+        let replays = if self.o.round_trip() { 6 } else { 2 };
         println!(
             "Historical CRC32 parser accepted both application and combined checks at both limits. All {} split requests and {} payload boundary checks passed.",
             replays * 2 * 27,
@@ -796,6 +869,7 @@ impl Trial {
         check(
             &log,
             &[
+                Expect::Prefix("radio event routes matched SWI2 and RTC2"),
                 Expect::Prefix("interrupts matched 4096"),
                 Expect::Prefix("interrupts matched 7296"),
             ],
@@ -936,6 +1010,10 @@ impl Trial {
             features.push_str(match half {
                 HalfDiagnostic::Probe => ",dygma-neuron-wireless/half-probe",
                 HalfDiagnostic::Capture => ",dygma-neuron-wireless/half-capture",
+                HalfDiagnostic::RadioTrial => ",dygma-neuron-wireless/radio-trial",
+                HalfDiagnostic::Recovery | HalfDiagnostic::RecoveryUpdate => {
+                    ",dygma-neuron-wireless/half-recovery"
+                }
             });
         }
         if self.o.n2_reboot || rc {
@@ -970,21 +1048,34 @@ impl Trial {
             self.p("bounded.bin"),
             crate::image::application_image(&fs::read(&elf)?)?,
         )?;
-        fs::write(
-            self.p("bounded.rs"),
-            symbols_rs(
-                &elf,
-                &[
-                    "main",
-                    "neuron_clock_fault",
-                    "__sdata",
-                    "__edata",
-                    "__sidata",
-                    "__sbss",
-                    "__ebss",
-                ],
-            )?,
+        let mut symbols = symbols_rs(
+            &elf,
+            &[
+                "main",
+                "neuron_clock_fault",
+                "__sdata",
+                "__edata",
+                "__sidata",
+                "__sbss",
+                "__ebss",
+            ],
         )?;
+        if rc || self.o.rc_trial {
+            let mailbox = if self.o.half == Some(HalfDiagnostic::RadioTrial) {
+                let address = crate::harness::symbol(&elf, "RADIO_MAILBOX")?;
+                let first = crate::harness::symbol(&elf, "__suninit")?;
+                let end = crate::harness::symbol(&elf, "__euninit")?;
+                if address < first || address + 24 > end || end > 0x2002_0000 {
+                    return Err("radio mailbox does not fit retained RAM".into());
+                }
+                stack::check(&elf)?;
+                address
+            } else {
+                0
+            };
+            symbols.push_str(&format!("const RADIO_MAIL:usize={mailbox:#x};\n"));
+        }
+        fs::write(self.p("bounded.rs"), symbols)?;
         Ok(())
     }
 }
@@ -1007,8 +1098,8 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     if o.half.is_some() && !o.first_save {
         return Err("half diagnostics require --first-save".into());
     }
-    if o.half == Some(HalfDiagnostic::Capture) && !o.upgrade {
-        return Err("--half-capture requires --upgrade".into());
+    if o.round_trip() && !o.upgrade {
+        return Err("capture and recovery require --upgrade".into());
     }
     if o.rc_trial && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
@@ -1039,6 +1130,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         out: fresh(root, "trial")?,
         o,
     };
+    if trial.o.half == Some(HalfDiagnostic::RadioTrial) {
+        trial.radio_guest()?;
+    }
     let elf = if trial.o.candidate {
         trial.bounded_build(false)?;
         trial.p("candidate.elf")
@@ -1246,8 +1340,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             flag(trial.o.first_save)
         ));
         match trial.o.half {
+            Some(HalfDiagnostic::RadioTrial) => manifest.push_str("Wired by default. RF or Bluetooth diagnostics require a separate request. Both scanner recovery paths remain available.\n"),
             Some(HalfDiagnostic::Probe) => manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n"),
             Some(HalfDiagnostic::Capture) => manifest.push_str("Stock capture enabled. Waits for a host before resetting either half. No half flash writer.\n"),
+            Some(HalfDiagnostic::Recovery | HalfDiagnostic::RecoveryUpdate) => manifest.push_str("HID starts immediately. Right scanner recovery requires the left key and a separate request for writes to 0x5000..0x9000 on 0x5b.\n"),
             None => (),
         }
         manifest.push_str(&text);

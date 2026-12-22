@@ -8,6 +8,7 @@ use crate::{
 use dygma_protocol::{BATTERY_SAVING, Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
+const REJOIN_MS: u32 = 12;
 pub const DISCONNECT_MS: u32 = 1000;
 const NEURON: u8 = 5;
 const IS_ALIVE: u8 = 1;
@@ -97,6 +98,9 @@ struct Peer {
     phase: Phase,
     info: Info,
     fast: bool,
+    rejoining_since: Option<u32>,
+    #[cfg(feature = "rf-replay")]
+    reported_keys: bool,
     interval_pending: bool,
     saving_pending: bool,
     lighting: Delivery,
@@ -116,6 +120,9 @@ impl Peer {
                 ..Info::default()
             },
             fast: false,
+            rejoining_since: None,
+            #[cfg(feature = "rf-replay")]
+            reported_keys: false,
             interval_pending: false,
             saving_pending: false,
             lighting: Delivery::default(),
@@ -141,6 +148,8 @@ pub enum Sample {
 
 #[derive(Default)]
 pub struct Wired {
+    #[cfg(feature = "rf-replay")]
+    advertising: Option<u8>,
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub(crate) samples: [Option<Sample>; 2],
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
@@ -156,6 +165,33 @@ pub struct Wired {
 }
 
 impl Wired {
+    #[cfg(feature = "rf-replay")]
+    pub(crate) fn advertise_bluetooth(&mut self, channel: Option<u8>) -> bool {
+        let channel = channel.filter(|&slot| slot < 5);
+        if self.advertising == channel {
+            return false;
+        }
+        self.advertising = channel;
+        for peer in self.ports.iter_mut().flatten() {
+            peer.lighting.mode();
+        }
+        true
+    }
+
+    #[cfg(feature = "rf-replay")]
+    pub(crate) fn reported_columns(&self) -> u16 {
+        let mut mask = 0;
+        for peer in self.ports.iter().flatten() {
+            if peer.reported_keys {
+                mask |= match peer.side {
+                    Side::Left => 0x00ff,
+                    Side::Right => 0xff00,
+                };
+            }
+        }
+        mask
+    }
+
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub(crate) fn take_samples(&mut self) -> (u32, [Option<Sample>; 2]) {
         (self.now_ms, core::mem::take(&mut self.samples))
@@ -219,6 +255,11 @@ impl Wired {
         }
     }
 
+    pub(crate) fn reset_port(&mut self, port: Port) {
+        self.activity_ms[port.index()] = None;
+        self.disconnect(port);
+    }
+
     pub fn disconnect(&mut self, port: Port) {
         if let Some(peer) = self.ports[port.index()].take() {
             #[cfg(any(feature = "host-model", feature = "rf-replay"))]
@@ -234,6 +275,14 @@ impl Wired {
     pub fn tick(&mut self, now_ms: u32) -> [bool; 2] {
         self.now_ms = now_ms;
         [Port::One, Port::Two].map(|port| {
+            if let Some(peer) = &mut self.ports[port.index()]
+                && peer
+                    .rejoining_since
+                    .is_some_and(|start| now_ms.wrapping_sub(start) >= REJOIN_MS)
+            {
+                peer.rejoining_since = None;
+                self.matrix.release(peer.side);
+            }
             let timeout = self.disconnect_ms(port);
             let last = &mut self.activity_ms[port.index()];
             if last.is_some_and(|t| now_ms.wrapping_sub(t) >= timeout) {
@@ -310,6 +359,9 @@ impl Wired {
                 CONNECTED,
             ) => {
                 peer.fast = packet.payload == dygma_protocol::FAST_WIRED;
+                if !peer.fast && peer.rejoining_since.take().is_some() {
+                    self.matrix.release(side);
+                }
                 connected(*fresh, self.now_ms);
                 peer.phase = Phase::Connected(Some(Reply::Ack));
                 peer.saving_pending = self.saving.is_some();
@@ -320,8 +372,15 @@ impl Wired {
             (Phase::Connected(_), IS_ALIVE) => {
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 self.pairing.take();
-                self.matrix.release(side);
-                *peer = Peer::new(side, false);
+                let mut next = Peer::new(side, false);
+                if peer.fast {
+                    // A retry is not a key release. Keep the first deadline across retries.
+                    next.fast = true;
+                    next.rejoining_since = peer.rejoining_since.or(Some(self.now_ms));
+                } else {
+                    self.matrix.release(side);
+                }
+                *peer = next;
             }
             (Phase::Connected(_), RETRY_LAYERS) => {
                 if !packet.payload.is_empty() {
@@ -371,6 +430,11 @@ impl Wired {
             }
             (Phase::Connected(_), _) => {
                 if let Some(rows) = keys {
+                    peer.rejoining_since = None;
+                    #[cfg(feature = "rf-replay")]
+                    {
+                        peer.reported_keys = true;
+                    }
                     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                     {
                         self.samples[usize::from(side == Side::Right)] = Some(Sample::Keys);
@@ -398,11 +462,16 @@ impl Wired {
 
     pub(crate) fn has_lighting(&self, port: Port, state: &Lighting) -> bool {
         self.ports[port.index()].as_ref().is_some_and(|peer| {
-            matches!(peer.phase, Phase::Connected(_))
-                && peer
-                    .lighting
-                    .available(self.host_connected && state.mode_available())
-                    != 0
+            if !matches!(peer.phase, Phase::Connected(_)) {
+                return false;
+            }
+            #[cfg(feature = "rf-replay")]
+            if self.advertising.is_some() {
+                return peer.lighting.next_status().is_some();
+            }
+            peer.lighting
+                .available(self.host_connected && state.mode_available())
+                != 0
         })
     }
 
@@ -412,9 +481,23 @@ impl Wired {
         state: &Lighting,
     ) -> Option<[u8; SLOT_SIZE]> {
         let peer = self.ports[port.index()].as_mut()?;
+        #[cfg(feature = "rf-replay")]
+        let (update, more) = if self.advertising.is_some() {
+            peer.lighting.next_status()?
+        } else {
+            peer.lighting
+                .next(self.host_connected && state.mode_available())?
+        };
+        #[cfg(not(feature = "rf-replay"))]
         let (update, more) = peer
             .lighting
             .next(self.host_connected && state.mode_available())?;
+        #[cfg(feature = "rf-replay")]
+        if let (Some(channel), crate::lighting::Update::Mode) = (self.advertising, update) {
+            let slot = crate::half_lighting::advertising_slot(channel, more)?;
+            peer.lighting.sent(update);
+            return Some(slot);
+        }
         let slot = state
             .packet(
                 peer.side,

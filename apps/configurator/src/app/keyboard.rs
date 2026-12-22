@@ -1,7 +1,7 @@
 //! Everything read from a connected keyboard.
 
 use crate::model::{
-    combos::{self, Combo},
+    chords::{self, Chord},
     keycode,
     macros::{self, Macro},
     multi_actions::{self, MultiAction},
@@ -26,14 +26,14 @@ pub struct Keyboard {
     pub keys: Vec<u16>,
     pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
-    pub combos: Vec<Combo>,
+    pub chords: Vec<Chord>,
     pub scalars: Vec<Scalar>,
     pub mode: u8,
     pub layer_names: Vec<String>,
     pub default_layer: u8,
     pub keyscan: u8,
     pub active_layer: Option<u8>,
-    /// Keys held down as the keyboard last reported them, one bit per matrix position.
+    /// Raw row bitmap from the most recent live key event.
     pub held: [u8; config_protocol::KEY_BYTES],
     pub sides: Option<[Side; 2]>,
     pub save: Option<SaveState>,
@@ -63,7 +63,7 @@ impl Keyboard {
             keys: Vec::new(),
             multi_actions: Vec::new(),
             macros: Vec::new(),
-            combos: Vec::new(),
+            chords: Vec::new(),
             mode: 0,
             default_layer: 0,
             keyscan: 0,
@@ -101,7 +101,7 @@ impl Keyboard {
         self.keys = self.words(Table::Keys);
         self.multi_actions = multi_actions::parse(&self.words(Table::MultiActions));
         self.macros = macros::parse(&self.tables[Table::Macros as usize]);
-        self.combos = combos::parse(&self.words(Table::Combos));
+        self.chords = chords::parse(&self.words(Table::Chords));
     }
 
     /// Matrix positions per layer.
@@ -168,9 +168,8 @@ impl Keyboard {
 
     /// Whether the keyboard last reported the key at a matrix position as held.
     pub fn is_held(&self, index: usize) -> bool {
-        self.held
-            .get(index / 8)
-            .is_some_and(|byte| byte & (1 << (index % 8)) != 0)
+        config_protocol::key_bit(self.device.rows, self.device.columns, index)
+            .is_some_and(|(byte, mask)| self.held[byte] & mask != 0)
     }
 
     pub fn layer_title(&self, layer: u8) -> String {
@@ -196,8 +195,8 @@ impl Keyboard {
         multi_actions::capacity(self.tables[Table::MultiActions as usize].len() / 2).min(70)
     }
 
-    pub fn combo_capacity(&self) -> usize {
-        combos::capacity(self.tables[Table::Combos as usize].len() / 2)
+    pub fn chord_capacity(&self) -> usize {
+        chords::capacity(self.tables[Table::Chords as usize].len() / 2)
     }
 
     /// The legend drawn for a key code.

@@ -82,6 +82,9 @@ impl State {
     }
 
     pub fn take_firmware(&mut self, name: String, bytes: std::io::Result<Vec<u8>>) {
+        if self.flash.busy() {
+            return;
+        }
         let image = match bytes {
             Ok(bytes) => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
             Err(e) => Err(format!("The image was not read: {e}")),
@@ -159,6 +162,9 @@ impl State {
     }
 
     fn entered_loader(&mut self) {
+        if self.flash != Flash::Key {
+            return;
+        }
         let Some(firmware) = self.firmware.clone() else {
             return;
         };

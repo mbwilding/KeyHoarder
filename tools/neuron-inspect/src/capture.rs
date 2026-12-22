@@ -1,50 +1,17 @@
+mod half_port;
 use defy_half_loader::{
     backup::{SIZE, protocol::PRODUCT},
     receiver::{self, Transfer},
 };
 use neuron_inspect::{Result, sha256_hex};
-use serialport::{SerialPort, SerialPortType};
 use std::{
     env, fs,
     io::{Read, Write},
     path::Path,
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const STOCK: &str = "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d";
-
-fn wait_for_capture() -> Result<Box<dyn SerialPort>> {
-    let board = keyboards::DYGMA_DEFY;
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(45) {
-        let mut ports = serialport::available_ports()?.into_iter().filter(|port| {
-            let SerialPortType::UsbPort(usb) = &port.port_type else {
-                return false;
-            };
-            usb.vid == board.usb_vendor
-                && usb.pid == board.usb_product
-                && usb.product.as_deref() == Some(PRODUCT)
-        });
-        if let Some(port) = ports.next() {
-            if ports.next().is_some() {
-                return Err("Multiple capture devices found".into());
-            }
-            match serialport::new(port.port_name, 115200)
-                .timeout(Duration::from_secs(3))
-                .open()
-            {
-                Ok(port) => return Ok(port),
-                Err(e)
-                    if e.kind()
-                        == serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    Err("No Defy stock capture device found".into())
-}
 
 fn receive(port: &mut (impl Read + Write), reference: &[u8]) -> Result<[Vec<u8>; 2]> {
     if sha256_hex(reference) != STOCK {
@@ -90,7 +57,7 @@ fn main() -> Result<()> {
         return Err("Expected the published 2.6.0 keyscanner.bin".into());
     }
     println!("Waiting for the Defy stock capture diagnostic");
-    let mut port = wait_for_capture()?;
+    let mut port = half_port::wait(PRODUCT, Duration::from_secs(3))?;
     let captures = receive(&mut port, &reference)?;
     save(directory, &captures)?;
     println!(

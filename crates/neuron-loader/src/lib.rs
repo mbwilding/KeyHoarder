@@ -13,8 +13,8 @@ use dygma_device::crc32;
 pub const RF: usize = 0x27000;
 pub const APP: usize = 0x2e000;
 pub const PAGE: usize = 4096;
-/// Images end below the settings slots.
-pub const LIMIT: usize = 0x6e000;
+/// Keep the guard page, Bluetooth bonds and settings out of the erase span.
+pub const LIMIT: usize = dygma_device::defy::memory::APP_LIMIT as usize;
 /// USB identity of the loader's serial port.
 pub const VENDOR_ID: u16 = 0x35ef;
 pub const PRODUCT_ID: u16 = 0x0013;
@@ -47,7 +47,7 @@ impl Fault {
         match self {
             Self::Empty => "The file is empty.",
             Self::Ragged => "The file is not a whole number of 32 bit words.",
-            Self::TooLarge => "The image would run into the settings pages.",
+            Self::TooLarge => "The image exceeds the space reserved for firmware.",
             Self::Stack => "The image does not start with a stack pointer in RAM.",
             Self::Reset => "The image's reset address lies outside it.",
         }
@@ -217,6 +217,13 @@ mod tests {
         assert_eq!(
             Image::from_bin(&image(LIMIT - APP + 4)),
             Err(Fault::TooLarge)
+        );
+        assert_eq!(Image::from_bin(&image(LIMIT - APP)), Err(Fault::TooLarge));
+        let largest = Image::from_bin(&image(LIMIT - APP - 4)).unwrap();
+        assert_eq!(largest.erase_end(), LIMIT);
+        assert_eq!(
+            largest.erase_end() + PAGE,
+            dygma_device::defy::memory::BONDS.start as usize
         );
         let mut bad = image(64);
         bad[3] = 0x10;

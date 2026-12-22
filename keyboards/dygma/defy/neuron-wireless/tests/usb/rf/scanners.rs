@@ -1,9 +1,12 @@
+#[path = "../../support/cable.rs"]
+mod cable;
 #[path = "../../../../tests/radio_startup.rs"]
 mod radio_startup;
 
 use super::*;
+use cable::Cable;
 use defy_half::{
-    Half, Spi,
+    Half,
     coprocessor::{Frame, spi::Link},
     radio::{Pipe, Radio},
 };
@@ -389,19 +392,6 @@ fn scanner_loss_during_ctrl_p_releases_only_that_hand_and_reconnects_cleanly() {
                 }
             });
         }
-    }
-}
-
-struct Cable<'a>(Option<&'a Bridge<'a>>, Port, u32);
-impl Spi for Cable<'_> {
-    fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
-        let bridge = self.0.ok_or(Error::Truncated)?;
-        let mut tx = [255; dygma_protocol::spi::MAX_TRANSFER];
-        let n = bridge.response(self.1, &mut tx);
-        assert!(n <= bytes.len());
-        bridge.transfer(self.1, self.2, bytes)?;
-        bytes.copy_from_slice(&tx[..bytes.len()]);
-        Ok(())
     }
 }
 

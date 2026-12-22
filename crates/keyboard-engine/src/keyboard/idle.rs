@@ -91,17 +91,17 @@ impl Idle {
         &mut self,
         now: u32,
         rows: &[u16; ROWS],
-        combo: bool,
+        chord: bool,
         emit: &mut impl FnMut(Output),
     ) {
-        let mut held = combo;
+        let mut held = chord;
         let mut activity = self.held;
         for (active, down) in self.positions.iter_mut().zip(rows) {
             activity |= *active != 0;
             *active &= down;
             held |= *active != 0;
         }
-        if activity || combo {
+        if activity || chord {
             self.input(now, emit);
         }
         self.held = held;
@@ -387,11 +387,11 @@ mod tests {
     }
 
     #[test]
-    fn combo_activity_tracks_the_action_and_the_final_member_release() {
+    fn chord_activity_tracks_the_action_and_the_final_member_release() {
         let mut k = blanked(&[4, 5]);
-        let mut combos = [0; 289];
-        combos[..10].copy_from_slice(&[1, 0, 1, 255, 255, 255, 255, 0, 1, 6]);
-        k.combos.configure(&combos, 10, 0);
+        let mut chords = [0; 289];
+        chords[..10].copy_from_slice(&[1, 0, 1, 255, 255, 255, 255, 0, 1, 6]);
+        k.chords.configure(&chords, 10, 0);
         assert!(scan(&mut k, 1).is_empty());
         assert!(cycle(&mut k, 1011, 1).is_empty());
         assert!(matches!(

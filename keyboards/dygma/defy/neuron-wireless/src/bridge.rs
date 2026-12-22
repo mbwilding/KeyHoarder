@@ -30,43 +30,84 @@ pub trait Socket {
 }
 
 pub struct Bridge<'a> {
+    #[cfg(feature = "radio-trial")]
+    keypad: Option<&'a crate::ble_host::pairing::Keypad>,
     controller: RefCell<Controller>,
     events: &'a Events,
     both_wired: Cell<bool>,
 }
 
 impl<'a> Bridge<'a> {
-    #[inline(always)]
-    fn rows(&self, controller: &mut Controller) -> [u16; dygma_protocol::ROWS] {
-        #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
-        {
-            let rows = controller.matrix().rows();
-            #[cfg(feature = "key-confirm")]
-            let rows = {
-                let mut rows = rows;
-                let left = [Port::One, Port::Two]
-                    .into_iter()
-                    .find(|&port| controller.connected(port) == Some(Side::Left));
-                self.events.boot_key.sample(left, &mut rows[0], || {
-                    embassy_time::Instant::now().as_millis()
-                });
-                rows
-            };
-            rows
+    fn host_connected(&self) -> bool {
+        #[cfg(feature = "radio-trial")]
+        if self.keypad.is_some() {
+            return true;
         }
+        self.events.online()
+    }
+
+    #[inline(always)]
+    fn rows(
+        &self,
+        controller: &mut Controller,
+        _now_ms: impl Fn() -> u32,
+    ) -> [u16; dygma_protocol::ROWS] {
+        let rows = controller.matrix().rows();
+        #[cfg(feature = "radio-trial")]
+        let rows = if let Some(keypad) = self.keypad {
+            keypad.filter(rows, controller.reported_columns(), _now_ms())
+        } else {
+            rows
+        };
+        // Only a cabled switch may confirm a loader request.
+        #[cfg(any(feature = "key-confirm", feature = "half-recovery"))]
+        let rows = {
+            let mut rows = rows;
+            let port = |side| {
+                [Port::One, Port::Two]
+                    .into_iter()
+                    .find(|&port| controller.connected(port) == Some(side))
+            };
+            #[cfg(target_os = "none")]
+            let now = || embassy_time::Instant::now().as_millis();
+            #[cfg(not(target_os = "none"))]
+            let now = || u64::from(_now_ms());
+            self.events
+                .boot_key
+                .sample(port(Side::Left), &mut rows[0], now);
+            #[cfg(feature = "half-recovery")]
+            self.events.maintenance.right_key.sample_mask(
+                port(Side::Right),
+                &mut rows[0],
+                1 << 15,
+                now,
+            );
+            rows
+        };
         #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
-        {
+        let rows = {
             let mut inputs = self.events.inputs.borrow_mut();
-            let rows = inputs.wired(controller);
+            let rows = inputs.wired(controller, rows);
             self.events.set_telemetry(inputs.telemetry());
             rows
-        }
+        };
+        rows
     }
     pub fn new(events: &'a Events) -> Self {
         Self {
+            #[cfg(feature = "radio-trial")]
+            keypad: None,
             controller: RefCell::default(),
             events,
             both_wired: Cell::default(),
+        }
+    }
+
+    #[cfg(feature = "radio-trial")]
+    pub fn pairing(events: &'a Events, keypad: &'a crate::ble_host::pairing::Keypad) -> Self {
+        Self {
+            keypad: Some(keypad),
+            ..Self::new(events)
         }
     }
 
@@ -76,7 +117,13 @@ impl<'a> Bridge<'a> {
 
     pub fn tick_with_service(&self, now_ms: u32, reset_high: [bool; 2], service: &mut dyn FnMut()) {
         let mut controller = self.controller.borrow_mut();
-        controller.set_host_connected(self.events.online());
+        #[cfg(feature = "radio-trial")]
+        if let Some(keypad) = self.keypad
+            && controller.advertise_bluetooth(keypad.pairing().then_some(0))
+        {
+            invalidate_polls();
+        }
+        controller.set_host_connected(self.host_connected());
         let both_wired = reset_high == [true; 2];
         if self.both_wired.replace(both_wired) != both_wired {
             invalidate_polls();
@@ -93,7 +140,7 @@ impl<'a> Bridge<'a> {
         }
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         self.events.set_telemetry(controller.telemetry());
-        let rows = self.rows(&mut controller);
+        let rows = self.rows(&mut controller, || now_ms);
         drop(controller);
         if self.events.online() {
             self.events
@@ -109,6 +156,15 @@ impl<'a> Bridge<'a> {
 
     pub fn connected(&self, port: Port) -> Option<Side> {
         self.controller.borrow().connected(port)
+    }
+
+    #[cfg(feature = "half-recovery")]
+    pub fn disconnect_halves(&self) {
+        let mut controller = self.controller.borrow_mut();
+        for port in [Port::One, Port::Two] {
+            controller.disconnect(port);
+        }
+        invalidate_polls();
     }
 
     #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
@@ -147,16 +203,16 @@ impl<'a> Bridge<'a> {
 
     pub fn transfer(&self, port: Port, now_ms: u32, rx: &[u8]) -> Result<(), Error> {
         let mut controller = self.controller.borrow_mut();
-        controller.set_host_connected(self.events.online());
+        controller.set_host_connected(self.host_connected());
         controller.finish_lit(port, now_ms, rx, &mut self.events.display.borrow_mut())?;
         publish(&controller, port);
         self.events
-            .scan_rows(self.rows(&mut controller), &mut || {});
+            .scan_rows(self.rows(&mut controller, || now_ms), &mut || {});
         let mut result = Ok(());
         while let Some(received) = self.dispatch(&mut controller, port) {
             result = result.and(received);
             self.events
-                .scan_rows(self.rows(&mut controller), &mut || {});
+                .scan_rows(self.rows(&mut controller, || now_ms), &mut || {});
         }
         #[cfg(all(target_os = "none", not(feature = "rf-replay")))]
         self.events.set_telemetry(controller.telemetry());
@@ -207,7 +263,7 @@ impl<'a> Bridge<'a> {
                 let progress = one || two;
                 if progress && !paired {
                     self.events
-                        .scan_rows(self.rows(&mut controller), &mut || {});
+                        .scan_rows(self.rows(&mut controller, &now_ms), &mut || {});
                 }
                 if round == 2 * SLOTS {
                     cx.waker().wake_by_ref();
@@ -236,7 +292,7 @@ impl<'a> Bridge<'a> {
                     continue;
                 }
                 paired = false;
-                let rows = self.rows(&mut controller);
+                let rows = self.rows(&mut controller, &now_ms);
                 drop(controller);
                 self.events.scan_rows(rows, &mut || {
                     let _ = sockets.as_mut().poll(cx);
@@ -281,7 +337,7 @@ impl<'a> Bridge<'a> {
             }
             let received = count.and_then(|n| rx.get(..n)).unwrap_or_default();
             let mut controller = self.controller.borrow_mut();
-            controller.set_host_connected(self.events.online());
+            controller.set_host_connected(self.host_connected());
             let _ = controller.finish_lit(
                 port,
                 now_ms(),

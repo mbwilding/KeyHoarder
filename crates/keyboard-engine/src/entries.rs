@@ -99,6 +99,9 @@ impl Entries {
                     return Kind::Plain(0);
                 }
                 if let Some(numeric) = conversion::encode(actions) {
+                    if actions[0] <= 0xff {
+                        return Kind::TapHold(actions[0], actions[1]);
+                    }
                     return self
                         .aliases
                         .actions(numeric)

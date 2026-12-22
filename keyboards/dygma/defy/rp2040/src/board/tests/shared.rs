@@ -197,8 +197,8 @@ fn full_radio_reads_interleave_with_both_neuron_sockets_and_layer_repaints() {
             assert_eq!(b.half.monitor.status(), Some(1));
             assert_eq!(b.half.lights().layer(), Some(0));
             let frames = &b.matrix.0.regs.frames;
-            assert_eq!(frames[frames.len() - 2][2..6], [0, 255, 0, 0]);
-            assert_eq!(frames.last().unwrap()[2..6], [255, 0, 0, 0]);
+            assert_eq!(frames[frames.len() - 2][2..6], [0, 204, 0, 0]);
+            assert_eq!(frames.last().unwrap()[2..6], [204, 0, 0, 0]);
         }
     }
     std::println!("Maximum simulated layer delay after debounce: {maximum} us");

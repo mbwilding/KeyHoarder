@@ -1,4 +1,7 @@
 #![cfg(feature = "half-capture")]
+#[cfg(feature = "half-recovery")]
+#[path = "capture/recovery.rs"]
+mod recovery;
 use defy_half_loader::{
     backup::{self, CHUNK, Request, SIZE, protocol::*},
     receiver::{self, Transfer},
@@ -26,8 +29,9 @@ impl Write for Cdc<'_> {
         if !self.io.pullup() {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        self.io.send(1, data);
-        Ok(data.len())
+        let n = data.len().min(64);
+        self.io.send(1, &data[..n]);
+        Ok(n)
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())

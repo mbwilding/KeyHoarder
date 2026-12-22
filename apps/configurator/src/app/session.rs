@@ -76,6 +76,9 @@ impl State {
             self.connect_failed(failure.clone());
         }
         self.saving = false;
+        if self.flash == super::Flash::Key {
+            return self.fail_flash(&failure);
+        }
         self.notify(Tone::Bad, failure);
     }
 
@@ -95,6 +98,7 @@ impl State {
     }
 
     pub(super) fn close(&mut self) {
+        self.cancel_flash();
         #[cfg(target_arch = "wasm32")]
         if matches!(self.port, Port::Web) {
             crate::device::web::close(self.id);
@@ -206,7 +210,11 @@ impl State {
 
     pub fn disconnected(&mut self, why: &str) {
         if self.port.is_open() {
+            let waiting = self.flash == super::Flash::Key;
             self.disconnect();
+            if waiting {
+                return self.fail_flash("Connection lost before the bootloader request was acknowledged. Check the keyboard before trying again.");
+            }
             self.notify(Tone::Info, why);
         }
     }

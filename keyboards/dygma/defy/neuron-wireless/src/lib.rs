@@ -1,9 +1,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "ble-replay")]
+pub use usb_composite::bluetooth;
+#[cfg(feature = "ble-replay")]
+pub mod ble_host;
 pub mod bridge;
 #[cfg(feature = "half-capture")]
 pub mod capture;
+#[cfg(feature = "half-recovery")]
+pub mod recovery;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection {
     pub use dygma_connection::*;

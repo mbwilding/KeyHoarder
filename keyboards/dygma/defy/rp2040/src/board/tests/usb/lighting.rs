@@ -81,7 +81,7 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
         assert!(rig.hands[active].bus().drop_keys.is_none());
         for (hand, (keys, glow)) in rig.hands.iter().zip(before) {
             let regs = &hand.driver.matrix.0.regs;
-            let level = if mask == 3 { 255 } else { 125 };
+            let level = if mask == 3 { 204 } else { 100 };
             let [on, off] = &regs.frames[keys..] else {
                 panic!("expected two key frames");
             };
@@ -90,8 +90,8 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
             let [(_, on), (_, off)] = &regs.strips[glow..] else {
                 panic!("expected two strip frames");
             };
-            assert_eq!(*on, [0x40000000; 53]);
-            assert_eq!(*off, [0x00400000; 53]);
+            assert_eq!(*on, [0x20000000; 53]);
+            assert_eq!(*off, [0x00200000; 53]);
         }
         for (edge, [left, right]) in times.into_iter().enumerate() {
             let skew = match mask {

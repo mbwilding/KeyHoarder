@@ -9,9 +9,9 @@ use config_protocol::{
 use keyboard_settings::Model;
 use std::{cell::RefCell, fmt::Write, time::Duration};
 
-struct Sim<'a, 'p> {
-    io: &'a Io,
-    poll: &'p mut dyn FnMut(),
+pub(super) struct Sim<'a, 'p> {
+    pub io: &'a Io,
+    pub poll: &'p mut dyn FnMut(),
 }
 
 impl Transport for Sim<'_, '_> {
@@ -44,7 +44,7 @@ fn table(name: &str) -> Option<(Table, bool)> {
     Some(match name {
         "keymap.custom" => (Table::Keys, true),
         "multiactions.map" => (Table::MultiActions, true),
-        "combos.map" => (Table::Combos, true),
+        "chords.map" => (Table::Chords, true),
         "macros.map" => (Table::Macros, false),
         "palette" => (Table::Palette, false),
         "colormap.map" => (Table::Colors, false),
@@ -113,17 +113,17 @@ fn run(client: &mut Client<Sim<'_, '_>>, line: &str) -> Vec<u8> {
         } else {
             args.iter().map(|&v| v as u8).collect()
         };
-        if table == Table::Combos {
+        if table == Table::Chords {
             let current = client.read_table(table, len).unwrap();
-            let mut combos: Vec<u16> = current
+            let mut chords: Vec<u16> = current
                 .as_chunks::<2>()
                 .0
                 .iter()
                 .map(|w| u16::from_le_bytes(*w))
                 .collect();
-            let combos: &mut [u16; 289] = combos.as_mut_slice().try_into().unwrap();
-            keyboard_engine::combos::upload(combos, args[0], &args[1..]);
-            data = combos.iter().flat_map(|v| v.to_le_bytes()).collect();
+            let chords: &mut [u16; 289] = chords.as_mut_slice().try_into().unwrap();
+            keyboard_engine::chords::upload(chords, args[0], &args[1..]);
+            data = chords.iter().flat_map(|v| v.to_le_bytes()).collect();
         }
         return ok(client.write_table(table, &data));
     }
@@ -200,9 +200,9 @@ fn run(client: &mut Client<Sim<'_, '_>>, line: &str) -> Vec<u8> {
         ("hardware.keyscanInterval", [v]) => {
             ok(client.call(&Request::WriteKeyscan { interval: *v as u8 }, done))
         }
-        ("combos.state" | "autoshift.state" | "capsword.state", []) => {
+        ("chords.state" | "autoshift.state" | "capsword.state", []) => {
             let kind = match name {
-                "combos.state" => config_protocol::EngineState::Combos,
+                "chords.state" => config_protocol::EngineState::Chords,
                 "autoshift.state" => config_protocol::EngineState::AutoShift,
                 _ => config_protocol::EngineState::CapsWord,
             };

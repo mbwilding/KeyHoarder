@@ -27,7 +27,7 @@ columns = 16
 [features]
 macros = true
 multi_actions = true
-combos = true
+chords = true
 mouse_keys = true
 lighting = true
 wireless = true

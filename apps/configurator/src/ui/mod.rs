@@ -70,17 +70,24 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 kb.dirty && s.baseline.is_some() && !s.saving && !s.loading,
                 State::discard,
             ))
-            .child(controls::primary(
-                p,
-                "save",
-                match (s.saving, narrow()) {
-                    (true, _) => "Saving",
-                    (false, true) => "Save",
-                    (false, false) => "Save changes",
-                },
-                kb.dirty && !s.saving,
-                State::save,
-            ));
+            .child(
+                controls::primary(
+                    p,
+                    "save",
+                    match (s.saving, narrow()) {
+                        (true, _) => "Saving",
+                        (false, true) => "Save",
+                        (false, false) => "Save changes",
+                    },
+                    kb.dirty && !s.saving && !s.pending_chord_result(),
+                    State::save,
+                )
+                .help(if s.pending_chord_result() {
+                    "Apply or cancel the chord result before saving."
+                } else {
+                    "Save changes to the keyboard."
+                }),
+            );
     }
     row()
         .w_full()
@@ -218,6 +225,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let mut root = row()
         .on_window_focus(|s: &mut State, focused, _| {
             if !focused {
+                s.stop_capture();
                 s.close_menus();
             }
         })

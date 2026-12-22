@@ -163,7 +163,14 @@ impl Delivery {
     }
 
     pub fn next(&self, allow_mode: bool) -> Option<(Update, bool)> {
-        let pending = self.available(allow_mode);
+        self.select(self.available(allow_mode))
+    }
+
+    pub fn next_status(&self) -> Option<(Update, bool)> {
+        self.select(self.pending & (BRIGHTNESS | MODE | SLEEP))
+    }
+
+    fn select(&self, pending: u32) -> Option<(Update, bool)> {
         let first = if self.retry && pending & KEYS != 0 {
             pending & KEYS
         } else {
@@ -200,6 +207,25 @@ impl Delivery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_delivers_power_and_mode_without_consuming_layer_data() {
+        let mut queue = Delivery::default();
+        queue.start();
+        queue.set_sleep(true);
+        for (expected, more) in [
+            (Update::Brightness, true),
+            (Update::Mode, true),
+            (Update::Sleep, false),
+        ] {
+            assert_eq!(queue.next_status(), Some((expected, more)));
+            queue.sent(expected);
+        }
+        assert_eq!(queue.next_status(), None);
+        queue.mode();
+        assert_eq!(queue.next(true), Some((Update::Palette(0), true)));
+        assert_eq!(queue.available(true), ALL & !BRIGHTNESS);
+    }
 
     #[test]
     fn repeated_layer_notification_refreshes_only_the_layer_effect() {

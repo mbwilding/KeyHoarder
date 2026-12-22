@@ -21,6 +21,7 @@ const STATUS: usize = SPI + 12;
 const DATA: usize = SPI + 8;
 const NEURON: u8 = 21;
 const LED: u8 = 19;
+const RADIO_CS: u8 = 18;
 const ENABLE: u8 = 15;
 const KEYS_ONLY: bool = cfg!(all(feature = "keys-only", target_os = "none"));
 const REARM_US: u32 = 131;
@@ -60,8 +61,11 @@ impl<R: Registers> Port<R> {
 
     fn reset_bus(&mut self) -> Result<(), Error> {
         self.disable_strip();
+        self.reset_peripherals((1 << 16) | (1 << 2))
+    }
+
+    fn reset_peripherals(&mut self, mask: u32) -> Result<(), Error> {
         self.ready = false;
-        let mask = (1 << 16) | (1 << 2);
         self.regs.write(RESET + 0x2000, mask);
         self.regs.write(RESET + 0x3000, mask);
         for _ in 0..1024 {
@@ -75,6 +79,7 @@ impl<R: Registers> Port<R> {
     }
 
     fn setup(&mut self) -> Result<(), Error> {
+        self.output_high(RADIO_CS);
         self.output_high(NEURON);
         self.output_high(LED);
         self.output(ENABLE, false);
@@ -155,7 +160,7 @@ impl<R: Registers> Port<R> {
             self.released = Some(self.regs.read(TIMER));
         }
         if result.is_err() {
-            self.reset_bus()?;
+            self.reset_peripherals(1 << 16)?;
         }
         result
     }
@@ -191,6 +196,7 @@ impl<R: Registers> Pins for Port<R> {
         self.function(gpio, 5);
     }
 
+    #[cfg_attr(feature = "layout", inline(never))]
     fn output_high(&mut self, gpio: u8) {
         self.output(gpio, true);
     }

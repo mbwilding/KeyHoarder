@@ -60,12 +60,12 @@ Ranges exclude the end address. The first four flash rows follow the tagged READ
 | Range | Owner |
 | --- | --- |
 | `0x00000..0x01000` | Nordic MBR |
-| `0x01000..0x27000` | S140. The tagged entry point names 7.2.0. Installed version unknown. |
+| `0x01000..0x27000` | S140. The tagged entry point names 7.2.0 and the [installed CRC matched](neuron-flash.md#s140-comparison). |
 | `0x27000..0x2E000` | RF host and padding |
 | `0x2E000..0x72000` | Tagged application link range |
 | `0x20009400..0x20020000` | Application RAM |
 
-**The storage boundary is unverified.** The tag reserves two EEPROM pages and three FDS pages below the bootloader. The linker implies a bootloader at `0x77000`. A comment in `libraries/EEPROM/EEPROM.cpp` says `0x75000`. Actual storage placement depends on the bootloader address. The newer checkout at `c6ee25a` uses four EEPROM pages and ends the application at `0x70000`. The Rust scaffold provisionally stops at `0x6E000`, reserving seven 4 KiB pages below the lower candidate. This is a build constraint only. Confirm storage and erase ranges on the specific unit.
+**The storage boundary is unverified.** The tag reserves two EEPROM pages and three FDS pages below the bootloader. The linker implies a bootloader at `0x77000`. A comment in `libraries/EEPROM/EEPROM.cpp` says `0x75000`. Actual storage placement depends on the bootloader address. The newer checkout at `c6ee25a` uses four EEPROM pages and ends the application at `0x70000`. The [current Rust memory map](memory.md#bluetooth-and-settings-pages) stops the application at `0x6B000`. The owner’s unit matched the historical loader and upper MBR pointer. Confirm storage and erase ranges on any other unit.
 
 The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x27200`. The tagged `rf_host_device_api.c` supplies high frequency clock start and stop, PPI allocation and millisecond callbacks. Registration precedes radio mode selection. The RF gateway and an enabled S140 stack are mutually exclusive. The RF gateway requires a reset to switch to BLE.
 

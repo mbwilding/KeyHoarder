@@ -22,7 +22,7 @@ struct Flight {
     released: Option<Rows>,
 }
 
-pub struct Combos {
+pub struct Chords {
     membership: [u32; POSITIONS],
     sizes: [u8; 32],
     layers: [u8; 32],
@@ -33,7 +33,7 @@ pub struct Combos {
     flight: Flight,
 }
 
-impl Default for Combos {
+impl Default for Chords {
     fn default() -> Self {
         Self {
             membership: [0; POSITIONS],
@@ -121,12 +121,12 @@ impl Flight {
     }
 }
 
-impl Combos {
+impl Chords {
     #[cfg(feature = "host-model")]
     pub fn configured_rows(map: &[u16; 289]) -> impl Iterator<Item = [u16; 9]> + '_ {
-        let mut combos = Self::default();
-        combos.configure(map, combos.window, combos.idle);
-        combos
+        let mut chords = Self::default();
+        chords.configure(map, chords.window, chords.idle);
+        chords
             .actions
             .into_iter()
             .zip(map[1..].as_chunks::<9>().0)
@@ -365,18 +365,18 @@ mod tests {
         out
     }
 
-    fn combo(positions: &[u16], action: u16) -> [u16; 9] {
+    fn chord(positions: &[u16], action: u16) -> [u16; 9] {
         let mut record = [255; 9];
         record[..positions.len()].copy_from_slice(positions);
         record[6..].copy_from_slice(&[0, 1, action]);
         record
     }
 
-    fn configured(records: &[[u16; 9]], idle: u16) -> Combos {
+    fn configured(records: &[[u16; 9]], idle: u16) -> Chords {
         let mut map = [0; 289];
         map[0] = records.len() as u16;
         map[1..1 + records.len() * 9].copy_from_slice(records.as_flattened());
-        let mut c = Combos::default();
+        let mut c = Chords::default();
         c.configure(&map, 10, idle);
         c
     }
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn first_release_ends_action_and_held_members_stay_owned() {
         for survivor in [0, 79] {
-            let mut c = configured(&[combo(&[0, 79], 44)], 0);
+            let mut c = configured(&[chord(&[0, 79], 44)], 0);
             assert_eq!(c.update(rows(&[0]), 0, 0), (NONE, None));
             assert_eq!(c.status(), [1, 10, 1, 1, 0, 0]);
             assert_eq!(c.update(rows(&[0, 79]), 0, 9), (NONE, Some(44)));
@@ -404,9 +404,9 @@ mod tests {
     fn longest_match_then_lowest_map_index_wins() {
         let mut c = configured(
             &[
-                combo(&[4, 5], 9),
-                combo(&[4, 5], 10),
-                combo(&[0, 2, 4, 5, 7, 79], 11),
+                chord(&[4, 5], 9),
+                chord(&[4, 5], 10),
+                chord(&[0, 2, 4, 5, 7, 79], 11),
             ],
             0,
         );
@@ -425,8 +425,8 @@ mod tests {
     }
 
     #[test]
-    fn fast_tap_and_deferred_combo_emit_press_before_release() {
-        let mut c = configured(&[combo(&[1, 2], 4), combo(&[1, 2, 3], 5)], 0);
+    fn fast_tap_and_deferred_chord_emit_press_before_release() {
+        let mut c = configured(&[chord(&[1, 2], 4), chord(&[1, 2, 3], 5)], 0);
         c.update(rows(&[1]), 0, 0);
         assert_eq!(c.update(NONE, 0, 1), (NONE, None));
         assert_eq!(c.take_deferred(), Some((rows(&[1]), None)));
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn fast_chord_then_same_action_has_an_intermediate_release() {
         let mut c = configured(
-            &[combo(&[1, 2], 4), combo(&[1, 2, 3], 5), combo(&[6, 7], 4)],
+            &[chord(&[1, 2], 4), chord(&[1, 2, 3], 5), chord(&[6, 7], 4)],
             0,
         );
         c.update(rows(&[1, 2]), 0, 2);
@@ -452,7 +452,7 @@ mod tests {
 
     #[test]
     fn incompatible_member_and_timeout_flush_without_late_activation() {
-        let mut c = configured(&[combo(&[0, 1], 4), combo(&[2, 3], 5)], 0);
+        let mut c = configured(&[chord(&[0, 1], 4), chord(&[2, 3], 5)], 0);
         c.update(rows(&[0]), 0, 1);
         assert_eq!(c.update(rows(&[0, 2]), 0, 2), (rows(&[0]), None));
         assert_eq!(c.take_deferred(), Some((rows(&[0]), None)));
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn last_member_in_the_expiry_scan_precedes_window_resolution() {
-        let mut c = configured(&[combo(&[0, 1], 4)], 0);
+        let mut c = configured(&[chord(&[0, 1], 4)], 0);
         assert_eq!(c.update(rows(&[0]), 0, 10), (NONE, None));
         assert_eq!(c.update(rows(&[0, 1]), 0, 21), (NONE, Some(4)));
     }
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn idle_gate_exempts_modifiers_one_shots_and_shifted_layers() {
         for code in [0xe0, 0xe7, 0x442a, 0xc001, 0xc010, 4] {
-            let mut c = configured(&[combo(&[2, 3], 4)], 100);
+            let mut c = configured(&[chord(&[2, 3], 4)], 100);
             let matrix = rows(&[0, 2, 3]);
             c.update_mapped(rows(&[0]), 0, 0, |_| code);
             let got = c.update(matrix, 0, 1);
@@ -500,14 +500,14 @@ mod tests {
             (8, 54115),
             (8, 54370),
         ] {
-            let mut record = combo(&[1, 2], 4);
+            let mut record = chord(&[1, 2], 4);
             record[field] = invalid;
             let mut c = configured(&[record], 0);
             let both = rows(&[1, 2]);
             assert_eq!(c.update(both, 0, 0), (both, None));
         }
         for blocked in [53980, 54107] {
-            let mut c = configured(&[combo(&[1, 2], 4)], 0);
+            let mut c = configured(&[chord(&[1, 2], 4)], 0);
             let both = rows(&[1, 2]);
             assert_eq!(c.update_mapped(both, 0, 0, |_| blocked), (both, None));
         }
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn reconfiguration_ends_active_action_without_typing_survivors() {
-        let mut c = configured(&[combo(&[1, 2], 4)], 0);
+        let mut c = configured(&[chord(&[1, 2], 4)], 0);
         let both = rows(&[1, 2]);
         assert_eq!(c.update(both, 0, 0), (NONE, Some(4)));
         c.configure(&[0; 289], 0, 2000);
@@ -528,13 +528,13 @@ mod tests {
     }
 
     #[test]
-    fn enabling_combos_does_not_recapture_held_keys() {
-        let mut c = Combos::default();
+    fn enabling_chords_does_not_recapture_held_keys() {
+        let mut c = Chords::default();
         let both = rows(&[1, 2]);
         assert_eq!(c.update(both, 0, 0), (both, None));
         let mut map = [0; 289];
         map[0] = 1;
-        map[1..10].copy_from_slice(&combo(&[1, 2], 4));
+        map[1..10].copy_from_slice(&chord(&[1, 2], 4));
         c.configure(&map, 10, 0);
         assert_eq!(c.update(both, 0, 1), (both, None));
         assert_eq!(c.update(NONE, 0, 2), (NONE, None));

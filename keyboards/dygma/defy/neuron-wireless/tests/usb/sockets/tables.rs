@@ -17,7 +17,7 @@ fn table(name: &str) -> String {
         "multiactions.map" => (774, 10000, 55536),
         "colormap.map" => (1780, 10, 6),
         "palette" => return "99 ".repeat(5) + &"255 ".repeat(59),
-        "combos.map" => {
+        "chords.map" => {
             let mut values = "32 ".to_owned();
             for i in 0..32 {
                 write!(
@@ -366,15 +366,15 @@ fn housekeeping_arrivals_rearm_before_usb_and_dispatch_on_the_next_turn() {
 }
 
 #[test]
-fn multi_action_holds_and_cross_hand_combos_survive_color_map_transfers() {
+fn multi_action_holds_and_cross_hand_chords_survive_color_map_transfers() {
     staggered_session(|io, events, _, halves, poll| {
         request(io, poll, "multiactions.map 100 101 1 1 1 0\n");
         request(io, poll, "taphold.hold 0\n");
         let keys = format!("53980 {}", "4 ".repeat(799));
         request(io, poll, &format!("keymap.custom {keys}\n"));
-        request(io, poll, "combos.idleTime 0\n");
-        let combos = format!("1 1 15 255 255 255 255 0 1 102 {}", "0 ".repeat(279));
-        request(io, poll, &format!("combos.map {combos}\n"));
+        request(io, poll, "chords.idleTime 0\n");
+        let chords = format!("1 1 15 255 255 255 255 0 1 102 {}", "0 ".repeat(279));
+        request(io, poll, &format!("chords.map {chords}\n"));
 
         let mut now = 0;
         let values = table("colormap.map");
@@ -389,10 +389,10 @@ fn multi_action_holds_and_cross_hand_combos_survive_color_map_transfers() {
             let mut report = [0; 30];
             report[0] = 1;
             let hold = 1 << (101 % 8);
-            let combo = 1 << (102 % 8);
+            let chord = 1 << (102 % 8);
             let expected: &[u8] = match phase {
                 0 => &[hold],
-                1 => &[hold | combo],
+                1 => &[hold | chord],
                 2 => &[hold],
                 _ => &[0],
             };

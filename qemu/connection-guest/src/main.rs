@@ -206,9 +206,31 @@ fn call(model: &mut Selector, now: u32, s: Signals) {
 #[unsafe(no_mangle)]
 pub extern "C" fn start() -> ! {
     if cfg!(feature = "irq-replay") {
+        word(0xe000ed08, 0x27000);
+        unsafe { asm!("dsb", "isb") };
+        if unsafe { dygma_rf_gateway::Api::bind() }.is_err() {
+            fail(b"direct RF vectors\0");
+        }
         interrupts::exercise();
         exit(0);
     }
+    for (base, first, second) in [
+        (0x2e000, 0x1000, 0x27000),
+        (0, 0x77000, 0x27000),
+        (0, 0x1000, 0x2e000),
+    ] {
+        word(0xe000ed08, base);
+        word(0x20000000, first);
+        word(0x20000004, second);
+        unsafe { asm!("dsb", "isb") };
+        if !matches!(
+            unsafe { dygma_rf_gateway::Api::bind() },
+            Err(dygma_rf_gateway::Error::Forwarding)
+        ) {
+            fail(b"unexpected RF vector route\0")
+        }
+    }
+    word(0x20000004, 0x27000);
     let mut api = unsafe { dygma_rf_gateway::Api::bind() }.unwrap_or_else(|_| fail(b"RF tables\0"));
     callbacks::exercise(&api);
     getters();
@@ -325,7 +347,7 @@ pub extern "C" fn start() -> ! {
     hardware::exercise();
     timings::exercise();
     brightness::exercise();
-    poll::exercise(&api.gateway);
+    poll::exercise(&mut api.gateway);
     tables::exercise();
     exit(0)
 }

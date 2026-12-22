@@ -9,7 +9,7 @@ const MULTI_ACTIONS: u16 = 2;
 const MACROS: u16 = 3;
 const PALETTE: u16 = 4;
 const COLORS: u16 = 5;
-const COMBOS: u16 = 6;
+const CHORDS: u16 = 6;
 // 7 held the scalars while tap-hold and multi-action keys had separate timing.
 const SCALARS: u16 = 11;
 const LAYOUT: u16 = 8;
@@ -102,7 +102,7 @@ impl Model {
         w.section(MACROS, |b| b.bytes(&self.settings.macros));
         w.section(PALETTE, |b| b.bytes(&self.settings.palette));
         w.section(COLORS, |b| b.bytes(&self.settings.colors));
-        w.section(COMBOS, |b| b.words(self.settings.combos.iter().copied()));
+        w.section(CHORDS, |b| b.words(self.settings.chords.iter().copied()));
         w.section(MODE, |b| b.bytes(&[self.settings.mode]));
         w.section(SCALARS, |b| {
             b.words((0..Settings::COUNT).map(|i| self.settings.scalar_at(i)))
@@ -169,8 +169,8 @@ impl Model {
             MACROS => fill(&mut self.settings.macros),
             PALETTE => fill(&mut self.settings.palette),
             COLORS => fill(&mut self.settings.colors),
-            COMBOS => {
-                for (dst, word) in self.settings.combos.iter_mut().zip(words(data)) {
+            CHORDS => {
+                for (dst, word) in self.settings.chords.iter_mut().zip(words(data)) {
                     *dst = word;
                 }
             }
@@ -212,7 +212,7 @@ impl Model {
     /// Ask the engine to apply every setting, as after a cold restore.
     pub(crate) fn mark_all(&mut self) {
         self.keymap_dirty = true;
-        self.combo_dirty = true;
+        self.chord_dirty = true;
         self.entry_map_dirty = true;
         self.tap_hold_dirty = true;
         self.pointer_dirty = true;

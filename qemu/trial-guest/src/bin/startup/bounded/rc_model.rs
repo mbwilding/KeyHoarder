@@ -209,6 +209,14 @@ pub(super) fn access(case: u32, addr: usize, v: Option<u32>) -> Option<u32> {
             u32::from(case != NO_EVENT && n >= if case == LAST_POLL { 255 } else { 2 })
         }
         (0x40000438, None) => {
+            if crate::RADIO_MAIL != 0 {
+                for (i, word) in super::super::test_mail().into_iter().enumerate() {
+                    assert_eq!(
+                        read(crate::RADIO_MAIL + 4 * i),
+                        if i == 0 { 0 } else { word }
+                    );
+                }
+            }
             assert!(after_rtc && rc);
             assert!(read(PRESCALER) >= 4);
             assert_eq!(read(STOP), u32::from(case != ALREADY_RC));

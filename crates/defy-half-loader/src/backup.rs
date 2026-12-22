@@ -7,7 +7,7 @@ use dygma_protocol::Side;
 const PACKAGE: usize = 220_928;
 pub const SIZE: usize = PACKAGE.next_multiple_of(crate::PAGE);
 pub const CHUNK: usize = BLOCK;
-const LOADER: [u32; 11] = [
+pub(crate) const LOADER: [u32; 11] = [
     0x4b534352, 1, 1, 0x01000000, BASE, BASE, 0x5100, 0x1fb000, 4096, 256, 1024,
 ];
 const STOCK: [u8; SEAL] = [

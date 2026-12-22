@@ -99,29 +99,19 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         Ok(replaced)
     })?;
     let main = fs::read_to_string(src.join("src/main.rs"))?;
-    let mut housekeeping = String::new();
-    let mut inside = false;
-    for line in main.split_inclusive('\n') {
-        if line.starts_with("    let bridge = Bridge::new") {
-            inside = true;
-        }
-        if inside && line.starts_with("    join(") {
-            break;
-        }
-        if inside {
-            housekeeping.push_str(line);
-        }
-    }
-    if housekeeping.is_empty() {
-        return Err("housekeeping block not found".into());
-    }
+    let start = main
+        .find("let bridge = Bridge::new")
+        .ok_or("bridge setup not found")?;
+    let (housekeeping, _) = main[start..]
+        .split_once("let split = bridge.run_with_housekeeping(")
+        .ok_or("housekeeping block not found")?;
     let alarm_dir = root.join("qemu/alarm");
     let template = fs::read_to_string(alarm_dir.join("alarm.rs"))?;
     let mut spliced = String::new();
     let mut found = false;
     for line in template.split_inclusive('\n') {
         if line.trim_end() == "    include_housekeeping!();" {
-            spliced.push_str(&housekeeping);
+            spliced.push_str(housekeeping);
             found = true;
         } else {
             spliced.push_str(line);
@@ -217,7 +207,10 @@ fn build_and_run(
     devices: &[(PathBuf, u32)],
     extra_env: &[(&str, OsString)],
 ) -> Result<()> {
-    let rustflags = OsString::from(format!("-L {}", root.join("qemu/rearm").display()));
+    let rustflags = OsString::from(format!(
+        "-L {} --check-cfg=cfg(feature,values(\"half-recovery\"))",
+        root.join("qemu/rearm").display()
+    ));
     let mut env: Vec<(&str, &OsStr)> = vec![("RUSTFLAGS", &rustflags)];
     for (k, v) in extra_env {
         env.push((k, v.as_os_str()));

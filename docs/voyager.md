@@ -98,6 +98,12 @@ The two references disagree in three places. The community port drives PB8 high 
 
 **RAM.** Measured with `-Zemit-stack-sizes` on 20 December 2026: statics end at `0x20005168`, which leaves 11,928 bytes of stack. The main task's poll frame is 4,392 bytes and the deepest chain is about 5.6 KiB with an interrupt on top, summed from frame sizes and not traced or measured on hardware. The first build needed about 47 KiB; it fits because the key and color tables are sized for the board and `Configuration::new()` is a constant, so start-up copies the settings instead of building them on the stack.
 
+## Live key highlights
+
+The Voyager keymap has 12 columns. Each [live HID row](config-protocol.md) occupies 16 bits, including four unused high bits. Reading the report as a continuous sequence of keymap positions moved the highlights by four more positions per row. The Configurator and simulator now use the board dimensions and the existing row format. This needs no firmware update.
+
+The [USB tests](../crates/usb-composite/src/config.rs) exercise the firmware event for each switch with `KEYBOARD=zsa/voyager cargo test -p usb-composite --lib`. The [Configurator tests](../apps/configurator/src/tests.rs) independently build the row bytes for each press and release and check the simulator against the same bytes. Another report sets the padding bits alongside two finger keys and all four thumbs.
+
 ## LED checks
 
 The [IS31FL3731 data sheet](https://lumissil.com/assets/pdf/core/IS31FL3731_DS.pdf) describes picture mode. Both halves use frame zero. The channel test checks all 156 offsets against the wiring in ZSA's `voyager.c` and `is31fl3731.h`. The right half reverses each row and the thumb pair. Brightness scales to the vendor's `keyboard.json` maximum of 175. The four indicators show the layer number in binary as in ZSA's firmware, starting at zero for Main.

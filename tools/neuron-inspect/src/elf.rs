@@ -5,7 +5,7 @@ use object::{
 };
 use std::ops::Range;
 
-pub const LIMIT: usize = 0x6e000;
+pub const LIMIT: usize = dygma_device::defy::memory::APP_LIMIT as usize;
 const RAM: Range<usize> = 0x20009400..0x20020000;
 const VECTORS: usize = 64 * 4;
 // CLOCK_POWER, TWISPI1, RTC1, SPI2, USBD
@@ -140,12 +140,15 @@ pub fn inspect(data: &[u8]) -> Result<Vec<u8>> {
         println!("Padded a page aligned image with one erased word");
     }
     let end = APP + image.len();
+    if end > LIMIT {
+        return Err("padded application would enter reserved flash".into());
+    }
     let high = runtime.iter().map(|r| r.end).max().unwrap_or(0);
     if high <= RAM.start || high >= RAM.end {
         return Err("missing static RAM or no stack space".into());
     }
     println!(
-        "Application {APP:#07x}..{end:#07x}, page ceiling {:#07x}, provisional limit {LIMIT:#07x}",
+        "Application {APP:#07x}..{end:#07x}, page ceiling {:#07x}, application limit {LIMIT:#07x}",
         end.next_multiple_of(4096)
     );
     println!(

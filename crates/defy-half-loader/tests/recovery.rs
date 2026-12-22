@@ -1,4 +1,4 @@
-use defy_half_loader::{Bus, Error, Image, restore, verify_installed};
+use defy_half_loader::{Bus, Error, Image, backup, restore, verify_installed};
 use dygma_protocol::Side;
 use settings_store::crc32;
 
@@ -23,6 +23,9 @@ struct Loader {
     info: [u32; 11],
     flash: Vec<u8>,
     cursor: usize,
+    write_offset: usize,
+    sealed: bool,
+    damage_seal: bool,
     fail: u8,
     read_offset: usize,
     damage: Option<usize>,
@@ -83,24 +86,38 @@ impl Bus for Loader {
             8 => {
                 let at = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize - 0x5000;
                 let n = u32::from_le_bytes(data[4..].try_into().unwrap()) as usize;
-                if self.command != b'R' {
-                    assert_eq!(at, self.cursor);
-                }
                 match self.command {
                     b'R' if n == 28 => assert_eq!((at, self.cursor), (0, 0)),
                     b'R' => assert_eq!((at, n), (self.read_offset, 256)),
                     b'E' => {
+                        assert_eq!(at, self.cursor);
                         assert_eq!((at % 4096, n), (0, 4096));
                         self.modify(at, n, None)?;
                     }
-                    b'W' => assert_eq!(n, 256),
+                    b'W' => {
+                        assert!(!self.sealed);
+                        assert_eq!(n, 256);
+                        if at == 0 {
+                            assert!(self.cursor >= 4096);
+                            assert_eq!(self.read_offset, self.cursor.next_multiple_of(4096));
+                        } else {
+                            assert_eq!(self.read_offset, 256);
+                            assert_eq!(at, self.cursor.max(256));
+                        }
+                        self.write_offset = at;
+                    }
                     _ => panic!(),
                 }
             }
             256 => {
                 assert_eq!(self.command, b'W');
-                self.modify(self.cursor, 256, Some(data))?;
-                self.cursor += 256;
+                self.modify(self.write_offset, 256, Some(data))?;
+                if self.write_offset == 0 {
+                    self.sealed = true;
+                    self.read_offset = 0;
+                } else {
+                    self.cursor = self.write_offset + 256;
+                }
             }
             4 => {
                 assert_eq!(self.command, b'J');
@@ -127,15 +144,20 @@ impl Bus for Loader {
                 if let Some(index) = self.damage.filter(|i| region.contains(i)) {
                     data[index - self.read_offset] ^= 1;
                 }
+                if self.sealed && self.damage_seal {
+                    data[0] ^= 1;
+                }
                 self.read_offset = region.end;
             }
             b'E' => data[0] = 1,
             b'V' => {
-                assert_eq!(self.read_offset, self.cursor.next_multiple_of(4096));
+                assert!(self.sealed);
+                assert_eq!(self.read_offset, 256);
                 data[0] = Image::parse(&self.flash[..self.cursor]).is_ok() as u8;
             }
-            b'W' => data
-                .copy_from_slice(&crc32(&self.flash[self.cursor - 256..self.cursor]).to_le_bytes()),
+            b'W' => data.copy_from_slice(
+                &crc32(&self.flash[self.write_offset..self.write_offset + 256]).to_le_bytes(),
+            ),
             _ => panic!(),
         }
         if self.command == self.fail {
@@ -311,24 +333,29 @@ fn probing_reads_the_seal_without_changing_flash() {
     assert!(!loader.jumped);
 }
 
-fn interruptions(bytes: &[u8]) {
+fn check_interrupted(loader: &Loader, bytes: &[u8], operations: usize) {
+    assert!(!loader.jumped);
+    if loader.operations < operations {
+        assert_eq!(loader.flash[..256], [255; 256]);
+    } else {
+        assert_eq!(loader.flash[..28], bytes[..28]);
+        assert_eq!(loader.flash[256..bytes.len()], bytes[256..]);
+    }
+}
+
+fn interruptions(side: Side, address: u8, initial: &[u8], bytes: &[u8]) {
     let image = Image::parse(bytes).unwrap();
     let operations = bytes.len().div_ceil(4096) + bytes.len() / 256;
     for op in 0..operations {
         for torn in [true, false] {
-            let mut loader = Loader::new(0x5a, bytes.len());
-            loader.flash.fill(0x5a);
+            let mut loader = published(address, initial.to_vec());
             loader.cut = Some((op, torn));
-            assert_eq!(
-                restore(&mut loader, Side::Left, &image),
-                Err(Error::Transfer)
-            );
+            assert_eq!(restore(&mut loader, side, &image), Err(Error::Transfer));
             assert_eq!(loader.operations, op + 1);
-            assert!(!loader.jumped);
+            check_interrupted(&loader, bytes, operations);
 
-            let mut reboot = Loader::new(0x5a, bytes.len());
-            reboot.flash = loader.flash;
-            restore(&mut reboot, Side::Left, &image).unwrap();
+            let mut reboot = published(address, loader.flash);
+            restore(&mut reboot, side, &image).unwrap();
             assert!(reboot.jumped);
             assert_eq!(reboot.operations, operations);
             assert_eq!(&reboot.flash[..bytes.len()], bytes);
@@ -339,7 +366,7 @@ fn interruptions(bytes: &[u8]) {
 
 #[test]
 fn restart_after_partial_changes_and_lost_replies() {
-    interruptions(&sample());
+    interruptions(Side::Left, 0x5a, &[0x5a; 8192], &sample());
 }
 
 #[test]
@@ -349,7 +376,7 @@ fn interrupted_release_restore() {
         std::fs::read("../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin")
             .unwrap();
     assert_eq!(bytes.len(), 220928);
-    interruptions(&bytes);
+    interruptions(Side::Left, 0x5a, &vec![0x5a; backup::SIZE], &bytes);
 }
 
 fn published(address: u8, flash: Vec<u8>) -> Loader {
@@ -364,14 +391,24 @@ fn published(address: u8, flash: Vec<u8>) -> Loader {
 }
 
 fn rollback(stock: &[u8], candidate: &[u8]) {
-    let old = Image::parse(stock).unwrap();
     let new = Image::parse(candidate).unwrap();
     let extent = candidate.len().next_multiple_of(4096);
     let operations = extent / 4096 + candidate.len() / 256;
     assert!(extent < stock.len());
-    let mut original = vec![255; stock.len().next_multiple_of(4096)];
-    original[..stock.len()].copy_from_slice(stock);
-    for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+    let captures = std::env::var_os("DEFY_HALF_BACKUPS").map(std::path::PathBuf::from);
+    for (side, address, file) in [
+        (Side::Left, 0x5a, "left.bin"),
+        (Side::Right, 0x5b, "right.bin"),
+    ] {
+        let original = match &captures {
+            Some(dir) => std::fs::read(dir.join(file)).unwrap(),
+            None => {
+                let mut flash = stock.to_vec();
+                flash.resize(backup::SIZE, 255);
+                flash
+            }
+        };
+        let old = backup::verify(&original, stock).unwrap();
         for state in 0..=2 * operations {
             let mut loader = published(address, original.clone());
             if state == 2 * operations {
@@ -383,11 +420,15 @@ fn rollback(stock: &[u8], candidate: &[u8]) {
                         .iter()
                         .all(|&b| b == 255)
                 );
+                if captures.is_some() {
+                    interruptions(side, address, &loader.flash, &original[..stock.len()]);
+                    println!("{side:?} captured stock restored after each interrupted rollback");
+                }
             } else {
                 loader.cut = Some((state / 2, state % 2 == 0));
                 assert_eq!(restore(&mut loader, side, &new), Err(Error::Transfer));
-                assert!(!loader.jumped);
                 assert_eq!(loader.operations, state / 2 + 1);
+                check_interrupted(&loader, candidate, operations);
             }
             assert_eq!(loader.flash[extent..], original[extent..]);
             let mut reboot = published(address, loader.flash);
@@ -425,6 +466,17 @@ fn any_readback_mismatch_stops_before_validation_and_jump() {
             Err(Error::Readback)
         );
         assert_eq!(loader.command, b'R');
+        assert_eq!(loader.flash[..256], [255; 256]);
+        assert!(!loader.sealed);
         assert!(!loader.jumped);
     }
+    let mut loader = Loader::new(0x5a, bytes.len());
+    loader.damage_seal = true;
+    assert_eq!(
+        restore(&mut loader, Side::Left, &image),
+        Err(Error::Readback)
+    );
+    assert!(loader.sealed);
+    assert_eq!(loader.command, b'R');
+    assert!(!loader.jumped);
 }

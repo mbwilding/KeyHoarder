@@ -21,8 +21,31 @@ const ERASES: usize = BASE + 0xe4;
 const CEILING: usize = BASE + 0xe8;
 const STOP: usize = BASE + 0xec;
 pub(super) const PRIOR: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.bin"));
-/// A Rust build with saved settings is installed: the fourth trial or the installed HID build.
-const OCCUPIED: bool = matches!(PRIOR.len(), 99_248 | 84_088 | 85_168);
+const ROUND_TRIP: bool = matches!(
+    PRIOR.len(),
+    85_168
+        | 99_152
+        | 101_784
+        | 102_128
+        | 102_760
+        | 103_024
+        | 103_760
+        | 105_424
+        | 113_104
+        | 113_632
+        | 137_688
+        | 137_464
+        | 138_208
+        | 138_520
+        | 138_440
+        | 135_840
+        | 136_280
+        | 136_904
+        | 137_040
+        | 137_056
+        | 137_344
+);
+const OCCUPIED: bool = ROUND_TRIP || matches!(PRIOR.len(), 99_248 | 84_088);
 const RETURN: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.stream"));
 const PRIOR_END: usize = APP + PRIOR.len();
 
@@ -52,7 +75,10 @@ fn check(start: usize, end: usize, image: usize) {
 }
 
 pub fn prepare() {
-    assert!(RUST_END.next_multiple_of(PAGE) <= TOP && TOP <= 0x6e000);
+    assert!(
+        RUST_END.next_multiple_of(PAGE) <= TOP
+            && TOP <= dygma_device::defy::memory::APP_LIMIT as usize
+    );
     check(RF, APP, STOCK);
     copy(RUST + APP, APP, RUST_END - APP);
     copy(APP, STOCK + APP, STOCK_END - APP);
@@ -159,8 +185,9 @@ fn settings(limit: usize, saved: bool) {
         return;
     }
     // Occupied pages get a synthetic pattern; any content must survive install and rollback.
-    for addr in (0x6f000..limit).step_by(4) {
-        let offset = addr - 0x6f000;
+    let protected = dygma_device::defy::memory::APP_LIMIT as usize;
+    for addr in (protected..limit).step_by(4) {
+        let offset = addr - protected;
         let word = if saved {
             (offset as u32).wrapping_mul(0x9e37_79b9) ^ 0x5a5a_0000
         } else {
@@ -174,7 +201,7 @@ fn settings(limit: usize, saved: bool) {
 pub fn exercise(limit: usize) {
     super::wire::controls(limit, RUST_END, STOCK_END);
     let capture = !RETURN.is_empty();
-    assert_eq!(capture, PRIOR.len() == 85_168);
+    assert_eq!(capture, ROUND_TRIP);
     write(STOP, u32::MAX);
     write(ACTIVE, 1);
     for saved in [false, true] {

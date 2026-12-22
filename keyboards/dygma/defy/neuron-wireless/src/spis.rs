@@ -3,7 +3,10 @@ use core::{
     ptr,
     sync::atomic::{Ordering, compiler_fence},
 };
+#[cfg(not(feature = "radio-trial"))]
 use cortex_m::interrupt::{Mutex, free};
+#[cfg(feature = "radio-trial")]
+use critical_section::{Mutex, with as free};
 use dygma_neuron_wireless::bridge::{self, Socket};
 use dygma_protocol::{
     SLOT_SIZE,

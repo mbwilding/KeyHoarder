@@ -2,6 +2,7 @@ use super::{Link, Reply, Result, USAGE, exchange, transport};
 use std::ffi::OsString;
 
 const CODE: &str = "C00077000,00006f54,080f9450#";
+const S140: &str = "C00001000,00025634,f49eac19#";
 const POINTERS: [(u32, &str); 3] = [
     (0x75000, "C00000ff8,00000004,02b9676b#"),
     (0x77000, "C00000ff8,00000004,3af4218b#"),
@@ -38,10 +39,18 @@ pub(super) fn compare(port: &mut (impl Link + ?Sized)) -> Result<Evidence> {
     })
 }
 
+pub(super) fn compare_s140(port: &mut (impl Link + ?Sized)) -> Result<()> {
+    if exchange(port, S140, 2)? != Reply::Ack {
+        return Err("S140 7.2.0 CRC was not confirmed.".into());
+    }
+    Ok(())
+}
+
 pub(super) fn port(args: &[OsString]) -> Result<Option<&str>> {
+    let valid = |mode: &OsString| mode == "--identify-crc" || mode == "--identify-s140";
     match args {
-        [mode] if mode == "--identify-crc" => Ok(None),
-        [mode, flag, path] if mode == "--identify-crc" && flag == "--port" => {
+        [mode] if valid(mode) => Ok(None),
+        [mode, flag, path] if valid(mode) && flag == "--port" => {
             let name = path.to_str().ok_or(USAGE)?;
             if !name.is_empty() && !name.starts_with('-') {
                 return Ok(Some(name));
@@ -53,7 +62,21 @@ pub(super) fn port(args: &[OsString]) -> Result<Option<&str>> {
 }
 
 pub fn run(args: &[OsString]) -> Result<()> {
-    let Some(path) = port(args)? else {
+    let path = port(args)?;
+    if args[0] == "--identify-s140" {
+        let Some(path) = path else {
+            println!("Offline S140 7.2.0 comparison. No device access.");
+            println!("153140 bytes at 0x1000, CRC32 f49eac19. Excludes the MBR and RF host.");
+            return Ok(());
+        };
+        let mut link = transport::open(path)?;
+        compare_s140(link.as_mut())?;
+        println!(
+            "S140 7.2.0 CRC matched. This cannot authenticate the stack or authorise a flash."
+        );
+        return Ok(());
+    }
+    let Some(path) = path else {
         println!("Offline CRC identification preview. No device access.");
         println!("Historical N2 code at 0x77000, 28500 bytes, CRC32 080f9450.");
         println!("MBR word at 0xff8 compared with 0x75000, 0x77000 and erased.");

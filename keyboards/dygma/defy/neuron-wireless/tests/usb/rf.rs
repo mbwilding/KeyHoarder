@@ -118,6 +118,52 @@ fn connect_at(pair: &mut Pair, events: &Events, mode: u8, start: u64) {
 }
 
 #[test]
+fn usb_configurator_edits_the_live_map_and_watches_both_rf_halves() {
+    use crate::commands::Sim;
+    use config_client::Client;
+    use config_protocol::{Event, Response, Table};
+    use std::time::Duration;
+
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        let mut client = Client::new(Sim {
+            io,
+            poll: &mut *poll,
+        });
+        let len = client.describe().unwrap().table_len(Table::Keys);
+        let mut keys = client.read_table(Table::Keys, len).unwrap();
+        let pos = 2 * (16 + 13);
+        assert_eq!(&keys[pos..pos + 2], &19u16.to_le_bytes());
+        keys[pos..pos + 2].copy_from_slice(&20u16.to_le_bytes());
+        client.write_table(Table::Keys, &keys).unwrap();
+        client
+            .call(&Request::WatchKeys { on: true }, |r| {
+                (r == Response::Done).then_some(())
+            })
+            .unwrap();
+        for (now, left, right) in [(6, CTRL, P), (7, CTRL, UP), (8, UP, UP)] {
+            for (side, rows) in [(Left, left), (Right, right)] {
+                gateway(&mut pair, side, &frame(side, HAS_KEYS, rows), None);
+            }
+            assert_eq!(turn(&mut pair, events, now), [Some(HAS_KEYS); 2]);
+            assert_eq!(client.read_table(Table::Keys, len).unwrap(), keys);
+            client.listen(Duration::ZERO).unwrap();
+            let mut held = [0; 16];
+            if left == CTRL {
+                held[8] = 1;
+            }
+            if right == P {
+                held[3] = 1 << 5;
+            }
+            assert_eq!(client.events.last(), Some(&Event::Keys(held)));
+        }
+        drop(client);
+        reports(io, poll, &[(1, 0), (1, 16), (1, 0), (0, 0)]);
+    });
+}
+
+#[test]
 fn simultaneous_rf_chord_and_both_disconnect_orders_drain_through_blocked_usb() {
     for first in SIDES {
         session(|io, events, poll| {

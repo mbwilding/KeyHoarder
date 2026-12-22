@@ -74,6 +74,9 @@ impl<R: Registers> Port<R> {
         let Some(strip) = &mut self.strip else {
             return Ok(true);
         };
+        if self.shift.is_some() {
+            return Ok(false);
+        }
         let result = strip.poll(&mut self.regs, lights);
         if result.is_err() {
             self.disable_strip();

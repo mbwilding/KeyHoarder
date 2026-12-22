@@ -85,6 +85,48 @@ fn stock_handshake_and_chord_on_either_socket() {
 }
 
 #[test]
+fn stock_rechecks_do_not_release_the_fast_half_or_block_a_fresh_handshake() {
+    for (left, right) in [(Port::One, Port::Two), (Port::Two, Port::One)] {
+        let mut c = setup();
+        connect(&mut c, left, 0, Side::Left);
+        send(&mut c, right, 1, &[1, 2, 0, 0xc0]);
+        read(&mut c, right, 1, PROBE);
+        let fast = Packet {
+            command: 2,
+            device: 2,
+            more: false,
+            payload: dygma_protocol::FAST_WIRED,
+        };
+        send(&mut c, right, 1, &fast.to_spi_slot().unwrap());
+        for reply in [ACK, CONFIG, STATUS] {
+            read(&mut c, right, 1, reply);
+        }
+        read(&mut c, left, 2, CONFIG);
+        read(&mut c, left, 2, STATUS);
+        send(&mut c, left, 3, &keys(1, 1));
+        send(&mut c, right, 3, &keys(2, 1));
+        assert_eq!(c.matrix().rows()[0], 0x8001);
+        for t in 4..=10033 {
+            c.transfer(right, t, POLL).unwrap();
+            c.transfer(right, t, POLL).unwrap();
+            if (t - 3) % 1003 == 0 {
+                c.transfer(left, t, POLL).unwrap();
+                assert_eq!(c.response(left), [2, 0x82]);
+                assert_eq!(c.connected(left), None);
+                assert_eq!(c.connected(right), Some(Side::Right));
+                assert_eq!(c.matrix().rows()[0], 0x8000);
+            }
+        }
+        connect(&mut c, left, 10034, Side::Left);
+        send(&mut c, left, 10035, &keys(1, 4));
+        assert_eq!(c.matrix().rows()[0], 0x8004);
+        send(&mut c, right, 10036, &keys(2, 0));
+        send(&mut c, left, 10037, &keys(1, 0));
+        assert_eq!(c.matrix().rows(), [0; 5]);
+    }
+}
+
+#[test]
 fn corrupt_slot_does_not_hide_valid_neighbour() {
     let mut c = setup();
     let port = Port::One;

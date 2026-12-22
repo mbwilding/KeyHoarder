@@ -9,8 +9,8 @@ use std::{env, fs};
 const OLD_SCALARS: u16 = 7;
 const SCALARS: u16 = 11;
 const OLD: [&str; 35] = [
-    "combos.window",
-    "combos.idleTime",
+    "chords.window",
+    "chords.idleTime",
     "capsword.enabled",
     "capsword.timeout",
     "capsword.continuation",

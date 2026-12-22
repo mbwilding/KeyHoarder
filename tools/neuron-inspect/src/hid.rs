@@ -1,12 +1,14 @@
 //! Settings and loader entry over the HID configuration interface. Backups are the same versioned
 //! record the firmware stores, built on the host through the typed model.
 
+mod switches;
+
 use config_client::{
     Client, Transport,
     hidraw::{self, Hidraw},
     model::{read_model, record, write_model},
 };
-use config_protocol::{LoaderState, LoaderStep, SaveState};
+use config_protocol::{LoaderState, LoaderStep, Maintenance, Request, Response, SaveState};
 use keyboard_settings::{LAYER_NAMES_COUNT, Model};
 use neuron_inspect::Result;
 use std::{
@@ -19,10 +21,21 @@ use std::{
 
 pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
 cargo flash-neuron --half-loaders [--device <hidraw>]
+cargo flash-neuron --half-links [--device <hidraw>]
+cargo flash-neuron --check-switches [--device <hidraw> [--remaining <hex-mask>]]
+cargo flash-neuron --check-loader-keys --device <hidraw> [--press]
 cargo flash-neuron --backup <output.record> [--device <hidraw>]
 cargo flash-neuron --restore <input.record> [--device <hidraw> --confirm-restore]
 cargo flash-neuron --save [--device <hidraw> --confirm-save]
 cargo flash-neuron --enter-bootloader [--device <hidraw> --confirm-request-page]
+cargo flash-neuron --radio-status --device <hidraw>
+cargo flash-neuron --test-rf --device <hidraw> --confirm-restart
+cargo flash-neuron --test-ble --device <hidraw> --confirm-restart
+cargo flash-neuron --test-pair --device <hidraw> --confirm-restart
+cargo flash-neuron --restart-neuron [--device <hidraw> --confirm-restart]
+cargo flash-neuron --restart-halves [--device <hidraw> --confirm-restart]
+cargo flash-neuron --left-recovery [--device <hidraw> --confirm-recovery]
+cargo flash-neuron --right-recovery [--device <hidraw> --confirm-recovery]
 HID modes list matching devices without --device. Restore writes live settings without saving.";
 
 fn private_file(path: &Path) -> Result<fs::File> {
@@ -71,24 +84,86 @@ fn summary(model: &Model) {
     );
 }
 
-fn enter<T: Transport>(client: &mut Client<T>) -> Result<()> {
-    match client.loader(LoaderStep::Arm)? {
+#[derive(Clone, Copy, Debug)]
+enum Entry {
+    Neuron,
+    Left,
+    Right,
+}
+
+fn loader_step(
+    client: &mut Client<impl Transport>,
+    target: Entry,
+    step: LoaderStep,
+) -> Result<LoaderState> {
+    let action = match target {
+        Entry::Neuron => return Ok(client.loader(step)?),
+        Entry::Left => Maintenance::LeftRecovery(step),
+        Entry::Right => Maintenance::RightRecovery(step),
+    };
+    Ok(client.call(&Request::Maintenance(action), |r| match r {
+        Response::Loader(state) => Some(state),
+        _ => None,
+    })?)
+}
+
+fn check_loader_keys(client: &mut Client<impl Transport>, press: bool) -> Result<()> {
+    use LoaderState::{KeyRequired, Unavailable, Waiting};
+    use LoaderStep::{Arm, Status};
+    require_defy(client)?;
+    for target in [Entry::Left, Entry::Right, Entry::Neuron] {
+        let expect = |client: &mut Client<_>, step, expected| -> Result<()> {
+            let state = loader_step(client, target, step)?;
+            if state != expected {
+                return Err(format!(
+                    "{target:?} {step:?} returned {state:?}, expected {expected:?}"
+                )
+                .into());
+            }
+            Ok(())
+        };
+        expect(client, Status, KeyRequired)?;
+        expect(client, Arm, Waiting)?;
+        if press && matches!(target, Entry::Neuron) {
+            wait_for_key(client, target)?;
+            println!("Top left key confirmed.");
+        }
+        // A second arm cancels an outstanding window. Never send Confirm.
+        expect(client, Arm, Unavailable)?;
+        expect(client, Status, KeyRequired)?;
+        println!("{target:?} request armed and cancelled without loader entry.");
+    }
+    Ok(())
+}
+
+fn enter<T: Transport>(client: &mut Client<T>, target: Entry) -> Result<()> {
+    match loader_step(client, target, LoaderStep::Arm)? {
         LoaderState::Waiting => {}
         state => return Err(format!("loader entry not armed: {state:?}").into()),
     }
-    println!("{}", crate::confirmation_prompt());
+    wait_for_key(client, target)?;
+    let state = loader_step(client, target, LoaderStep::Confirm)?;
+    println!("Loader entry: {state:?}");
+    if state == LoaderState::Entering {
+        Ok(())
+    } else {
+        Err("the keyboard did not enter the loader".into())
+    }
+}
+
+fn wait_for_key(client: &mut Client<impl Transport>, target: Entry) -> Result<()> {
+    if matches!(target, Entry::Left) {
+        println!(
+            "Tap the top right key on the right half. You have {} seconds.",
+            crate::KEY_WINDOW.as_secs()
+        );
+    } else {
+        println!("{}", crate::confirmation_prompt());
+    }
     let deadline = Instant::now() + crate::KEY_WINDOW;
     while Instant::now() < deadline {
-        match client.loader(LoaderStep::Status)? {
-            LoaderState::Confirmed => {
-                let state = client.loader(LoaderStep::Confirm)?;
-                println!("Loader entry: {state:?}");
-                return if state == LoaderState::Entering {
-                    Ok(())
-                } else {
-                    Err("the keyboard did not enter the loader".into())
-                };
-            }
+        match loader_step(client, target, LoaderStep::Status)? {
+            LoaderState::Confirmed => return Ok(()),
             LoaderState::Waiting => std::thread::sleep(Duration::from_millis(100)),
             state => return Err(format!("loader entry stopped: {state:?}").into()),
         }
@@ -104,10 +179,27 @@ pub fn run(args: &[OsString]) -> Result<()> {
     match args.as_slice() {
         ["--identify"]
         | ["--half-loaders"]
+        | ["--half-links"]
+        | ["--check-switches"]
+        | ["--restart-neuron" | "--restart-halves" | "--left-recovery" | "--right-recovery"]
         | ["--backup", _]
         | ["--save"]
         | ["--enter-bootloader"] => list(),
         ["--half-loaders", "--device", device] => half_loaders(&mut open(device)?),
+        ["--half-links", "--device", device] => half_links(&mut open(device)?),
+        ["--check-loader-keys", "--device", device] => check_loader_keys(&mut open(device)?, false),
+        ["--check-loader-keys", "--device", device, "--press"] => {
+            check_loader_keys(&mut open(device)?, true)
+        }
+        ["--check-switches", "--device", device] => switches::run(&mut open(device)?, None),
+        ["--check-switches", "--device", device, "--remaining", mask] => {
+            switches::run(&mut open(device)?, Some(u128::from_str_radix(mask, 16)?))
+        }
+        ["--radio-status", "--device", device] => {
+            let mut client = open(device)?;
+            require_defy(&mut client)?;
+            radio_report(&mut client, None)
+        }
         ["--identify", "--device", device] => {
             let mut client = open(device)?;
             let device = client.describe()?;
@@ -168,18 +260,379 @@ pub fn run(args: &[OsString]) -> Result<()> {
             "--device",
             device,
             "--confirm-request-page",
-        ] => enter(&mut open(device)?),
+        ] => enter(&mut open(device)?, Entry::Neuron),
+        [
+            what @ ("--left-recovery" | "--right-recovery"),
+            "--device",
+            device,
+            "--confirm-recovery",
+        ] => {
+            let mut client = open(device)?;
+            require_defy(&mut client)?;
+            enter(
+                &mut client,
+                if *what == "--left-recovery" {
+                    Entry::Left
+                } else {
+                    Entry::Right
+                },
+            )
+        }
+        [
+            what @ ("--restart-neuron" | "--restart-halves" | "--test-rf" | "--test-ble"
+            | "--test-pair"),
+            "--device",
+            device,
+            "--confirm-restart",
+        ] => {
+            let mut client = open(device)?;
+            require_defy(&mut client)?;
+            let action = match *what {
+                "--test-rf" => Maintenance::TestRf,
+                "--test-ble" => Maintenance::TestBle,
+                "--test-pair" => Maintenance::TestPair,
+                "--restart-neuron" => Maintenance::RestartController,
+                _ => Maintenance::RestartHalves,
+            };
+            if matches!(
+                action,
+                Maintenance::TestRf | Maintenance::TestBle | Maintenance::TestPair
+            ) {
+                return test_radio(device, client, action);
+            }
+            client.call(&Request::Maintenance(action), |r| {
+                (r == Response::Done).then_some(())
+            })?;
+            println!("{action:?} acknowledged. Check the links after restart.");
+            Ok(())
+        }
         _ => Err(USAGE.into()),
     }
+}
+
+fn test_radio(device: &str, mut client: Client<Hidraw>, action: Maintenance) -> Result<()> {
+    use crate::enumeration::Watch;
+    use dygma_device::defy::trial::{Mode, typing};
+    let mode = match action {
+        Maintenance::TestRf => Mode::Rf,
+        Maintenance::TestBle => Mode::Ble,
+        Maintenance::TestPair => Mode::Pair,
+        _ => return Err(USAGE.into()),
+    };
+    let watch = Watch::hid(Path::new(device))?;
+    if !matches!(client.save_status()?, SaveState::Loaded | SaveState::Saved) {
+        return Err("expected saved settings before the radio trial".into());
+    }
+    let before = record(&read_model(&mut client)?)?;
+    if Watch::hid(Path::new(device))? != watch {
+        return Err("Defy identity changed before restart".into());
+    }
+    client.call(&Request::Maintenance(action), |r| {
+        (r == Response::Done).then_some(())
+    })?;
+    drop(client);
+    println!("{mode:?} trial acknowledged. Waiting for wired mode.");
+    if mode == Mode::Pair {
+        println!(
+            "Choose Defy Trial within 60 seconds. Type the six digits privately within 28 seconds of connecting. Use the physical top row without a layer key.\nCancel  1  2  3  4  5  6     7  8  9  0  .  .  Delete\nRelease the sixth digit to submit. To return to USB, hold both outer top corners for one second and release. USB returns automatically after {} seconds of typing.",
+            typing::SECONDS
+        );
+    }
+    let path = watch.wait_for_hid(if mode == Mode::Pair {
+        u64::from(typing::DEADLINE) + 15
+    } else {
+        30
+    })?;
+    let mut client = open(path.to_str().ok_or(USAGE)?)?;
+    require_defy(&mut client)?;
+    if client.save_status()? != SaveState::Loaded || record(&read_model(&mut client)?)? != before {
+        return Err("settings after restart differ from the live record before the trial".into());
+    }
+    println!(
+        "Wired mode returned on {} with {} matching settings bytes.",
+        path.display(),
+        before.len()
+    );
+    half_links(&mut client)?;
+    radio_report(&mut client, Some(mode))
+}
+
+fn radio_report(
+    client: &mut Client<impl Transport>,
+    expected: Option<dygma_device::defy::trial::Mode>,
+) -> Result<()> {
+    use dygma_device::defy::trial::{Mode, Report, typing};
+    let report = client.call(
+        &Request::Maintenance(Maintenance::RadioStatus),
+        |response| {
+            let Response::Table(bytes) = response else {
+                return None;
+            };
+            Report::from_bytes(bytes)
+        },
+    )?;
+    if expected.is_some_and(|mode| mode != report.mode) {
+        return Err("radio report belongs to the wrong test".into());
+    }
+    if !report.passed() {
+        let hint = trial_failure(report);
+        return Err(format!(
+            "{:?} trial failed at {} with result {:#x}, detail {:#x}.{hint}",
+            report.mode, report.stage, report.result, report.detail
+        )
+        .into());
+    }
+    match report.mode {
+        Mode::Rf => println!(
+            "RF gateway completed {} service turns. RADIO state mask {:#06x}. No wireless keyboard data was used.",
+            report.detail & 0xffff,
+            report.detail >> 16
+        ),
+        Mode::Ble => println!(
+            "Bluetooth HID registration and advertising completed. S140 reported RAM base {:#010x}. Pairing was disabled.",
+            report.detail
+        ),
+        Mode::Pair => println!(
+            "Authenticated Bluetooth session ended {}. S140 accepted {} HID reports (capped at {}). Scanner reconnects during typing on sockets 1 and 2 were {} and {} (capped at 255). No bond was saved.",
+            match report.detail & (typing::CORNERS | typing::EXPIRED) {
+                typing::CORNERS => "by the two corner keys",
+                typing::EXPIRED => "at the time limit",
+                _ => "on disconnection",
+            },
+            report.detail & typing::REPORTS,
+            typing::REPORTS,
+            (report.detail >> 16) & 0xff,
+            report.detail >> 24
+        ),
+    }
+    Ok(())
+}
+
+fn trial_failure(mut report: dygma_device::defy::trial::Report) -> String {
+    use dygma_device::defy::trial::{Mode, Stage, entry};
+    if (report.mode, report.stage, report.result) != (Mode::Pair, Stage::TIMEOUT, 2) {
+        return trial_hint(report).into();
+    }
+    let detail = report.detail;
+    report.detail &= 0xff;
+    let mut message = trial_hint(report).to_owned();
+    if detail & entry::COUNTERS != 0 {
+        message.push_str(&format!(
+            " Accepted {} of 6 digits. Scanner reconnects during authentication on sockets 1 and 2 were {} and {} (capped at 255).",
+            (detail >> 8) & 7, (detail >> 16) & 255, detail >> 24
+        ));
+    }
+    for (flag, text) in [
+        (entry::EARLY, " A key was held before entry was ready."),
+        (
+            entry::IGNORED,
+            " An unmapped or simultaneous press was ignored.",
+        ),
+        (entry::CORRECTED, " Delete removed a digit."),
+    ] {
+        if detail & flag != 0 {
+            message.push_str(text);
+        }
+    }
+    message
+}
+
+#[test]
+fn timeout_shows_counts_and_input_issues_only_for_pairing() {
+    use dygma_device::defy::trial::{Mode, Report, Stage, entry, with_reconnects};
+    let report = Report {
+        mode: Mode::Pair,
+        stage: Stage::TIMEOUT,
+        result: 2,
+        detail: with_reconnects(
+            entry::INCOMPLETE | 4 << 8 | entry::COUNTERS | entry::IGNORED,
+            [30, 6],
+            [34, 900],
+        ),
+    };
+    let message = trial_failure(report);
+    assert!(message.contains("fewer than six"));
+    assert!(message.contains("4 of 6"));
+    assert!(message.contains("4 and 255"));
+    assert!(message.contains("ignored"));
+    assert!(!message.contains("Delete"));
+    assert_eq!(
+        trial_failure(Report {
+            mode: Mode::Ble,
+            ..report
+        }),
+        ""
+    );
+}
+
+fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
+    use dygma_device::defy::trial::{Mode, Stage, entry};
+    if report.mode != Mode::Pair {
+        return "";
+    }
+    match (report.stage, report.result, report.detail) {
+        (Stage::CONNECT, 1, 0x26) => " Advertising ended before a host connected.",
+        (Stage::PASSKEY, 3, 0) => " The top left key cancelled entry.",
+        (Stage::PASSKEY, 4, 0) => " A scanner was unavailable during entry. Check both cables.",
+        (Stage::PASSKEY, 4, 1) => " The left scanner did not report keys for one second.",
+        (Stage::PASSKEY, 4, 2) => " The right scanner did not report keys for one second.",
+        (Stage::PASSKEY, 4, 3) => " Both scanners stopped reporting keys for one second.",
+        (Stage::PASSKEY, 7, 0) => " Release all keys before starting Bluetooth.",
+        (Stage::PASSKEY, 7, 1) => " The left scanner was unavailable before advertising.",
+        (Stage::PASSKEY, 7, 2) => " The right scanner was unavailable before advertising.",
+        (Stage::PASSKEY, 7, 3) => " Neither scanner was ready before advertising.",
+        (Stage::SECURITY, 1, 0x13) => " The host did not offer compatible secure pairing.",
+        (Stage::SECURITY, 0x81, 0x19) => " Passkey entry failed.",
+        (Stage::FAULT, 0xffff_ff01, _) => " The pairing firmware panicked.",
+        (Stage::FAULT, 0xffff_ff02, _) => " The processor faulted. Detail is the program counter.",
+        (Stage::TIMEOUT, 1, 0x10) => " The reset timer fired during Bluetooth startup.",
+        (Stage::TIMEOUT, 1, 0x31) => " The reset timer fired before advertising.",
+        (Stage::TIMEOUT, 1, 0x73) => " The reset timer fired while waiting for a host.",
+        (Stage::TIMEOUT, 1, 0x7e) => " The reset timer fired during authentication.",
+        (Stage::TIMEOUT, 1, 0xae) => " The reset timer fired during the typing test.",
+        (Stage::TIMEOUT, 2, entry::REQUEST) => " The host did not reach the passkey request.",
+        (Stage::TIMEOUT, 2, entry::INITIAL_RELEASE) => {
+            " Waiting for a clean release before entry timed out."
+        }
+        (Stage::TIMEOUT, 2, entry::EMPTY) => " No digits registered before the deadline.",
+        (Stage::TIMEOUT, 2, entry::FINAL_RELEASE) => {
+            " All digits registered but release was not confirmed."
+        }
+        (Stage::TIMEOUT, 2, entry::INCOMPLETE) => {
+            " Entry started but fewer than six digits registered."
+        }
+        (Stage::TIMEOUT, 2, entry::SUBMITTED) => {
+            " All digits were submitted but authentication timed out."
+        }
+        (Stage::TIMEOUT, 3, 0x31) => " Session key generation timed out before advertising.",
+        (Stage::TIMEOUT, 4, 0x73) => " No connection event arrived within 61 seconds.",
+        (Stage::HID, 4, 0) => " Authentication succeeded but no notifications were accepted.",
+        _ => "",
+    }
+}
+
+#[test]
+fn pairing_timeout_distinguishes_startup_from_waiting_for_a_host() {
+    use dygma_device::defy::trial::{Mode, Report, Stage};
+    let hint = |result, detail| {
+        trial_hint(Report {
+            mode: Mode::Pair,
+            stage: Stage::TIMEOUT,
+            result,
+            detail,
+        })
+    };
+    assert!(hint(1, 0x31).contains("before advertising"));
+    assert!(hint(3, 0x31).contains("before advertising"));
+    assert!(hint(1, 0x73).contains("host"));
+    assert!(hint(4, 0x73).contains("connection event"));
+}
+
+#[test]
+fn passkey_hints_distinguish_cancellation_from_a_lost_scanner() {
+    use dygma_device::defy::trial::{Mode, Report, Stage};
+    let report = Report {
+        mode: Mode::Pair,
+        stage: Stage::PASSKEY,
+        result: 3,
+        detail: 0,
+    };
+    assert!(trial_hint(report).contains("cancelled"));
+    assert!(
+        trial_hint(Report {
+            result: 4,
+            ..report
+        })
+        .contains("scanner")
+    );
+    assert_eq!(
+        trial_hint(Report {
+            result: 1,
+            ..report
+        }),
+        ""
+    );
+    assert_eq!(
+        trial_hint(Report {
+            mode: Mode::Ble,
+            ..report
+        }),
+        ""
+    );
+}
+
+fn require_defy(client: &mut Client<impl Transport>) -> Result<()> {
+    let id = client.describe()?;
+    if id.vendor != "dygma" || id.model != "defy" || id.board != "neuron-wireless" {
+        return Err("expected a Defy wireless Neuron".into());
+    }
+    Ok(())
+}
+
+fn link_report(bytes: &[u8]) -> Option<String> {
+    use dygma_device::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, VERSION};
+    use std::fmt::Write;
+
+    let (words, tail) = bytes.as_chunks::<2>();
+    let words: &[[u8; 2]; 6 + 2 * 11 + EXTRA_WORDS] = words.try_into().ok()?;
+    let words = words.map(u16::from_le_bytes);
+    if !tail.is_empty() || words[0] != VERSION {
+        return None;
+    }
+    let mut report = format!("Initial reset mask {:#04b}\n", words[5]);
+    let sockets = words[6..28].as_chunks::<11>().0;
+    let counts = words[28 + 2 * LIVE_WORDS..]
+        .as_chunks::<{ 2 * LENGTHS.len() }>()
+        .0;
+    for (i, (socket, lengths)) in sockets.iter().zip(counts).enumerate() {
+        let [
+            armed,
+            ends,
+            first,
+            last,
+            overflow,
+            rejected,
+            side,
+            connected,
+            expired,
+            last_ms,
+            state,
+        ] = *socket;
+        let side = match side {
+            0 => "unknown",
+            1 => "left",
+            2 => "right",
+            _ => return None,
+        };
+        writeln!(report, "Socket {} first side {side}, connections {connected}, expired {expired}, state {state:#06x}", i+1).ok()?;
+        writeln!(report, "  Armed {armed}, transfers {ends}, first length {first}, last length {last}, last ms {last_ms}, overflow {overflow}, rejected {rejected}").ok()?;
+        report.push_str("  Transfers by length");
+        for (label, pair) in LENGTHS.iter().zip(lengths.as_chunks::<2>().0) {
+            let count = u32::from(pair[0]) | (u32::from(pair[1]) << 16);
+            write!(report, " {label}={count}").ok()?;
+        }
+        report.push('\n');
+    }
+    Some(report)
+}
+
+fn half_links(client: &mut Client<impl Transport>) -> Result<()> {
+    use config_protocol::{Diagnostic, Request, Response};
+    require_defy(client)?;
+    let report = client.call(&Request::Diagnostics(Diagnostic::Spi), |response| {
+        let Response::Table(bytes) = response else {
+            return None;
+        };
+        link_report(bytes)
+    })?;
+    print!("{report}");
+    Ok(())
 }
 
 fn half_loaders(client: &mut Client<impl Transport>) -> Result<()> {
     use config_protocol::{Diagnostic, Request, Response};
     use defy_half_loader::survey::{RECORD, SIZE, Snapshot};
-    let id = client.describe()?;
-    if id.vendor != "dygma" || id.model != "defy" || id.board != "neuron-wireless" {
-        return Err("expected a Defy wireless Neuron".into());
-    }
+    require_defy(client)?;
     let records = client.call(&Request::Diagnostics(Diagnostic::HalfLoaders), |response| {
         let Response::Table(bytes) = response else {
             return None;
@@ -236,4 +689,30 @@ fn half_loaders(client: &mut Client<impl Transport>) -> Result<()> {
         return Err("incomplete half loader survey".into());
     }
     Ok(())
+}
+
+#[test]
+fn link_snapshot_keeps_socket_order_and_wide_counts() {
+    let mut words = [0u16; 80];
+    words[0] = 2;
+    words[12] = 2;
+    words[23] = 1;
+    words[24] = 3;
+    words[48] = 10;
+    words[49] = 1;
+    words[78] = 11;
+    let mut bytes = words
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    let report = link_report(&bytes).unwrap();
+    let (one, two) = report.split_once("Socket 2").unwrap();
+    assert!(one.contains("first side right, connections 0"));
+    assert!(one.contains(" 2=65546 "));
+    assert!(two.contains("first side left, connections 3"));
+    assert!(two.contains(" invalid=11"));
+    assert!(link_report(&bytes[..158]).is_none());
+    assert!(link_report(&bytes[..159]).is_none());
+    bytes[0] = 1;
+    assert!(link_report(&bytes).is_none());
 }

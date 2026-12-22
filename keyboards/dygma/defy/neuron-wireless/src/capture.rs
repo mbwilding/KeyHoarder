@@ -10,7 +10,7 @@ use embassy_usb::{
     driver::Driver,
 };
 
-async fn bounded<T>(
+pub(crate) async fn bounded<T>(
     delay: &impl AsyncFn(u64),
     ms: u64,
     task: impl Future<Output = Result<T, ()>>,
@@ -21,7 +21,7 @@ async fn bounded<T>(
     }
 }
 
-async fn expect<'d>(
+pub(crate) async fn expect<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
     command: [u8; 8],
 ) -> Result<(), ()> {
@@ -30,7 +30,10 @@ async fn expect<'d>(
     if buf[..n] == command { Ok(()) } else { Err(()) }
 }
 
-async fn reset(lines: &mut impl ResetLines, delay: &impl AsyncFn(u64)) -> Result<(), ()> {
+pub(crate) async fn reset(
+    lines: &mut impl ResetLines,
+    delay: &impl AsyncFn(u64),
+) -> Result<(), ()> {
     lines.pull_low();
     delay(10).await;
     lines.release();
@@ -110,10 +113,20 @@ pub async fn run<'d, D: Driver<'d>>(
     transport: &mut impl Transport,
     delay: impl AsyncFn(u64),
 ) {
+    let (mut device, mut port) = interface(buffers, driver, PRODUCT);
+    let _ = select(device.run(), session(&mut port, lines, transport, &delay)).await;
+    device.disable().await;
+}
+
+pub(crate) fn interface<'d, D: Driver<'d>>(
+    buffers: &'d mut Buffers<'d>,
+    driver: D,
+    name: &'static str,
+) -> (embassy_usb::UsbDevice<'d, D>, CdcAcmClass<'d, D>) {
     let board = keyboards::DYGMA_DEFY;
     let mut config = Config::new(board.usb_vendor, board.usb_product);
     config.manufacturer = Some(board.usb_manufacturer);
-    config.product = Some(PRODUCT);
+    config.product = Some(name);
     config.self_powered = true;
     config.max_power = 500;
     let mut builder = Builder::new(
@@ -124,8 +137,6 @@ pub async fn run<'d, D: Driver<'d>>(
         &mut [],
         &mut buffers.control,
     );
-    let mut port = CdcAcmClass::new(&mut builder, &mut buffers.state, 64);
-    let mut device = builder.build();
-    let _ = select(device.run(), session(&mut port, lines, transport, &delay)).await;
-    device.disable().await;
+    let port = CdcAcmClass::new(&mut builder, &mut buffers.state, 64);
+    (builder.build(), port)
 }

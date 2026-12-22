@@ -119,6 +119,42 @@ fn restart_releases_keys_and_cancels_pending_actions() {
 }
 
 #[test]
+fn a_fast_rejoin_waits_for_real_keys_but_cannot_extend_the_deadline() {
+    let mut wired = Wired::default();
+    let start = u32::MAX - 5;
+    let send = |wired: &mut Wired, offset, command, data: &[u8]| {
+        wired
+            .receive(One, start.wrapping_add(offset), packet(1, command, data))
+            .unwrap();
+    };
+    let join = |wired: &mut Wired, offset| {
+        assert_eq!(wired.pop(One), Some(packet(5, 1, &[])));
+        send(wired, offset, 2, dygma_protocol::FAST_WIRED);
+    };
+    send(&mut wired, 0, 1, &[]);
+    join(&mut wired, 1);
+    send(&mut wired, 2, 10, &[1; 5]);
+    send(&mut wired, 3, 1, &[]);
+    join(&mut wired, 4);
+    send(&mut wired, 9, 1, &[]);
+    join(&mut wired, 10);
+    wired.tick(start.wrapping_add(14));
+    assert_eq!(wired.matrix().rows(), [1; 5]);
+    wired.tick(start.wrapping_add(15));
+    assert_eq!(wired.matrix().rows(), [0; 5]);
+
+    send(&mut wired, 16, 10, &[1; 5]);
+    send(&mut wired, 17, 1, &[]);
+    join(&mut wired, 18);
+    send(&mut wired, 19, 10, &[2; 5]);
+    wired.tick(start.wrapping_add(30));
+    assert_eq!(wired.matrix().rows(), [2; 5]);
+    send(&mut wired, 31, 1, &[]);
+    send(&mut wired, 32, 3, &[]);
+    assert_eq!(wired.matrix().rows(), [0; 5]);
+}
+
+#[test]
 fn invalid_sources_and_short_reports_cannot_inject_keys() {
     let mut wired = Wired::default();
     connect(&mut wired, One, 1, 0);

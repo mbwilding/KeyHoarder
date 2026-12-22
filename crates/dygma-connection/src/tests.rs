@@ -560,3 +560,98 @@ fn automatic_bluetooth_rechecks_the_dock_before_starting() {
         }
     }
 }
+
+#[test]
+fn a_running_radio_requires_a_stable_unpowered_dock_then_a_single_reset() {
+    for connectors in [[true, false], [false, true]] {
+        let dock = Signals {
+            connectors,
+            vbus: Some(false),
+            rf_started: true,
+            ..board()
+        };
+        for cancel in [
+            Signals { vbus: None, ..dock },
+            Signals {
+                vbus: Some(true),
+                ..dock
+            },
+            Signals {
+                usb_ready: true,
+                ..dock
+            },
+            Signals {
+                connectors: [false; 2],
+                ..dock
+            },
+            Signals {
+                connectors: [true; 2],
+                ..dock
+            },
+            Signals {
+                connectors: [connectors[1], connectors[0]],
+                ..dock
+            },
+            Signals {
+                battery_status: [1, 4],
+                ..dock
+            },
+            Signals {
+                battery_status: [0, 2],
+                ..dock
+            },
+        ] {
+            let mut model = start(false);
+            let base = u32::MAX - 250;
+            for (elapsed, signals) in [(0, dock), (499, cancel), (500, dock), (999, dock)] {
+                assert_eq!(
+                    model
+                        .step_with_events(base.wrapping_add(elapsed), signals)
+                        .action,
+                    None
+                );
+            }
+            assert_eq!(
+                model.step_with_events(base.wrapping_add(1000), dock).action,
+                Some(Action::Reset)
+            );
+            for now in 750..1400 {
+                assert_eq!(model.step_with_events(now, dock).action, None);
+            }
+            let mut boot = start(false);
+            let signals = Signals {
+                rf_started: false,
+                ..dock
+            };
+            for _ in 0..6 {
+                assert_eq!(boot.step_with_events(501, signals).action, None);
+            }
+            assert_eq!(
+                boot.step_with_events(501, signals).action,
+                Some(Action::StartBleAndClearForce)
+            );
+        }
+    }
+}
+
+#[test]
+fn usb_suspend_never_selects_the_dock_and_force_cannot_start_ble_over_rf() {
+    for rf_started in [false, true] {
+        let usb = Signals {
+            vbus: Some(true),
+            rf_started,
+            ..board()
+        };
+        let mut model = start(false);
+        for now in 0..2000 {
+            assert_eq!(model.step_with_events(now, usb).action, None);
+        }
+    }
+    let mut model = start(true);
+    let rf = Signals {
+        rf_started: true,
+        ..board()
+    };
+    assert_eq!(model.step_with_events(0, rf).action, Some(Action::Reset));
+    assert_eq!(model.step_with_events(1, rf).action, None);
+}

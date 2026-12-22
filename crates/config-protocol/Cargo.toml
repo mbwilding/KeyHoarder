@@ -7,6 +7,7 @@ description = "Framed configuration messages over 64 byte HID reports, shared by
 
 [features]
 half-probe = []
+radio-trial = []
 
 [dependencies]
 postcard = { version = "1", default-features = false }

@@ -451,7 +451,7 @@ pub fn describe(code: u16) -> Legend {
     }
 }
 
-/// The wording for action cards and combo results.
+/// The wording for action cards and chord results.
 pub fn action_label(code: u16) -> String {
     match decode(code) {
         Action::Key { usage, mods } if usage >= FIRST_MODIFIER || mods & RIGHT_ALT != 0 => {

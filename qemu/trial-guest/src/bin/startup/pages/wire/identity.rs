@@ -48,6 +48,15 @@ pub fn exercise() {
     reset();
     compare(code, true);
     compare(b"C00077000,00006f54,080f9451#", false);
+    const S140: &[u8; 28] = include_bytes!(concat!(env!("TRIAL_DIR"), "/s140.stream"));
+    compare(S140, true);
+    for address in [0x1000, 0x26630] {
+        let original = read(address);
+        write(address, original ^ 1);
+        compare(S140, false);
+        write(address, original);
+    }
+    compare(S140, true);
     for candidate in [0x75000, 0x77000, u32::MAX, 0x76000] {
         session(candidate, true);
     }
@@ -93,7 +102,8 @@ fn guarded() {
 fn reinstall() {
     const GUARD: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/reinstall.guard"));
     const IMAGE: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/application.bin"));
-    const SETTINGS: core::ops::Range<usize> = 0x6f000..0x77000;
+    const SETTINGS: core::ops::Range<usize> =
+        dygma_device::defy::memory::APP_LIMIT as usize..0x77000;
     if GUARD.is_empty() {
         return;
     }

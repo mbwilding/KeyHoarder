@@ -1,19 +1,24 @@
 #![no_std]
 #![no_main]
 
+mod critical;
 #[cfg(any(feature = "half-probe", feature = "half-capture"))]
 mod half_probe;
 mod power;
+#[cfg(feature = "radio-trial")]
+mod radio_trial;
 mod spis;
 
 use core::{panic::PanicInfo, pin::Pin, task::Context};
 use dygma_neuron_wireless::{Events, Usb, bridge::Bridge, vbus::StartupVbus};
 use embassy_executor::Spawner;
+#[cfg(not(feature = "half-recovery"))]
 use embassy_futures::join::join;
+#[cfg(not(feature = "half-recovery"))]
+use embassy_nrf::gpio::{Input, Pull};
 use embassy_nrf::{
     bind_interrupts,
     config::{Config, Debug, HfclkSource},
-    gpio::{Input, Pull},
     interrupt::{self, InterruptExt, Priority},
     pac, peripherals, usb,
 };
@@ -31,12 +36,21 @@ async fn main(_spawner: Spawner) {
     config.hfclk_source = HfclkSource::ExternalXtal;
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
+    #[cfg(feature = "radio-trial")]
+    let report = match radio_trial::take() {
+        Some(radio_trial::Mail::Run(mode)) => radio_trial::run(mode, p).await,
+        Some(radio_trial::Mail::Result(report)) => Some(report),
+        None => None,
+    };
     #[cfg(any(feature = "half-probe", feature = "half-capture"))]
     let mut p = p;
 
     interrupt::USBD.set_priority(Priority::P2);
     let detector = power::init(Irqs);
-    #[cfg(all(feature = "half-capture", not(feature = "half-probe")))]
+    #[cfg(all(
+        feature = "half-capture",
+        not(any(feature = "half-probe", feature = "half-recovery"))
+    ))]
     {
         let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
         half_probe::capture(
@@ -50,97 +64,137 @@ async fn main(_spawner: Spawner) {
         .await;
         Timer::after_millis(250).await;
     }
-    let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
-    let driver = usb::Driver::new(p.USBD, Irqs, vbus);
-    let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
     let events = Events::new();
-    let mut usb = Usb::new(device_id, &events, &power::Session);
-    let info = pac::FICR.info();
-    usb.chip_info = Some([
-        info.part().read().0,
-        info.variant().read().0,
-        info.package().read().0,
-        info.ram().read().0,
-        info.flash().read().0,
-    ]);
-    #[cfg(any(feature = "settings-diagnostics", feature = "n2-reboot"))]
-    #[cfg_attr(not(feature = "settings-diagnostics"), allow(unused_mut))]
-    let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
-    #[cfg(feature = "settings-diagnostics")]
-    usb.platform.inspect_settings_pages(&mut flash);
-    #[cfg(feature = "n2-reboot")]
-    usb.platform.enable_n2_reboot(flash);
-    #[cfg(feature = "half-probe")]
+    #[cfg(feature = "radio-trial")]
+    events.maintenance.radio_status.set(report);
     {
-        usb.platform.half_report = Some(
-            half_probe::run(
+        let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
+        #[cfg(feature = "half-recovery")]
+        let driver = usb::Driver::new(p.USBD.reborrow(), Irqs, vbus);
+        #[cfg(not(feature = "half-recovery"))]
+        let driver = usb::Driver::new(p.USBD, Irqs, vbus);
+        let device_id = [pac::FICR.deviceid(0).read(), pac::FICR.deviceid(1).read()];
+        let mut usb = Usb::new(device_id, &events, &power::Session);
+        let info = pac::FICR.info();
+        usb.chip_info = Some([
+            info.part().read().0,
+            info.variant().read().0,
+            info.package().read().0,
+            info.ram().read().0,
+            info.flash().read().0,
+        ]);
+        #[cfg(any(feature = "settings-diagnostics", feature = "n2-reboot"))]
+        #[cfg_attr(not(feature = "settings-diagnostics"), allow(unused_mut))]
+        let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
+        #[cfg(feature = "settings-diagnostics")]
+        usb.platform.inspect_settings_pages(&mut flash);
+        #[cfg(feature = "n2-reboot")]
+        usb.platform.enable_n2_reboot(flash);
+        #[cfg(feature = "half-probe")]
+        {
+            usb.platform.half_report = Some(
+                half_probe::run(
+                    p.TWISPI0,
+                    p.P0_04,
+                    p.P0_05,
+                    p.P0_28.reborrow(),
+                    p.P0_29.reborrow(),
+                )
+                .await,
+            );
+        }
+        let bridge = Bridge::new(&events);
+        #[cfg(not(feature = "half-recovery"))]
+        let (reset_one, reset_two) = (
+            Input::new(p.P0_28, Pull::None),
+            Input::new(p.P0_29, Pull::None),
+        );
+        #[cfg(not(feature = "half-recovery"))]
+        let levels = || [reset_one.is_high(), reset_two.is_high()];
+        #[cfg(feature = "half-recovery")]
+        let mut lines = half_probe::Lines::new(p.P0_28.reborrow(), p.P0_29.reborrow());
+        #[cfg(feature = "half-recovery")]
+        let mut restart = dygma_neuron_wireless::recovery::HalfRestart::default();
+        #[cfg(all(feature = "half-recovery", feature = "spi-diagnostics"))]
+        let levels = || lines.levels();
+        let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
+        let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
+        #[cfg(feature = "spi-diagnostics")]
+        dygma_split_link::diagnostics::clock(
+            pac::CLOCK.lfclksrc().read().0,
+            pac::CLOCK.lfclksrccopy().read().0,
+            pac::CLOCK.lfclkstat().read().0,
+            pac::CLOCK.lfclkrun().read().status(),
+            u16::from(levels()[0]) | u16::from(levels()[1]) << 1,
+        );
+        let now_ms = || Instant::now().as_millis() as u32;
+        let mut timer = None::<Timer>;
+        let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
+            while timer
+                .as_mut()
+                .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
+            {
+                #[cfg(feature = "half-recovery")]
+                let high = {
+                    if restart.tick(&mut lines, now_ms(), events.maintenance.take_half_restart()) {
+                        bridge.disconnect_halves();
+                    }
+                    lines.levels()
+                };
+                #[cfg(not(feature = "half-recovery"))]
+                let high = levels();
+                #[cfg(feature = "spi-diagnostics")]
+                for (port, regs, reset) in [
+                    (dygma_split_link::wired::Port::One, pac::SPIS1, high[0]),
+                    (dygma_split_link::wired::Port::Two, pac::SPIS2, high[1]),
+                ] {
+                    dygma_split_link::diagnostics::port(port).sample(
+                        regs.semstat().read().0 as u16
+                            | (regs.events_acquired().read() as u16) << 2
+                            | (regs.events_end().read() as u16) << 3
+                            | u16::from(reset) << 4,
+                    );
+                }
+                events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
+                bridge.tick_with_service(now_ms(), high, service);
+                timer = Some(Timer::after_millis(1));
+            }
+        };
+        let split = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
+        #[cfg(not(feature = "half-recovery"))]
+        join(split, usb.run(driver)).await;
+        #[cfg(feature = "half-recovery")]
+        embassy_futures::select::select(split, usb.run(driver)).await;
+    }
+    #[cfg(feature = "half-recovery")]
+    {
+        Timer::after_millis(250).await;
+        #[cfg(feature = "radio-trial")]
+        if let Some(mode) = events.maintenance.radio_requested() {
+            radio_trial::restart(radio_trial::Mail::Run(mode));
+        }
+        if let Some(side) = events.maintenance.recovery_requested() {
+            let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
+            half_probe::capture(
+                usb::Driver::new(p.USBD, Irqs, vbus),
                 p.TWISPI0,
                 p.P0_04,
                 p.P0_05,
-                p.P0_28.reborrow(),
-                p.P0_29.reborrow(),
+                p.P0_28,
+                p.P0_29,
+                side,
             )
-            .await,
-        );
-    }
-    let bridge = Bridge::new(&events);
-    let reset_one = Input::new(p.P0_28, Pull::None);
-    let reset_two = Input::new(p.P0_29, Pull::None);
-    let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
-    let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
-    #[cfg(feature = "spi-diagnostics")]
-    dygma_split_link::diagnostics::clock(
-        pac::CLOCK.lfclksrc().read().0,
-        pac::CLOCK.lfclksrccopy().read().0,
-        pac::CLOCK.lfclkstat().read().0,
-        pac::CLOCK.lfclkrun().read().status(),
-        u16::from(reset_one.is_high()) | u16::from(reset_two.is_high()) << 1,
-    );
-    let now_ms = || Instant::now().as_millis() as u32;
-    let mut timer = None::<Timer>;
-    let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
-        while timer
-            .as_mut()
-            .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
-        {
-            #[cfg(feature = "spi-diagnostics")]
-            for (port, regs, reset) in [
-                (
-                    dygma_split_link::wired::Port::One,
-                    pac::SPIS1,
-                    reset_one.is_high(),
-                ),
-                (
-                    dygma_split_link::wired::Port::Two,
-                    pac::SPIS2,
-                    reset_two.is_high(),
-                ),
-            ] {
-                dygma_split_link::diagnostics::port(port).sample(
-                    regs.semstat().read().0 as u16
-                        | (regs.events_acquired().read() as u16) << 2
-                        | (regs.events_end().read() as u16) << 3
-                        | u16::from(reset) << 4,
-                );
-            }
-            events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
-            bridge.tick_with_service(
-                now_ms(),
-                [reset_one.is_high(), reset_two.is_high()],
-                service,
-            );
-            timer = Some(Timer::after_millis(1));
+            .await;
+            Timer::after_millis(250).await;
         }
-    };
-    join(
-        bridge.run_with_housekeeping(one, two, now_ms, housekeeping),
-        usb.run(driver),
-    )
-    .await;
+        cortex_m::peripheral::SCB::sys_reset();
+    }
 }
 
 #[panic_handler]
 fn panic(_: &PanicInfo<'_>) -> ! {
+    #[cfg(feature = "radio-trial")]
+    radio_trial::abort_pair(0xffff_ff01, 0);
     loop {
         cortex_m::asm::wfe();
     }

@@ -13,7 +13,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | Request | Reply |
 | --- | --- |
 | `Describe` | Protocol version, firmware version, keyboard, rows, columns, layer limit, scalar count, table lengths and the layer name length |
-| `ReadTable`, `WriteTable` | Slices of keys, multi-action entries, combos, macros, palette or colors. Word tables are little endian and must be word aligned |
+| `ReadTable`, `WriteTable` | Slices of keys, multi-action entries, chords, macros, palette or colors. Word tables are little endian and must be word aligned |
 | `ScalarInfo`, `ReadScalar`, `WriteScalar` | Name, range and value of each scalar setting. Writes outside the range are rejected rather than clamped |
 | `ReadLayerName`, `WriteLayerName` | Up to 12 bytes of UTF-8 per layer |
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
@@ -27,8 +27,18 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Diagnostics` | SPI and settings page snapshots in builds with those features |
 | `Save`, `SaveStatus` | The settings store state; a save replies once it has verified or failed |
 | `Loader(Status \| Arm \| Confirm)` | N2 entry; in key confirmed builds, arm, press the top left key, then confirm |
+| `Maintenance(RestartController)` | Acknowledge, detach HID and restart the Neuron. Unsaved changes are lost. |
+| `Maintenance(RestartHalves)` | Acknowledge and pulse both scanner reset lines. The controller stays on USB. |
+| `Maintenance(RightRecovery(step))` | Arm, press the top left key, check status and confirm to open the [right scanner service](neuron-flash.md#guarded-scanner-recovery). A loader confirmation cannot be reused. |
+| `Maintenance(LeftRecovery(step))` | Arm, press the top right key, check status and confirm to open the left scanner service. The confirmation works with the left scanner offline. |
 
-Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for Follow and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event. While a client has asked with `WatchKeys`, the firmware also sends `Keys`: a bitmap of the held matrix positions, sixteen bytes with position 0 in bit 0 of the first byte. It is not queued. A change marks it pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. The Configurator subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
+Maintenance is appended to the request list. Unsupported builds reject it. A reply acknowledges a request and does not confirm a successful restart. Verify the new HID session or the two wired links afterwards. None of the maintenance requests writes flash.
+
+Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for Follow and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+
+While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
+
+A change marks the bitmap pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. The Configurator subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
 
 ### Battery events
 

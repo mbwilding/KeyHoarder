@@ -135,7 +135,7 @@ fn check_partial_strip(active: usize, visible: bool, cut: usize, at: u32, releas
             if matches!(now, 231 | 380 | 420) {
                 rig.connected(0);
                 let on = now == 380;
-                let color = if on { 0x40000000 } else { 0x00400000 };
+                let color = if on { 0x20000000 } else { 0x00200000 };
                 for hand in &rig.hands {
                     assert_eq!(hand.driver.half.lights().layer(), Some(u8::from(on)));
                     assert_eq!(

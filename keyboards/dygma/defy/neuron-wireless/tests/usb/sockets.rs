@@ -163,6 +163,16 @@ impl Master<'_> {
 
 #[test]
 fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
+    held_key_reconnect(false);
+}
+
+#[cfg(feature = "half-recovery")]
+#[test]
+fn half_restart_releases_held_keys_without_waiting_for_link_timeout() {
+    held_key_reconnect(true);
+}
+
+fn held_key_reconnect(restart: bool) {
     for stale in [[2, 0x80], [34, 3], [2, 0x81], [2, 0x85], [2, 0x82]] {
         super::session(|io, events, usb| {
             let bridge = Bridge::new(events);
@@ -212,15 +222,19 @@ fn presence_poll_discards_stale_headers_before_reconnecting_with_held_keys() {
                 0x85 => master.send(53, &[0]),
                 _ => {}
             }
-            ms.set(1000);
-            bridge.tick(1000, [false; 2]);
+            #[cfg(feature = "half-recovery")]
+            if restart {
+                bridge.disconnect_halves();
+            }
+            ms.set(if restart { 1 } else { 1000 });
+            bridge.tick(ms.get(), [false; 2]);
             usb();
             let mut release = [0; 30];
             release[0] = 1;
             assert_eq!(io.recv(0x81).unwrap(), release);
             assert_eq!(bridge.connected(Port::One), None);
-            ms.set(1400);
-            bridge.tick(1400, [true; 2]);
+            ms.set(ms.get() + 400);
+            bridge.tick(ms.get(), [true; 2]);
             assert_eq!(master.clock(&POLL), stale);
             master.handshake();
             master.send(dygma_protocol::HAS_KEYS, &held);

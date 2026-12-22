@@ -6,10 +6,12 @@ publish.workspace = true
 
 [features]
 host = []
+rescue = ["dep:sha2"]
 
 [dependencies]
 dygma-protocol.workspace = true
 settings-store.workspace = true
+sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 embassy-futures.workspace = true

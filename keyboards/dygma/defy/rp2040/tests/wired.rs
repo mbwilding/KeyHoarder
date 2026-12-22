@@ -237,13 +237,117 @@ fn damaged_layer_packet_forces_a_new_handshake_and_repaint() {
         if now == 45 {
             assert_eq!(result, Err(Error::InvalidCrc));
             assert!(!left.online());
-            assert_eq!(left.lights().rgbw(0), [0; 4]);
+            assert_eq!(left.lights().rgbw(0), [255, 0, 0, 0]);
+            assert_eq!(left.lights().rgbw(35), [127, 0, 0, 0]);
         } else {
             result.unwrap();
         }
     }
     assert!(left.online());
     assert_eq!(left.lights().rgbw(0), [255, 0, 0, 0]);
+}
+
+#[test]
+fn missed_idle_polls_do_not_blank_either_half_or_invent_a_press() {
+    struct Missed;
+    impl Spi for Missed {
+        fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
+            assert_eq!(bytes.len(), 2);
+            bytes.fill(255);
+            Ok(())
+        }
+    }
+
+    let mut n = neuron();
+    let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+    n.display.state.colors[..178].fill(3);
+    for now in 0..820 {
+        for (half, port) in halves.iter_mut().zip([Port::One, Port::Two]) {
+            if now == 600 {
+                assert!(half.scan(&mut Missed, now, [0; 5]).is_err());
+                assert!(!half.online());
+            } else {
+                half.scan(&mut Socket(&mut n, port, now), now, [0; 5])
+                    .unwrap();
+            }
+            if now >= 50 {
+                assert_eq!(half.lights().rgbw(35), [0, 0, 127, 127]);
+                assert_eq!(half.lights().rgbw(0), [0, 0, 255, 255]);
+                assert_eq!(n.controller.matrix().rows(), [0; 5]);
+            }
+        }
+    }
+    assert!(halves.iter().all(Half::online));
+}
+
+#[test]
+fn blank_replies_share_one_budget_and_bad_headers_fail_immediately() {
+    struct Delayed {
+        attempts: usize,
+        final_reply: usize,
+        bad: bool,
+    }
+    impl Spi for Delayed {
+        fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
+            self.attempts += 1;
+            assert_eq!(bytes, [255, 255]);
+            assert!(self.attempts <= self.final_reply);
+            if self.bad {
+                bytes[1] = 0;
+            } else if self.attempts == 9 || self.attempts == self.final_reply {
+                bytes.copy_from_slice(&[2, 0x80]);
+            }
+            Ok(())
+        }
+    }
+    for (final_reply, bad, attempts, expected) in [
+        (18, false, 18, Ok(())),
+        (19, false, 18, Err(Error::UnexpectedCommand)),
+        (18, true, 1, Err(Error::UnexpectedCommand)),
+    ] {
+        let mut n = neuron();
+        let mut half = Half::new(Side::Left);
+        for now in 0..100 {
+            half.scan(&mut Socket(&mut n, Port::One, now), now, [0; 5])
+                .unwrap();
+        }
+        let mut spi = Delayed {
+            attempts: 0,
+            final_reply,
+            bad,
+        };
+        assert_eq!(half.scan(&mut spi, 100, [0; 5]), expected);
+        assert_eq!(spi.attempts, attempts);
+        assert_eq!(half.online(), expected.is_ok());
+    }
+}
+
+#[test]
+fn repeated_transfer_faults_cannot_keep_the_last_frame_lit_indefinitely() {
+    struct Unavailable;
+    impl Spi for Unavailable {
+        fn exchange(&mut self, _: &mut [u8]) -> Result<(), Error> {
+            Err(Error::Truncated)
+        }
+    }
+    let mut n = neuron();
+    let mut half = Half::new(Side::Right);
+    let fault = u32::MAX - 90;
+    for now in fault - 500..fault {
+        half.scan(&mut Socket(&mut n, Port::Two, now), now, [0; 5])
+            .unwrap();
+    }
+    assert!(half.online());
+    for elapsed in 0..=330 {
+        let now = fault.wrapping_add(elapsed);
+        assert_eq!(
+            half.scan(&mut Unavailable, now, [0; 5]),
+            Err(Error::Truncated)
+        );
+        assert!(!half.online());
+        assert_eq!(half.lights().strip_buffer(255) == [0; 53], elapsed >= 300);
+        assert_eq!(half.lights().key_buffer() == [0; 198], elapsed >= 300);
+    }
 }
 
 #[test]

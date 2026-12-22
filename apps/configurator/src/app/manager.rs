@@ -61,6 +61,7 @@ impl State {
             let Some(i) = self.manager.others.iter().position(|s| s.id == id) else {
                 return;
             };
+            self.stop_capture();
             let mut manager = std::mem::take(&mut self.manager);
             std::mem::swap(self, &mut manager.others[i]);
             if !manager.others[i].port.is_open()

@@ -30,6 +30,16 @@ pub trait Platform {
         false
     }
 
+    #[cfg(feature = "maintenance")]
+    fn maintenance_available(&self) -> bool {
+        false
+    }
+
+    #[cfg(feature = "maintenance")]
+    fn drain_reply(&self) -> impl Future<Output = ()> {
+        async {}
+    }
+
     /// Returns only when the loader refused, after which it is no longer available.
     fn enter_loader(&mut self) -> impl Future<Output = ()> {
         async {}

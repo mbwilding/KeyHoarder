@@ -251,6 +251,25 @@ fn hid_application(port: &Path) -> Result<()> {
 }
 
 #[test]
+fn radio_return_needs_a_fresh_instance_of_the_same_configuration_interface() -> Result<()> {
+    let fixture = Fixture::new("radio-return")?;
+    let port = fixture.0.join("1-2");
+    fs::remove_dir_all(&port)?;
+    hid_application(&port)?;
+    let device = port.join("1-2:1.1/hid");
+    let watch = Watch::from_hid(&device)?;
+    assert!(!watch.returned(&Watch::from_hid(&device)?));
+    assert!(Watch::from_hid(&port.join("1-2:1.0/hid")).is_err());
+    fs::write(port.join("devnum"), "5")?;
+    assert!(watch.returned(&Watch::from_hid(&device)?));
+    fs::write(port.join("serial"), "different")?;
+    assert!(!watch.returned(&Watch::from_hid(&device)?));
+    fs::write(port.join("serial"), "")?;
+    assert!(Watch::from_hid(&device).is_err());
+    Ok(())
+}
+
+#[test]
 fn the_hid_application_has_two_reports_and_no_cdc() -> Result<()> {
     let fixture = Fixture::new("hid")?;
     let watch = fixture.watch()?;

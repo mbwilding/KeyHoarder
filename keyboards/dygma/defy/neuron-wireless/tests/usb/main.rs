@@ -277,7 +277,7 @@ fn restore_private<'a>(
     let mut seen = std::collections::HashSet::new();
     for item in document["backup"].as_array().expect("missing settings") {
         let name = item["command"].as_str().expect("missing command");
-        // The export predates the single tap-hold timing group.
+        // Translate the stock Bazecor export for this replay.
         let name = match name {
             "wireless.rf.syncPairing"
             | "qukeys.holdTimeout"
@@ -290,6 +290,9 @@ fn restore_private<'a>(
             "qukeys.minimumHoldTime" => "taphold.minimumHold",
             "qukeys.minimumPriorInterval" => "taphold.priorInterval",
             "superkeys.map" => "multiactions.map",
+            "combos.map" => "chords.map",
+            "combos.window" => "chords.window",
+            "combos.idleTime" => "chords.idleTime",
             name => name,
         };
         assert!(seen.insert(name));

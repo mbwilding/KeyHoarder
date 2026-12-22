@@ -18,7 +18,24 @@ The [tagged linker script](https://github.com/Dygmalab/NeuronWireless_defy/blob/
 
 The RF vector pair is `0x20009400`, `0x287F5`. The stock application pair is `0x20020000`, `0x4C935`. The first word is the initial descending stack pointer. The second contains the Thumb bit. These values establish image locations only. Interrupt forwarding and startup state still need verification.
 
-[The Rust linker](../keyboards/dygma/defy/neuron-wireless/memory.x) limits the application to `0x2E000..0x6E000` (256 KiB). This leaves seven pages below the lower bootloader candidate, covering the larger storage budget seen in revision `c6ee25a`. Keep every ELF load byte there, including initialisers copied to RAM. Check runtime RAM extents including zeroed data, then measure worst case stack use separately. A successful link gives no guarantee of stack headroom.
+The [Rust linker](../keyboards/dygma/defy/neuron-wireless/memory.x) allows 244 KiB for the application. Check load bytes including initialisers copied to RAM, runtime extents including zeroed data, and worst case stack use separately.
+
+### Bluetooth and settings pages
+
+The [shared addresses](../crates/dygma-device/src/defy/memory.rs) apply to our firmware with the verified N2 layout. The [CLI](../tools/neuron-inspect/src/elf.rs) and [Configurator loader](../crates/neuron-loader/src/lib.rs) check the padded image against the same ceiling. An image ending exactly on the ceiling fails because the final pad word would fall outside the range.
+
+| Flash range | Use |
+| --- | --- |
+| `0x2E000..0x6B000` | Application, including the final loader padding |
+| `0x6B000..0x6C000` | Guard page |
+| `0x6C000..0x6E000` | Two alternating Bluetooth peer records |
+| `0x6E000..0x6F000` | Active Bluetooth slot log |
+| `0x6F000..0x75000` | Existing layout and settings slots |
+| `0x75000..0x77000` | Stock EEPROM |
+
+The old ceiling was `0x6E000`. Reserving 12 KiB for Bluetooth reduces the earlier allowance by three pages. The application installed on 21 December occupies 105,424 bytes. The new ceiling leaves 144,432 bytes above that payload, including any padding. The [QEMU rollback test](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) now fills the guard, Bluetooth and settings pages before comparing installs and rollbacks. A vendor erase or older installer can still discard these records.
+
+Stock FDS at `0x72000..0x75000` overlaps the second settings slot. The [Bluetooth store](connection.md#bluetooth-peer-storage) ignores stock bonds. The owner chose to pair again. No hardware migration or erase was performed.
 
 ## Storage follows the installed bootloader
 

@@ -64,6 +64,66 @@ fn number(port: &Path) -> Result<u8> {
 }
 
 impl Watch {
+    pub fn hid(path: &Path) -> Result<Self> {
+        let name = path.file_name().ok_or("missing HID name")?;
+        Self::from_hid(&Path::new("/sys/class/hidraw").join(name).join("device"))
+    }
+
+    fn from_hid(device: &Path) -> Result<Self> {
+        let device = fs::canonicalize(device)?;
+        let iface = device.parent().ok_or("missing HID interface")?;
+        let port = iface.parent().ok_or("missing USB port")?.to_owned();
+        let current = number(&port)?;
+        if attribute(&port, "idVendor")? != "35ef"
+            || attribute(&port, "idProduct")? != "0012"
+            || attribute(iface, "bInterfaceNumber")? != "01"
+            || profile(&fs::read(port.join("descriptors"))?) != Some(Profile::Hid)
+            || fs::read(device.join("report_descriptor"))? != usb::CONFIGURATION
+        {
+            return Err("expected the Defy configuration interface".into());
+        }
+        let serial = usb::hid_interfaces(&port)?;
+        if serial.is_empty() || serial == usb::N2_PLACEHOLDER || number(&port)? != current {
+            return Err("missing or unstable Defy identity".into());
+        }
+        Ok(Self {
+            number: current,
+            port,
+            serial: Some(serial),
+        })
+    }
+
+    fn returned(&self, other: &Watch) -> bool {
+        self.port == other.port
+            && self.serial.is_some()
+            && self.serial == other.serial
+            && self.number != other.number
+    }
+
+    pub fn wait_for_hid(&self, seconds: u64) -> Result<PathBuf> {
+        let start = Instant::now();
+        stable(
+            || {
+                for path in config_client::hidraw::devices()? {
+                    if let Ok(candidate) = Self::hid(&path)
+                        && self.returned(&candidate)
+                    {
+                        return Ok(Some((path, candidate.number)));
+                    }
+                }
+                Ok(None)
+            },
+            || {
+                std::thread::sleep(Duration::from_millis(150));
+                start.elapsed() < Duration::from_secs(seconds)
+            },
+        )
+        .map(|(path, _)| path)
+        .ok_or_else(|| {
+            format!("The same Defy did not return to wired mode within {seconds} seconds").into()
+        })
+    }
+
     pub fn guarded(path: &str) -> Result<Self> {
         let index = path
             .strip_prefix("/dev/ttyACM")

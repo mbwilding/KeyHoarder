@@ -14,6 +14,31 @@ pub struct Neuron {
 }
 
 impl Neuron {
+    #[cfg(all(feature = "radio-trial", feature = "first-save", target_arch = "arm"))]
+    pub fn load_bluetooth(
+        events: &mut crate::Events,
+        flash: &mut embassy_nrf::nvmc::Nvmc<'_>,
+    ) -> bool {
+        let mut neuron = Self::default();
+        neuron.inspect_settings_pages(flash);
+        if !matches!(
+            neuron.settings_pages,
+            dygma_device::diagnostic_wire::SettingsPages::Scanned {
+                loader: dygma_device::defy::memory::LOADER,
+                ..
+            }
+        ) {
+            return false;
+        }
+        let mut config = Configuration::new();
+        crate::nvmc::store::load(&mut config, flash, &mut neuron.record);
+        if config.save_state != keyboard_settings::SaveState::Loaded {
+            return false;
+        }
+        events.load_settings(&mut config);
+        true
+    }
+
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
     pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'static>) {
         use embassy_nrf::pac;
@@ -66,6 +91,20 @@ impl Platform for Neuron {
         return self.loader.is_some();
         #[cfg(not(all(feature = "n2-reboot", target_arch = "arm")))]
         false
+    }
+
+    #[cfg(feature = "half-recovery")]
+    fn maintenance_available(&self) -> bool {
+        #[cfg(all(target_arch = "arm", feature = "key-confirm"))]
+        return self.loader_available() && crate::nvmc::powered();
+        #[cfg(not(all(target_arch = "arm", feature = "key-confirm")))]
+        false
+    }
+
+    #[cfg(feature = "half-recovery")]
+    async fn drain_reply(&self) {
+        #[cfg(target_arch = "arm")]
+        embassy_time::Timer::after_millis(100).await;
     }
 
     async fn enter_loader(&mut self) {

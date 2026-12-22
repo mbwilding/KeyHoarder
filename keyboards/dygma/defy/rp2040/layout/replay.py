@@ -51,6 +51,13 @@ SIO = 0xD0000000
 DMA = 0x50000000
 PIO = 0x50200000
 MASK = 0x1FBEDA3
+KEY_LED_CURRENT = 12
+STRIP_LIMIT = 4
+FULL = 255
+
+
+def key_current(strip):
+    return {64: 37, FULL: 255}.get(strip, KEY_LED_CURRENT)
 
 
 def read_file(path, digest):
@@ -122,8 +129,9 @@ def read_region(uc, offset, expected):
     uc.reg_write(UC_ARM_REG_SP, saved_sp)
 
 
-def validate(uc, package, damaged=None, resume=0):
+def validate(uc, package, damaged=None, resume=0, written=256):
     data = bytearray(package)
+    data[written:256] = b"\xff" * (256 - written)
     if damaged == "erased":
         data[:4096] = bytes([255]) * 4096
     elif damaged is not None:
@@ -138,13 +146,22 @@ def validate(uc, package, damaged=None, resume=0):
             check(address == FLASH + 0x6000, "CRC program address")
         uc.reg_write(UC_ARM_REG_R0, zlib.crc32(uc.mem_read(address, size)))
         start = uc.reg_read(UC_ARM_REG_LR) - FLASH
-        if damaged in (12, "erased"):
+        if damaged in (12, "erased") or written < 28:
             execute(uc, start, resume)
             break
         execute(uc, start, 0x3BF4 if index else 0x374)
     else:
         execute(uc, uc.reg_read(UC_ARM_REG_LR) - FLASH, resume)
-    check(uc.reg_read(UC_ARM_REG_R0) == int(damaged is None), "validation result")
+    accepted = damaged is None and written >= 28
+    check(uc.reg_read(UC_ARM_REG_R0) == int(accepted), "validation result")
+
+
+def interrupted_seal(loader, package):
+    uc = cpu()
+    uc.mem_write(FLASH, loader)
+    for written in range(257):
+        validate(uc, package, written=written)
+    print("Loader rejected all 28 incomplete seals and accepted 229 complete seals")
 
 
 def jump(uc, offset, stop):
@@ -172,6 +189,43 @@ def loader_command(uc, command, resume=0x988):
     uc.ctl_flush_tb()
     execute(uc, dispatch, resume)
     uc.ctl_flush_tb()
+
+
+def loader_lighting(loader):
+    uc = cpu()
+    uc.mem_write(FLASH, loader)
+    uc.mem_map(SIO, 4096)
+    execute(uc, 0x3C2E, 0xD9C)
+    check(uc.reg_read(UC_ARM_REG_R0) == 15, "loader LED enable pin")
+    execute(uc, 0x3C36, 0x3C44)
+    check(word(uc, SIO + 36) == word(uc, SIO + 20) == 1 << 15, "loader enable high")
+    writes = []
+    for index in range(325):
+        execute(uc, 0x3C44 if index == 0 else 0x3C1E, 0x3E04)
+        check(uc.reg_read(UC_ARM_REG_R2) == 3, "loader register length")
+        writes.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 3)))
+    execute(uc, 0x3C1E, 0x3C84)
+    check(writes[:161] == [bytes([80, i, 0]) for i in range(1, 162)], "loader PWM")
+    check(writes[161:322] == [bytes([81, i, 255]) for i in range(1, 162)], "loader scaling")
+    check(writes[322:] == [b"\x52\x02\x80", b"\x52\x01\xff", b"\x52\x00\x29"], "loader settings")
+
+    for command in (b"E", b"W"):
+        uc = cpu()
+        uc.mem_write(FLASH, loader)
+        uc.mem_write(RAM + 0x468, struct.pack("<I", 0x40044000))
+        uc.mem_map(0x40044000, 4096)
+        uc.mem_write(0x40044078, struct.pack("<I", 1))
+        execute(uc, 0x8E4, 0x354)
+        uc.mem_write(uc.reg_read(UC_ARM_REG_R0), command)
+        execute(uc, 0x904, 0x4168)
+        index = uc.reg_read(UC_ARM_REG_R0)
+        dispatch = 0x910 + 2 * loader[0x910 + index]
+        execute(uc, dispatch, 0x39A0)
+        check(uc.mem_read(RAM + 0x932, 1) == b"\x01", "loader pulse enabled")
+        for rising, target in [(False, 0x7E8), (True, 0x72C)]:
+            uc.mem_write(word(uc, FLASH + 0x8DC), bytes([rising]))
+            execute(uc, 0x92A, target)
+            check(uc.reg_read(UC_ARM_REG_R0) == 0x80000080, "loader pulse channels")
 
 
 def loader_decision(loader, package, micros, damage=None, begin=False, finish_at=None):
@@ -462,6 +516,68 @@ def stock_radio_spi(package):
     check(uc.mem_read(rx + 34, len(reply)) == reply, "stock SPI read")
 
 
+def stock_brightness(package):
+    base = FLASH + 0x5000
+    uc = cpu()
+    uc.mem_write(base, package)
+
+    def rom(uc, addr, size, _):
+        op = addr - base
+        a, b = uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)
+        x, y = struct.unpack("<ff", struct.pack("<II", a, b))
+        if op == 0xA666:
+            value = float(a)
+        elif op == 0xA58E:
+            value = x - y
+        elif op == 0xA594:
+            value = x + y
+        elif op == 0xA59A:
+            value = x / y
+        else:
+            value = x * y
+        uc.reg_write(UC_ARM_REG_R0, struct.unpack("<I", struct.pack("<f", value))[0])
+        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+    for offset in (0xA666, 0xA58E, 0xA594, 0xA59A, 0xA5C2):
+        uc.hook_add(UC_HOOK_CODE, rom, begin=base + offset, end=base + offset)
+    for keys in range(256):
+        strip = 255 - keys
+        uc.mem_write(RAM + 0x3000, bytes([20, 5, 4, 0, keys, strip, 0, 1]))
+        uc.reg_write(UC_ARM_REG_R1, RAM + 0x3000)
+        uc.reg_write(UC_ARM_REG_LR, base + 1)
+        execute(uc, 0x15418, 0x5000, 400)
+        factors = struct.unpack("<ff", uc.mem_read(RAM + 0x29A4, 8))
+        for actual, expected in zip(factors, (keys * 0.8 / 255, strip * 0.5 / 255)):
+            check(abs(actual - expected) < 1e-7, f"stock brightness {keys=} {strip=} {actual=}")
+    print("Stock brightness command passed all 256 levels, keys 80%, strip 50%")
+
+
+def stock_strip_power(package):
+    uc = cpu()
+    uc.mem_write(FLASH + 0x5000, package)
+    uc.mem_map(SIO, 4096)
+    uc.mem_map(0x40014000, 4096)
+    uc.mem_map(0x4001C000, 8192)
+    uc.reg_write(UC_ARM_REG_R0, RAM)
+    execute(uc, 0x5000 + 0xBE9C, 0x5000 + 0x1D28)
+    check(uc.reg_read(UC_ARM_REG_R0) == 16, "stock GPIO allocation")
+    uc.reg_write(UC_ARM_REG_R0, RAM + 0x100)
+    execute(uc, 0x5000 + 0x3D18, 0x5000 + 0xBECC)
+    check(word(uc, RAM + 0xB68C) == RAM + 0x100, "stock strip handle")
+    check(word(uc, 0x40014004 + 14 * 8) == 5, "stock strip SIO")
+    check(word(uc, SIO + 36) == word(uc, SIO + 20) == 1 << 14, "stock strip high")
+    for off in (True, False):
+        for offset in (20, 24, 36):
+            uc.mem_write(SIO + offset, bytes(4))
+        uc.mem_write(RAM + 0x2824 + 0x161, bytes([off]))
+        execute(uc, 0x5000 + 0xE000, 0x5000 + 0x4F30)
+        execute(uc, 0x5000 + 0xE01C, 0x5000 + (0xE03A if off else 0xE052))
+        check(word(uc, SIO + 36) == 1 << 14, "stock strip output")
+        check(word(uc, SIO + (24 if off else 20)) == 1 << 14, "stock strip gate")
+        check(word(uc, SIO + (20 if off else 24)) == 0, "unexpected strip toggle")
+    print("Stock GPIO 14 high on startup and frame, low with strip disabled")
+
+
 def stock_open_pipe(package, pipe):
     base = FLASH + 0x5000
     uc = cpu()
@@ -749,6 +865,7 @@ class Replay:
             USB + 12: 0x55000,
         }
         self.ticks = self.pins = self.writes = 0
+        self.outputs = 0
         self.selected = None
         self.tx = bytearray()
         self.reply = b"\x02\x82"
@@ -756,6 +873,7 @@ class Replay:
         self.rows = []
         self.pages = []
         self.strips = []
+        self.strip_start = None
         self.loads = []
         self.press = 15000
         self.switches = None
@@ -765,6 +883,7 @@ class Replay:
         self.dma_wakes = 0
         self.sleep_case = False
         self.edges = []
+        self.idle_headers = 0
 
     def expire(self, loader, fault):
         check(self.reg[WD] == 0x47000000, "watchdog not armed")
@@ -784,6 +903,8 @@ class Replay:
 
     def finish(self):
         data = bytes(self.tx)
+        if self.ticks >= 20000 and self.selected == 21 and len(data) == 2:
+            self.idle_headers += 1
         if self.selected == 19:
             self.pages.append(data)
         elif data == b"\x02\x01":
@@ -903,15 +1024,35 @@ class Replay:
             size == 4 and uc.reg_read(UC_ARM_REG_PRIMASK) == 1,
             "unmasked register write",
         )
+        if not self.strip_limit:
+            if addr in (SIO + 20, SIO + 24, SIO + 36):
+                check(not value & (3 << 13), "strip pins driven")
+            check(base != PIO, "strip PIO enabled")
+        if addr == SIO + 20 and value & (1 << 14):
+            check(self.outputs & (1 << 14) and not self.pins & (1 << 14), "strip power order")
+            check(self.reg[0x40014004 + 8 * 13] == 6 and self.reg[PIO] == 1,
+                  "strip powered before PIO setup")
+            self.strip_start = self.ticks
         if self.keys_only:
             if addr == SIO + 20:
                 check(not value & (1 << 15), "LED driver enabled")
             if addr == SIO + 24:
                 check(not value & (1 << 19), "LED driver selected")
-            if addr in (SIO + 20, SIO + 24, SIO + 36):
-                check(not value & (3 << 13), "strip pins driven")
             check(base not in (DMA, PIO), "unexpected lighting peripheral write")
         self.writes += 1
+        if addr == SIO + 36:
+            self.outputs |= value
+        elif addr == SIO + 40:
+            self.outputs &= ~value
+        if addr == 0x40014004 + 8 * 22 and value == 1:
+            for pin in (18, 19, 21):
+                check(
+                    self.reg.get(0x40014004 + 8 * pin, 0x1F) == 5
+                    and self.pins & self.outputs & (1 << pin),
+                    f"GPIO {pin} not driven high before SPI clock",
+                )
+        if addr == SIO + 24:
+            check(not value & (1 << 18), "radio selected in wired build")
         self.reg[addr] = value
         if addr == CLK + 0x303C and self.fault != "reference":
             self.reg[CLK + 0x44] = 1
@@ -955,13 +1096,19 @@ class Replay:
             self.tx.append(value)
         elif addr in (DMA + 12, DMA + 76, DMA + 140):
             channel = addr - 12
+            count = self.reg[channel + 8]
             self.reg[channel + 8] = 0
             if channel == DMA:
                 check(self.reg[DMA + 76] & (1 << 21) == 0, "quiet PWM RX")
                 self.dma_end = self.ticks + 800
                 self.tx.extend(uc.mem_read(self.reg[channel], 200))
             elif channel == DMA + 128:
-                self.strips.append(bytes(uc.mem_read(self.reg[channel], 212)))
+                check(self.strip_start is not None and self.ticks - self.strip_start >= 1000,
+                      "strip power delay")
+                check(count == 53 and self.reg[channel + 4] == PIO + 16, "strip DMA target")
+                frame = bytes(uc.mem_read(self.reg[channel], 4 * count))
+                check(max(frame) <= self.strip_limit // 2, "strip brightness exceeded")
+                self.strips.append(frame)
 
     def stopped(self, uc, halt, reason):
         writes = self.writes
@@ -1005,7 +1152,8 @@ class Replay:
         uc.mem_write(FLASH, loader)
         metadata = metadata_for(elf)
         run, halt, panic = struct.unpack_from("<III", metadata, 192)
-        current = 0 if self.keys_only and not strip else 37
+        self.strip_limit = 0 if self.keys_only else strip
+        current = 0 if self.keys_only else key_current(strip)
         self.package = build(elf, metadata, current, strip)
         validate(uc, self.package)
         wait = bytes.fromhex("bff34f8f30bf")
@@ -1101,16 +1249,25 @@ class Replay:
                 3000 <= self.edges[2] - self.press - 15000 < 6000,
                 f"release delay {self.edges}",
             )
-        if self.sleep_case:
+        if self.sleep_case or (self.keys_only and self.press is None):
             check(self.longest > 6000, f"missing extended sleep {self.longest}")
+            check(self.longest <= 8000, "missed idle service")
         else:
             check(self.longest <= 1000, "missed wired service")
         if self.keys_only:
             check(not self.pages and not self.strips, "lighting traffic")
         else:
-            check(self.pages[-1][:6] == bytes([80, 1, 1, 2, 3, 4]), "key LED payload")
+            check(self.pages[-1][:6] == bytes([80, 1, 0, 1, 2, 3]), "key LED payload")
             check(bool(self.strips) == bool(strip), "strip selection")
-            check(bytes([0x52, 1, 37]) in self.pages, "current register")
+            current = key_current(strip)
+            startup = [
+                b"\x52\x00\x28", b"\x52\x02\xb3", bytes([0x52, 1, current]),
+                b"\x51\x01" + bytes([255]) * 198, b"\x50\x01" + bytes(198),
+                b"\x52\x00\x29",
+            ]
+            check(self.pages[:6] == startup, "key LED cold start")
+            check(all(p[:2] == b"\x50\x01" and len(p) == 200 for p in self.pages[6:]),
+                  "unexpected register writes after startup")
         if inject:
             self.exceptions(uc, halt, panic)
         stack = uc.mem_read(0x2003C000, 16384)
@@ -1291,7 +1448,7 @@ def paired(loader, elf, binary, strip, active, keys_only=False):
                 board.advance(time)
             if time in [45000, 65000, 90000]:
                 held = time == 65000
-                colour = bytes([0, 255, 0, 0] if held else [255, 0, 0, 0])
+                colour = bytes([0, 204, 0, 0] if held else [204, 0, 0, 0])
                 for board in boards:
                     check(
                         board.matrix == int(held) << (15 * active)
@@ -1305,7 +1462,7 @@ def paired(loader, elf, binary, strip, active, keys_only=False):
                         f"layer frame at {time}: {board.pwm}",
                     )
                     if strip:
-                        expected = 0x40000000 if held else 0x00400000
+                        expected = (strip // 2) << (24 if held else 16)
                         check(
                             board.strips[-1] == struct.pack("<I", expected) * 53,
                             "strip frame",
@@ -1363,9 +1520,9 @@ def damaged_metadata(elf):
     print(f"{len(mutations)} malformed inspection records rejected")
 
 
-def matrix_sweep(loader, elf, right):
+def matrix_sweep(loader, elf, right, strip=0):
     for column in range(8):
-        board = Replay(MASK, None, right, keys_only=True)
+        board = Replay(MASK, None, right, keys_only=not strip)
         board.switches = []
         board.limit = 100000
         expected = [bytes(5)]
@@ -1373,21 +1530,27 @@ def matrix_sweep(loader, elf, right):
             start = 12000 + row * 17000
             board.switches.append((start, start + 8000, row, column))
             expected.extend([(1 << (8 * row + column)).to_bytes(5, "little"), bytes(5)])
-        uc, run, halt, _ = board.start(loader, elf, False, 0, False)
+        uc, run, halt, _ = board.start(loader, elf, False, strip, False)
         uc.emu_start(run, halt - 1, count=30000000)
         check(board.ticks == board.limit, "sweep ended early")
         check(board.rows == expected, f"matrix {right=} {column=} {board.rows}")
         edges = [t for down, up, _, _ in board.switches for t in (down, up)]
         for sent, edge in zip(board.edges[1:], edges, strict=True):
             check(3000 <= sent - edge < 6000, f"sweep delay {sent - edge}")
-    print(f"Keys test right={right}, 40 matrix positions pressed and released")
+    print(f"Matrix test {right=} {strip=}, 40 matrix positions pressed and released")
 
 
 def keys_test(loader, elf, binary):
     image = build(elf, metadata_for(elf), 0, 0)
+    interrupted_seal(loader, image)
     loader_decision(loader, image, 200000)
     loader_decision(loader, image, 50000, begin=True, finish_at=90000000)
     for right in [False, True]:
+        idle = Replay(MASK, None, right, keys_only=True)
+        idle.press = None
+        idle.run(loader, elf, 0)
+        check(0 < idle.idle_headers <= 24 and idle.longest > 6000, "busy idle link")
+        print(f"Keys idle right={right}, {idle.idle_headers} headers after 20 ms")
         for strip in [0, 64]:
             board = Replay(MASK, None, right, keys_only=True)
             board.press = 35000
@@ -1412,6 +1575,7 @@ if __name__ == "__main__":
     elf = Path(sys.argv[1]).read_bytes()
     damaged_metadata(elf)
     loader = loader_image(sys.argv[2])
+    loader_lighting(loader)
     package = read_file(
         sys.argv[3], "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d"
     )
@@ -1421,9 +1585,26 @@ if __name__ == "__main__":
         loader_decision(loader, package, 200000, damage)
     print("Loader window, Begin latch, valid boot and two recovery decisions passed")
     stock_frames(package)
+    stock_strip_power(package)
+    stock_brightness(package)
     mask = handoff(loader, package)
     compare_matrix(mask, loader, elf, package)
-    wired = build(elf, metadata_for(elf), 37, 0)
+    wired = build(elf, metadata_for(elf), KEY_LED_CURRENT, 0)
+    lit = build(elf, metadata_for(elf), KEY_LED_CURRENT, STRIP_LIMIT)
+    check(len(lit) == len(wired) == 16384, "scanner trial window")
+    check(lit[28:4545] == wired[28:4545] and lit[4546:] == wired[4546:],
+          "only the strip limit and seal may change")
+    bright = build(elf, metadata_for(elf), key_current(FULL), FULL)
+    check(bright[28:4544] == lit[28:4544] and bright[4546:] == lit[4546:]
+          and bright[4544:4546] == bytes([255, 255]), "stock levels and seal only")
+    interrupted_seal(loader, bright)
+    loader_decision(loader, bright, 200000)
+    loader_decision(loader, bright, 50000, begin=True, finish_at=90000000)
+    interrupted_seal(loader, lit)
+    loader_decision(loader, lit, 200000)
+    loader_decision(loader, lit, 50000, begin=True, finish_at=90000000)
+    interrupted_seal(loader, package)
+    interrupted_seal(loader, wired)
     geometry = version_reply(loader, package, 0x01000000)
     check(version_reply(loader, wired, VERSION) == geometry, "custom geometry")
     check(
@@ -1464,10 +1645,14 @@ if __name__ == "__main__":
     handler_count = 0
     for start in [mask, 0]:
         for right in [False, True]:
-            for strip in [0, 64]:
+            for strip in [0, STRIP_LIMIT, 64, FULL]:
                 for command in [False, True]:
                     board = Replay(start, None, right)
                     board.run(loader, elf, 0, inject=True, strip=strip, command=command)
+                    if strip == FULL:
+                        check(board.package == bright, "bright package differs from replay")
+                    if strip == STRIP_LIMIT:
+                        check(board.package == lit, "strip package differs from replay")
                     handler_count += board.handler_count
     failures = {
         "watchdog": 1,
@@ -1485,7 +1670,7 @@ if __name__ == "__main__":
     for fault, expected in failures.items():
         Replay(mask, fault, False).run(loader, elf, expected)
     print(
-        f"16 runtime cases, {handler_count} handler entries and {len(failures)} failures passed"
+        f"32 runtime cases, {handler_count} handler entries and {len(failures)} failures passed"
     )
     for right in [False, True]:
         recovery(loader, elf, right)
@@ -1495,11 +1680,20 @@ if __name__ == "__main__":
     print(
         f"Wired test package {len(wired)} bytes SHA256 {hashlib.sha256(wired).hexdigest()}"
     )
-    if len(sys.argv) in (6, 8):
-        for strip in [0, 64]:
+    print(f"Strip test package {len(lit)} bytes SHA256 {hashlib.sha256(lit).hexdigest()}")
+    print(f"Stock levels package {len(bright)} bytes SHA256 {hashlib.sha256(bright).hexdigest()}")
+    if len(sys.argv) in (6, 8, 9, 10):
+        for right in [False, True]:
+            matrix_sweep(loader, elf, right, STRIP_LIMIT)
+            matrix_sweep(loader, elf, right, FULL)
+        for strip in [0, STRIP_LIMIT, 64, FULL]:
             for active in [False, True]:
                 paired(loader, elf, sys.argv[5], strip, active)
-    if len(sys.argv) == 8:
+    if len(sys.argv) in (8, 9, 10):
         export(sys.argv[7], keys_test(loader, Path(sys.argv[6]).read_bytes(), sys.argv[5]))
-    if len(sys.argv) in (5, 6, 8):
+    if len(sys.argv) == 10:
+        export(sys.argv[9], bright)
+    if len(sys.argv) in (9, 10):
+        export(sys.argv[8], lit)
+    if len(sys.argv) in (5, 6, 8, 9, 10):
         export(sys.argv[4], wired)

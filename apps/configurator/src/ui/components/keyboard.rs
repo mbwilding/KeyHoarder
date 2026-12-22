@@ -10,7 +10,7 @@ use rune::{Color, El, Shape, TextStyle, col, el};
 /// Gap between neighbouring keycaps, as a share of a key unit.
 const GAP: f32 = 0.136;
 
-pub struct ComboBadge {
+pub struct ChordBadge {
     pub label: String,
     pub help: String,
     pub editing: bool,
@@ -19,9 +19,9 @@ pub struct ComboBadge {
 #[derive(Default)]
 pub struct Face {
     pub legend: Legend,
-    pub combo: Option<ComboBadge>,
+    pub chord: Option<ChordBadge>,
     pub selected: bool,
-    /// A second highlight, such as the members of a combo.
+    /// A second highlight, such as the members of a chord.
     pub marked: bool,
     /// The color of the key's LED on this layer, when it is lit.
     pub led: Option<[u8; 3]>,
@@ -64,7 +64,7 @@ fn cap(
         .iter()
         .map(|q| [q[0] + lift[0], q[1] + lift[1]])
         .collect();
-    // A lit key takes its LED's color on its face, as the keyboard shows it. A held or combo
+    // A lit key takes its LED's color on its face, as the keyboard shows it. A held or chord
     // key takes the highlight instead, so it stands out on any layer. A selected key keeps its
     // face and gains a ring.
     let led = face.led.filter(|_| !face.marked);
@@ -124,7 +124,7 @@ fn cap(
 fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f32, px: f32) -> El {
     let caption = face.legend.caption();
     let label = &face.legend.label;
-    if caption.is_empty() && label.is_empty() && face.combo.is_none() {
+    if caption.is_empty() && label.is_empty() && face.chord.is_none() {
         return key;
     }
     let (sin, cos) = rotation.sin_cos();
@@ -164,7 +164,7 @@ fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f3
     if !caption.is_empty() {
         key = key.child(line(caption, (8.5 * px).max(3.5), main_size));
     }
-    if let Some(badge) = &face.combo {
+    if let Some(badge) = &face.chord {
         let offset = if label.is_empty() { 0. } else { 15. * px };
         let (x, y) = (cx - sin * offset, cy + cos * offset);
         let height = (14. * px).max(8.).min(18. * px);
@@ -200,7 +200,7 @@ fn key_button(key: El, face: &Face, index: usize) -> El {
         .key(format!("key/{index}"))
         .role("button")
         .focusable(true);
-    match &face.combo {
+    match &face.chord {
         Some(badge) => key
             .label(format!("Key {index}. {}", badge.help))
             .help(badge.help.clone()),

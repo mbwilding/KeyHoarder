@@ -35,6 +35,17 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn keyboard_input(&self) -> Input {
+        match self.protocol {
+            Protocol::Report => Input::Keyboard,
+            Protocol::Boot => Input::BootKeyboard,
+        }
+    }
+
+    pub fn subscribed(&self, input: Input) -> bool {
+        self.subscriptions & (1 << input as u8) != 0
+    }
+
     pub fn subscribe(&mut self, input: Input, enabled: bool) {
         let bit = 1 << input as u8;
         if enabled {
@@ -99,7 +110,7 @@ impl Session {
             (CONSUMER, 8, Protocol::Boot) | (SYSTEM, 1, Protocol::Boot) => return Ok(None),
             _ => return Err(Error::InvalidReport),
         };
-        if self.suspended || self.subscriptions & (1 << input as u8) == 0 {
+        if self.suspended || !self.subscribed(input) {
             return Ok(None);
         }
         if value.len() > payload_limit {

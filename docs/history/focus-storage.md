@@ -714,7 +714,7 @@ The [USB journal test](https://github.com/mbwilding/keyboard/blob/e65d60f/keyboa
 
 The [combo guest](https://github.com/mbwilding/keyboard/blob/0bbc045/qemu/connection-guest/src/tables/combos.rs) calls the released handler at `0x45B30` with parsed fields and the Rust parser with decimal lines. Across all 289 upload lengths both matched the 326 stored bytes and all 289 returned fields. Stock requested 33 commits per map, one per record followed by the count. The 22 timer edits each requested one commit. This counts calls before the EEPROM timer runs.
 
-The [Rust setter](../../crates/keyboard-engine/src/combos.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
+The [Rust setter](../../crates/keyboard-engine/src/chords.rs) takes the low byte of count, position, layer and flags before limiting count to 32 and replacing positions outside the matrix with 255. Missing positions become 255. Missing layer, flags and action become zero. Zero and Auto Shift actions clear only the enabled bit. The window clamps to 5 through 500 ms and idle time to at most 1,000 ms.
 
 [Cold restore](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/image/tests.rs) independently validates stored timer bounds, counts and positions. It keeps original flags even for disabled actions. The runtime still excludes those actions. The offline backup checker continues to require the complete modern table or an explicit legacy conversion.
 

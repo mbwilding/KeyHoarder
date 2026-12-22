@@ -17,6 +17,17 @@ pub struct Radio<'a> {
     address: Option<Address>,
 }
 
+#[must_use = "keep servicing the gateway until reset"]
+pub struct Stopping<'a> {
+    gateway: &'a mut Gateway,
+}
+
+impl Stopping<'_> {
+    pub fn poll(&mut self) {
+        unsafe { (self.gateway.poll)() }
+    }
+}
+
 impl<'a> Radio<'a> {
     /// # Safety
     /// Install callbacks, reserve radio peripherals, hold HFCLK and exclude BLE
@@ -52,6 +63,18 @@ impl<'a> Radio<'a> {
 
     pub fn poll(&mut self) {
         unsafe { (self.gateway.poll)() }
+    }
+
+    /// The first poll lets a newly enabled gateway accept disable. Keep the
+    /// peripherals and clock reserved until reset, including on failure.
+    pub fn stop(mut self) -> Result<Stopping<'a>, u32> {
+        self.poll();
+        check(unsafe { (self.gateway.disable)() })?;
+        let mut stopping = Stopping {
+            gateway: self.gateway,
+        };
+        stopping.poll();
+        Ok(stopping)
     }
 
     /// # Safety

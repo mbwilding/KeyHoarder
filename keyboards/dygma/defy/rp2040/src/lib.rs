@@ -26,6 +26,8 @@ const RF_SETTLE_MS: u8 = 3;
 const CABLE_SETTLE_MS: u8 = RF_SETTLE_MS + 1;
 type Debounce = split_matrix::debounce::PerKey<ROWS, 5>;
 const KEY_RESERVE_MS: u32 = 2;
+const HANDSHAKE_MS: u32 = 300;
+const BUSY_RETRIES: u8 = 16;
 
 #[derive(PartialEq)]
 enum Phase {
@@ -77,8 +79,10 @@ enum Step {
 }
 
 pub struct Half {
+    #[cfg(feature = "keys-only")]
+    quiet: bool,
     step: Step,
-    retried: bool,
+    retries: u8,
     frame: [u8; 2 + SLOT_SIZE],
     side: Side,
     address: Option<rf::Address>,
@@ -99,10 +103,12 @@ impl Half {
     #[cfg_attr(feature = "layout", inline)]
     pub fn new(side: Side) -> Self {
         Self {
+            #[cfg(feature = "keys-only")]
+            quiet: false,
             side,
             address: None,
             step: Step::Idle,
-            retried: false,
+            retries: 0,
             frame: [255; 2 + SLOT_SIZE],
             phase: Phase::Start,
             keys: Debounce::default(),
@@ -139,15 +145,23 @@ impl Half {
     }
 
     #[cfg_attr(feature = "layout", inline)]
-    fn reset(&mut self) {
+    fn restart_link(&mut self) {
+        #[cfg(feature = "keys-only")]
+        {
+            self.quiet = false;
+        }
         self.phase = Phase::Start;
         self.step = Step::Idle;
-        self.retried = false;
+        self.sent = None;
+    }
+
+    #[cfg_attr(feature = "layout", inline)]
+    fn reset(&mut self) {
+        self.restart_link();
         let battery = self.lights.battery;
         self.lights = Lights::default();
         self.lights.battery = battery;
         self.repaint = true;
-        self.sent = None;
     }
 
     fn begin(&mut self, now: u32) -> Result<(), Error> {
@@ -157,12 +171,14 @@ impl Half {
         if self
             .last_poll
             .is_some_and(|t| now.wrapping_sub(t) >= dygma_protocol::FAST_DISCONNECT_MS / 2)
-            || (!self.online() && now.wrapping_sub(self.started) >= 300)
+            || (!self.online() && now.wrapping_sub(self.started) >= HANDSHAKE_MS)
         {
             self.reset();
+            self.started = now;
         }
         self.repaint |= self.lights.tick(now, self.side, self.keys.stable);
         self.last_poll = Some(now);
+        self.retries = 0;
         if self.sent.is_some()
             && let Some(out) = self.report()
             && (matches!(out, Outgoing::Keys(_)) || !self.key_due(now))
@@ -250,7 +266,6 @@ impl Half {
     fn confirm(&mut self, out: Outgoing) -> Step {
         match out {
             Outgoing::Probe => {
-                self.started = self.last_poll.unwrap();
                 self.phase = Phase::Probe;
                 Step::Idle
             }
@@ -276,6 +291,10 @@ impl Half {
 
     fn complete(&mut self) -> Result<(), Error> {
         let header = [self.frame[0], self.frame[1]];
+        #[cfg(feature = "keys-only")]
+        {
+            self.quiet = self.online() && matches!(self.step, Step::Fresh) && header == [2, 0x82];
+        }
         let next = match self.step {
             Step::Status | Step::Fresh | Step::Request(_) | Step::Read
                 if !matches!(header, [2, 0x80 | 0x82 | 0x83 | 0x85]) =>
@@ -305,6 +324,7 @@ impl Half {
         self.prepare(next)
     }
 
+    #[cfg_attr(feature = "layout", inline(never))]
     fn advance(
         &mut self,
         exchange: impl FnOnce(&mut [u8]) -> Result<bool, Error>,
@@ -316,18 +336,22 @@ impl Half {
         };
         let result = exchange(&mut self.frame[..len]).and_then(|done| {
             if done {
-                if !self.retried && self.frame[..len].iter().all(|&byte| byte == 255) {
-                    self.retried = true;
+                if self.retries < BUSY_RETRIES && self.frame[..len].iter().all(|&byte| byte == 255)
+                {
+                    self.retries += 1;
                     self.prepare(self.step)?;
                     return Ok(false);
                 }
-                self.retried = false;
                 self.complete()?;
             }
             Ok(matches!(self.step, Step::Idle))
         });
         if result.is_err() {
-            self.reset();
+            // Keep the last lighting through one handshake. Retries cannot extend it.
+            if self.online() {
+                self.started = self.last_poll.unwrap();
+            }
+            self.restart_link();
         }
         result
     }

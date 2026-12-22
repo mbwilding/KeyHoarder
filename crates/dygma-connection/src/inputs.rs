@@ -26,7 +26,7 @@ impl Inputs {
         core::array::from_fn(|i| registered[i] && self.sockets[i].is_none_or(|p| connectors[p]))
     }
 
-    pub fn wired(&mut self, controller: &mut Controller) -> [u16; ROWS] {
+    pub fn wired(&mut self, controller: &mut Controller, rows: [u16; ROWS]) -> [u16; ROWS] {
         self.cable = controller.telemetry();
         let ports = [Port::One, Port::Two].map(|p| controller.connected(p));
         self.sockets = [Side::Left, Side::Right].map(|s| ports.iter().position(|&p| p == Some(s)));
@@ -42,10 +42,11 @@ impl Inputs {
                 _ => (),
             }
         }
-        self.merge(
-            controller.matrix().rows(),
-            samples.map(|s| matches!(s, Some(Sample::Keys))),
-        )
+        if self.radio.is_none() {
+            self.rows = rows;
+            return rows;
+        }
+        self.merge(rows, samples.map(|s| matches!(s, Some(Sample::Keys))))
     }
 
     pub fn request(&mut self, side: Side) {

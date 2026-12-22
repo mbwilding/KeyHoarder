@@ -22,6 +22,34 @@ fn tap(events: &Events, now: u32, bit: u8) {
 }
 
 #[test]
+fn replacing_a_multi_action_with_packed_s_and_right_ctrl_preserves_both_actions() {
+    session(|io, events, poll| {
+        request(io, poll, "multiactions.map 22 228 1 1 1 0\n");
+        map_keys(io, poll, &[53980]);
+        request(io, poll, "keymap.custom 50215\n");
+        request(
+            io,
+            poll,
+            "multiactions.map 65535 65535 65535 65535 65535 65535\n",
+        );
+        readback(io, poll, &[50215]);
+        tap(events, 100, 1);
+        poll();
+        let mut report = [0; 30];
+        report[0] = 1;
+        report[2 + Key::S as usize / 8] = 1 << (Key::S as usize % 8);
+        assert_eq!(io.recv(0x81).unwrap(), report);
+        keyboard_reports(io, poll, &[(0, 0)]);
+        scan(events, 500, 1);
+        scan(events, 751, 1);
+        keyboard_reports(io, poll, &[(16, 0)]);
+        scan(events, 752, 0);
+        scan(events, 753, 0);
+        keyboard_reports(io, poll, &[(0, 0)]);
+    });
+}
+
+#[test]
 fn numeric_and_converted_tap_hold_keys_follow_the_first_matching_row_across_saves() {
     for map_first in [true, false] {
         session(|io, events, poll| {
@@ -114,7 +142,7 @@ fn numeric_layer_tap_hold_restores_tap_flags_for_shift_but_never_aliases_a_lock(
 }
 
 #[test]
-fn shrinking_the_conversion_table_leaves_the_old_tail_visible_until_overwritten() {
+fn shrinking_the_conversion_table_drops_removed_aliases() {
     session(|io, events, poll| {
         request(
             io,
@@ -123,13 +151,13 @@ fn shrinking_the_conversion_table_leaves_the_old_tail_visible_until_overwritten(
         );
         request(io, poll, "multiactions.map 5 225 1 1 1 1 6 7 4 5 8 1\n");
         map_keys(io, poll, &[FLAGGED_A_CTRL]);
-        readback(io, poll, &[53981]);
+        readback(io, poll, &[FLAGGED_A_CTRL]);
         tap(events, 100, 1);
-        keyboard_reports(io, poll, &[(2, 0), (2, A), (2, 0), (0, 0)]);
+        keyboard_reports(io, poll, &[(0, A), (0, 0)]);
         request(io, poll, "multiactions.map 5 225 1 1 1 1 5 224 1 1 1 1\n");
-        readback(io, poll, &[53981]);
+        readback(io, poll, &[FLAGGED_A_CTRL]);
         tap(events, 200, 1);
-        keyboard_reports(io, poll, &[(0, B), (0, 0)]);
+        keyboard_reports(io, poll, &[(0, A), (0, 0)]);
         map_keys(io, poll, &[FLAGGED_A_CTRL]);
         readback(io, poll, &[FLAGGED_A_CTRL]);
         tap(events, 300, 1);

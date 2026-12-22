@@ -1,0 +1,248 @@
+//! Five opaque peer records. The Bluetooth backend owns the data format.
+use dygma_device::defy::memory::{BONDS, PAGE};
+use embedded_storage_async::nor_flash::{NorFlash, ReadNorFlash};
+use settings_store::{Found, Layout};
+use zeroize::Zeroizing;
+
+const LAYOUT: Layout = Layout {
+    base: BONDS.start,
+    slot_size: PAGE,
+};
+const SELECT: u32 = LAYOUT.base + 2 * PAGE;
+pub(super) const COUNT: usize = 5;
+const HEADER: usize = 16;
+const FORMAT: [u8; 4] = *b"BLE\x01";
+pub const MAX_PEER: usize = 512;
+const SIZE: usize = HEADER + COUNT * MAX_PEER;
+const _: () = assert!(SIZE as u32 + settings_store::PAYLOAD <= PAGE && SELECT + PAGE == BONDS.end);
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    Store(settings_store::Error),
+    Format,
+    Slot,
+    Occupied,
+    Length,
+}
+
+pub struct Bonds {
+    record: Zeroizing<[u8; SIZE]>,
+    current: Option<Found>,
+    next: u32,
+}
+
+impl Bonds {
+    pub async fn load(flash: &mut impl ReadNorFlash) -> Result<Self, Error> {
+        let mut record = Zeroizing::new([0; SIZE]);
+        let current = settings_store::load(flash, LAYOUT, record.as_mut_slice())
+            .await
+            .map_err(Error::Store)?;
+        let Some(found) = current else {
+            record.fill(0);
+            record[..4].copy_from_slice(&FORMAT);
+            return Ok(Self {
+                record,
+                current,
+                next: SELECT,
+            });
+        };
+        if found.len != SIZE
+            || record[..4] != FORMAT
+            || usize::from(record[4]) >= COUNT
+            || record[5] != 0
+        {
+            return Err(Error::Format);
+        }
+        let mut result = Self {
+            record,
+            current,
+            next: SELECT,
+        };
+        if (0..COUNT).any(|slot| result.len(slot) > MAX_PEER) {
+            return Err(Error::Format);
+        }
+        result.read_selection(flash, found.sequence).await?;
+        Ok(result)
+    }
+
+    async fn read_selection(
+        &mut self,
+        flash: &mut impl ReadNorFlash,
+        sequence: u32,
+    ) -> Result<(), Error> {
+        let mut block = [0; 64];
+        for offset in (0..PAGE).step_by(block.len()) {
+            flash
+                .read(SELECT + offset, &mut block)
+                .await
+                .map_err(|_| Error::Store(settings_store::Error::Flash))?;
+            if offset == 0 && block[..8] != stamp(sequence) {
+                return Ok(());
+            }
+            let skip = if offset == 0 { 2 } else { 0 };
+            for (i, &word) in block.as_chunks::<4>().0.iter().enumerate().skip(skip) {
+                if word == [0xff; 4] {
+                    self.next = SELECT + offset + i as u32 * 4;
+                    return Ok(());
+                }
+                if usize::from(word[0]) < COUNT && word == choice(word[0]) {
+                    self.record[4] = word[0];
+                }
+            }
+        }
+        self.next = BONDS.end;
+        Ok(())
+    }
+
+    pub fn selected(&self) -> u8 {
+        self.record[4]
+    }
+
+    pub fn occupied(&self) -> [bool; COUNT] {
+        core::array::from_fn(|i| self.len(i) != 0)
+    }
+
+    pub fn peer(&self) -> Option<&[u8]> {
+        self.peer_at(usize::from(self.selected()))
+    }
+
+    pub(super) fn peer_at(&self, slot: usize) -> Option<&[u8]> {
+        if slot >= COUNT {
+            return None;
+        }
+        let n = self.len(slot);
+        let start = HEADER + slot * MAX_PEER;
+        (n != 0).then_some(&self.record[start..start + n])
+    }
+
+    fn len(&self, slot: usize) -> usize {
+        let i = 6 + slot * 2;
+        u16::from_le_bytes([self.record[i], self.record[i + 1]]) as usize
+    }
+
+    pub async fn select(mut self, flash: &mut impl NorFlash, slot: u8) -> Result<Self, Error> {
+        if usize::from(slot) >= COUNT {
+            return Err(Error::Slot);
+        }
+        if self.selected() == slot {
+            return Ok(self);
+        }
+        self.record[4] = slot;
+        let Some(current) = self.current.filter(|_| self.next < BONDS.end) else {
+            return self.save(flash).await;
+        };
+        if self.next == SELECT {
+            flash
+                .erase(SELECT, BONDS.end)
+                .await
+                .map_err(|_| Error::Store(settings_store::Error::Flash))?;
+            verified_write(flash, SELECT, &stamp(current.sequence)).await?;
+            self.next += 8;
+        }
+        verified_write(flash, self.next, &choice(slot)).await?;
+        self.next += 4;
+        Ok(self)
+    }
+
+    pub async fn pair_new(
+        mut self,
+        flash: &mut impl NorFlash,
+        slot: u8,
+        data: &[u8],
+    ) -> Result<Self, Error> {
+        if usize::from(slot) >= COUNT {
+            return Err(Error::Slot);
+        }
+        if self.len(usize::from(slot)) != 0 {
+            return Err(Error::Occupied);
+        }
+        self.record[4] = slot;
+        self.pair(flash, data).await
+    }
+
+    pub async fn pair(self, flash: &mut impl NorFlash, data: &[u8]) -> Result<Self, Error> {
+        if data.is_empty() || data.len() > MAX_PEER {
+            return Err(Error::Length);
+        }
+        let slot = self.selected();
+        self.replace(flash, slot, data).await
+    }
+
+    pub async fn forget(self, flash: &mut impl NorFlash, slot: u8) -> Result<Self, Error> {
+        self.replace(flash, slot, &[]).await
+    }
+
+    async fn replace(
+        mut self,
+        flash: &mut impl NorFlash,
+        slot: u8,
+        data: &[u8],
+    ) -> Result<Self, Error> {
+        let slot = usize::from(slot);
+        if slot >= COUNT {
+            return Err(Error::Slot);
+        }
+        if self.peer_at(slot).unwrap_or_default() == data {
+            return Ok(self);
+        }
+        let retire = self.current.filter(|_| self.peer_at(slot).is_some());
+        let at = 6 + 2 * slot;
+        self.record[at..at + 2].copy_from_slice(&(data.len() as u16).to_le_bytes());
+        let start = HEADER + slot * MAX_PEER;
+        self.record[start..start + MAX_PEER].fill(0);
+        self.record[start..start + data.len()].copy_from_slice(data);
+        let saved = self.save(flash).await?;
+        if let Some(old) = retire {
+            let page = LAYOUT.base + old.slot as u32 * PAGE;
+            flash
+                .erase(page, page + PAGE)
+                .await
+                .map_err(|_| Error::Store(settings_store::Error::Flash))?;
+        }
+        Ok(saved)
+    }
+
+    async fn save(mut self, flash: &mut impl NorFlash) -> Result<Self, Error> {
+        self.next = SELECT;
+        self.current = Some(
+            settings_store::save(flash, LAYOUT, self.current, self.record.as_slice())
+                .await
+                .map_err(Error::Store)?,
+        );
+        Ok(self)
+    }
+}
+
+fn stamp(sequence: u32) -> [u8; 8] {
+    let mut bytes = [0; 8];
+    bytes[..4].copy_from_slice(&sequence.to_le_bytes());
+    bytes[4..].copy_from_slice(&(!sequence).to_le_bytes());
+    bytes
+}
+
+fn choice(slot: u8) -> [u8; 4] {
+    [slot, !slot, slot, !slot]
+}
+
+async fn verified_write<const N: usize>(
+    flash: &mut impl NorFlash,
+    at: u32,
+    bytes: &[u8; N],
+) -> Result<(), Error> {
+    let mut check = [0; N];
+    flash
+        .write(at, bytes)
+        .await
+        .map_err(|_| Error::Store(settings_store::Error::Flash))?;
+    flash
+        .read(at, &mut check)
+        .await
+        .map_err(|_| Error::Store(settings_store::Error::Flash))?;
+    if check != *bytes {
+        return Err(Error::Store(settings_store::Error::Verify));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+pub(super) mod tests;

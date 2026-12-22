@@ -10,7 +10,7 @@ use rune::{FileDialogOptions, FileHandle, Tx};
 const TABLES: [Table; 6] = [
     Table::MultiActions,
     Table::Keys,
-    Table::Combos,
+    Table::Chords,
     Table::Macros,
     Table::Palette,
     Table::Colors,
@@ -34,7 +34,7 @@ impl State {
             match table {
                 Table::MultiActions => model.set_multi_actions(0, &words(data)),
                 Table::Keys => model.set_keys(0, &words(data)),
-                Table::Combos => model.set_combo_words(0, &words(data)),
+                Table::Chords => model.set_chord_words(0, &words(data)),
                 Table::Macros => model.set_macros(0, data),
                 Table::Palette => model.set_palette(0, data),
                 Table::Colors => model.set_colors(0, data),
@@ -90,7 +90,7 @@ impl State {
             let mut data = match table {
                 Table::MultiActions => bytes(model.multi_actions()),
                 Table::Keys => bytes(&keys),
-                Table::Combos => bytes(model.combos()),
+                Table::Chords => bytes(model.chords()),
                 Table::Macros => model.macros().to_vec(),
                 Table::Palette => model.palette().to_vec(),
                 Table::Colors => model.colors().to_vec(),

@@ -28,6 +28,19 @@ const INSTALLED_HID: &str = "C0002e000,00014878,0019b822#";
 const UPGRADE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const CAPTURE: &str = "8404b7c3baf3bfab4c5156e273a8a2bc07a2cfe6d8b2214edd63dec55f6a1dd1";
 const CAPTURE_CRC: &str = "C0002e000,000176d0,48ce1e26#";
+const STARTUP_RESCUE_CRC: &str = "C0002e000,00018350,049a36b5#";
+const KEYS_RESCUE_CRC: &str = "C0002e000,00018d98,ad66904f#";
+const RIGHT_RESCUE_CRC: &str = "C0002e000,00018ef0,c107bbbc#";
+const PAIRED_RESCUE_CRC: &str = "C0002e000,00019168,d5bae8ba#";
+const STRIP_RESCUE_CRC: &str = "C0002e000,00019270,977d1eb7#";
+const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
+const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
+const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
+const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
+const PRIOR_RADIO: &str = "72eac14c5ac85c5fcb1da5b6624a83c5c7f6b3b2a5bf34c9b97867c1c11a7129";
+const PRIOR_RADIO_CRC: &str = "C0002e000,00021880,c3b60360#";
+const RADIO_TRIAL: &str = "816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00021a08,0e7ec221#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -39,6 +52,12 @@ pub(super) enum Mode {
     Upgrade,
     Capture,
     Return,
+    Rescue,
+    ExitRescue,
+    UpdateRescue,
+    UndoRescueUpdate,
+    RadioTrial,
+    RadioReturn,
     Rollback,
 }
 
@@ -48,7 +67,11 @@ impl Mode {
             Self::Trial => TRIAL,
             Self::Settings => SETTINGS,
             Self::Persistence(digest) | Self::Reinstall(digest) => digest,
-            Self::Upgrade | Self::Return => UPGRADE,
+            Self::Upgrade | Self::Return | Self::ExitRescue => UPGRADE,
+            Self::Rescue | Self::UpdateRescue => RESCUE,
+            Self::RadioReturn => PRIOR_RADIO,
+            Self::RadioTrial => RADIO_TRIAL,
+            Self::UndoRescueUpdate => PREVIOUS_RESCUE,
             Self::Capture => CAPTURE,
             Self::Rollback => STOCK,
         }
@@ -128,6 +151,24 @@ fn parse<'a>(
         }
         (Some("--guarded-capture-return"), [elf, rest @ ..]) => {
             (Mode::Return, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-recovery-install"), [elf, rest @ ..]) => {
+            (Mode::Rescue, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-recovery-return"), [elf, rest @ ..]) => {
+            (Mode::ExitRescue, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-radio-trial"), [elf, rest @ ..]) => {
+            (Mode::RadioTrial, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-radio-return"), [elf, rest @ ..]) => {
+            (Mode::RadioReturn, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-recovery-update"), [elf, rest @ ..]) => {
+            (Mode::UpdateRescue, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-recovery-undo"), [elf, rest @ ..]) => {
+            (Mode::UndoRescueUpdate, Some(Path::new(elf)), rest)
         }
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
@@ -219,7 +260,18 @@ impl<'a> Guard<'a> {
                 "installed persistence application",
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
-            Mode::Capture => Some((UPGRADED.into(), "sixth HID application")),
+            Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
+            Mode::RadioReturn => {
+                Some((RADIO_TRIAL_CRC.into(), "extended typing trial application"))
+            }
+            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "cable clock trial application")),
+            Mode::ExitRescue | Mode::UndoRescueUpdate => {
+                Some((RESCUE_CRC.into(), "stock brightness recovery application"))
+            }
+            Mode::UpdateRescue => Some((
+                PREVIOUS_RESCUE_CRC.into(),
+                "revised strip recovery application",
+            )),
             Mode::Return => Some((CAPTURE_CRC.into(), "stock capture application")),
             Mode::Rollback => None,
         }
@@ -239,12 +291,21 @@ impl<'a> Guard<'a> {
             return Err("reinstall image differs from the installed persistence CRC".into());
         }
         let target = match self.mode {
-            Mode::Upgrade | Mode::Return => Some(UPGRADED),
+            Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
+            Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
+            Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
+            Mode::RadioTrial => Some(RADIO_TRIAL_CRC),
+            Mode::UndoRescueUpdate => Some(PREVIOUS_RESCUE_CRC),
             Mode::Capture => Some(CAPTURE_CRC),
             _ => None,
         };
+        let limit = if matches!(self.mode, Mode::RadioTrial | Mode::RadioReturn) {
+            0x50000
+        } else {
+            PERSISTENCE_ERASE_END
+        };
         if let Some(crc) = target
-            && (plan.erase_end > PERSISTENCE_ERASE_END || plan.crc_request() != crc)
+            && (plan.erase_end > limit || plan.crc_request() != crc)
         {
             return Err("image differs from the pinned controller build".into());
         }
@@ -322,7 +383,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 9] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 24] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
@@ -332,6 +393,57 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
         (PERSISTENCE_SOURCE.into(), "persistence", Profile::Embassy),
         (FOURTH_TRIAL.into(), "fourth trial", Profile::Embassy),
         (CAPTURE_CRC.into(), "stock capture", Profile::Hid),
+        (STARTUP_RESCUE_CRC.into(), "startup recovery", Profile::Hid),
+        (KEYS_RESCUE_CRC.into(), "keys recovery", Profile::Hid),
+        (RIGHT_RESCUE_CRC.into(), "right recovery", Profile::Hid),
+        (
+            PAIRED_RESCUE_CRC.into(),
+            "either half recovery",
+            Profile::Hid,
+        ),
+        (STRIP_RESCUE_CRC.into(), "underglow recovery", Profile::Hid),
+        (
+            PREVIOUS_RESCUE_CRC.into(),
+            "revised strip recovery",
+            Profile::Hid,
+        ),
+        (RESCUE_CRC.into(), "stock brightness recovery", Profile::Hid),
+        (
+            "C0002e000,0001b9d0,5f469079#".into(),
+            "first radio trial",
+            Profile::Hid,
+        ),
+        (
+            "C0002e000,0001bbe0,6c9ce380#".into(),
+            "revised radio trial",
+            Profile::Hid,
+        ),
+        (
+            "C0002e000,000219d8,ce715a62#".into(),
+            "first pairing trial",
+            Profile::Hid,
+        ),
+        (
+            "C0002e000,000218f8,7a2c681e#".into(),
+            "passkey entry trial",
+            Profile::Hid,
+        ),
+        (
+            "C0002e000,00021be0,969eb983#".into(),
+            "pairing stack fix",
+            Profile::Hid,
+        ),
+        (
+            "C0002e000,00021d18,6c42a6a8#".into(),
+            "scanner reconnect trial",
+            Profile::Hid,
+        ),
+        (PRIOR_RADIO_CRC.into(), "cable clock trial", Profile::Hid),
+        (
+            RADIO_TRIAL_CRC.into(),
+            "extended typing trial",
+            Profile::Hid,
+        ),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -463,6 +575,32 @@ pub fn run(args: &[OsString]) -> Result<()> {
         Mode::Return => println!(
             "Require the capture application via {CAPTURE_CRC}. Restore the sixth HID application."
         ),
+        Mode::Rescue => println!(
+            "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
+        ),
+        Mode::RadioTrial => println!(
+            "Require cable clock trial via {PRIOR_RADIO_CRC}. Install the extended typing trial."
+        ),
+        Mode::RadioReturn => {
+            println!(
+                "Require extended typing trial via {RADIO_TRIAL_CRC}. Restore the cable clock trial."
+            )
+        }
+        Mode::UpdateRescue => {
+            println!(
+                "Require revised strip recovery via {PREVIOUS_RESCUE_CRC}. Allow the stock brightness scanner."
+            )
+        }
+        Mode::UndoRescueUpdate => {
+            println!(
+                "Require stock brightness recovery via {RESCUE_CRC}. Restore previous scanner recovery."
+            )
+        }
+        Mode::ExitRescue => {
+            println!(
+                "Require scanner recovery via {RESCUE_CRC}. Restore the sixth HID application."
+            )
+        }
         Mode::Rollback => (),
     }
     if args.mode != Mode::Rollback {
@@ -486,7 +624,15 @@ pub fn run(args: &[OsString]) -> Result<()> {
     drop(port);
     let profile = match args.mode {
         Mode::Rollback => Profile::Stock,
-        Mode::Upgrade | Mode::Capture | Mode::Return => Profile::Hid,
+        Mode::Upgrade
+        | Mode::Capture
+        | Mode::Return
+        | Mode::Rescue
+        | Mode::ExitRescue
+        | Mode::UpdateRescue
+        | Mode::RadioTrial
+        | Mode::RadioReturn
+        | Mode::UndoRescueUpdate => Profile::Hid,
         _ => Profile::Embassy,
     };
     check_start(result, || watch.report(profile))?;
@@ -558,6 +704,26 @@ mod tests {
     #[test]
     fn write_requires_the_matching_direction_and_digest() {
         for (prefix, digest, other) in [
+            (
+                "--guarded-radio-trial release radio candidate",
+                RADIO_TRIAL,
+                PRIOR_RADIO,
+            ),
+            (
+                "--guarded-radio-return release radio candidate",
+                PRIOR_RADIO,
+                RADIO_TRIAL,
+            ),
+            (
+                "--guarded-recovery-update release radio candidate",
+                RESCUE,
+                PREVIOUS_RESCUE,
+            ),
+            (
+                "--guarded-recovery-undo release radio candidate",
+                PREVIOUS_RESCUE,
+                RESCUE,
+            ),
             ("--guarded-trial release radio candidate", TRIAL, STOCK),
             (
                 "--guarded-settings release radio candidate",
@@ -565,6 +731,16 @@ mod tests {
                 TRIAL,
             ),
             ("--guarded-rollback release radio", STOCK, TRIAL),
+            (
+                "--guarded-recovery-install release radio candidate",
+                RESCUE,
+                CAPTURE,
+            ),
+            (
+                "--guarded-recovery-return release radio candidate",
+                UPGRADE,
+                RESCUE,
+            ),
             (
                 "--guarded-capture-install release radio candidate",
                 CAPTURE,

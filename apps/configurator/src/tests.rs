@@ -3,7 +3,7 @@
 
 use crate::app::{Link, Page, State, Tone};
 use crate::device::Port;
-use crate::model::{combos, keycode as kc, macros, multi_actions};
+use crate::model::{chords, keycode as kc, macros, multi_actions};
 use config_protocol::{self as protocol, MAX_MESSAGE, Request, Response, Table};
 use rune::{Env, Runtime};
 
@@ -14,6 +14,7 @@ fn sized(state: State, size: (f32, f32)) -> Runtime<State> {
     };
     let mut rt = Runtime::new(state, crate::ui::view, size, env);
     rt.poll = Some(crate::poll);
+    rt.on_key = Some(|s, event, _| s.record_key(event));
     settle(&mut rt);
     rt
 }
@@ -86,13 +87,13 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
     assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 236);
-    assert_eq!(kb.scalar("combos.window").unwrap().1.value, 30);
+    assert_eq!(kb.scalar("chords.window").unwrap().1.value, 30);
     assert_eq!(kb.layer_names[..2], ["Base", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
-    assert!(kb.macros.is_empty() && kb.multi_actions.is_empty() && kb.combos.is_empty());
+    assert!(kb.macros.is_empty() && kb.multi_actions.is_empty() && kb.chords.is_empty());
 }
 
 #[test]
@@ -155,6 +156,53 @@ fn clicking_a_key_and_a_choice_remaps_it_live_and_save_persists() {
         panic!()
     };
     assert_eq!(sim.saves, 1);
+}
+
+#[test]
+fn saving_checks_the_device_before_committing_a_tap_hold() {
+    for table in [Table::Keys, Table::MultiActions] {
+        let mut s = connected();
+        s.set_key(0, 46, kc::tap_hold_modifier(4, 22));
+        s.send(
+            &Request::WriteTable {
+                table,
+                offset: if table == Table::Keys { 92 } else { 0 },
+                data: &kc::MULTI_ACTION.to_le_bytes(),
+            },
+            |_, reply| assert_eq!(reply, Response::Done),
+        );
+        s.save();
+        assert!(!s.saving && s.ready().unwrap().dirty);
+        assert_eq!(s.notice.as_ref().unwrap().0, Tone::Bad);
+        let Port::Sim(sim) = &s.port else { panic!() };
+        assert_eq!(sim.saves, 0);
+    }
+}
+
+#[test]
+fn converting_an_imported_s_and_right_ctrl_survives_save_and_reload() {
+    let mut s = connected();
+    let data = [22u16, 228, 1, 1, 1, 0]
+        .into_iter()
+        .flat_map(u16::to_le_bytes)
+        .collect::<Vec<_>>();
+    s.write(&Request::WriteTable {
+        table: Table::MultiActions,
+        offset: 0,
+        data: &data,
+    });
+    s.set_key(0, 46, kc::MULTI_ACTION);
+    s.reload();
+    assert_eq!(s.ready().unwrap().key(0, 46), kc::MULTI_ACTION);
+    s.ui.selected = Some(46);
+    s.select_slot(1);
+    s.pick(228);
+    s.save();
+    assert_eq!(s.notice.as_ref().unwrap().0, Tone::Good);
+    s.reload();
+    let kb = s.ready().unwrap();
+    assert_eq!(kb.key(0, 46), kc::tap_hold_modifier(4, 22));
+    assert_eq!(kb.slots(kb.key(0, 46)), [22, 228, 0, 0, 0]);
 }
 
 #[test]
@@ -258,6 +306,56 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
     click(&mut rt, "action/1");
     change(&mut rt, |s| s.pick(kc::MULTI_ACTION));
     assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Bad);
+}
+
+#[test]
+fn live_keys_match_each_physical_switch_in_the_firmware_row_bitmap() {
+    for board in [&keyboards::ZSA_VOYAGER, &keyboards::DYGMA_DEFY] {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        for key in board.keys {
+            let index = board.index(key);
+            let mut held = [0; protocol::KEY_BYTES];
+            let offset = 2 * usize::from(key.row);
+            held[offset..offset + 2].copy_from_slice(&(1u16 << key.column).to_le_bytes());
+            state.device_event(protocol::Event::Keys(held));
+            let kb = state.ready().unwrap();
+            let lit: Vec<_> = (0..board.positions())
+                .filter(|&pos| kb.is_held(pos))
+                .collect();
+            assert_eq!(
+                lit,
+                [index],
+                "{} row {} column {}",
+                board.name,
+                key.row,
+                key.column
+            );
+            state.device_event(protocol::Event::Keys([0; protocol::KEY_BYTES]));
+            assert!(!state.ready().unwrap().is_held(index));
+            state.simulate_key(index);
+            assert_eq!(state.ready().unwrap().held, held);
+            state.simulate_key(index);
+            assert_eq!(state.ready().unwrap().held, [0; protocol::KEY_BYTES]);
+        }
+    }
+}
+
+#[test]
+fn voyager_live_thumb_keys_and_both_halves_ignore_unused_bits() {
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    let mut rows = [0u8; protocol::KEY_BYTES];
+    rows[1] = 0xf8;
+    rows[2] = 1;
+    rows[8] = 0xf0;
+    state.device_event(protocol::Event::Keys(rows));
+    let kb = state.ready().unwrap();
+    let lit: Vec<_> = (0..kb.positions()).filter(|&pos| kb.is_held(pos)).collect();
+    assert_eq!(lit, [11, 12, 52, 53, 54, 55]);
+    assert!(!kb.is_held(kb.positions()));
+    state.device_event(protocol::Event::Keys([0; protocol::KEY_BYTES]));
+    assert!((0..60).all(|index| !state.ready().unwrap().is_held(index)));
 }
 
 #[test]
@@ -569,14 +667,15 @@ fn the_action_strip_and_key_selection_stay_put_across_picker_tabs() {
         "picker-tab/Colors",
         "color/6",
         "key/18",
-        "picker-tab/Combos",
-        "combo-new",
+        "picker-tab/Chords",
+        "chord-new",
         "key/17",
         "key/18",
-        "combo-result",
-        "combo-pick-cancel",
-        "combo-result",
+        "chord-result",
+        "chord-pick-cancel",
+        "chord-result",
         "pick/41",
+        "chord-apply",
         "picker-tab/Colors",
     ] {
         click(&mut rt, target);
@@ -590,11 +689,164 @@ fn the_action_strip_and_key_selection_stay_put_across_picker_tabs() {
     click(&mut rt, "action/0");
     assert!(rt.find("pick/4").is_some());
     assert_eq!(rt.state.picked(), Some(key));
-    assert_eq!(rt.state.ready().unwrap().combos[0].action, 41);
+    assert_eq!(rt.state.ready().unwrap().chords[0].action, 41);
+}
+
+fn chord_editor(action: u16) -> Runtime<State> {
+    let mut s = connected();
+    s.ui.selected = Some(19);
+    s.ui.slot = 1;
+    s.open_chords();
+    s.add_chord();
+    s.toggle_chord_key(17);
+    s.toggle_chord_key(18);
+    s.set_chord_action(action);
+    s.save();
+    let mut rt = runtime(s);
+    click(&mut rt, "chord-result");
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: rune::Key, mods: rune::Mods) {
+    rt.key(rune::KeyEvent { key, mods });
+    settle(rt);
 }
 
 #[test]
-fn multi_actions_and_combos_survive_a_reload() {
+fn chord_shortcuts_can_start_with_the_modifiers_or_the_key() {
+    let mut rt = chord_editor(kc::NO_KEY);
+    let mut chords = rt.state.ready().unwrap().chords.clone();
+    let keys = rt.state.ready().unwrap().keys.clone();
+    let shortcut = kc::key(18, kc::CTRL | kc::SHIFT);
+    for clicks in [
+        ["mod/Control", "mod/Shift", "pick/18"],
+        ["pick/18", "mod/Control", "mod/Shift"],
+        ["mod/Shift", "pick/18", "mod/Control"],
+    ] {
+        for target in clicks {
+            click(&mut rt, target);
+        }
+        assert_eq!(rt.state.picked(), Some(shortcut));
+        assert!(!rt.state.ready().unwrap().dirty);
+        assert_eq!(
+            chords::parse(&device_words(&mut rt.state, Table::Chords, 10)),
+            chords
+        );
+        click(&mut rt, "chord-pick-cancel");
+        assert!(rt.state.editing_chord());
+        assert_eq!((rt.state.ui.selected, rt.state.ui.slot), (Some(19), 1));
+        click(&mut rt, "chord-result");
+        assert_eq!(rt.state.picked(), Some(kc::NO_KEY));
+    }
+    click(&mut rt, "mod/Control");
+    click(&mut rt, "chord-apply");
+    assert!(rt.state.picking_result());
+    click(&mut rt, "pick/5");
+    click(&mut rt, "pick/18");
+    click(&mut rt, "mod/Shift");
+    click(&mut rt, "chord-apply");
+    assert!(rt.state.editing_chord() && !rt.state.picking_result());
+    assert_eq!((rt.state.ui.selected, rt.state.ui.slot), (Some(19), 1));
+    assert!(rt.state.ready().unwrap().dirty);
+    assert_eq!(rt.state.ready().unwrap().keys, keys);
+    chords[0].action = shortcut;
+    assert_eq!(
+        chords::parse(&device_words(&mut rt.state, Table::Chords, 10)),
+        chords
+    );
+}
+
+#[test]
+fn typing_a_chord_shortcut_captures_one_key_and_escapes_in_stages() {
+    let mut rt = chord_editor(41);
+    let control = rune::Mods {
+        ctrl: true,
+        ..Default::default()
+    };
+    for (key, usage) in [
+        (rune::Key::Command('c'), 6),
+        (rune::Key::Function(16), 107),
+        (rune::Key::Enter, 40),
+        (rune::Key::Tab, 43),
+        (rune::Key::Text("!".into()), kc::SHIFT | 30),
+    ] {
+        click(&mut rt, "chord-record");
+        press(&mut rt, key, control);
+        press(&mut rt, rune::Key::Text("b".into()), Default::default());
+        assert_eq!(rt.state.picked(), Some(kc::CTRL | usage));
+        assert!(!rt.state.ready().unwrap().dirty);
+    }
+    click(&mut rt, "chord-record");
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert!(!rt.state.ui.chord_result.unwrap().listening);
+    assert_eq!(rt.state.picked(), Some(kc::CTRL | kc::SHIFT | 30));
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert!(rt.state.editing_chord());
+    assert_eq!(rt.state.ready().unwrap().chords[0].action, 41);
+    assert_eq!((rt.state.ui.selected, rt.state.ui.slot), (Some(19), 1));
+}
+
+#[test]
+fn shortcut_capture_takes_navigation_keys_before_the_focused_button() {
+    let mut rt = chord_editor(kc::NO_KEY);
+    for (key, usage) in [
+        (rune::Key::Enter, 40),
+        (rune::Key::Tab, 43),
+        (rune::Key::Text(" ".into()), 44),
+        (rune::Key::Right, 79),
+    ] {
+        click(&mut rt, "chord-record");
+        press(&mut rt, key, Default::default());
+        assert_eq!(rt.state.picked(), Some(usage));
+    }
+    click(&mut rt, "chord-apply");
+    assert_eq!(rt.state.ready().unwrap().chords[0].action, 79);
+}
+
+#[test]
+fn saving_waits_for_the_chord_result_to_be_applied_or_cancelled() {
+    let mut rt = chord_editor(41);
+    change(&mut rt, |s| s.set_key(0, 19, 4));
+    click(&mut rt, "pick/5");
+    click(&mut rt, "save");
+    assert!(rt.state.ready().unwrap().dirty);
+    assert_eq!(rt.state.ready().unwrap().chords[0].action, 41);
+    click(&mut rt, "chord-apply");
+    click(&mut rt, "save");
+    assert!(!rt.state.ready().unwrap().dirty);
+    assert_eq!(rt.state.ready().unwrap().chords[0].action, 5);
+}
+
+#[test]
+fn navigation_and_focus_loss_stop_shortcut_capture() {
+    let mut rt = chord_editor(kc::CTRL | 4);
+    click(&mut rt, "chord-record");
+    rt.window_focus(true);
+    rt.window_focus(false);
+    settle(&mut rt);
+    assert!(!rt.state.ui.chord_result.unwrap().listening);
+    click(&mut rt, "chord-record");
+    click(&mut rt, "layer-select");
+    assert!(rt.find("menu").is_some());
+    assert!(!rt.state.ui.chord_result.unwrap().listening);
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert!(rt.find("menu").is_none() && rt.state.picking_result());
+    click(&mut rt, "chord-record");
+    click(&mut rt, "picker-tab/Layers");
+    assert!(!rt.state.ui.chord_result.unwrap().listening);
+    click(&mut rt, "chord-record");
+    change(&mut rt, |s| s.go(Page::Preferences));
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert_eq!(rt.state.page, Page::Layout);
+    assert!(!rt.state.ui.chord_result.unwrap().listening);
+    press(&mut rt, rune::Key::Text("x".into()), Default::default());
+    assert_eq!(rt.state.picked(), Some(kc::CTRL | 4));
+    click(&mut rt, "chord-apply");
+    assert!(!rt.state.ready().unwrap().dirty);
+}
+
+#[test]
+fn multi_actions_and_chords_survive_a_reload() {
     let mut rt = runtime(connected());
     click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
@@ -606,22 +858,23 @@ fn multi_actions_and_combos_survive_a_reload() {
     assert_eq!(rt.state.ready().unwrap().multi_actions, vec![key]);
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MULTI_ACTION);
 
-    assert!(rt.find("nav/Combos").is_none());
-    click(&mut rt, "picker-tab/Combos");
+    assert!(rt.find("nav/Chords").is_none());
+    click(&mut rt, "picker-tab/Chords");
     assert!(rt.find("action/0").is_some());
-    click(&mut rt, "combo-new");
+    click(&mut rt, "chord-new");
     click(&mut rt, "key/17");
     click(&mut rt, "key/18");
     click(&mut rt, "key/19");
     click(&mut rt, "key/19");
-    assert!(rt.find("combo-warning").is_some());
-    click(&mut rt, "combo-result");
-    assert!(rt.find("combo-picking").is_some());
+    assert!(rt.find("chord-warning").is_some());
+    click(&mut rt, "chord-result");
+    assert!(rt.find("chord-picking").is_some());
     click(&mut rt, "pick/41");
-    assert!(rt.find("combo-warning").is_none() && rt.find("combos").is_some());
+    click(&mut rt, "chord-apply");
+    assert!(rt.find("chord-warning").is_none() && rt.find("chords").is_some());
     assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MULTI_ACTION);
-    click(&mut rt, "combo-layer/1");
-    let combo = combos::Combo {
+    click(&mut rt, "chord-layer/1");
+    let chord = chords::Chord {
         keys: vec![17, 18],
         layer: 1,
         enabled: true,
@@ -632,9 +885,30 @@ fn multi_actions_and_combos_survive_a_reload() {
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.multi_actions, vec![key]);
-    assert_eq!(kb.combos, vec![combo]);
+    assert_eq!(kb.chords, vec![chord]);
     assert!(matches!(rt.state.link, Link::Connected(_)));
     assert_eq!(rt.state.page, Page::Layout);
+}
+
+#[test]
+fn chord_settings_are_editable_on_both_keyboards() {
+    for board in [&keyboards::DYGMA_DEFY, &keyboards::ZSA_VOYAGER] {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let mut rt = sized(state, (1360., 1800.));
+        assert!(rt.find("picker-tab/Chords").is_some());
+        click(&mut rt, "nav/Preferences");
+        for (name, initial, value) in [("chords.window", 30, 45), ("chords.idleTime", 100, 0)] {
+            assert!(rt.find(&format!("setting/{name}")).is_some());
+            let (index, scalar) = rt.state.ready().unwrap().scalar(name).unwrap();
+            assert_eq!(scalar.value, initial);
+            rt.state.set_scalar(index, value);
+        }
+        rt.state.reload();
+        let kb = rt.state.ready().unwrap();
+        assert_eq!(kb.scalar("chords.window").unwrap().1.value, 45);
+        assert_eq!(kb.scalar("chords.idleTime").unwrap().1.value, 0);
+    }
 }
 
 #[test]
@@ -771,7 +1045,7 @@ fn every_page_renders_at_small_and_large_sizes() {
         for page in Page::ALL {
             let mut s = connected();
             s.add_macro();
-            s.add_combo();
+            s.add_chord();
             s.go(page);
             let rt = sized(s, size);
             assert_eq!(rt.find("workspace-dialog").is_some(), page != Page::Layout);
@@ -830,7 +1104,7 @@ fn an_attached_keyboard_loads() {
         );
     }
     println!(
-        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} multi_actions, {} combos, {} scalars, store {:?}",
+        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} multi_actions, {} chords, {} scalars, store {:?}",
         kb.device.vendor,
         kb.device.model,
         kb.device.board,
@@ -839,7 +1113,7 @@ fn an_attached_keyboard_loads() {
         kb.layers(),
         kb.macros.len(),
         kb.multi_actions.len(),
-        kb.combos.len(),
+        kb.chords.len(),
         kb.scalars.len(),
         kb.save,
     );
@@ -1123,6 +1397,22 @@ fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
     assert_eq!(rt.state.flash, crate::app::Flash::Done);
     assert_eq!(rt.state.page, Page::Firmware);
     assert!(rt.state.ready().is_some() && rt.find("flash-done").is_some());
+}
+
+#[test]
+fn losing_a_defy_during_confirmation_releases_the_firmware_dialog() {
+    use crate::app::Flash;
+    let mut s = connected();
+    s.go(Page::Firmware);
+    s.flash = Flash::Confirm;
+    s.disconnected("Unplugged");
+    assert_eq!(s.flash, Flash::Idle);
+    let mut s = connected();
+    s.go(Page::Firmware);
+    s.flash = Flash::Key;
+    s.disconnected("Unplugged");
+    assert!(matches!(s.flash, Flash::Failed(_)));
+    assert!(!s.flash.busy());
 }
 
 #[test]

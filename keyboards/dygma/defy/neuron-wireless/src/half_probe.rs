@@ -17,6 +17,8 @@ const LIMIT: Duration = Duration::from_millis(12);
 struct Wire<'a> {
     bus: Twim<'a>,
     rx: [u8; survey::INFO],
+    #[cfg(feature = "half-recovery")]
+    boundary: defy_half_loader::rescue::Boundary,
 }
 
 impl Wire<'_> {
@@ -67,7 +69,20 @@ impl backup::Transport for Wire<'_> {
     }
 }
 
-struct Lines<'a>([Flex<'a>; 2]);
+pub struct Lines<'a>([Flex<'a>; 2]);
+
+#[cfg(feature = "half-recovery")]
+impl<'a> Lines<'a> {
+    pub fn new(one: Peri<'a, P0_28>, two: Peri<'a, P0_29>) -> Self {
+        let mut lines = Self([Flex::new(one), Flex::new(two)]);
+        lines.release();
+        lines
+    }
+
+    pub fn levels(&self) -> [bool; 2] {
+        self.0.each_ref().map(Flex::is_high)
+    }
+}
 
 impl ResetLines for Lines<'_> {
     fn both_high(&self) -> bool {
@@ -107,6 +122,8 @@ pub async fn run<'a>(
             let mut wire = Wire {
                 bus: Twim::new(twi, Irqs, sda, scl, config, &mut tx),
                 rx: [0; survey::INFO],
+                #[cfg(feature = "half-recovery")]
+                boundary: defy_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
             };
             survey::pair(&mut wire)
         },
@@ -122,6 +139,7 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
     scl: Peri<'a, P0_05>,
     one: Peri<'a, P0_28>,
     two: Peri<'a, P0_29>,
+    #[cfg(feature = "half-recovery")] side: dygma_protocol::Side,
 ) {
     let mut lines = Lines([Flex::new(one), Flex::new(two)]);
     lines.release();
@@ -132,13 +150,40 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
     let mut wire = Wire {
         bus: Twim::new(twi, Irqs, sda, scl, config, &mut tx),
         rx: [0; survey::INFO],
+        #[cfg(feature = "half-recovery")]
+        boundary: defy_half_loader::rescue::Boundary::new(side),
     };
-    dygma_neuron_wireless::capture::run(
+    #[cfg(not(feature = "half-recovery"))]
+    use dygma_neuron_wireless::capture as service;
+    #[cfg(feature = "half-recovery")]
+    use dygma_neuron_wireless::recovery as service;
+    service::run(
         &mut Default::default(),
         driver,
         &mut lines,
         &mut wire,
+        #[cfg(feature = "half-recovery")]
+        side,
         async |ms| Timer::after_millis(ms).await,
     )
     .await;
+}
+
+#[cfg(feature = "half-recovery")]
+impl defy_half_loader::Bus for Wire<'_> {
+    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), defy_half_loader::Error> {
+        use defy_half_loader::Error;
+        self.boundary.check(addr, bytes)?;
+        self.bus
+            .blocking_write_timeout(addr, bytes, Duration::from_millis(300))
+            .map_err(|_| Error::Transfer)
+    }
+
+    fn read_exact(&mut self, addr: u8, out: &mut [u8]) -> Result<(), defy_half_loader::Error> {
+        use defy_half_loader::Error;
+        self.boundary.check_read(addr, out.len())?;
+        self.bus
+            .blocking_read_timeout(addr, out, Duration::from_millis(300))
+            .map_err(|_| Error::Transfer)
+    }
 }

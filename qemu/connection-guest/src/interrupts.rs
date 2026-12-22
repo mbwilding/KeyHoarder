@@ -89,6 +89,8 @@ pub(super) fn exercise() {
         (0, record::<0> as *const ()),
         (4, record::<4> as *const ()),
         (17, record::<17> as *const ()),
+        (22, record::<22> as *const ()),
+        (36, record::<36> as *const ()),
         (35, record::<35> as *const ()),
         (39, record::<39> as *const ()),
     ] {
@@ -100,6 +102,19 @@ pub(super) fn exercise() {
     #[cfg(not(feature = "historical"))]
     word(VTOR, 0x27000);
     unsafe { asm!("dsb", "isb") };
+    for line in [22, 36] {
+        put(COUNT, 0);
+        put(ARRIVAL, 0);
+        put(PRIORITY + line, 6 << 5);
+        mask(line, ENABLE);
+        mask(line, PEND);
+        unsafe { asm!("dsb", "isb") };
+        if get(COUNT) != 1 || get(COUNT + 1) != line as u8 {
+            fail(b"radio event route\0");
+        }
+        mask(line, DISABLE);
+    }
+    print(b"radio event routes matched SWI2 and RTC2\n\0");
     for line in IRQ {
         mask(line, ENABLE);
     }

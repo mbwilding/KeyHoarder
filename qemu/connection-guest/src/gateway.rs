@@ -133,6 +133,11 @@ pub fn exercise(api: &mut dygma_rf_gateway::Gateway) {
                 let len = expected.len();
                 prepare((pos + len) % SIZE, SIZE - 1 - len);
                 let mut received = [0; dygma_protocol::MAX_RF_SIZE];
+                put(ONLINE, 0);
+                if radio.read(side, &mut received) != Err(1) || value(14) != len {
+                    fail(b"gateway offline read\0")
+                }
+                put(ONLINE, id);
                 let split = len / 2;
                 if radio.read(side, &mut received[..split]) != Ok(split)
                     || radio.read(side, &mut received[split..]) != Ok(len - split)

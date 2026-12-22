@@ -90,7 +90,7 @@ impl Trace {
         increment(&self.ends);
     }
 
-    pub fn slot(&self, rejected: bool, bound: Option<Side>, connected: bool) {
+    pub fn slot(&self, rejected: bool, bound: Option<Side>, joined: bool) {
         if rejected {
             increment(&self.rejected);
             return;
@@ -106,9 +106,13 @@ impl Trace {
                 Relaxed,
             );
         }
-        if connected {
-            self.connected.store(1, Relaxed);
+        if joined {
+            increment(&self.connected);
         }
+    }
+
+    pub fn connections(&self) -> u16 {
+        self.connected.load(Relaxed)
     }
 
     pub fn expired(&self) {
@@ -144,4 +148,18 @@ impl Trace {
 // Each counter has a single writer.
 fn increment(value: &AtomicU16) {
     value.store(value.load(Relaxed).saturating_add(1), Relaxed);
+}
+
+#[test]
+fn a_rejoin_is_counted_even_without_expiry() {
+    let trace = Trace::new();
+    let side = Some(Side::Left);
+    trace.slot(false, side, true);
+    trace.slot(false, side, false);
+    trace.slot(true, side, true);
+    trace.slot(false, side, true);
+    assert_eq!(trace.snapshot()[5..9], [1, 1, 2, 0]);
+    trace.connected.store(u16::MAX, Relaxed);
+    trace.slot(false, side, true);
+    assert_eq!(trace.snapshot()[7], u16::MAX);
 }

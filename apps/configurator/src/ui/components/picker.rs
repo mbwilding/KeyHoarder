@@ -1,9 +1,9 @@
 //! The key picker: tabs of everything a key can do. It calls [`State::pick`] with a key code,
 //! and the page decides what that code is assigned to.
 
-use super::controls::{chip, field, tool};
+use super::controls::{chip, field, outline, primary, tool};
 use super::surface::heading;
-use crate::app::{Keyboard, State, panel::PickerLayout};
+use crate::app::{ChordDraft, Keyboard, State, panel::PickerLayout};
 use crate::model::keycode::{self as kc, Action, Special};
 use crate::platform::Modifier;
 use crate::ui::theme::{self, Palette};
@@ -18,7 +18,7 @@ pub enum PickerTab {
     Media,
     Mouse,
     Wireless,
-    Combos,
+    Chords,
     Colors,
 }
 
@@ -31,7 +31,7 @@ impl PickerTab {
             Self::Media => "Media & LED",
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
-            Self::Combos => "Combos",
+            Self::Chords => "Chords",
             Self::Colors => "Colors",
         }
     }
@@ -240,7 +240,8 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
         b.hover_fill(if selected { p.accent } else { p.chip_hover })
             .on_press(move |s: &mut State| {
                 s.ui.fn_menu = false;
-                s.pick(u16::from(usage));
+                let mods = s.ui.chord_result.map_or(0, |d| d.mods);
+                s.pick(kc::key(usage, mods));
             })
     } else {
         b
@@ -470,15 +471,21 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
         Some(Action::Key { usage, mods }) => (Some(usage), mods),
         _ => (None, 0),
     };
+    let mods = s.ui.chord_result.map_or(mods, |d| d.mods);
+    let can = current.is_some() || s.picking_result();
     let room = crate::ui::room();
     let compact = room < 388.;
     let mut shortcut = row().gap(if compact { 4. } else { 6. }).items_center();
     if room >= 1040. {
         shortcut = shortcut
             .child(
-                text("Create a shortcut")
-                    .font(theme::STRONG)
-                    .color(if current.is_some() { p.text } else { p.faint }),
+                text(if s.picking_result() {
+                    "Modifiers"
+                } else {
+                    "Create a shortcut"
+                })
+                .font(theme::STRONG)
+                .color(if can { p.text } else { p.faint }),
             )
             .child(el().w(2.0));
     }
@@ -496,7 +503,6 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
             Modifier::Alt,
         ),
     ] {
-        let can = current.is_some();
         let next = code.unwrap_or(0) ^ flag;
         let color = if can { p.text } else { p.faint };
         let word = |label: &str| text(label.to_owned()).font(font).color(color);
@@ -516,7 +522,17 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
             shown,
             mods & flag != 0,
             can,
-            move |s: &mut State| s.pick(next),
+            move |s: &mut State| {
+                if let Some(draft) = &mut s.ui.chord_result {
+                    if current.is_none() {
+                        draft.base = kc::NO_KEY;
+                    }
+                    draft.mods ^= flag;
+                    draft.listening = false;
+                } else {
+                    s.pick(next);
+                }
+            },
         ));
     }
     let basics = row()
@@ -932,18 +948,112 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
 pub struct Extras {
     pub height: f32,
     pub colors: El,
-    pub combos: Option<El>,
+    pub chords: Option<El>,
 }
 
-/// The picker with the Layout Editor's Combos and Colors tabs.
+/// The picker with the Layout Editor's Chords and Colors tabs.
 pub fn with_extras(s: &State, p: &Palette, code: Option<u16>, extras: Extras) -> El {
     tabbed(s, p, code, Scope::All, Some(extras))
+}
+
+fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
+    let preview = if draft.listening {
+        "Press a shortcut…".into()
+    } else if draft.base != kc::NO_KEY {
+        kc::action_label(draft.code())
+    } else if draft.mods == 0 {
+        "Choose a key".into()
+    } else {
+        let mut parts: Vec<_> = kc::modifiers()
+            .into_iter()
+            .filter(|(flag, ..)| draft.mods & flag != 0)
+            .map(|(_, name, _)| name)
+            .collect();
+        parts.push("…");
+        parts.join(" + ")
+    };
+    let summary = col()
+        .shrink()
+        .min_w(0.)
+        .gap(5.)
+        .child(
+            text(format!("Chord #{} result", index + 1))
+                .font(theme::SMALL)
+                .color(p.soft),
+        )
+        .child(
+            text(preview.clone())
+                .key("chord-preview")
+                .font(theme::STRONG)
+                .color(p.text)
+                .truncate()
+                .help(preview),
+        );
+    let record = chip(
+        p,
+        "chord-record",
+        if draft.listening {
+            "Stop listening"
+        } else {
+            "Type shortcut"
+        },
+        draft.listening,
+        true,
+        State::toggle_capture,
+    )
+    .center()
+    .on_focus_within_change(|s: &mut State, within, _| {
+        if !within {
+            s.stop_capture();
+        }
+    })
+    .help("Press the shortcut once. Esc stops listening.");
+    let content = if crate::ui::narrow() {
+        row()
+            .gap(6.)
+            .items_center()
+            .child(summary.grow(1.))
+            .child(record)
+    } else {
+        col().gap(5.).child(summary).child(record.w_full())
+    };
+    col()
+        .key("chord-picking")
+        .w_full()
+        .gap(5.)
+        .px(8.)
+        .py(8.)
+        .radius(theme::RADIUS)
+        .fill(p.card)
+        .child(content)
+        .child(
+            row()
+                .gap(6.)
+                .child(
+                    outline(p, "chord-pick-cancel", "Cancel", true, State::open_chords)
+                        .px(8.)
+                        .h(30.)
+                        .grow(1.),
+                )
+                .child(
+                    primary(
+                        p,
+                        "chord-apply",
+                        "Apply",
+                        draft.can_apply(),
+                        State::apply_chord_result,
+                    )
+                    .px(8.)
+                    .h(30.)
+                    .grow(1.),
+                ),
+        )
 }
 
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
     let height = extras.as_ref().map_or(HEIGHT, |e| e.height);
-    let (colors, combos) = extras.map_or((None, None), |e| (Some(e.colors), e.combos));
+    let (colors, chords) = extras.map_or((None, None), |e| (Some(e.colors), e.chords));
     let Some(kb) = s.ready() else { return el() };
     let power = kb.has_battery() || kb.has_radio();
     let shown = match (scope, s.ui.picker) {
@@ -955,11 +1065,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             }
         }
         (Scope::Keys, _) => PickerTab::Keys,
-        (Scope::Special, PickerTab::Keys | PickerTab::Colors | PickerTab::Combos) => {
+        (Scope::Special, PickerTab::Keys | PickerTab::Colors | PickerTab::Chords) => {
             PickerTab::Layers
         }
         (_, PickerTab::Colors) if colors.is_none() => PickerTab::Keys,
-        (_, PickerTab::Combos) if combos.is_none() => PickerTab::Keys,
+        (_, PickerTab::Chords) if chords.is_none() => PickerTab::Keys,
         (_, tab) => tab,
     };
     let features = kb.layout.map(|l| l.features);
@@ -970,36 +1080,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         col().w(192.0).gap(2.0)
     };
     let picking = layout && s.picking_result();
-    if picking {
-        tabs = tabs.child(
-            row()
-                .key("combo-picking")
-                .items_center()
-                .justify_between()
-                .gap(6.)
-                .h(36.)
-                .px(6.)
-                .radius(theme::RADIUS)
-                .fill(p.accent.alpha(0.24))
-                .child(
-                    text(format!("Combo #{} result", s.ui.combo + 1))
-                        .font(theme::SMALL)
-                        .color(p.text),
-                )
-                .child(
-                    chip(
-                        p,
-                        "combo-pick-cancel",
-                        "Cancel",
-                        false,
-                        true,
-                        State::open_combos,
-                    )
-                    .px(8.),
-                ),
-        );
-    }
-    let tab_height = (height - 14. - if picking { 38. } else { 0. }) / 8.;
+    let tab_height = if picking {
+        (height - 146.) / 6.
+    } else {
+        (height - 14.) / 8.
+    };
     for tab in [
         PickerTab::Keys,
         PickerTab::Layers,
@@ -1007,7 +1092,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Media,
         PickerTab::Mouse,
         PickerTab::Wireless,
-        PickerTab::Combos,
+        PickerTab::Chords,
         PickerTab::Colors,
     ] {
         let offered = match tab {
@@ -1015,8 +1100,8 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             PickerTab::Macros => features.is_none_or(|f| f.macros),
             PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
             PickerTab::Wireless => power,
-            PickerTab::Colors => colors.is_some(),
-            PickerTab::Combos => combos.is_some(),
+            PickerTab::Colors => colors.is_some() && !picking,
+            PickerTab::Chords => chords.is_some() && !picking,
             _ => true,
         };
         if !offered {
@@ -1043,10 +1128,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 .fill(if active { p.well } else { p.well.alpha(0.0) })
                 .hover_fill(p.well)
                 .on_press(move |s: &mut State| {
+                    s.stop_capture();
                     if tab == PickerTab::Colors {
                         s.open_colors();
-                    } else if tab == PickerTab::Combos {
-                        s.open_combos();
+                    } else if tab == PickerTab::Chords {
+                        s.open_chords();
                     } else {
                         s.ui.picker = tab;
                     }
@@ -1069,7 +1155,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                                 PickerTab::Wireless => {
                                     "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"
                                 }
-                                PickerTab::Combos => "M4 5h9v9H4zM11 10h9v9h-9z",
+                                PickerTab::Chords => "M4 5h9v9H4zM11 10h9v9h-9z",
                                 PickerTab::Colors => {
                                     "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-1.4 1-2.3-.9-1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 12h.01M9.5 8h.01M14.5 8h.01"
                                 }
@@ -1157,7 +1243,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             )
             .child(text("You can save these mappings. The current firmware does not run these actions yet.").font(theme::BODY).color(p.soft)),
         PickerTab::Colors => col().children(colors),
-        PickerTab::Combos => col().children(combos),
+        PickerTab::Chords => col().children(chords),
     };
     // The drawn keyboard does not wrap, so on a narrow screen it scrolls sideways.
     let content = content.key(format!("picker-tab-content/{shown:?}"));
@@ -1171,6 +1257,20 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         .w_full()
         .min_h(height)
         .gap(8.0);
+    if let Some(draft) = s.ui.chord_result.filter(|_| picking) {
+        let column = if narrow {
+            col().w_full()
+        } else {
+            col().w(192.)
+        };
+        tabs = column
+            .gap(6.)
+            .child(chord_result(p, s.ui.chord, draft))
+            .child(tabs);
+        shell = shell
+            .on_key_preview(|s: &mut State, event, _| s.capturing_chord() && s.record_key(event))
+            .on_escape(|s: &mut State, _| s.escape_chord_result());
+    }
     if scope != Scope::Keys {
         shell = shell.child(tabs);
     }

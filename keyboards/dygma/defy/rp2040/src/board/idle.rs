@@ -122,7 +122,10 @@ impl<R: Wait, H: Cable> Driver<R, H> {
         let port = &mut self.matrix.0;
         let half = self.half.cable();
         let deadline = if idle {
-            clock.deadline(if scheduler.watching && half.lights.asleep {
+            let extended = half.lights.asleep;
+            #[cfg(feature = "keys-only")]
+            let extended = extended || half.quiet;
+            clock.deadline(if scheduler.watching && extended {
                 8000
             } else {
                 1000

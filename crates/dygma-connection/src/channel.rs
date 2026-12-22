@@ -1,4 +1,4 @@
-//! Replay of the active Bluetooth layer with passkey entry and idle wake excluded.
+//! Defy Bluetooth channels and the stock timing replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {
     Ignore,
@@ -12,6 +12,88 @@ fn slot(column: u8) -> Option<u8> {
         1..=5 => Some(column - 1),
         10..=14 => Some(column - 10),
         _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Pair(u8),
+    Reconnect(u8),
+    Forget(u8),
+    Exit,
+}
+
+#[derive(Default)]
+pub struct Menu(Gesture);
+
+#[derive(Default)]
+enum Gesture {
+    #[default]
+    WaitForRelease,
+    Ready,
+    Selecting(u8),
+    Clearing {
+        column: u8,
+        since: u32,
+    },
+}
+
+impl Menu {
+    pub fn sample(
+        &mut self,
+        rows: [u16; 5],
+        reported_columns: u16,
+        occupied: [bool; 5],
+        now_ms: u32,
+    ) -> Option<Choice> {
+        let previous = core::mem::take(&mut self.0);
+        if reported_columns != u16::MAX {
+            return None;
+        }
+        if rows == [0; 5] {
+            self.0 = Gesture::Ready;
+            if let Gesture::Selecting(column) = previous {
+                let id = slot(column)?;
+                return Some(if occupied[usize::from(id)] {
+                    Choice::Reconnect(id)
+                } else {
+                    Choice::Pair(id)
+                });
+            }
+            return None;
+        }
+        if rows.iter().map(|row| row.count_ones()).sum::<u32>() != 1 {
+            return None;
+        }
+        let column = (rows[0] | rows[1]).trailing_zeros() as u8;
+        if rows[0] != 0 {
+            if matches!(column, 0 | 9) && matches!(previous, Gesture::Ready) {
+                return Some(Choice::Exit);
+            }
+            if matches!(previous, Gesture::Ready)
+                || matches!(previous, Gesture::Selecting(held) if held == column)
+            {
+                self.0 = Gesture::Selecting(column);
+            }
+        } else if rows[1] != 0 {
+            let id = slot(column)?;
+            if !occupied[usize::from(id)] {
+                return None;
+            }
+            let since = match previous {
+                Gesture::Ready => now_ms,
+                Gesture::Clearing {
+                    column: held,
+                    since,
+                } if held == column => since,
+                _ => return None,
+            };
+            if now_ms.wrapping_sub(since) >= 3000 {
+                return Some(Choice::Forget(id));
+            }
+            self.0 = Gesture::Clearing { column, since };
+        }
+        None
     }
 }
 

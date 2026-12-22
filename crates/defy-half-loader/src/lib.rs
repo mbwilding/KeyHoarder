@@ -4,6 +4,8 @@
 pub mod backup;
 #[cfg(all(feature = "host", not(target_os = "none")))]
 pub mod receiver;
+#[cfg(feature = "rescue")]
+pub mod rescue;
 pub mod survey;
 
 use dygma_protocol::Side;
@@ -111,7 +113,7 @@ fn layout_matches(info: &[u8; survey::INFO]) -> bool {
         && word(info, 40) >= BLOCK as u32
 }
 
-pub fn probe(bus: &mut impl Bus, side: Side) -> Result<Probe, Error> {
+fn inspect(bus: &mut impl Bus, side: Side) -> survey::Snapshot {
     use survey::{Fault, Operation, Transport};
     struct Adapter<'a, B>(&'a mut B);
     impl<B: Bus> Transport for Adapter<'_, B> {
@@ -124,7 +126,12 @@ pub fn probe(bus: &mut impl Bus, side: Side) -> Result<Probe, Error> {
             .map_err(|_| Fault::Transfer)
         }
     }
-    let result = survey::inspect(&mut Adapter(bus), side);
+    survey::inspect(&mut Adapter(bus), side)
+}
+
+pub fn probe(bus: &mut impl Bus, side: Side) -> Result<Probe, Error> {
+    let result = inspect(bus, side);
+    use survey::Fault;
     match result.fault {
         Some(Fault::Layout) => Err(Error::Layout),
         Some(_) => Err(Error::Transfer),
@@ -149,22 +156,31 @@ fn checked_span(info: &Probe, image: &Image<'_>) -> Result<usize, Error> {
     Ok(span as usize)
 }
 
+fn compare_block(
+    bus: &mut impl Bus,
+    addr: u8,
+    offset: usize,
+    expected: &[u8],
+) -> Result<(), Error> {
+    let mut readback = [0; BLOCK];
+    bus.write(addr, b"R")?;
+    bus.write(addr, &region(BASE + offset as u32, BLOCK))?;
+    bus.read_exact(addr, &mut readback)?;
+    if readback != expected {
+        return Err(Error::Readback);
+    }
+    Ok(())
+}
+
 fn compare_blocks(
     bus: &mut impl Bus,
     addr: u8,
-    image: &Image<'_>,
-    end: usize,
+    bytes: &[u8],
+    range: core::ops::Range<usize>,
 ) -> Result<(), Error> {
-    let mut readback = [0; BLOCK];
-    for offset in (0..end).step_by(BLOCK) {
-        bus.write(addr, b"R")?;
-        bus.write(addr, &region(BASE + offset as u32, BLOCK))?;
-        bus.read_exact(addr, &mut readback)?;
-        match image.0.get(offset..offset + BLOCK) {
-            Some(expected) if readback == expected => (),
-            None if readback == [255; BLOCK] => (),
-            _ => return Err(Error::Readback),
-        }
+    for offset in range.step_by(BLOCK) {
+        let expected = bytes.get(offset..offset + BLOCK).unwrap_or(&[255; BLOCK]);
+        compare_block(bus, addr, offset, expected)?;
     }
     Ok(())
 }
@@ -176,15 +192,34 @@ pub fn verify_installed(bus: &mut impl Bus, side: Side, image: &Image<'_>) -> Re
     if info.installed_seal != image.0[..SEAL] {
         return Err(Error::Readback);
     }
-    compare_blocks(bus, address(side), image, image.0.len())
+    compare_blocks(bus, address(side), image.0, 0..image.0.len())
+}
+
+fn write_block(bus: &mut impl Bus, addr: u8, at: u32, block: &[u8; BLOCK]) -> Result<(), Error> {
+    bus.write(addr, b"W")?;
+    bus.write(addr, &region(at, BLOCK))?;
+    bus.write(addr, block)?;
+    let mut sum = [0; 4];
+    bus.read_exact(addr, &mut sum)?;
+    if u32::from_le_bytes(sum) != crc32(block) {
+        return Err(Error::Write);
+    }
+    Ok(())
 }
 
 /// Rehearse the 2.6.0 loader contract. No physical transport is provided.
 pub fn restore(bus: &mut impl Bus, side: Side, image: &Image<'_>) -> Result<(), Error> {
     let addr = address(side);
     let span = checked_span(&probe(bus, side)?, image)?;
+    program(bus, addr, image.0, span)?;
+    bus.write(addr, b"J")?;
+    bus.write(addr, &image.0[12..16])
+}
+
+fn program(bus: &mut impl Bus, addr: u8, bytes: &[u8], span: usize) -> Result<(), Error> {
     let mut done = [0];
-    for (i, block) in image.0.as_chunks::<BLOCK>().0.iter().enumerate() {
+    let blocks = bytes.as_chunks::<BLOCK>().0;
+    for (i, block) in blocks.iter().enumerate() {
         let offset = (i * BLOCK) as u32;
         let at = BASE + offset;
         if offset.is_multiple_of(PAGE as u32) {
@@ -195,21 +230,20 @@ pub fn restore(bus: &mut impl Bus, side: Side, image: &Image<'_>) -> Result<(), 
                 return Err(Error::Erase);
             }
         }
-        bus.write(addr, b"W")?;
-        bus.write(addr, &region(at, BLOCK))?;
-        bus.write(addr, block)?;
-        let mut sum = [0; 4];
-        bus.read_exact(addr, &mut sum)?;
-        if u32::from_le_bytes(sum) != crc32(block) {
-            return Err(Error::Write);
+        if i == 0 {
+            // Bazecor decides whether to skip a side using only the seal's program CRC.
+            compare_block(bus, addr, 0, &[255; BLOCK])?;
+        } else {
+            write_block(bus, addr, at, block)?;
         }
     }
-    compare_blocks(bus, addr, image, span)?;
+    compare_blocks(bus, addr, bytes, BLOCK..span)?;
+    write_block(bus, addr, BASE, &blocks[0])?;
+    compare_block(bus, addr, 0, &blocks[0])?;
     bus.write(addr, b"V")?;
     bus.read_exact(addr, &mut done)?;
     if done != [1] {
         return Err(Error::Validate);
     }
-    bus.write(addr, b"J")?;
-    bus.write(addr, &image.0[12..16])
+    Ok(())
 }

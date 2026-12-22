@@ -31,8 +31,8 @@ cargo xtask connection
 cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
-cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe | --half-capture] (--upgrade | --review-sha256 <hex>)]
-cargo xtask rc [--half-probe | --half-capture]
+cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe | --half-capture | --half-recovery | --recovery-update | --radio-trial] (--upgrade | --review-sha256 <hex>)]
+cargo xtask rc [--half-probe | --half-capture | --half-recovery]
 cargo xtask alarm [--first-save | --entry legacy|key]";
 
 fn root() -> PathBuf {
@@ -87,6 +87,7 @@ fn run(args: &[String]) -> Result<()> {
         ["rc"] => trial::rc(&root, None),
         ["rc", "--half-probe"] => trial::rc(&root, Some(trial::HalfDiagnostic::Probe)),
         ["rc", "--half-capture"] => trial::rc(&root, Some(trial::HalfDiagnostic::Capture)),
+        ["rc", "--half-recovery"] => trial::rc(&root, Some(trial::HalfDiagnostic::Recovery)),
         ["alarm"] => alarm::run(&root, false, None),
         ["alarm", "--first-save"] => alarm::run(&root, true, None),
         ["alarm", "--entry", "legacy"] => alarm::run(&root, false, Some(alarm::Entry::Legacy)),

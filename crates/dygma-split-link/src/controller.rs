@@ -12,6 +12,16 @@ pub struct Controller {
 }
 
 impl Controller {
+    #[cfg(feature = "rf-replay")]
+    pub fn advertise_bluetooth(&mut self, channel: Option<u8>) -> bool {
+        self.wired.advertise_bluetooth(channel)
+    }
+
+    #[cfg(feature = "rf-replay")]
+    pub fn reported_columns(&self) -> u16 {
+        self.wired.reported_columns()
+    }
+
     /// Queue an explicit address synchronisation. The wire protocol has no delivery receipt.
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn request_rf_pairing(&mut self, address: dygma_protocol::rf::Address) -> bool {
@@ -49,6 +59,11 @@ impl Controller {
 
     pub fn connected(&self, port: Port) -> Option<Side> {
         self.wired.connected(port)
+    }
+
+    pub fn disconnect(&mut self, port: Port) {
+        self.wired.reset_port(port);
+        self.links[port.index()] = Link::default();
     }
 
     pub fn tick(&mut self, now_ms: u32) {
@@ -196,13 +211,15 @@ impl Controller {
         connected: impl FnOnce(bool, u32),
     ) -> Option<Result<(), Error>> {
         let slot = self.links[port.index()].pop()?;
+        #[cfg(feature = "spi-diagnostics")]
+        let was_connected = self.wired.connected(port).is_some();
         let result = Packet::from_spi_slot(&slot)
             .and_then(|packet| self.wired.receive_slot(port, packet, connected));
         #[cfg(feature = "spi-diagnostics")]
         crate::diagnostics::port(port).slot(
             result.is_err(),
             self.wired.bound(port),
-            self.wired.connected(port).is_some(),
+            !was_connected && self.wired.connected(port).is_some(),
         );
         Some(result)
     }

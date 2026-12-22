@@ -1,11 +1,10 @@
-use super::{Error, IO, Pins, Port, Registers};
+use super::{Error, IO, Pins, Port, RADIO_CS, Registers};
 use crate::coprocessor::{
     Frame, MAX_FRAME,
     spi::{Link, Transfer},
 };
 use crate::radio::{Pipe, Radio, RadioStartup};
 
-const CS: u8 = 18;
 const INTR3: usize = IO + 0xfc;
 const PROC0_INTE3: usize = IO + 0x10c;
 const READY_RISE: u32 = 1 << 3;
@@ -130,7 +129,7 @@ impl Bus {
     }
 
     fn release(&mut self, port: &mut Port<impl Registers>) {
-        port.set(CS, true);
+        port.set(RADIO_CS, true);
         port.shift = None;
         self.len = 0;
     }
@@ -144,7 +143,7 @@ impl Bus {
             let Transfer::Header(header) = self.link.transfer() else {
                 return Err(Error::UnexpectedCommand);
             };
-            port.select(CS)?;
+            port.select(RADIO_CS)?;
             self.bytes[..2].copy_from_slice(&header);
             self.len = 2;
             port.start_shift();
@@ -154,7 +153,7 @@ impl Bus {
             Err(error) => {
                 self.release(port);
                 self.link = Link::default();
-                port.reset_bus()?;
+                port.reset_peripherals(1 << 16)?;
                 return Err(error);
             }
             Ok(true) => (),

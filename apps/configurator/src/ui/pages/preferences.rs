@@ -366,7 +366,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             &[
                 Section::TapHold,
                 Section::AutoShift,
-                Section::Combos,
+                Section::Chords,
                 Section::CapsWord,
                 Section::Mouse,
             ],

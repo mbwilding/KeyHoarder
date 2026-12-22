@@ -7,7 +7,7 @@ use keyboard_settings::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
 const TABLES: [(Table, usize); 6] = [
     (Table::MultiActions, 774 * 2),
     (Table::Keys, 800 * 2),
-    (Table::Combos, 289 * 2),
+    (Table::Chords, 289 * 2),
     (Table::Macros, 2048),
     (Table::Palette, 64),
     (Table::Colors, 1780),
@@ -41,7 +41,7 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
         let result = match table {
             Table::MultiActions => model.set_multi_actions(0, &words(&data)),
             Table::Keys => model.set_keys(0, &words(&data)),
-            Table::Combos => model.set_combo_words(0, &words(&data)),
+            Table::Chords => model.set_chord_words(0, &words(&data)),
             Table::Macros => model.set_macros(0, &data),
             Table::Palette => model.set_palette(0, &data),
             Table::Colors => model.set_colors(0, &data),
@@ -73,7 +73,7 @@ pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Resul
     let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
     client.write_table(Table::MultiActions, &bytes(model.multi_actions()))?;
     client.write_table(Table::Keys, &bytes(&keys))?;
-    client.write_table(Table::Combos, &bytes(model.combos()))?;
+    client.write_table(Table::Chords, &bytes(model.chords()))?;
     client.write_table(Table::Macros, model.macros())?;
     client.write_table(Table::Palette, model.palette())?;
     client.write_table(Table::Colors, model.colors())?;

@@ -24,6 +24,7 @@ pub enum Ble {
 #[derive(Clone, Copy, Default)]
 pub struct Signals {
     pub usb_ready: bool,
+    pub vbus: Option<bool>,
     pub ble: Ble,
     pub rf_started: bool,
     pub wireless_board: bool,
@@ -40,13 +41,17 @@ impl Signals {
             && !self.battery_status.iter().any(|&s| matches!(s, 1 | 2))
     }
 
-    fn automatic_ble(&self) -> bool {
+    fn docked(&self) -> bool {
         self.wireless_board
             && !self.usb_ready
-            && !self.rf_started
+            && self.vbus != Some(true)
             && self.ble == Ble::Off
             && !self.pairing_pressed
             && self.dock_ready()
+    }
+
+    fn automatic_ble(&self) -> bool {
+        !self.rf_started && self.docked()
     }
 
     pub fn requests_ble_restart(&self, key: u16, state: u8) -> bool {
@@ -99,6 +104,7 @@ pub enum Phase {
 
 pub struct Selector {
     phase: Phase,
+    dock: Option<(bool, u32)>,
     pub force: bool,
     pub denied: bool,
     pub last_check: u32,
@@ -112,6 +118,7 @@ impl Selector {
     pub fn new(force_ble: bool) -> Self {
         Self {
             phase: Phase::SetTimer,
+            dock: None,
             force: force_ble,
             denied: false,
             last_check: 0,
@@ -138,8 +145,26 @@ impl Selector {
 
     pub fn step_with_events(&mut self, now: u32, signals: Signals) -> Effects {
         use Phase::*;
-        if self.force {
+        if self.phase == Idle {
             return self.step(now, signals);
+        }
+        if signals.rf_started && self.force {
+            self.phase = Reset;
+        } else if self.force {
+            return self.step(now, signals);
+        }
+        if signals.rf_started && signals.vbus == Some(false) && signals.docked() {
+            let left = signals.connectors[0];
+            match self.dock {
+                Some((side, since)) if side == left => {
+                    if now.wrapping_sub(since) >= USB_TIMEOUT_MS {
+                        self.phase = Reset;
+                    }
+                }
+                _ => self.dock = Some((left, now)),
+            }
+        } else {
+            self.dock = None;
         }
         let ready =
             signals.usb_ready && !self.host && !signals.pairing_pressed && signals.ble == Ble::Off;

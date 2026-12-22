@@ -3,7 +3,7 @@
 
 pub use hid_reports as hid;
 
-pub mod combos;
+pub mod chords;
 pub mod delivery;
 pub mod entries;
 pub mod geometry;

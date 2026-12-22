@@ -30,6 +30,10 @@ pub fn store(code: u16, map: &[u16; 774]) -> u16 {
         return code;
     }
     let [tap, hold, a, b, c, _] = map.as_chunks::<6>().0[usize::from(code - MULTI_ACTION)];
+    // Only a flagged tap needs a table lookup. Keep ordinary references distinct from packed keys.
+    if tap <= 0xff {
+        return code;
+    }
     conversion::encode([tap, hold, a, b, c]).unwrap_or(code)
 }
 
@@ -62,7 +66,7 @@ impl Aliases {
             .skip(start)
         {
             match row[2] {
-                1 => (),
+                1 if row[0] > 0xff => (),
                 u16::MAX if *row == [u16::MAX; 6] => break,
                 _ => continue,
             }
@@ -82,8 +86,7 @@ impl Aliases {
             }
         }
         cursor.next = next as u8;
-        // Stock still searches the old tail after replacing a shorter prefix.
-        self.used = self.used.max(next);
+        self.used = next;
         usize::from(cursor.row) < ACTIVE
     }
 
@@ -121,7 +124,7 @@ mod tests {
             let rows = map.as_chunks_mut::<6>().0;
             for (i, row) in rows.iter_mut().take(ACTIVE).enumerate() {
                 if i % 3 != 0 {
-                    *row = [4 + i as u16, 224, 1, 1, 1, 1];
+                    *row = [0x804 + i as u16, 224, 1, 1, 1, 1];
                 }
             }
             rows[stop] = [u16::MAX; 6];

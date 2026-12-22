@@ -21,7 +21,7 @@ fn main() -> io::Result<()> {
     display.state.palette[4..12].copy_from_slice(&[255, 0, 0, 0, 0, 255, 0, 0]);
     display.state.colors[..178].fill(1);
     display.state.colors[178..356].fill(2);
-    display.state.brightness = [255, 127];
+    display.state.brightness = [255; 2];
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut last = 0;

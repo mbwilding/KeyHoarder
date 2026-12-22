@@ -92,11 +92,12 @@ impl Sim {
     /// as the firmware does: a momentary one while held, a move for good.
     pub fn toggle_key(&mut self, index: usize) {
         use crate::model::keycode::{LAYER_LOCK as MOVE, LAYER_SHIFT as MOMENTARY};
-        let Some(byte) = self.held.get_mut(index / 8) else {
+        let Some((byte, mask)) = protocol::key_bit(self.board.rows, self.board.columns, index)
+        else {
             return;
         };
-        *byte ^= 1 << (index % 8);
-        let down = *byte & (1 << (index % 8)) != 0;
+        self.held[byte] ^= mask;
+        let down = self.held[byte] & mask != 0;
         let code = self
             .model
             .key(usize::from(self.top) * self.board.positions() + index)
@@ -128,7 +129,7 @@ impl Sim {
         match table {
             Table::Keys => words(&mut (0..800).map(|i| self.model.key(i).unwrap_or(0))),
             Table::MultiActions => words(&mut self.model.multi_actions().iter().copied()),
-            Table::Combos => words(&mut self.model.combos().iter().copied()),
+            Table::Chords => words(&mut self.model.chords().iter().copied()),
             Table::Macros => self.model.macros().to_vec(),
             Table::Palette => self.model.palette().to_vec(),
             Table::Colors => self.model.colors().to_vec(),
@@ -137,15 +138,16 @@ impl Sim {
 
     fn write(&mut self, table: Table, offset: usize, data: &[u8]) -> bool {
         let words = crate::model::words(data);
-        match table {
+        let result = match table {
             Table::Keys => self.model.set_keys(offset / 2, &words),
             Table::MultiActions => self.model.set_multi_actions(offset / 2, &words),
-            Table::Combos => self.model.set_combo_words(offset / 2, &words),
+            Table::Chords => self.model.set_chord_words(offset / 2, &words),
             Table::Macros => self.model.set_macros(offset, data),
             Table::Palette => self.model.set_palette(offset, data),
             Table::Colors => self.model.set_colors(offset, data),
-        }
-        .is_ok()
+        };
+        while self.model.remap_step() {}
+        result.is_ok()
     }
 
     fn bounds(&self, table: Table, offset: u16, len: usize) -> bool {
@@ -295,7 +297,9 @@ impl Sim {
                 };
                 Response::Telemetry([side(1, 86), side(2, 72)])
             }
-            Request::State(_) | Request::Diagnostics(_) => Response::Rejected(Reason::Unsupported),
+            Request::State(_) | Request::Diagnostics(_) | Request::Maintenance(_) => {
+                Response::Rejected(Reason::Unsupported)
+            }
         };
         let mut buffer = [0u8; MAX_MESSAGE];
         protocol::encode(&response, &mut buffer)

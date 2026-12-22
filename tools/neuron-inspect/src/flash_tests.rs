@@ -243,6 +243,10 @@ fn capture_application_streams() -> Result<()> {
     assert!(evidence.historical && evidence.pointer == Some(0x77000));
     assert_eq!(probe.sent, IDENTIFICATION);
     fs::write(dir.join("identity.stream"), probe.sent)?;
+    let mut s140 = Mock::default();
+    s140.fragments.push_back(b"ACK\r\n");
+    identify::compare_s140(&mut s140)?;
+    fs::write(dir.join("s140.stream"), s140.sent)?;
     fs::write(dir.join("reinstall.guard"), [])?;
     entry_tests::capture(&dir)?;
     let capture = env::var("HALF_CAPTURE").as_deref() == Ok("1");
@@ -273,13 +277,15 @@ const IDENTIFICATION: &[u8; 112] = b"C00077000,00006f54,080f9450#\
                                      C00000ff8,00000004,3af4218b#\
                                      C00000ff8,00000004,ffffffff#";
 
+fn identification_args(line: &str) -> Vec<std::ffi::OsString> {
+    line.split_whitespace()
+        .map(std::ffi::OsString::from)
+        .collect()
+}
+
 #[test]
 fn identification_rejects_other_modes_and_custom_fields() {
-    let args = |line: &str| {
-        line.split_whitespace()
-            .map(std::ffi::OsString::from)
-            .collect::<Vec<_>>()
-    };
+    let args = identification_args;
     assert_eq!(identify::port(&args("--identify-crc")).unwrap(), None);
     assert_eq!(
         identify::port(&args("--identify-crc --port ttyACM1")).unwrap(),
@@ -296,6 +302,41 @@ fn identification_rejects_other_modes_and_custom_fields() {
         "--identify-crc --port ttyACM0 --port ttyACM1",
     ] {
         assert!(identify::port(&args(line)).is_err(), "{line}");
+    }
+}
+
+#[test]
+fn s140_uses_one_fixed_comparison_without_loader_entry_or_retries() {
+    let args = identification_args;
+    assert_eq!(identify::port(&args("--identify-s140")).unwrap(), None);
+    assert_eq!(
+        identify::port(&args("--identify-s140 --port ttyACM1")).unwrap(),
+        Some("ttyACM1")
+    );
+    for suffix in [
+        "--write",
+        "--port x --write",
+        "--port --identify-crc",
+        "--port x --start",
+        "0x1000",
+    ] {
+        assert!(identify::port(&args(&format!("--identify-s140 {suffix}"))).is_err());
+    }
+    for response in [
+        b"ACK\r\n".as_slice(),
+        b"ERR\r\n",
+        b"ACK",
+        b"unexpected",
+        b"",
+    ] {
+        let mut link = Mock::default();
+        link.fragments.extend(response.chunks(2));
+        link.fragments.push_back(b"");
+        assert_eq!(
+            identify::compare_s140(&mut link).is_ok(),
+            response == b"ACK\r\n"
+        );
+        assert_eq!(link.sent, b"C00001000,00025634,f49eac19#");
     }
 }
 
@@ -371,6 +412,24 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("RADIO_TRIAL").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::RadioReturn
+        } else {
+            Mode::RadioTrial
+        }
+    } else if env::var("RECOVERY_UPDATE").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::UndoRescueUpdate
+        } else {
+            Mode::UpdateRescue
+        }
+    } else if env::var("HALF_RECOVERY").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::ExitRescue
+        } else {
+            Mode::Rescue
+        }
     } else if file == "prior" {
         Mode::Return
     } else if env::var("HALF_CAPTURE").as_deref() == Ok("1") {
@@ -400,9 +459,23 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     );
     if matches!(
         mode,
-        Mode::Settings | Mode::Persistence(_) | Mode::Upgrade | Mode::Capture | Mode::Return
+        Mode::Settings
+            | Mode::Persistence(_)
+            | Mode::Upgrade
+            | Mode::Capture
+            | Mode::Return
+            | Mode::Rescue
+            | Mode::ExitRescue
+            | Mode::UpdateRescue
+            | Mode::UndoRescueUpdate
+            | Mode::RadioTrial
+            | Mode::RadioReturn
     ) {
-        let source = if mode == Mode::Return {
+        let returning = matches!(
+            mode,
+            Mode::Return | Mode::ExitRescue | Mode::UndoRescueUpdate | Mode::RadioReturn
+        );
+        let source = if returning {
             "application.bin"
         } else {
             "prior.bin"
@@ -412,17 +485,36 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         let installed = match mode {
             Mode::Settings => Mode::Trial.digest(),
             Mode::Persistence(_) => Mode::Settings.digest(),
-            Mode::Capture => Mode::Upgrade.digest(),
+            Mode::Capture | Mode::Rescue => Mode::Upgrade.digest(),
+            Mode::ExitRescue | Mode::UndoRescueUpdate => Mode::Rescue.digest(),
+            Mode::UpdateRescue => Mode::UndoRescueUpdate.digest(),
+            Mode::RadioTrial => Mode::RadioReturn.digest(),
+            Mode::RadioReturn => Mode::RadioTrial.digest(),
             Mode::Return => Mode::Capture.digest(),
             Mode::Upgrade => guarded::INSTALLED_HID_SHA256,
             _ => unreachable!(),
         };
         assert_eq!(prior.digest(), installed);
-        if mode == Mode::Return {
+        if returning {
             fs::write(dir.join("reinstall.guard"), &prefix.sent)?;
         }
-        if matches!(mode, Mode::Upgrade | Mode::Capture | Mode::Return) {
-            assert!(plan.erase_end <= 0x49000);
+        if matches!(
+            mode,
+            Mode::Upgrade
+                | Mode::Capture
+                | Mode::Return
+                | Mode::Rescue
+                | Mode::ExitRescue
+                | Mode::UpdateRescue
+                | Mode::UndoRescueUpdate
+                | Mode::RadioTrial
+                | Mode::RadioReturn
+        ) {
+            if matches!(mode, Mode::RadioTrial | Mode::RadioReturn) {
+                assert_eq!(plan.erase_end, 0x50000);
+            } else {
+                assert!(plan.erase_end <= 0x49000);
+            }
         }
         if let Mode::Persistence(digest) = mode {
             assert_eq!(plan.erase_end, 0x49000);
@@ -741,6 +833,12 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::Upgrade, "C0002e000,00014878,0019b822#"),
         (Mode::Capture, "C0002e000,00014cb0,d54abd9a#"),
         (Mode::Return, "C0002e000,000176d0,48ce1e26#"),
+        (Mode::Rescue, "C0002e000,00014cb0,d54abd9a#"),
+        (Mode::ExitRescue, "C0002e000,00019bd0,319d4fa5#"),
+        (Mode::UpdateRescue, "C0002e000,00019550,4689216f#"),
+        (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
+        (Mode::RadioTrial, "C0002e000,00021880,c3b60360#"),
+        (Mode::RadioReturn, "C0002e000,00021a08,0e7ec221#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();
@@ -770,13 +868,10 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
 fn start_replies(installed: usize) -> Mock {
     let mut link = guard_replies();
     link.fragments.extend([&b"ACK\r\n"[..]; 1]);
-    for i in 0..9 {
-        if i == installed {
-            link.fragments.push_back(b"ACK\r\n");
-            break;
-        }
+    for _ in 0..installed {
         link.fragments.push_back(b"ERR\r\n");
     }
+    link.fragments.push_back(b"ACK\r\n");
     link
 }
 
@@ -798,6 +893,21 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     let mut prefix = IDENTIFICATION.to_vec();
     prefix.extend_from_slice(rf_request(&stock).as_bytes());
     assert_eq!(known[7].0, "C0002e000,000176d0,48ce1e26#");
+    assert_eq!(known[8].0, "C0002e000,00018350,049a36b5#");
+    assert_eq!(known[9].0, "C0002e000,00018d98,ad66904f#");
+    assert_eq!(known[10].0, "C0002e000,00018ef0,c107bbbc#");
+    assert_eq!(known[11].0, "C0002e000,00019168,d5bae8ba#");
+    assert_eq!(known[12].0, "C0002e000,00019270,977d1eb7#");
+    assert_eq!(known[13].0, "C0002e000,00019550,4689216f#");
+    assert_eq!(known[14].0, "C0002e000,00019bd0,319d4fa5#");
+    assert_eq!(known[15].0, "C0002e000,0001b9d0,5f469079#");
+    assert_eq!(known[16].0, "C0002e000,0001bbe0,6c9ce380#");
+    assert_eq!(known[17].0, "C0002e000,000219d8,ce715a62#");
+    assert_eq!(known[18].0, "C0002e000,000218f8,7a2c681e#");
+    assert_eq!(known[19].0, "C0002e000,00021be0,969eb983#");
+    assert_eq!(known[20].0, "C0002e000,00021d18,6c42a6a8#");
+    assert_eq!(known[21].0, "C0002e000,00021880,c3b60360#");
+    assert_eq!(known[22].0, "C0002e000,00021a08,0e7ec221#");
     for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;

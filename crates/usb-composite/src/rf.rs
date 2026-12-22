@@ -410,6 +410,25 @@ impl Pair {
         &mut self.pipes[usize::from(side == Side::Right)]
     }
 
+    pub fn disconnect(&mut self, events: &crate::Events, now_ms: u32) {
+        let rows = {
+            let mut inputs = events.inputs.borrow_mut();
+            let wired = inputs.registered();
+            for (i, pipe) in self.pipes.iter_mut().enumerate() {
+                let side = pipe.side;
+                if !wired[i] && self.hands.preferred(side) == Some(rf::side_device(side)) {
+                    inputs.battery[i].disconnected(now_ms);
+                }
+                self.hands.detach_rf(side);
+                self.delivery.disconnected(side);
+                *pipe = Pipe::new(side);
+            }
+            inputs.radio(&self.hands, [false; 2])
+        };
+        events.set_telemetry(events.inputs.borrow().telemetry());
+        events.scan_rows(rows, &mut || {});
+    }
+
     pub fn send(&mut self, packet: Packet<'_>) -> [Result<bool, Error>; 2] {
         self.pipes.each_mut().map(|pipe| {
             if pipe.link.handshake != Handshake::Ready {
@@ -454,6 +473,15 @@ impl Pair {
         } else {
             selector.step(now, signals)
         };
+        if wireless && signals.rf_started && effects.action == Some(dygma_connection::Action::Reset)
+        {
+            self.disconnect(events, now);
+            return Turn {
+                effects,
+                callbacks: [Ok(None); 2],
+                notified: None,
+            };
+        }
         if effects.refresh_mode != 0 {
             self.delivery.refresh_mode();
         }

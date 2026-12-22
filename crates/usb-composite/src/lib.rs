@@ -1,6 +1,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(any(feature = "ble-replay", test))]
+pub mod bluetooth;
 mod config;
 mod ep0;
 mod platform;
@@ -68,6 +70,8 @@ const SCAN_RESERVE: usize = 4;
 const MACRO_REPORTS: usize = 6;
 
 pub struct Events {
+    #[cfg(feature = "maintenance")]
+    pub maintenance: Maintenance,
     #[cfg(feature = "rf-replay")]
     pub inputs: RefCell<dygma_connection::inputs::Inputs>,
     #[cfg(feature = "rf-replay")]
@@ -108,6 +112,8 @@ pub struct Events {
 impl Default for Events {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "maintenance")]
+            maintenance: Maintenance::default(),
             keyscan: Cell::default(),
             #[cfg(has_battery)]
             battery_saving: Cell::default(),
@@ -147,6 +153,11 @@ impl Default for Events {
     }
 }
 impl Events {
+    #[cfg(feature = "ble-replay")]
+    pub fn load_settings(&mut self, config: &mut Configuration) {
+        config::apply_settings(config, self, true);
+    }
+
     pub fn take_battery_saving(&self) -> Option<u8> {
         #[cfg(has_battery)]
         {
@@ -406,9 +417,16 @@ impl Events {
                 .is_ok()
     }
 
+    #[cfg(feature = "key-confirm")]
+    fn cancel_confirmation(&self) {
+        self.boot_key.cancel();
+        #[cfg(feature = "maintenance")]
+        self.maintenance.right_key.cancel();
+    }
+
     fn transition(&self) {
         #[cfg(feature = "key-confirm")]
-        self.boot_key.cancel();
+        self.cancel_confirmation();
         invalidate_polls();
         #[cfg(feature = "hid-tracking")]
         self.tracked.borrow_mut().reset();
@@ -630,25 +648,66 @@ impl<'a, P: Platform> Usb<'a, P> {
                 events.sample_vbus(false);
             }
         };
-        let mut control = pin!(async {
-            loop {
-                device.run_until_suspend().await;
-                if let Either::Second(()) = select(device.wait_resume(), events.wake.wait()).await {
-                    check_power();
-                    if events.wake_enabled.get() {
-                        let _ = device.remote_wakeup().await;
+        let run = async {
+            let mut control = pin!(async {
+                loop {
+                    device.run_until_suspend().await;
+                    if let Either::Second(()) =
+                        select(device.wait_resume(), events.wake.wait()).await
+                    {
+                        check_power();
+                        if events.wake_enabled.get() {
+                            let _ = device.remote_wakeup().await;
+                        }
+                        device.wait_resume().await;
                     }
-                    device.wait_resume().await;
                 }
-            }
-        });
-        let bus = poll_fn(|cx| {
-            check_power();
-            let result = control.as_mut().poll(cx);
-            check_power();
-            result
-        });
-        join(bus, transport).await;
+            });
+            let bus = poll_fn(|cx| {
+                check_power();
+                let result = control.as_mut().poll(cx);
+                check_power();
+                result
+            });
+            join(bus, transport).await;
+        };
+        #[cfg(not(feature = "maintenance"))]
+        run.await;
+        #[cfg(feature = "maintenance")]
+        {
+            select(run, events.maintenance.stop.wait()).await;
+            device.disable().await;
+        }
+    }
+}
+
+#[cfg(feature = "maintenance")]
+#[derive(Default)]
+pub struct Maintenance {
+    stop: Signal<NoopRawMutex, ()>,
+    pub right_key: keyboard_settings::boot_key::BootKey,
+    recovery_armed: Cell<Option<dygma_protocol::Side>>,
+    recover: Cell<Option<dygma_protocol::Side>>,
+    restart_halves: Cell<bool>,
+    #[cfg(feature = "radio-trial")]
+    radio: Cell<Option<dygma_device::defy::trial::Mode>>,
+    #[cfg(feature = "radio-trial")]
+    pub radio_status: Cell<Option<dygma_device::defy::trial::Report>>,
+}
+
+#[cfg(feature = "maintenance")]
+impl Maintenance {
+    #[cfg(feature = "radio-trial")]
+    pub fn radio_requested(&self) -> Option<dygma_device::defy::trial::Mode> {
+        self.radio.take()
+    }
+
+    pub fn recovery_requested(&self) -> Option<dygma_protocol::Side> {
+        self.recover.get()
+    }
+
+    pub fn take_half_restart(&self) -> bool {
+        self.restart_halves.take()
     }
 }
 

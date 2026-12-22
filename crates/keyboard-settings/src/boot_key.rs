@@ -21,7 +21,7 @@ pub enum KeyStatus {
 #[derive(Default)]
 pub struct BootKey {
     phase: Cell<Phase>,
-    left: Cell<Option<Port>>,
+    port: Cell<Option<Port>>,
     held: Cell<bool>,
     suppressed: Cell<bool>,
 }
@@ -44,11 +44,21 @@ impl BootKey {
     }
 
     pub fn sample(&self, left: Option<Port>, first_row: &mut u16, clock: impl FnOnce() -> u64) {
-        if self.left.replace(left) != left {
+        self.sample_mask(left, first_row, 1, clock);
+    }
+
+    pub fn sample_mask(
+        &self,
+        port: Option<Port>,
+        first_row: &mut u16,
+        mask: u16,
+        clock: impl FnOnce() -> u64,
+    ) {
+        if self.port.replace(port) != port {
             self.cancel();
             self.suppressed.set(false);
         }
-        let down = *first_row & 1 != 0;
+        let down = *first_row & mask != 0;
         let was_down = self.held.replace(down);
         if !down {
             self.suppressed.set(false);
@@ -60,7 +70,7 @@ impl BootKey {
             }
         }
         if self.suppressed.get() {
-            *first_row &= !1;
+            *first_row &= !mask;
         }
     }
 
@@ -72,10 +82,10 @@ impl BootKey {
         }
     }
 
-    /// Starts waiting for a fresh press of the top left key on the left half.
+    /// Starts waiting for a fresh press of the confirmation key.
     pub fn arm(&self, now: u64) -> bool {
         let ready =
-            matches!(self.phase(now), Phase::Idle) && self.left.get().is_some() && !self.held.get();
+            matches!(self.phase(now), Phase::Idle) && self.port.get().is_some() && !self.held.get();
         if ready {
             self.phase.set(Phase::Waiting(now));
         } else {

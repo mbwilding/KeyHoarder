@@ -126,6 +126,8 @@ impl Model {
     }
 
     fn select(&mut self, pin: u8) {
+        const SELECTS: u32 = (1 << 18) | (1 << 19) | (1 << 21);
+        assert_eq!(self.pins & SELECTS, SELECTS & !(1 << pin));
         assert!(self.enabled);
         assert!(self.selected.replace(pin).is_none());
         assert_eq!(self.mode, if pin == 19 { 0xb07 } else { 0xb87 });
@@ -386,6 +388,9 @@ impl Registers for Model {
             a if a == RESET + 0x2000 && value == 1 << 10 => self.pio_enabled = false,
             a if a == RESET + 0x2000 => {
                 assert!(self.selected.is_none());
+                if self.pio_enabled {
+                    assert_eq!(value, 1 << 16);
+                }
                 self.resets += 1;
                 self.enabled = false;
             }
@@ -512,9 +517,9 @@ fn layer_trial(
                 assert_eq!(last.len(), 200);
                 assert_eq!(&last[..2], &[0x50, 1]);
                 let colour = if updates[i].is_empty() {
-                    [0, 255, 0, 0]
+                    [0, 204, 0, 0]
                 } else {
-                    [255, 0, 0, 0]
+                    [204, 0, 0, 0]
                 };
                 assert_eq!(last[2..6], colour);
                 updates[i].push(tick);
@@ -528,8 +533,8 @@ fn layer_trial(
             .filter(|(time, _)| time.wrapping_sub(ORIGIN) >= 45000)
             .collect();
         assert_eq!(changes.len(), 2);
-        assert_eq!(changes[0].1, [0x7f000000; 53]);
-        assert_eq!(changes[1].1, [0x007f0000; 53]);
+        assert_eq!(changes[0].1, [0x3f000000; 53]);
+        assert_eq!(changes[1].1, [0x003f0000; 53]);
         assert_eq!(b.matrix.0.regs.misses, 0);
         assert!(b.half.online());
     }
@@ -757,8 +762,12 @@ fn periodic_usb_work_delays_dispatch_without_losing_layer_edges() {
     assert!(latest < 3500);
 }
 
-fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
+fn missed_exchange(release: bool, target: usize, index: usize, exhausted: bool) {
     let (peer, mut boards) = pair();
+    for b in &mut boards {
+        b.matrix.0.regs.us.set(ORIGIN.wrapping_sub(1));
+        b.matrix.0.enable_strip(255).unwrap();
+    }
     let change = if release { 134000 } else { 54000 } + if target == 0 { 1000 } else { 0 };
     let mut armed = false;
     let mut seen = 0;
@@ -780,7 +789,7 @@ fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
             bus.regs.service();
             if side == target && !armed && tick >= change - 1000 && bus.shift.is_some() {
                 let delay = if index == 0 && tick < change && matches!(b.half.step, Step::Fresh) {
-                    if twice { 1100 } else { 950 }
+                    if exhausted { 3300 } else { 950 }
                 } else if index != 0 && tick >= change && seen + 1 == index {
                     240
                 } else {
@@ -811,7 +820,7 @@ fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
         if tick == 45000 {
             before = boards.each_ref().map(|b| b.matrix.0.regs.frames.len());
         }
-        if tick == 125000 || tick == 205000 || (!twice && (tick == 60000 || tick == 140000)) {
+        if tick == 125000 || tick == 205000 || (!exhausted && (tick == 60000 || tick == 140000)) {
             let held = tick < 130000;
             assert_eq!(
                 peer.borrow().keyboard.top_layer(),
@@ -825,9 +834,9 @@ fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
                 assert_eq!(
                     &pwm[2..6],
                     if held {
-                        &[0, 255, 0, 0]
+                        &[0, 204, 0, 0]
                     } else {
-                        &[255, 0, 0, 0]
+                        &[204, 0, 0, 0]
                     }
                 );
             }
@@ -836,15 +845,95 @@ fn missed_exchange(release: bool, target: usize, index: usize, twice: bool) {
     assert!(armed);
     assert_eq!(
         boards[target].matrix.0.regs.misses,
-        if twice { 2 } else { 1 },
+        if exhausted {
+            usize::from(crate::BUSY_RETRIES) + 1
+        } else {
+            1
+        },
         "index {index}"
     );
-    if twice {
+    if exhausted {
         assert_eq!(errors, 1);
+        for (b, initial) in boards.iter().zip(before) {
+            let regs = &b.matrix.0.regs;
+            for (time, strip) in &regs.strips {
+                if time.wrapping_sub(ORIGIN) >= 45000 {
+                    assert_ne!(
+                        *strip,
+                        [0; 53],
+                        "black strip at {} us",
+                        time.wrapping_sub(ORIGIN)
+                    );
+                }
+            }
+            assert!(
+                regs.frames[initial..]
+                    .iter()
+                    .all(|pwm| pwm[2..].iter().any(|&b| b != 0))
+            );
+        }
     } else {
         assert_eq!(errors, 0, "index {index}");
         for (b, initial) in boards.iter().zip(before) {
             assert_eq!(b.matrix.0.regs.frames.len(), initial + 2);
+        }
+    }
+}
+
+#[test]
+fn periodic_neuron_delays_do_not_interrupt_typing_or_lighting() {
+    for phase in (0..7500).step_by(250) {
+        let (peer, mut boards) = pair();
+        for board in &mut boards {
+            board.matrix.0.regs.us.set(ORIGIN.wrapping_sub(1));
+            board.matrix.0.enable_strip(255).unwrap();
+        }
+        let mut errors = 0;
+        let mut ready = [0; 2];
+        for tick in (0u32..250_000).step_by(10) {
+            let now = tick / 1000;
+            peer.borrow_mut().now = now;
+            for (i, board) in boards.iter_mut().enumerate() {
+                if tick < ready[i] {
+                    assert_ne!(tick % 1000, 0);
+                    continue;
+                }
+                let regs = &mut board.matrix.0.regs;
+                regs.us.set(ORIGIN.wrapping_add(tick));
+                regs.service();
+                regs.load.rearm_us = 1800u32.saturating_sub((tick + phase) % 7500);
+                regs.held = (70..230).contains(&now)
+                    && ((now - 70) / 20) as usize % 2 == i
+                    && now % 20 >= 10;
+                let result = if tick % 1000 == 0 {
+                    board.scan(now)
+                } else {
+                    board.poll().map(|_| ())
+                };
+                ready[i] = board.matrix.0.regs.us.get().wrapping_sub(ORIGIN);
+                errors += usize::from(result.is_err());
+            }
+        }
+        assert_eq!(errors, 0, "phase {phase}");
+        let peer = peer.borrow();
+        assert_eq!(peer.layer_edges.len(), 16);
+        for (i, &(at, layer)) in peer.layer_edges.iter().enumerate() {
+            let due = 74_000 + i as u32 * 10_000;
+            assert!(
+                (due..due + 4000).contains(&at),
+                "phase {phase}, {at} vs {due}"
+            );
+            assert_eq!(layer, 1 - (i % 2) as u8);
+        }
+        for board in &boards {
+            let regs = &board.matrix.0.regs;
+            assert!(regs.misses > 50);
+            assert!(board.half.online());
+            for (time, strip) in &regs.strips {
+                if time.wrapping_sub(ORIGIN) >= 70_000 {
+                    assert_ne!(*strip, [0; 53]);
+                }
+            }
         }
     }
 }
@@ -861,7 +950,7 @@ fn late_rearm_recovers_at_every_exchange() {
 }
 
 #[test]
-fn two_missed_write_requests_force_a_fresh_handshake() {
+fn exhausted_write_retries_force_a_fresh_handshake() {
     for release in [false, true] {
         missed_exchange(release, 1, 0, true);
     }
@@ -903,7 +992,47 @@ fn strip_waits_for_fifo_drain_and_latch_before_the_latest_frame() {
     }
     bus.regs.us.set(start.wrapping_add(2440));
     bus.poll_strip(&lights).unwrap();
-    assert_eq!(bus.regs.strips[1].1, [0x02010304; 53]);
+    assert_eq!(bus.regs.strips[1].1, [0x01000102; 53]);
+}
+
+#[test]
+fn strip_deadline_during_a_header_waits_for_chip_select_to_release() {
+    let mut driver = Driver::new(Model::new(Default::default(), true), 12).unwrap();
+    let bus = &mut driver.matrix.0;
+    let lights = crate::Lights::default();
+    bus.enable_strip(4).unwrap();
+    bus.delay_us(1000);
+    let mut header = [255; 2];
+    assert!(!bus.transfer(NEURON, &mut header).unwrap());
+    assert!(!bus.poll_strip(&lights).unwrap());
+    assert!(
+        bus.regs.strips.is_empty(),
+        "rendered during a timed SPI transfer"
+    );
+    bus.delay_us(8);
+    assert!(bus.transfer(NEURON, &mut header).unwrap());
+    assert!(!bus.poll_strip(&lights).unwrap());
+    assert_eq!(bus.regs.strips.len(), 1);
+}
+
+#[test]
+fn strip_survives_a_neuron_header_timeout_while_sending() {
+    let mut driver = Driver::new(Model::new(Default::default(), true), 12).unwrap();
+    let bus = &mut driver.matrix.0;
+    let lights = crate::Lights::default();
+    bus.enable_strip(4).unwrap();
+    bus.delay_us(1000);
+    assert!(!bus.poll_strip(&lights).unwrap());
+    let mut header = [255; 2];
+    assert!(!bus.transfer(NEURON, &mut header).unwrap());
+    bus.delay_us(121);
+    assert_eq!(bus.transfer(NEURON, &mut header), Err(Error::Truncated));
+    assert!(bus.regs.pio_enabled);
+    assert_ne!(bus.regs.pins & (1 << 14), 0);
+    bus.delay_us(2200);
+    assert!(!bus.poll_strip(&lights).unwrap());
+    bus.delay_us(350);
+    assert!(bus.poll_strip(&lights).unwrap());
 }
 
 #[test]

@@ -93,7 +93,7 @@ function valid(image) {
     return end <= image.length && crc32(image.subarray(4096, end)) === image.readUInt32LE(20);
 }
 
-async function halves(target, images, expectedWrites) {
+async function halves(target, images, expectedWrites, force = false) {
     const sides = [];
     class SerialPort {
         static list = async () => [{ path: 'model', vendorId: '35ef' }];
@@ -152,7 +152,7 @@ async function halves(target, images, expectedWrites) {
         }
         requests.push('finish\n');
         sides.push({ requests, responses, flash, offset: 0, erases: 0 });
-        const result = await updater.flashSide('model', name, noop, 'wireless', false);
+        const result = await updater.flashSide('model', name, noop, 'wireless', force);
         assert.equal(result.error, false);
         assert.deepEqual(requests, []);
         assert.equal(sides[id].erases, rewrite ? Math.ceil(target.length / 4096) : 0);
@@ -166,7 +166,7 @@ async function halves(target, images, expectedWrites) {
         }
     }
     const result = sides.map(side => side.flash);
-    console.log(target === stock ? 'Stock' : 'Lab', 'right and left blocks written',
+    console.log(force ? 'Forced' : 'Normal', target === stock ? 'Stock' : 'Lab', 'right and left blocks written',
         sides.map(side => side.offset / 256), 'valid after update', result.map(valid));
     return result;
 }
@@ -185,3 +185,13 @@ for (const build of ['wired', 'keys']) {
     assert.ok(!valid(interrupted) && !valid(erased));
     await halves(stock, [erased, interrupted], [true, false]);
 }
+
+const torn = [23, 24].map(written => {
+    const flash = Buffer.from(stock);
+    flash.fill(0xff, written, 256);
+    assert.ok(!valid(flash));
+    return flash;
+});
+const retried = await halves(stock, torn, [true, false]);
+assert.ok(valid(retried[0]) && !valid(retried[1]));
+await halves(stock, retried, [true, true], true);

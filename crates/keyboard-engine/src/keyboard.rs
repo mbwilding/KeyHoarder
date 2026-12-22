@@ -35,9 +35,9 @@ pub struct Keyboard {
     oneshot: oneshot::OneShot,
     mouse_positions: [u16; ROWS],
     pub pointer: crate::pointer::Pointer,
-    pub combos: crate::combos::Combos,
-    combo: Option<u16>,
-    combo_shift: bool,
+    pub chords: crate::chords::Chords,
+    chord: Option<u16>,
+    chord_shift: bool,
     pub idle: idle::Idle,
     pending_effect: Option<Direction>,
     pub shift: crate::shift::Shift,
@@ -298,7 +298,7 @@ impl Keyboard {
                 })
             });
         self.pointer
-            .update_with_buttons(self.now, held.chain(self.combo), |buttons| {
+            .update_with_buttons(self.now, held.chain(self.chord), |buttons| {
                 self.playback.buttons(buttons)
             })
     }
@@ -334,7 +334,7 @@ impl Keyboard {
         }
         changed
             || self.injected_modifiers != 0
-            || self.combos.pending()
+            || self.chords.pending()
             || self.gestures.pending()
             || self.oneshot.pending(now, self.playback.active())
             || (self.restore_layers && !self.playback.active())
@@ -430,16 +430,16 @@ impl Keyboard {
         if self.restore_layers && !self.playback.active() {
             self.restore_held_layers(&rows, &mut service, &mut emit);
         }
-        let (effective, combo) = self
-            .combos
+        let (effective, chord) = self
+            .chords
             .update_mapped(rows, self.map.top(), self.now, |pos| self.map.lookup(pos));
-        if self.combos.owned_release() {
+        if self.chords.owned_release() {
             self.idle.input(self.now, &mut emit);
         }
-        while let Some((prior, action)) = self.combos.take_deferred() {
+        while let Some((prior, action)) = self.chords.take_deferred() {
             self.feed(prior, action, &mut service, &mut emit);
         }
-        self.feed(effective, combo, &mut service, &mut emit);
+        self.feed(effective, chord, &mut service, &mut emit);
     }
 
     fn tap(&mut self, code: u16, emit: &mut impl FnMut(Output)) {
@@ -545,7 +545,7 @@ impl Keyboard {
     fn feed(
         &mut self,
         rows: [u16; ROWS],
-        combo: Option<u16>,
+        chord: Option<u16>,
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
     ) {
@@ -572,7 +572,7 @@ impl Keyboard {
                 })
             });
             if plain {
-                self.process(rows, combo, &mut *service, &mut *emit);
+                self.process(rows, chord, &mut *service, &mut *emit);
                 return;
             }
         }
@@ -604,14 +604,14 @@ impl Keyboard {
                     }
                 };
                 if !push(&mut self.gestures, self.now) {
-                    ran |= self.drain(&mut visible, combo, service, emit);
+                    ran |= self.drain(&mut visible, chord, service, emit);
                     push(&mut self.gestures, self.now);
                 }
             }
         }
-        ran |= self.drain(&mut visible, combo, service, emit);
+        ran |= self.drain(&mut visible, chord, service, emit);
         if !ran {
-            self.process(visible, combo, &mut *service, &mut *emit);
+            self.process(visible, chord, &mut *service, &mut *emit);
         }
     }
 
@@ -619,7 +619,7 @@ impl Keyboard {
     fn drain(
         &mut self,
         visible: &mut [u16; ROWS],
-        combo: Option<u16>,
+        chord: Option<u16>,
         service: &mut dyn FnMut(),
         emit: &mut dyn FnMut(Output),
     ) -> bool {
@@ -648,7 +648,7 @@ impl Keyboard {
             match code {
                 None => {
                     visible[row] &= !mask;
-                    self.process(*visible, combo, &mut *service, &mut *emit);
+                    self.process(*visible, chord, &mut *service, &mut *emit);
                 }
                 Some(code) => {
                     for tap in 0..times.max(1) {
@@ -657,10 +657,10 @@ impl Keyboard {
                         }
                         visible[row] |= mask;
                         self.resolved = Some(code);
-                        self.process(*visible, combo, &mut *service, &mut *emit);
+                        self.process(*visible, chord, &mut *service, &mut *emit);
                         if times != 0 {
                             visible[row] &= !mask;
-                            self.process(*visible, combo, &mut *service, &mut *emit);
+                            self.process(*visible, chord, &mut *service, &mut *emit);
                         }
                     }
                 }
@@ -672,7 +672,7 @@ impl Keyboard {
     fn process(
         &mut self,
         rows: [u16; ROWS],
-        combo: Option<u16>,
+        chord: Option<u16>,
         mut service: impl FnMut(),
         mut emit: impl FnMut(Output),
     ) {
@@ -745,16 +745,16 @@ impl Keyboard {
                 }
             }
         }
-        if self.combo != combo {
-            if let Some(old) = self.combo
-                && self.combo_shift
+        if self.chord != chord {
+            if let Some(old) = self.chord
+                && self.chord_shift
             {
                 self.map.release_shift(old, &mut emit);
             }
-            self.combo = combo;
-            self.combo_shift = combo.is_some_and(|code| self.action(code, &mut emit));
+            self.chord = chord;
+            self.chord_shift = chord.is_some_and(|code| self.action(code, &mut emit));
         }
-        if let Some(code) = combo {
+        if let Some(code) = chord {
             add_usage(code, &mut keys, &mut media);
         }
         if self.playback.published {
@@ -784,7 +784,7 @@ impl Keyboard {
         self.previous = rows;
 
         self.idle
-            .scan(self.now, &rows, combo.is_some_and(reaches_idle), &mut emit);
+            .scan(self.now, &rows, chord.is_some_and(reaches_idle), &mut emit);
         if self.idle.enabled()
             && let Some(direction) = self.pending_effect.take()
         {
@@ -829,7 +829,7 @@ impl Keyboard {
         self.direct_modifiers = 0;
         self.requested_flags = 0;
         self.last_usage = 0;
-        self.combos.reset();
+        self.chords.reset();
         self.keys = [0; 29];
         self.consumer = [0; 4];
         emit(self.keyboard_report());

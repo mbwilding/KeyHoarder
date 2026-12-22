@@ -4,14 +4,14 @@ use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
 use crate::ui::components::{
     actions, controls,
-    keyboard::{self, ComboBadge, Face},
+    keyboard::{self, ChordBadge, Face},
     picker, select, surface,
 };
 use crate::ui::theme::Palette;
 use crate::ui::{HEADER, MARGIN, Space, TOOLS_INLINE, header};
 use rune::{El, col, el, row};
 
-/// Layer chips shared with the combo editor.
+/// Layer chips shared with the chord editor.
 pub fn layer_chips(
     p: &Palette,
     kb: &Keyboard,
@@ -83,15 +83,15 @@ fn member_name(kb: &Keyboard, layer: u8, position: u8) -> String {
     }
 }
 
-fn combo_badge(
+fn chord_badge(
     kb: &Keyboard,
     layer: u8,
     position: usize,
     editing: Option<usize>,
-) -> Option<ComboBadge> {
+) -> Option<ChordBadge> {
     let position = u8::try_from(position).ok()?;
     let mut matches: Vec<_> = kb
-        .combos
+        .chords
         .iter()
         .enumerate()
         .filter(|(i, c)| {
@@ -111,30 +111,30 @@ fn combo_badge(
     };
     let help = matches
         .iter()
-        .map(|(i, combo)| {
-            let keys = combo
+        .map(|(i, chord)| {
+            let keys = chord
                 .keys
                 .iter()
                 .map(|&k| member_name(kb, layer, k))
                 .collect::<Vec<_>>()
                 .join(" + ");
-            let result = if combo.action == kc::NO_KEY {
+            let result = if chord.action == kc::NO_KEY {
                 "Not set".into()
             } else {
-                kc::action_label(combo.action)
+                kc::action_label(chord.action)
             };
-            let status = if !combo.enabled {
+            let status = if !chord.enabled {
                 " (disabled)"
-            } else if !combo.complete() {
+            } else if !chord.complete() {
                 " (incomplete)"
             } else {
                 ""
             };
-            format!("Combo #{}{}   {keys} → {result}", i + 1, status)
+            format!("Chord #{}{}   {keys} → {result}", i + 1, status)
         })
         .collect::<Vec<_>>()
         .join("\n");
-    Some(ComboBadge {
+    Some(ChordBadge {
         label,
         help,
         editing: Some(first) == editing,
@@ -142,33 +142,33 @@ fn combo_badge(
 }
 
 #[test]
-fn badges_match_the_combo_list_and_show_overlaps_on_their_layer() {
+fn badges_match_the_chord_list_and_show_overlaps_on_their_layer() {
     let mut s = State::new();
     s.connect_demo();
     for other in [18, 19, 20] {
-        s.add_combo();
-        s.toggle_combo_key(17);
-        s.toggle_combo_key(other);
-        s.set_combo_action(41);
+        s.add_chord();
+        s.toggle_chord_key(17);
+        s.toggle_chord_key(other);
+        s.set_chord_action(41);
     }
     let kb = s.ready().unwrap();
-    let badge = combo_badge(kb, 0, 17, None).unwrap();
+    let badge = chord_badge(kb, 0, 17, None).unwrap();
     assert_eq!(badge.label, "#1 +2");
     assert!(badge.help.contains("Q + W → Escape"));
     assert_eq!(badge.help.lines().count(), 3);
-    assert_eq!(combo_badge(kb, 0, 18, None).unwrap().label, "#1");
-    assert!(combo_badge(kb, 1, 17, None).is_none());
-    s.toggle_combo();
+    assert_eq!(chord_badge(kb, 0, 18, None).unwrap().label, "#1");
+    assert!(chord_badge(kb, 1, 17, None).is_none());
+    s.toggle_chord();
     let kb = s.ready().unwrap();
-    assert_eq!(combo_badge(kb, 0, 17, None).unwrap().label, "#1 #2");
-    assert!(combo_badge(kb, 0, 20, None).is_none());
-    let edited = combo_badge(kb, 0, 17, Some(2)).unwrap();
+    assert_eq!(chord_badge(kb, 0, 17, None).unwrap().label, "#1 #2");
+    assert!(chord_badge(kb, 0, 20, None).is_none());
+    let edited = chord_badge(kb, 0, 17, Some(2)).unwrap();
     assert!(edited.editing && edited.label.starts_with("#3"));
-    s.add_combo();
-    s.toggle_combo_key(21);
+    s.add_chord();
+    s.toggle_chord_key(21);
     let kb = s.ready().unwrap();
-    assert!(combo_badge(kb, 0, 21, None).is_none());
-    assert_eq!(combo_badge(kb, 0, 21, Some(3)).unwrap().label, "#4");
+    assert!(chord_badge(kb, 0, 21, None).is_none());
+    assert_eq!(chord_badge(kb, 0, 21, Some(3)).unwrap().label, "#4");
 }
 
 /// The Layout Editor's keyboard with its underglow. A click selects a key, or paints it while
@@ -178,22 +178,22 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
     let press = |s: &mut State, index: usize| {
         if s.coloring() {
             s.paint_key(index);
-        } else if s.comboing() {
-            s.toggle_combo_key(index as u8);
+        } else if s.editing_chord() {
+            s.toggle_chord_key(index as u8);
         } else {
-            s.ui.combo_focus = crate::app::ComboFocus::Keys;
             s.ui.selected = (s.ui.selected != Some(index)).then_some(index);
             s.ui.slot = 0;
         }
     };
-    let editing = (!s.ui.expanded && (s.comboing() || s.picking_result())).then_some(s.ui.combo);
+    let editing =
+        (!s.ui.expanded && (s.editing_chord() || s.picking_result())).then_some(s.ui.chord);
     let face = |index: usize| {
-        let combo = combo_badge(kb, layer, index, editing);
+        let chord = chord_badge(kb, layer, index, editing);
         Face {
             legend: kb.legend(kb.key(layer, index)),
             selected: !s.ui.expanded && selected == Some(index),
-            marked: kb.is_held(index) || combo.as_ref().is_some_and(|b| b.editing),
-            combo,
+            marked: kb.is_held(index) || chord.as_ref().is_some_and(|b| b.editing),
+            chord,
             led: kb.led_color(layer, index),
         }
     };
@@ -317,22 +317,22 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
         )
 }
 
-/// The combos, shown in place of the key picker: keys pressed together that produce another.
-fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
+/// The chords, shown in place of the key picker: keys pressed together that produce another.
+fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let mut list = col().w(250.0).gap(6.0);
-    for (i, combo) in kb.combos.iter().enumerate() {
-        let what = if combo.action == 0 {
+    for (i, chord) in kb.chords.iter().enumerate() {
+        let what = if chord.action == 0 {
             "no result".to_owned()
         } else {
-            kc::action_label(combo.action)
+            kc::action_label(chord.action)
         };
         list = list.child(controls::chip(
             p,
-            format!("combo/{i}"),
-            &format!("#{}  layer {}  {what}", i + 1, combo.layer + 1),
-            i == s.ui.combo,
+            format!("chord/{i}"),
+            &format!("#{}  layer {}  {what}", i + 1, chord.layer + 1),
+            i == s.ui.chord,
             true,
-            move |s: &mut State| s.choose_combo(i),
+            move |s: &mut State| s.choose_chord(i),
         ));
     }
     list = list.child(
@@ -340,21 +340,21 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .gap(8.0)
             .child(controls::tool(
                 p,
-                "combo-new",
+                "chord-new",
                 "New",
                 true,
-                State::add_combo,
+                State::add_chord,
             ))
             .child(controls::tool(
                 p,
-                "combo-delete",
+                "chord-delete",
                 "Delete",
-                s.ui.combo < kb.combos.len(),
-                State::delete_combo,
+                s.ui.chord < kb.chords.len(),
+                State::delete_chord,
             )),
     );
-    let Some(combo) = kb.combos.get(s.ui.combo) else {
-        return stack().key("combos").gap(28.0).px(10.0).child(list).child(
+    let Some(chord) = kb.chords.get(s.ui.chord) else {
+        return stack().key("chords").gap(28.0).px(10.0).child(list).child(
             rune::text("Press New, click the keys to press together, then pick the result.")
                 .font(crate::ui::theme::BODY)
                 .color(p.soft),
@@ -378,30 +378,30 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .color(p.muted)
     };
     let mut line = row().gap(8.0).items_center().flex_wrap();
-    for (i, &position) in combo.keys.iter().enumerate() {
+    for (i, &position) in chord.keys.iter().enumerate() {
         if i > 0 {
             line = line.child(sign("+"));
         }
-        line = line.child(slot(member_name(kb, combo.layer, position), true));
+        line = line.child(slot(member_name(kb, chord.layer, position), true));
     }
-    if combo.keys.is_empty() {
+    if chord.keys.is_empty() {
         line = line.child(slot("Click keys above".into(), false));
     }
     line = line.child(sign("=")).child(
         slot(
-            if combo.action == 0 {
+            if chord.action == 0 {
                 "Pick a result".into()
             } else {
-                kc::action_label(combo.action)
+                kc::action_label(chord.action)
             },
-            combo.action != 0,
+            chord.action != 0,
         )
-        .key("combo-result")
+        .key("chord-result")
         .role("button")
         .label("Pick the result")
         .focusable(true)
         .hover_brightness(1.2)
-        .on_press(State::pick_combo_result),
+        .on_press(State::pick_chord_result),
     );
     let mut detail = col().grow(1.0).min_w(0.0).gap(14.0).child(line).child(
         row()
@@ -412,38 +412,38 @@ fn combos(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(layer_chips(
                 p,
                 kb,
-                combo.layer,
-                "combo-layer",
+                chord.layer,
+                "chord-layer",
                 |s: &mut State, layer| {
-                    s.set_combo_layer(layer);
+                    s.set_chord_layer(layer);
                     s.ui.layer = layer;
                 },
             ))
             .child(surface::heading(p, "Enabled"))
             .child(controls::switch(
                 p,
-                "combo-enabled",
+                "chord-enabled",
                 "Enabled",
-                combo.enabled,
-                State::toggle_combo,
+                chord.enabled,
+                State::toggle_chord,
             )),
     );
-    if !combo.complete() {
+    if !chord.complete() {
         detail = detail.child(
-            rune::text("A combo needs at least two keys and a result.")
-                .key("combo-warning")
+            rune::text("A chord needs at least two keys and a result.")
+                .key("chord-warning")
                 .font(crate::ui::theme::SMALL)
                 .color(p.warn),
         );
     }
     detail = detail.child(
-        rune::text(format!("Press the keys marked #{} together. Click a key to add or remove it, or click the result to change it.", s.ui.combo + 1))
+        rune::text(format!("Press the keys marked #{} together. Click a key to add or remove it, or click the result to change it.", s.ui.chord + 1))
             .font(crate::ui::theme::SMALL)
             .color(p.soft)
             .wrap(),
     );
     stack()
-        .key("combos")
+        .key("chords")
         .gap(28.0)
         .px(10.0)
         .child(list)
@@ -552,6 +552,11 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let panel_height = requested.clamp(low, high);
     let unit = ((available - panel_height) / height).max(1.);
     let board = lit_board(s, p, kb, unit);
+    let board = if s.picking_result() {
+        board.inert()
+    } else {
+        board
+    };
     let panel = if s.ui.macro_open {
         super::macros::panel(s, p, kb, panel_height)
     } else {
@@ -608,10 +613,10 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
         picker::Extras {
             height: picker_height,
             colors: colors(s, p, kb),
-            combos: kb
+            chords: kb
                 .layout
-                .is_none_or(|l| l.features.combos)
-                .then(|| combos(s, p, kb)),
+                .is_none_or(|l| l.features.chords)
+                .then(|| chords(s, p, kb)),
         },
     ))
 }

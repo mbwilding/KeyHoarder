@@ -5,7 +5,7 @@
 pub enum Section {
     TapHold,
     AutoShift,
-    Combos,
+    Chords,
     CapsWord,
     Mouse,
     Lighting,
@@ -19,7 +19,7 @@ impl Section {
         match self {
             Self::TapHold => "Tap-hold",
             Self::AutoShift => "Auto shift",
-            Self::Combos => "Combos",
+            Self::Chords => "Chords",
             Self::CapsWord => "Caps Word",
             Self::Mouse => "Mouse keys",
             Self::Lighting => "Lighting",
@@ -156,17 +156,17 @@ pub const SETTINGS: &[Setting] = &[
         slider(50, 2000, 5, "ms"),
     ),
     setting(
-        "combos.window",
-        Combos,
-        "Combo window",
-        "How close together the keys of a combo must be pressed.",
+        "chords.window",
+        Chords,
+        "Chord window",
+        "Time allowed between the first and last key press in a chord.",
         slider(5, 500, 5, "ms"),
     ),
     setting(
-        "combos.idleTime",
-        Combos,
-        "Pause before a combo",
-        "Typing must pause this long before a combo can fire.",
+        "chords.idleTime",
+        Chords,
+        "Pause before a chord",
+        "How long typing must pause before a chord can start.",
         scaled(0, 1000, 10, 1.0, "ms", Some("Off")),
     ),
     setting(
@@ -216,28 +216,28 @@ pub const SETTINGS: &[Setting] = &[
         Lighting,
         "Key brightness, wired",
         "",
-        scaled(0, 255, 5, PERCENT, "%", None),
+        scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightnessUG",
         Lighting,
         "Underglow brightness, wired",
         "",
-        scaled(0, 255, 5, PERCENT, "%", None),
+        scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightness.wireless",
         Lighting,
         "Key brightness, wireless",
         "",
-        scaled(0, 255, 5, PERCENT, "%", None),
+        scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightnessUG.wireless",
         Lighting,
         "Underglow brightness, wireless",
         "",
-        scaled(0, 255, 5, PERCENT, "%", None),
+        scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "idleleds.time_limit",
@@ -359,6 +359,25 @@ pub fn generic(min: u16, max: u16) -> Control {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brightness_sliders_reach_every_firmware_level() {
+        for name in [
+            "led.brightness",
+            "led.brightnessUG",
+            "led.brightness.wireless",
+            "led.brightnessUG.wireless",
+        ] {
+            let control = find(name).unwrap().control;
+            let range = (0, 255);
+            for value in 0..=255 {
+                assert_eq!(at(&control, range, fraction(&control, range, value)), value);
+                if value != 0 {
+                    assert_ne!(display(&control, value), display(&control, value - 1));
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_listed_setting_exists_in_the_firmware_inside_its_range() {

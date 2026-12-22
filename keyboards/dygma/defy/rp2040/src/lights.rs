@@ -63,7 +63,8 @@ impl Lights {
     }
 
     pub fn rgbw(&self, index: usize) -> [u8; 4] {
-        self.scaled(index, 255)
+        let (colour, level) = self.pixel(index, 255);
+        scale(colour, level)
     }
 
     pub(super) fn wake_in_ms(&self, now: u32) -> Option<u32> {
@@ -103,16 +104,16 @@ impl Lights {
         changed && self.host
     }
 
-    fn scaled(&self, index: usize, limit: u8) -> [u8; 4] {
+    fn pixel(&self, index: usize, limit: u8) -> ([u8; 4], u8) {
         if index >= 88
             || (index >= 35 && self.saving_on_battery())
             || (!self.host && self.status().is_none())
         {
-            return [0; 4];
+            return ([0; 4], 0);
         }
         let level = self.brightness[usize::from(index >= 35)].min(limit);
         if let Some(status) = self.status() {
-            return scale(
+            return (
                 status.colour(
                     index,
                     self.right,
@@ -138,7 +139,7 @@ impl Lights {
             let entry = (pairs[led / 2] >> (4 * (led % 2))) & 15;
             self.palette[usize::from(entry)]
         });
-        scale(colour, self.animation.level(level))
+        (colour, self.animation.level(level))
     }
 
     fn mode(&mut self, payload: &[u8]) -> Result<(), Error> {
@@ -181,6 +182,7 @@ impl Lights {
         Ok(())
     }
 
+    #[cfg_attr(feature = "layout", inline(never))]
     pub(super) fn accept(&mut self, p: Packet<'_>) -> Result<bool, Error> {
         match (p.command, p.payload) {
             (52, [online, _, _, _]) => self.host = *online != 0,
@@ -230,9 +232,16 @@ fn key_slot(key: usize) -> usize {
 }
 
 impl Lights {
+    fn pwm(&self, index: usize, limit: u8) -> [u8; 4] {
+        let (colour, level) = self.pixel(index, limit);
+        // Defy 2.6.0 scales keys to 80% and strips to 50% before truncating.
+        let gain = u32::from(level) * if index < 35 { 8 } else { 5 };
+        colour.map(|channel| (u32::from(channel) * gain / 2550) as u8)
+    }
+
     pub fn strip_buffer(&self, limit: u8) -> [u32; 53] {
         core::array::from_fn(|i| {
-            let [r, g, b, w] = self.scaled(35 + i, limit);
+            let [r, g, b, w] = self.pwm(35 + i, limit);
             u32::from_be_bytes([g, r, b, w])
         })
     }
@@ -242,7 +251,7 @@ impl Lights {
         for key in 0..35 {
             let slot = key_slot(key);
             let start = 18 * (slot / 4) + 4 * (slot % 4);
-            out[start..start + 4].copy_from_slice(&self.rgbw(key));
+            out[start..start + 4].copy_from_slice(&self.pwm(key, 255));
         }
         out
     }
@@ -279,6 +288,24 @@ mod tests {
     }
 
     #[test]
+    fn stock_output_preserves_the_whole_slider_range() {
+        let mut lights = Lights {
+            host: true,
+            ..Default::default()
+        };
+        lights.animation.select(Effect::Layer(0), false, 0);
+        for level in 0..=255u8 {
+            lights.brightness = [level; 2];
+            for value in 0..=255u8 {
+                lights.palette[0] = [value; 4];
+                let product = u32::from(level) * u32::from(value);
+                assert_eq!(lights.pwm(0, 255), [(product * 4 / 1275) as u8; 4]);
+                assert_eq!(lights.pwm(35, 255), [(product / 510) as u8; 4]);
+            }
+        }
+    }
+
+    #[test]
     fn strip_order_brightness_and_last_nibble() {
         let mut lights = Lights {
             host: true,
@@ -291,11 +318,11 @@ mod tests {
             lights.glow[9].fill(0);
             lights.glow[9][i / 2] = 1 << (4 * (i % 2));
             let mut expected = [0; 53];
-            expected[i] = 0x40802010;
+            expected[i] = 0x20401008;
             assert_eq!(lights.strip_buffer(128), expected);
         }
         lights.brightness[1] = 64;
-        assert_eq!(lights.strip_buffer(128)[52], 0x20401008);
+        assert_eq!(lights.strip_buffer(128)[52], 0x10200804);
         lights.glow[9][26] = 0x10;
         assert_eq!(lights.strip_buffer(255), [0; 53]);
     }
@@ -318,7 +345,7 @@ mod tests {
             lights.keys[0][key / 2] = 1 << (4 * (key % 2));
             let mut expected = [0; 198];
             let start = slot * 4 + slot / 4 * 2;
-            expected[start..start + 4].copy_from_slice(&lights.palette[1]);
+            expected[start..start + 4].copy_from_slice(&[0, 1, 2, 3]);
             assert_eq!(lights.key_buffer(), expected);
         }
         lights.host = false;

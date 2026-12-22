@@ -69,7 +69,7 @@ fn reset() {
     word(0x20007ab4, 0);
 }
 
-pub(super) fn exercise(api: &dygma_rf_gateway::Gateway) {
+pub(super) fn exercise(api: &mut dygma_rf_gateway::Gateway) {
     redirect(0x282f4, begin as *const ());
     redirect(0x28c54, stop as *const ());
     unsafe { core::arch::asm!("dsb", "isb") };
@@ -138,5 +138,42 @@ pub(super) fn exercise(api: &dygma_rf_gateway::Gateway) {
             }
         }
     }
+    for running in 0..=32 {
+        for waiting in 0..=32 {
+            reset();
+            if unsafe { (api.enable)() } != 0
+                || unsafe { (api.open)(1) } != 0
+                || unsafe { (api.open)(2) } != 0
+            {
+                fail(b"Rust gateway enable\0");
+            }
+            let mut radio = unsafe { dygma_rf_gateway::Radio::new(api) };
+            for _ in 0..running {
+                radio.poll();
+            }
+            let mut stopping = radio
+                .stop()
+                .unwrap_or_else(|_| fail(b"Rust gateway disable\0"));
+            for _ in 0..waiting {
+                stopping.poll();
+            }
+            if get(STOPS) != 1 || get(CLOSED) != 0 || get(CALLS) != running + 1 {
+                fail(b"Rust gateway pending\0");
+            }
+            put(DRIVER + 1, 0);
+            for _ in 0..4 {
+                stopping.poll();
+            }
+            if get(HOST) != 0
+                || get(STOPS) != 1
+                || get(CLOSED) != 1
+                || get(CALLS) != running + 1
+                || get(RESTARTS) != 0
+            {
+                fail(b"Rust gateway inactive\0");
+            }
+        }
+    }
+    print(b"poll matched 1089 Rust gateway shutdowns\n\0");
     print(b"poll matched 1056 delayed gateway stops and 7168 pipe opens\n\0");
 }

@@ -143,7 +143,7 @@ pub enum Table {
     /// User-facing key codes, little endian, layer after layer of rows and columns.
     Keys,
     MultiActions,
-    Combos,
+    Chords,
     Macros,
     Palette,
     Colors,
@@ -154,6 +154,22 @@ pub enum LoaderStep {
     Status,
     Arm,
     Confirm,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Maintenance {
+    RestartController,
+    RestartHalves,
+    RightRecovery(LoaderStep),
+    LeftRecovery(LoaderStep),
+    #[cfg(feature = "radio-trial")]
+    TestRf,
+    #[cfg(feature = "radio-trial")]
+    TestBle,
+    #[cfg(feature = "radio-trial")]
+    RadioStatus,
+    #[cfg(feature = "radio-trial")]
+    TestPair,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,11 +252,12 @@ pub enum Request<'a> {
     WatchBattery {
         on: bool,
     },
+    Maintenance(Maintenance),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EngineState {
-    Combos,
+    Chords,
     AutoShift,
     CapsWord,
 }
@@ -351,8 +368,8 @@ pub enum Event {
     #[doc(hidden)]
     Reserved([u8; 2]),
     Save(SaveState),
-    /// The keys held down, one bit per matrix position with position 0 in bit 0 of the first
-    /// byte. Sent on each change while watching; only the latest state is kept.
+    /// Held keys as little endian u16 rows. Bit zero is column zero, even on narrow boards.
+    /// Sent on each change while watching. Only the latest state is kept.
     Keys([u8; KEY_BYTES]),
     /// Latest left and right readings, only while subscribed.
     Battery([Battery; 2]),
@@ -360,6 +377,20 @@ pub enum Event {
 
 /// Bytes of the [`Event::Keys`] bitmap.
 pub const KEY_BYTES: usize = 16;
+
+/// Byte and mask in the live HID bitmap for a row-major keymap position.
+pub fn key_bit(rows: u8, columns: u8, position: usize) -> Option<(usize, u8)> {
+    let columns = usize::from(columns);
+    if !(1..=u16::BITS as usize).contains(&columns) {
+        return None;
+    }
+    let row = position / columns;
+    if row >= usize::from(rows) || row >= KEY_BYTES / 2 {
+        return None;
+    }
+    let column = position % columns;
+    Some((row * 2 + column / 8, 1 << (column % 8)))
+}
 
 pub fn encode<'b, T: Serialize>(value: &T, out: &'b mut [u8]) -> Option<&'b mut [u8]> {
     postcard::to_slice(value, out).ok()

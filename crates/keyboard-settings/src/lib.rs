@@ -9,7 +9,7 @@ use dygma_device::diagnostic_wire;
 #[cfg(feature = "spi-diagnostics")]
 use dygma_split_link::diagnostics;
 use dygma_split_link::wired;
-use keyboard_engine::{combos, delivery, entries, keyboard, lighting};
+use keyboard_engine::{chords, delivery, entries, keyboard, lighting};
 
 use crate::entries::{
     MULTI_ACTION,
@@ -86,7 +86,7 @@ pub struct Configuration {
     model: model::Model,
     layer: u8,
     active: u32,
-    combo_state: [u16; 6],
+    chord_state: [u16; 6],
     auto_state: [u16; 8],
     caps_state: [u16; 4],
     trigger: Option<u8>,
@@ -119,7 +119,7 @@ impl Configuration {
             model: model::Model::new(),
             layer: 0,
             active: 1,
-            combo_state: [0, combos::DEFAULT_WINDOW_MS, 0, 0, 0, 100],
+            chord_state: [0, chords::DEFAULT_WINDOW_MS, 0, 0, 0, 100],
             auto_state: [0, 175, 0, 0, 0, 0, 0, 0],
             caps_state: [1, 0, 5000, 7],
             trigger: None,
@@ -286,10 +286,10 @@ impl Configuration {
         let _ = name;
     }
 
-    /// Engine state readbacks: 0 combos, 1 auto shift, 2 caps word.
+    /// Engine state readbacks: 0 chords, 1 auto shift, 2 caps word.
     pub fn engine_state(&self, kind: u8) -> &[u16] {
         match kind {
-            0 => &self.combo_state,
+            0 => &self.chord_state,
             1 => &self.auto_state,
             _ => &self.caps_state,
         }
@@ -380,7 +380,7 @@ impl Configuration {
     }
 
     pub fn update_keyboard(&mut self, keyboard: &Keyboard) {
-        self.combo_state = keyboard.combos.status();
+        self.chord_state = keyboard.chords.status();
         self.auto_state = keyboard.shift.auto_state();
         self.caps_state = keyboard.shift.caps_state();
         if self.layer_edit.is_none() {

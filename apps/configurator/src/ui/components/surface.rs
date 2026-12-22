@@ -33,7 +33,7 @@ fn icon(title: &str) -> Option<&'static str> {
         "Layers" => "M12 4 3 9l9 5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
         "Tap-hold" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
         "Auto shift" => "M12 3 4 12h4v8h8v-8h4z",
-        "Combos" => "M3 4h9v9H3zM12 11h9v9h-9z",
+        "Chords" => "M3 4h9v9H3zM12 11h9v9h-9z",
         "Caps Word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
         "Mouse keys" => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
         "Lighting" | "Effect" => {

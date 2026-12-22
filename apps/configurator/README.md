@@ -1,14 +1,18 @@
 # Configurator
 
-The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. It follows the Bazecor screens and workflows. Bazecor is the visual reference only: its palette values are reused, and none of its code or assets.
+The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. It follows the Bazecor screens and workflows. The Configurator reuses Bazecor’s palette values. It includes no Bazecor code or assets.
 
-It talks only the [HID configuration protocol](../../docs/config-protocol.md). There is no Focus and no serial port. Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
+Settings use the [HID configuration protocol](../../docs/config-protocol.md). Serial access is reserved for the Neuron bootloader. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
+
+On the Defy, connect the Neuron to the computer by USB to configure it. The [Bluetooth typing trial](../../docs/connection.md#configurator-access) suspends USB until the trial ends. Its Bluetooth HID service does not expose the configuration collection. RF between the halves and a USB Neuron can use the same USB configuration path once the wireless scanner link works.
 
 ## Workspace
 
 The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colours of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
 
 Drag the divider above the action strip to resize the lower panel. Double click to restore automatic sizing. In Keys & Shortcuts choose QWERTY, Dvorak, Colemak or Workman above the number pad. This changes the picker only. The desktop app remembers both preferences in the local keyboard-configurator settings folder. The browser uses site storage. Use **Save changes** to keep keyboard edits after a power cycle.
+
+Brightness sliders cover all 256 settings from 0 through 255. The [Defy scanner trial](../../docs/defy-halves.md#underglow) caps underglow at 4, so higher values look the same on those halves.
 
 On the Defy, LED settings control the wired and wireless idle timeouts. Battery settings control energy saving and True sleep separately. With True sleep enabled, the delay starts when the wireless lights turn off automatically. The controller requests sleep only when at least one half is wireless. The experimental half firmware simulates the lighting response. Physical sleep and wake still need hardware testing.
 
@@ -19,10 +23,10 @@ The shared interface palette is in [theme.rs](src/ui/theme.rs). LED colours come
 | Screen | What it does |
 | --- | --- |
 | Keyboard Manager | Choose an available keyboard, add a virtual model, check connection details, reload settings or disconnect |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag a key onto another to swap what they send and their colors. The Combos tab lists the combos: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag a key onto another to swap what they send and their colors. The Chords tab lists the chords: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
 | Macro editor | Shown under the keyboard in place of the picker, with Back to keyboard to return. Opened from a key: the Macros tab of the picker makes a macro for the selected key or opens the one it runs. Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
 | Settings | Settings for supported features, default layer, LED effect, key scan interval, backup and restore |
-| Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser |
+| Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser. |
 
 The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
 
@@ -34,7 +38,11 @@ An **R** marks a modifier on the right, as in **R Ctrl**, **R Shift**, **R Alt**
 
 For a tap and hold assignment, the hold appears above the tap. **Multi** means at least one additional gesture is assigned. Select the key to see all five actions.
 
-The action strip keeps the selected key and gesture visible in **Colors** and **Combos**. Click an action to resume editing that key. Keys pressed together share the same combo number on their layer. Hover over a numbered key to see the combinations and results. The number identifies a group, so the keys can be pressed in any order. The default combo window is 30 ms. A saved window takes precedence.
+The action strip keeps the selected key and gesture visible in **Colors** and **Chords**. Click an action to resume editing that key. Keys pressed together share the same chord number on their layer. Hover over a numbered key to see the combinations and results. The number identifies a group, so the keys can be pressed in any order. The default chord window is 30 ms. A saved window takes precedence.
+
+Click the result of a chord to edit it. Pick the main key and modifiers in any order, or use **Type shortcut** and press them together. Check the preview and choose **Apply** once. **Cancel** discards the draft. **Save changes** persists the applied result.
+
+Before saving, the Configurator reads back the key assignments and multi-action entries. A mismatch stops the save. Changes made while saving stay pending.
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
@@ -44,7 +52,7 @@ A backup is the firmware settings record, the same file [`neuron-flash --backup`
 
 ```
 src/
-  model/    settings as the editors see them: key codes, macros, multi-action keys, combos, scalar labels
+  model/    settings as the editors see them: key codes, macros, multi-action keys, chords, scalar labels
   device/   moving bytes: simulated keyboard, hidraw worker thread, WebHID
   app/      State, the request queue, loading and every edit
   ui/       theme, components (controls, surface, nav, keyboard, picker) and one module per page

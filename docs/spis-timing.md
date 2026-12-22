@@ -364,21 +364,21 @@ The first five rows follow the coincident table. The next 12 rows follow the con
 
 On 18 December 2026, role and pointer handling added work to the matrix scan. The scan now checks both sockets every eight held or released positions. Four alternating 40 key presses and releases add 20 checks to the five slot boundaries. The contention replay injects an arrival at each of those 25 points plus four USB contention cases per socket. The sparse cases still have five boundaries and four USB cases per socket.
 
-At `d8e89b0` two runs produced identical counts for five paired cases, 12 configuration cases and 76 staggered cases. The largest staggered rearm wait was 5,429 guest instructions. Eight configurations with pending power reached 4,052 instructions for socket two. The dense paired case took 118,595 instructions with a maximum check gap of 5,726. Earlier tables describe their named revisions. These replays use default settings and short CDC commands. The [Focus table replay](history/focus-timing.md) measures long reads, writes and populated combo loading separately. At `7b5b7f7` both runs of the original 93 cases matched. The largest staggered wait was 5,433 instructions and eight configurations with pending power reached 4,072 for socket two. The dense paired case took 118,452 instructions with a maximum check gap of 5,729. The shared USB mock now supports table transfers, so these differences include instrumentation changes.
+At `d8e89b0` two runs produced identical counts for five paired cases, 12 configuration cases and 76 staggered cases. The largest staggered rearm wait was 5,429 guest instructions. Eight configurations with pending power reached 4,052 instructions for socket two. The dense paired case took 118,595 instructions with a maximum check gap of 5,726. Earlier tables describe their named revisions. These replays use default settings and short CDC commands. The [Focus table replay](history/focus-timing.md) measures long reads, writes and populated chord loading separately. At `7b5b7f7` both runs of the original 93 cases matched. The largest staggered wait was 5,433 instructions and eight configurations with pending power reached 4,072 for socket two. The dense paired case took 118,452 instructions with a maximum check gap of 5,729. The shared USB mock now supports table transfers, so these differences include instrumentation changes.
 
 ## Staggered case 48
 
-In [contention.rs](../qemu/replay-guests/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default combo table is empty.
+In [contention.rs](../qemu/replay-guests/examples/spis-replay/contention.rs), case 48 has socket two deliver 40 key presses. Socket one finishes just after its first poll. Its next chance to rearm comes after dispatch and the first eight positions. Case 10 swaps the sockets. Neither case has competing USB commands, descriptors or blocked endpoints. The default chord table is empty.
 
 | Cumulative change | Case 10 | Case 48 |
 | --- | ---: | ---: |
 | Before resolved idle events, `c116ae4` | 4,755 | 5,768 |
 | Resolved idle events, `ace192f` | 5,104 | 6,117 |
-| Skip empty combo processing | 4,852 | 5,865 |
+| Skip empty chord processing | 4,852 | 5,865 |
 | Compare and replace matrix rows in one pass | 4,685 | 5,690 |
 | Skip special action dispatch for ordinary held keys and include the Superkey fix, `0763603` | 4,358 | 5,363 |
 
-The [combo shortcut](../crates/keyboard-engine/src/combos.rs) still records the matrix so enabling a combo cannot capture already held keys. It waits for keys owned by a disabled combo to be released. The [row comparison](../crates/usb-composite/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/keyboard-engine/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
+The [chord shortcut](../crates/keyboard-engine/src/chords.rs) still records the matrix so enabling a chord cannot capture already held keys. It waits for keys owned by a disabled chord to be released. The [row comparison](../crates/usb-composite/src/lib.rs) preserves fresh presses for remote wake and explicit rescans on unchanged input. [Ordinary key presses](../crates/keyboard-engine/src/keyboard.rs) retain idle, role and HID processing. The eight position service interval is unchanged.
 
 Two final runs matched across all 93 rows using the [instruction count procedure](#repeat-the-instruction-count). Compared with `ace192f`, 52 of 76 staggered waits decreased and 24 increased by at most 16 instructions. The peak remained case 48. These are guest instruction counts for the whole interval. Compiler layout can affect the differences between builds. Physical timing remains unknown.
 

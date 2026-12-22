@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn neither_tagged_layout_preserves_a_journal_under_vendor_sized_erase() {
         for base in [0x75000, 0x77000] {
-            assert_eq!(impact(base, 0x52758).gap, 27);
+            assert_eq!(impact(base, 0x52758).gap, 24);
             assert_eq!(
                 impact(base, LIMIT - JOURNAL_PAGES * PAGE).gap,
                 JOURNAL_PAGES

@@ -29,7 +29,7 @@ pub struct Key {
 pub struct Features {
     pub macros: bool,
     pub multi_actions: bool,
-    pub combos: bool,
+    pub chords: bool,
     pub mouse_keys: bool,
     pub lighting: bool,
     pub battery: bool,
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!((defy.usb_manufacturer, defy.name), ("Dygma", "Dygma Defy"));
         assert_eq!((defy.positions(), defy.keys.len()), (80, 70));
         assert_eq!(defy.index(&defy.keys[69]), 79);
-        assert!(defy.features.battery && defy.features.wireless && defy.features.combos);
+        assert!(defy.features.battery && defy.features.wireless && defy.features.chords);
         assert!(!find("zsa", "voyager").unwrap().features.battery);
         assert_eq!(defy.firmware[0].board, "neuron-wireless");
         assert_eq!(defy.firmware[0].features, ["device"]);

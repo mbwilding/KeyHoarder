@@ -21,8 +21,8 @@ const fn byte(name: &'static str, initial: u8) -> Scalar {
 }
 
 const FIELDS: &[Scalar] = &[
-    scalar("combos.window", crate::combos::DEFAULT_WINDOW_MS, 5, 500),
-    scalar("combos.idleTime", 100, 0, 1000),
+    scalar("chords.window", crate::chords::DEFAULT_WINDOW_MS, 5, 500),
+    scalar("chords.idleTime", 100, 0, 1000),
     scalar("capsword.enabled", 1, 0, 1),
     scalar("capsword.timeout", 5000, 0, 30000),
     scalar("capsword.continuation", 7, 0, 7),
@@ -62,16 +62,16 @@ pub(super) struct Settings {
     pub(super) multi_actions: [u16; 774],
     pub(super) mode: u8,
     values: [u16; FIELDS.len()],
-    pub(super) combos: [u16; 289],
+    pub(super) chords: [u16; 289],
 }
 
 impl Settings {
     pub(super) const fn new() -> Self {
-        let mut combos = [0; 289];
+        let mut chords = [0; 289];
         let mut i = 1;
-        while i < combos.len() {
+        while i < chords.len() {
             if (i - 1) % 9 < 6 {
-                combos[i] = 255;
+                chords[i] = 255;
             }
             i += 1;
         }
@@ -84,7 +84,7 @@ impl Settings {
         Self {
             mode: 0,
             values,
-            combos,
+            chords,
             multi_actions: [0; 774],
             macros: [0; 2048],
             palette: keyboard_engine::layout::default_palette(),

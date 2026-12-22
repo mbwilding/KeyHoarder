@@ -89,33 +89,43 @@ fn unit(table: Table) -> usize {
 
 impl Sim {
     /// Presses a key that is up, or releases one that is down. Layer keys change the layer
-    /// as the firmware does: a momentary one while held, a move for good.
+    /// immediately, treating a simulated press as a hold for dual function keys.
     pub fn toggle_key(&mut self, index: usize) {
-        use crate::model::keycode::{LAYER_LOCK as MOVE, LAYER_SHIFT as MOMENTARY};
+        use crate::model::keycode::{Action, TRANSPARENT, decode};
         let Some((byte, mask)) = protocol::key_bit(self.board.rows, self.board.columns, index)
         else {
             return;
         };
         self.held[byte] ^= mask;
         let down = self.held[byte] & mask != 0;
-        let code = self
-            .model
-            .key(usize::from(self.top) * self.board.positions() + index)
-            .unwrap_or(0);
-        let target = |base: u16| u8::try_from(code - base).ok().filter(|&layer| layer < 10);
-        let top = match (down, self.below) {
-            (true, _) if (MOVE..MOVE + 32).contains(&code) => target(MOVE),
-            (true, None) if (MOMENTARY..MOVE).contains(&code) => {
-                self.below = Some((index, self.top));
-                target(MOMENTARY)
+        let key = |layer: u8| {
+            self.model
+                .key(usize::from(layer) * self.board.positions() + index)
+        };
+        let code = key(self.top)
+            .filter(|&code| code != TRANSPARENT)
+            .or_else(|| key(0));
+        let action = decode(code.unwrap_or_default());
+        let top = match (down, self.below, action) {
+            (true, _, Action::LayerLock(layer)) => Some(layer),
+            (true, None, Action::LayerToggle(layer)) => {
+                Some(if self.top == layer { 0 } else { layer })
             }
-            (false, Some((key, below))) if key == index => {
+            (true, None, Action::LayerShift(layer) | Action::TapHoldLayer { layer, .. })
+                if usize::from(layer) < LAYER_NAMES_COUNT =>
+            {
+                self.below = Some((index, self.top));
+                Some(layer)
+            }
+            (false, Some((key, below)), _) if key == index => {
                 self.below = None;
                 Some(below)
             }
             _ => None,
         };
-        if let Some(top) = top.filter(|&top| top != self.top) {
+        if let Some(top) =
+            top.filter(|&top| top != self.top && usize::from(top) < LAYER_NAMES_COUNT)
+        {
             self.top = top;
             self.events.push(Event::Layer(top));
         }

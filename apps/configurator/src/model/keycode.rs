@@ -24,6 +24,7 @@ pub fn modifiers() -> [(u16, &'static str, &'static str); 5] {
 }
 
 pub const LED_NEXT: u16 = 17152;
+pub const LAYER_TOGGLE: u16 = 0x4400;
 pub const LAYER_SHIFT: u16 = 17450;
 pub const LAYER_LOCK: u16 = 17492;
 pub const ONESHOT_MODIFIER: u16 = 49153;
@@ -60,6 +61,7 @@ pub enum Action {
         usage: u8,
         mods: u16,
     },
+    LayerToggle(u8),
     LayerShift(u8),
     LayerLock(u8),
     OneShotLayer(u8),
@@ -116,6 +118,7 @@ pub const LED: &[Special] = &[
 ];
 
 pub const SYSTEM: &[Special] = &[
+    special(0x4a24, "Browser", "Back", "Browser back"),
     special(22712, "Media", "Eject", "Eject"),
     special(18834, "App", "Calc", "Calculator"),
     special(18552, "App", "Camera", "Camera"),
@@ -153,7 +156,49 @@ pub const WIRELESS: &[Special] = &[special(54109, "BT", "Pair", "Bluetooth pairi
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 
-const GROUPS: [&[Special]; 9] = [
+const ORYX: &[Special] = &[
+    special(
+        0xf000,
+        "Layer",
+        "Red",
+        "Set layer colour to #f50909 (preview only)",
+    ),
+    special(
+        0xf001,
+        "Layer",
+        "Green",
+        "Set layer colour to #37ce00 (preview only)",
+    ),
+    special(
+        0xf002,
+        "Layer",
+        "Blue",
+        "Set layer colour to #0075ff (preview only)",
+    ),
+    special(0xf003, "LED", "Dim", "Decrease brightness (preview only)"),
+    special(
+        0xf004,
+        "LED",
+        "Bright",
+        "Increase brightness (preview only)",
+    ),
+    special(
+        0xf005,
+        "Layer",
+        "Colours",
+        "Toggle layer colours (preview only)",
+    ),
+    special(0xf006, "LED", "Solid", "Solid colour mode (preview only)"),
+    special(0xf007, "LED", "Hue−", "Decrease hue (preview only)"),
+    special(0xf008, "LED", "Hue+", "Increase hue (preview only)"),
+    special(0xf009, "Audio", "Toggle", "Toggle audio (preview only)"),
+    special(0xf00a, "Music", "Toggle", "Toggle music (preview only)"),
+    special(0xf00b, "Music", "Mode", "Next music mode (preview only)"),
+    special(0xf00c, "", "Reset", "Enter bootloader (preview only)"),
+];
+
+const GROUPS: [&[Special]; 10] = [
+    ORYX,
     MEDIA,
     LED,
     SYSTEM,
@@ -174,6 +219,9 @@ pub fn decode(code: u16) -> Action {
             usage: low,
             mods: code & 0x1f00,
         },
+        LAYER_TOGGLE..LAYER_SHIFT if code - LAYER_TOGGLE < 32 => {
+            Action::LayerToggle((code - LAYER_TOGGLE) as u8)
+        }
         LAYER_SHIFT..LAYER_LOCK if code - LAYER_SHIFT < 32 => {
             Action::LayerShift((code - LAYER_SHIFT) as u8)
         }
@@ -433,6 +481,7 @@ pub fn describe(code: u16) -> Legend {
             Some(label) => legend("", label),
             None => legend(mods_prefix(mods), tap(usage)),
         },
+        Action::LayerToggle(n) => legend("Toggle", format!("L{}", u16::from(n) + 1)),
         Action::LayerShift(n) => legend("Shift To", format!("L{}", u16::from(n) + 1)),
         Action::LayerLock(n) => legend("Move To", format!("L{}", u16::from(n) + 1)),
         Action::OneShotLayer(n) => legend("One Shot", format!("L{}", u16::from(n) + 1)),
@@ -482,6 +531,7 @@ pub fn name(code: u16) -> String {
                 format!("{} + {}", held.join(" + "), usage_name(usage))
             }
         }
+        Action::LayerToggle(n) => format!("Toggle layer {}", u16::from(n) + 1),
         Action::LayerShift(n) => format!("Shift to layer {} while held", u16::from(n) + 1),
         Action::LayerLock(n) => format!("Move to layer {}", u16::from(n) + 1),
         Action::OneShotLayer(n) => format!("One shot layer {}", u16::from(n) + 1),

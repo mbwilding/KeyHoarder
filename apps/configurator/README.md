@@ -8,6 +8,8 @@ On the Defy, connect the Neuron to the computer by USB to configure it. The [Blu
 
 ## Workspace
 
+The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual** with all three Oryx default layers. Hardware installation is unavailable.
+
 The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colours of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
 
 Drag the divider above the action strip to resize the lower panel. Double click to restore automatic sizing. In Keys & Shortcuts choose QWERTY, Dvorak, Colemak or Workman above the number pad. This changes the picker only. The desktop app remembers both preferences in the local keyboard-configurator settings folder. The browser uses site storage. Use **Save changes** to keep keyboard edits after a power cycle.

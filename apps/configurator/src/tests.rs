@@ -108,6 +108,7 @@ fn editor_pages_need_a_keyboard() {
     assert!(rt.find("virtual/dygma/defy").is_none());
     click(&mut rt, "add-virtual");
     assert!(rt.find("virtual/zsa/voyager").is_some());
+    assert!(rt.find("virtual/zsa/moonlander").is_some());
     click(&mut rt, "virtual-back");
     click(&mut rt, "add-virtual");
     click(&mut rt, "virtual/dygma/defy");
@@ -310,7 +311,7 @@ fn more_actions_take_a_multi_action_entry_and_free_it_again() {
 
 #[test]
 fn live_keys_match_each_physical_switch_in_the_firmware_row_bitmap() {
-    for board in [&keyboards::ZSA_VOYAGER, &keyboards::DYGMA_DEFY] {
+    for board in keyboards::ALL {
         let mut state = State::new();
         state.connect_virtual(board);
         for key in board.keys {
@@ -505,8 +506,8 @@ fn expanded_keyboard_tracks_events_and_returns_to_the_same_editor() {
 }
 
 #[test]
-fn expanded_keyboard_fits_both_boards_and_leaves_the_exit_clear() {
-    for demo in [crate::demo, crate::demo_voyager] {
+fn expanded_keyboard_fits_all_boards_and_leaves_the_exit_clear() {
+    for demo in [crate::demo, crate::demo_voyager, crate::demo_moonlander] {
         for size in [
             (320., 700.),
             (1240., 780.),
@@ -891,8 +892,8 @@ fn multi_actions_and_chords_survive_a_reload() {
 }
 
 #[test]
-fn chord_settings_are_editable_on_both_keyboards() {
-    for board in [&keyboards::DYGMA_DEFY, &keyboards::ZSA_VOYAGER] {
+fn chord_settings_are_editable_on_all_keyboards() {
+    for board in keyboards::ALL {
         let mut state = State::new();
         state.connect_virtual(board);
         let mut rt = sized(state, (1360., 1800.));
@@ -1453,6 +1454,51 @@ fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
 }
 
 #[test]
+fn moonlander_preserves_oryx_keys_and_switches_layers() {
+    let mut state = State::new();
+    crate::demo_moonlander(&mut state);
+    let board = &keyboards::ZSA_MOONLANDER;
+    let kb = state.ready().unwrap();
+    assert_eq!((board.keys.len(), board.leds), (72, 72));
+    assert_eq!(&kb.layer_names[..3], ["Layer 0", "Layer 1", "Layer 2"]);
+    for (layer, factory) in board.layers.iter().enumerate() {
+        for (id, key) in board.keys.iter().enumerate() {
+            assert_eq!(key.led, Some(id as u16));
+            let pos = board.index(key);
+            let code = kb.key(layer as u8, pos);
+            assert_eq!(code, factory.keys[pos]);
+            assert!(
+                !matches!(kc::decode(code), kc::Action::Unknown(_)),
+                "layer {layer}, key {id}"
+            );
+        }
+    }
+    let key = |layer, id: usize| kb.key(layer, board.index(&board.keys[id]));
+    assert_eq!(key(0, 32), kc::tap_hold_modifier(2, 101));
+    assert_eq!(key(0, 68), kc::tap_hold_modifier(0, 41));
+    assert_eq!(key(0, 66), kc::tap_hold_modifier(4, 48));
+    assert_eq!(key(1, 13), kc::NO_KEY);
+    assert_eq!(key(1, 43), kc::TRANSPARENT);
+    assert_eq!(key(1, 55), 87);
+    assert_eq!(key(2, 71), 0x4a24);
+    for (id, layer) in [
+        (13, 1),
+        (13, 1),
+        (43, 0),
+        (43, 0),
+        (27, 1),
+        (27, 0),
+        (55, 2),
+        (55, 0),
+        (67, 1),
+        (67, 0),
+    ] {
+        state.simulate_key(board.index(&board.keys[id]));
+        assert_eq!(state.ui.layer, layer);
+    }
+}
+
+#[test]
 fn a_virtual_voyager_loads_its_factory_layers() {
     let mut s = State::new();
     s.connect_virtual(&keyboards::ZSA_VOYAGER);
@@ -1468,30 +1514,36 @@ fn a_virtual_voyager_loads_its_factory_layers() {
 }
 
 #[test]
-fn a_virtual_voyager_takes_a_backup_back_and_discards_changes() {
-    let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
-    let kb = s.ready().unwrap();
-    assert_eq!((kb.device.tables[0], kb.device.tables[5]), (1200, 520));
-    let before = (kb.keys.clone(), kb.tables.clone());
-    let record = s.record().unwrap();
-    let same = |s: &State| {
+fn virtual_zsa_backups_restore_keys_and_colours() {
+    for (board, sizes) in [
+        (&keyboards::ZSA_VOYAGER, (1200, 520)),
+        (&keyboards::ZSA_MOONLANDER, (1600, 720)),
+    ] {
+        let mut s = State::new();
+        s.connect_virtual(board);
         let kb = s.ready().unwrap();
-        kb.keys == before.0 && kb.tables == before.1
-    };
-    for restore in [false, true] {
-        for (key, code) in [(0, 5), (599, 6)] {
-            s.kb.as_mut().unwrap().keys[key] = code;
-            s.write_keys(key, key + 1);
+        assert_eq!((kb.device.tables[0], kb.device.tables[5]), sizes);
+        let last = kb.keys.len() - 1;
+        let before = (kb.keys.clone(), kb.tables.clone());
+        let record = s.record().unwrap();
+        let same = |s: &State| {
+            let kb = s.ready().unwrap();
+            kb.keys == before.0 && kb.tables == before.1
+        };
+        for restore in [false, true] {
+            for (key, code) in [(0, 5), (last, 6)] {
+                s.kb.as_mut().unwrap().keys[key] = code;
+                s.write_keys(key, key + 1);
+            }
+            assert!(!same(&s));
+            if restore {
+                s.restore(&record);
+            } else {
+                s.discard();
+            }
+            assert!(same(&s), "restore {restore}");
+            assert_eq!(s.pending, 0);
         }
-        assert!(!same(&s));
-        if restore {
-            s.restore(&record);
-        } else {
-            s.discard();
-        }
-        assert!(same(&s), "restore {restore}");
-        assert_eq!(s.pending, 0);
     }
 }
 
@@ -1946,8 +1998,8 @@ fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
 }
 
 #[test]
-fn layout_fits_both_keyboards_and_their_leds_to_the_window() {
-    for demo in [crate::demo, crate::demo_voyager] {
+fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
+    for demo in [crate::demo, crate::demo_voyager, crate::demo_moonlander] {
         for (width, height) in [
             (320., 700.),
             (412., 1100.),

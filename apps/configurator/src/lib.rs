@@ -150,6 +150,11 @@ fn demo_sessions(s: &mut State) {
     s.go(Page::Devices);
 }
 
+fn demo_moonlander(s: &mut State) {
+    s.connect_virtual(&keyboards::ZSA_MOONLANDER);
+    s.go(Page::Layout);
+}
+
 fn demo_voyager(s: &mut State) {
     s.connect_virtual(&keyboards::ZSA_VOYAGER);
     s.go(Page::Layout);
@@ -186,6 +191,7 @@ pub fn start() {
             ("manager", |_| {}),
             ("virtual", |s| s.ui.choosing_virtual = true),
             ("voyager", demo_voyager),
+            ("moonlander", demo_moonlander),
         ],
         fonts: &[
             include_bytes!("../assets/fonts/LibreFranklin-Medium.ttf"),

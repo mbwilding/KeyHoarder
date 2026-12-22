@@ -840,6 +840,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
                 ))
                 .child(group(p, "Move to layer", numbered(kc::LAYER_LOCK, layers))),
         )
+        .child(group(p, "Toggle layer", numbered(kc::LAYER_TOGGLE, layers)))
         .child(
             row()
                 .gap(32.0)

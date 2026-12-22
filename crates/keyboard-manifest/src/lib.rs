@@ -75,7 +75,7 @@ pub struct Strip {
 #[serde(deny_unknown_fields)]
 pub struct Mirror {
     pub first: u16,
-    pub axis: f32,
+    pub axis: Option<f32>,
 }
 
 /// One factory layer.
@@ -170,6 +170,8 @@ pub struct Matrix {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    #[serde(default)]
+    pub mirror: bool,
     pub keys: Vec<Key>,
 }
 
@@ -201,6 +203,7 @@ pub struct Key {
     /// Index of the LED under the key in a layer's color map.
     #[serde(default)]
     pub led: Option<u16>,
+    pub right_led: Option<u16>,
 }
 
 #[derive(Debug)]
@@ -210,6 +213,7 @@ pub enum Error {
     Empty,
     OutsideMatrix([u8; 2]),
     Duplicate([u8; 2]),
+    Mirror,
     Shape([u8; 2]),
     UnknownShape([u8; 2]),
     Outline(String),
@@ -229,6 +233,9 @@ impl fmt::Display for Error {
             Self::Schema(v) => write!(f, "schema {v} is not supported, expected {SCHEMA}"),
             Self::Empty => f.write_str("the matrix or the layout is empty"),
             Self::OutsideMatrix(at) => write!(f, "key {at:?} is outside the matrix"),
+            Self::Mirror => f.write_str(
+                "mirrored layouts need left keys only, paired LED indices and an even column count",
+            ),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
             Self::Shape(at) => write!(f, "key {at:?} has an invalid position or size"),
             Self::UnknownShape(at) => write!(f, "key {at:?} names a shape that is not defined"),
@@ -270,12 +277,56 @@ impl Manifest {
         Ok(manifest)
     }
 
+    fn mirror_keys(&mut self) -> Result<Option<f32>, Error> {
+        if !self.layout.mirror {
+            if self.layout.keys.iter().any(|key| key.right_led.is_some()) {
+                return Err(Error::Mirror);
+            }
+            return Ok(None);
+        }
+        const SPLIT_GAP: u8 = 1;
+        let columns = self.matrix.columns;
+        let mut edge = 0.0_f32;
+        for key in &self.layout.keys {
+            if !columns.is_multiple_of(2)
+                || key.at[1] >= columns / 2
+                || key.led.is_some() != key.right_led.is_some()
+            {
+                return Err(Error::Mirror);
+            }
+            let corners = self.corners(key);
+            let base = keycap_geometry::inset(&corners, keycap_geometry::GAP / 2.);
+            let points = keycap_geometry::rounded(&base, keycap_geometry::BASE_RADIUS);
+            for [x, _] in key.rotated(points) {
+                edge = edge.max(x);
+            }
+        }
+        let axis = edge + f32::from(SPLIT_GAP) / 2.;
+        let keys = &mut self.layout.keys;
+        for i in 0..keys.len() {
+            let mut key = keys[i].clone();
+            key.at[1] = columns - 1 - key.at[1];
+            key.x = 2. * axis - key.x - key.w;
+            key.r = -key.r;
+            key.flip = !key.flip;
+            key.led = key.right_led.take();
+            keys.push(key);
+        }
+        keys.sort_by_key(|key| key.at);
+        Ok(Some(axis))
+    }
+
     fn resolve_mirrors(&mut self) -> Result<(), Error> {
+        let layout_axis = self.mirror_keys()?;
         let strips = &mut self.leds.strips;
         for i in 0..strips.len() {
             let strip = &strips[i];
             let Some(mirror) = &strip.mirror else {
                 continue;
+            };
+            let axis = match (layout_axis, mirror.axis) {
+                (Some(axis), None) | (None, Some(axis)) if axis.is_finite() => axis,
+                _ => return Err(Error::Strip(strip.name.clone())),
             };
             let source = strips
                 .iter()
@@ -285,19 +336,18 @@ impl Manifest {
                     && s.count == strip.count
                     && strip.outline.is_empty()
                     && strip.bends.is_empty()
-                    && mirror.axis.is_finite()
             }) else {
                 return Err(Error::Strip(strip.name.clone()));
             };
             let bends = source
                 .bends
                 .iter()
-                .map(|&(at, x, y)| (at, 2.0 * mirror.axis - x, y))
+                .map(|&(at, x, y)| (at, 2.0 * axis - x, y))
                 .collect();
             strips[i].outline = source
                 .outline
                 .iter()
-                .map(|[x, y]| [2.0 * mirror.axis - x, *y])
+                .map(|[x, y]| [2.0 * axis - x, *y])
                 .collect();
             strips[i].bends = bends;
         }
@@ -554,23 +604,39 @@ impl Manifest {
         }
     }
 
+    fn corners(&self, key: &Key) -> Vec<[f32; 2]> {
+        let points = self.outline(key);
+        if points.is_empty() {
+            vec![[0., 0.], [key.w, 0.], [key.w, key.h], [0., key.h]]
+        } else {
+            points
+        }
+    }
+
     /// Width and height of the layout in key units, including rotated corners.
     pub fn extent(&self) -> (f32, f32) {
         let mut extent = (0.0f32, 0.0f32);
         for key in &self.layout.keys {
-            let mut corners = self.outline(key);
-            if corners.is_empty() {
-                corners = vec![[0.0, 0.0], [key.w, 0.0], [key.w, key.h], [0.0, key.h]];
-            }
-            let (sin, cos) = key.r.to_radians().sin_cos();
-            let centre = [key.w / 2.0, key.h / 2.0];
-            for [x, y] in corners {
-                let (dx, dy) = (x - centre[0], y - centre[1]);
-                extent.0 = extent.0.max(key.x + centre[0] + dx * cos - dy * sin);
-                extent.1 = extent.1.max(key.y + centre[1] + dx * sin + dy * cos);
+            for [x, y] in key.rotated(self.corners(key)) {
+                extent.0 = extent.0.max(x);
+                extent.1 = extent.1.max(y);
             }
         }
         extent
+    }
+}
+
+impl Key {
+    fn rotated(&self, points: Vec<[f32; 2]>) -> impl Iterator<Item = [f32; 2]> {
+        let (sin, cos) = self.r.to_radians().sin_cos();
+        let (cx, cy) = (self.w / 2., self.h / 2.);
+        points.into_iter().map(move |[x, y]| {
+            let (dx, dy) = (x - cx, y - cy);
+            [
+                self.x + cx + dx * cos - dy * sin,
+                self.y + cy + dx * sin + dy * cos,
+            ]
+        })
     }
 }
 
@@ -584,6 +650,28 @@ mod tests {
         format!(
             "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
         )
+    }
+
+    #[test]
+    fn mirrored_layouts_require_left_keys_and_paired_leds() {
+        let left = small("{ at = [0, 0], x = 0.0, y = 0.0, r = 20.0 }");
+        let pair = left.replace("[layout]", "[layout]\nmirror = true");
+        let m = Manifest::parse(&pair).unwrap();
+        let [a, b] = m.layout.keys.as_slice() else {
+            panic!()
+        };
+        assert_eq!(b.at, [0, 1]);
+        assert_eq!(b.r, -a.r);
+        assert_eq!(b.y, a.y);
+        for bad in [
+            pair.replace("columns = 2", "columns = 3"),
+            pair.replace("[0, 0]", "[0, 1]"),
+            pair.replace("r = 20.0", "led = 0"),
+            pair.replace("r = 20.0", "right_led = 0"),
+            left.replace("r = 20.0", "right_led = 0"),
+        ] {
+            assert!(matches!(Manifest::parse(&bad), Err(Error::Mirror)));
+        }
     }
 
     #[test]
@@ -607,13 +695,14 @@ mod tests {
         assert_eq!(left.outline[8], [7.71, 6.125]);
         assert_eq!(left.outline[52], [4.835, 10.5]);
         assert_eq!(right.outline.len(), 53);
+        let width = m.extent().0;
         for (i, &[x, y]) in left.outline.iter().enumerate() {
-            assert_eq!(right.outline[i], [16.21 - x, y]);
+            assert_eq!(right.outline[i], [width - x, y]);
         }
         assert!(controller.outline.is_empty());
         assert!(!left.bends.is_empty());
         for (i, &(at, x, y)) in left.bends.iter().enumerate() {
-            assert_eq!(right.bends[i], (at, 16.21 - x, y));
+            assert_eq!(right.bends[i], (at, width - x, y));
         }
     }
 
@@ -653,13 +742,11 @@ mod tests {
 
     #[test]
     fn invalid_strip_mirrors_are_rejected() {
-        for spec in [
-            "first = 123, axis = 8.105",
-            "first = 70, axis = nan",
-            "first = 176, axis = 8.105",
-        ] {
+        for spec in ["first = 123", "first = 70, axis = nan", "first = 176"] {
             assert!(matches!(
-                Manifest::parse(&DEFY.replace("first = 70, axis = 8.105", spec)),
+                Manifest::parse(
+                    &DEFY.replace("mirror = { first = 70 }", &format!("mirror = {{ {spec} }}"))
+                ),
                 Err(Error::Strip(_))
             ));
         }

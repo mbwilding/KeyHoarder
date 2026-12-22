@@ -1,0 +1,6 @@
+[package]
+name = "keycap-geometry"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Keycap outlines shared by layout generation and the Configurator."

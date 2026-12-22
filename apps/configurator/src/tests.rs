@@ -1462,8 +1462,8 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
     assert_eq!((board.keys.len(), board.leds), (72, 72));
     assert_eq!(&kb.layer_names[..3], ["Layer 0", "Layer 1", "Layer 2"]);
     for (layer, factory) in board.layers.iter().enumerate() {
-        for (id, key) in board.keys.iter().enumerate() {
-            assert_eq!(key.led, Some(id as u16));
+        for key in board.keys {
+            let id = key.led.unwrap();
             let pos = board.index(key);
             let code = kb.key(layer as u8, pos);
             assert_eq!(code, factory.keys[pos]);
@@ -1473,7 +1473,8 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
             );
         }
     }
-    let key = |layer, id: usize| kb.key(layer, board.index(&board.keys[id]));
+    let position = |id| board.index(board.keys.iter().find(|k| k.led == Some(id)).unwrap());
+    let key = |layer, id| kb.key(layer, position(id));
     assert_eq!(key(0, 32), kc::tap_hold_modifier(2, 101));
     assert_eq!(key(0, 68), kc::tap_hold_modifier(0, 41));
     assert_eq!(key(0, 66), kc::tap_hold_modifier(4, 48));
@@ -1493,7 +1494,7 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
         (67, 1),
         (67, 0),
     ] {
-        state.simulate_key(board.index(&board.keys[id]));
+        state.simulate_key(position(id));
         assert_eq!(state.ui.layer, layer);
     }
 }

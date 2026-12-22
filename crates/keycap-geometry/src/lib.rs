@@ -1,4 +1,9 @@
+#![forbid(unsafe_code)]
+
 //! Keycap outlines from the manifest, turned into polygons in points.
+
+pub const GAP: f32 = 0.136;
+pub const BASE_RADIUS: f32 = 5.0 / 66.0;
 
 type Point = [f32; 2];
 

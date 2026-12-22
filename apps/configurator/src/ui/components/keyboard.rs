@@ -1,14 +1,12 @@
 //! The keyboard drawn from its manifest: one keycap per physical key, placed and rotated as the
 //! `keyboard.toml` layout says.
 
-use super::{LabelInk, outline};
+use super::LabelInk;
 use crate::app::State;
 use crate::model::keycode::Legend;
 use crate::ui::theme::Palette;
+use keycap_geometry as outline;
 use rune::{Color, El, Shape, TextStyle, col, el};
-
-/// Gap between neighbouring keycaps, as a share of a key unit.
-const GAP: f32 = 0.136;
 
 pub struct ChordBadge {
     pub label: String,
@@ -57,7 +55,7 @@ fn cap(
         .iter()
         .map(|q| [q[0] * unit, q[1] * unit])
         .collect();
-    let base = outline::inset(&scaled, unit * GAP / 2.0);
+    let base = outline::inset(&scaled, unit * outline::GAP / 2.0);
     let (sin, cos) = turn.to_radians().sin_cos();
     let lift = [-sin * 4.0 * px, -cos * 4.0 * px];
     let top: Vec<[f32; 2]> = outline::inset(&base, 4.0 * px)
@@ -78,7 +76,7 @@ fn cap(
         (p.key, p.key_base, p.key_line, 1.5)
     };
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
-    let base = outline::rounded(&base, 5.0 * px);
+    let base = outline::rounded(&base, outline::BASE_RADIUS * unit);
     let rounded_top = outline::rounded(&top, 4.0 * px);
     // A selected key keeps its face and gets a white ring.
     let mark = p.selection;
@@ -396,6 +394,42 @@ pub fn grid(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn thumb_clusters_are_one_key_unit_apart() {
+        for board in [
+            &keyboards::DYGMA_DEFY,
+            &keyboards::ZSA_MOONLANDER,
+            &keyboards::ZSA_VOYAGER,
+        ] {
+            let mut left = f32::NEG_INFINITY;
+            let mut right = f32::INFINITY;
+            for key in board.keys.iter().filter(|key| key.row == 4) {
+                let boxed = SQUARE.map(|[x, y]| [x * key.w, y * key.h]);
+                let points = if key.shape.is_empty() {
+                    &boxed[..]
+                } else {
+                    key.shape
+                };
+                let base = outline::inset(points, outline::GAP / 2.);
+                let (sin, cos) = key.r.to_radians().sin_cos();
+                for [x, y] in outline::rounded(&base, outline::BASE_RADIUS) {
+                    let edge = key.x + key.w / 2. + (x - key.w / 2.) * cos - (y - key.h / 2.) * sin;
+                    if key.column < board.columns / 2 {
+                        left = left.max(edge);
+                    } else {
+                        right = right.min(edge);
+                    }
+                }
+            }
+            assert!(
+                (right - left - 1.).abs() < 0.0001,
+                "{} {}",
+                board.name,
+                right - left
+            );
+        }
+    }
 
     #[test]
     fn defy_thumb_text_follows_each_shape_on_both_hands() {

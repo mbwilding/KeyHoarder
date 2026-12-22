@@ -50,22 +50,26 @@ keys = [
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
-* `[layout]` lists every physical key. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
+* `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
-Keys that are not rectangles take a named outline. `[shapes]` holds each outline as a list of points in key units from the top left of the key's own box, before its rotation. A key names one with `shape` and mirrors it left to right with `flip`, so the two halves of a split board share one definition:
+### Mirrored layouts
+
+Set `mirror = true` in `[layout]` and list only the left keys. Use an even number of matrix columns. Each key at column `c` gets a partner at `columns - 1 - c` in the same row. Specify both `led` and `right_led` for lit keys so the wiring order can differ between halves. Factory layers still describe the full matrix.
+
+The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as the Configurator. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander and Voyager. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
 
 ```toml
 [shapes]
 thumb-lower-1 = [[0.40, 0.92], [1.31, 0.92], [1.36, 0.01], [0.00, 0.00]]
 
 [layout]
+mirror = true
 keys = [
-  { at = [4, 7], x = 2.97, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1" },
-  { at = [4, 8], x = 11.87, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1", flip = true },
+  { at = [4, 7], x = 2.97, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1", led = 34, right_led = 69 },
 ]
 ```
 
-The outline includes half the gap to the neighbouring keys, like the box of a rectangular key. `r` turns the outline and the legend together. The Defy positions and thumb outlines were measured from the keyboard drawing in Bazecor 1.14.0 at 66 px per key unit and simplified to corner points.
+For asymmetric layouts, list both sides and use `flip = true` to reflect individual shapes. Outline points start at the top left of the key box and include half the space to neighbouring keys. The Defy positions and thumb outlines were measured from Bazecor 1.14.0 at 66 px per key unit.
 
 ### Lighting
 

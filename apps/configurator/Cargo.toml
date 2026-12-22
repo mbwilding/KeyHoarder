@@ -16,6 +16,7 @@ path = "src/main.rs"
 hot = ["rune/hot"]
 
 [dependencies]
+keycap-geometry.workspace = true
 keyboard-lighting = { path = "../../crates/keyboard-lighting" }
 dygma-device = { path = "../../crates/dygma-device" }
 config-client = { path = "../../crates/config-client" }

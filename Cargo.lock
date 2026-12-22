@@ -196,6 +196,7 @@ dependencies = [
  "keyboard-lighting",
  "keyboard-settings",
  "keyboards",
+ "keycap-geometry",
  "neuron-loader",
  "png",
  "rune",
@@ -1280,6 +1281,7 @@ name = "keyboard-manifest"
 version = "0.1.0"
 dependencies = [
  "hid-reports",
+ "keycap-geometry",
  "serde",
  "toml 0.9.12+spec-1.1.0",
 ]
@@ -1301,6 +1303,10 @@ version = "0.1.0"
 dependencies = [
  "keyboard-manifest",
 ]
+
+[[package]]
+name = "keycap-geometry"
+version = "0.1.0"
 
 [[package]]
 name = "lazy_static"

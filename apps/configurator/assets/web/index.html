@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="preload" href="./app_bg.wasm" as="fetch" type="application/wasm" crossorigin>
   <title>KeyHoarder | Keyboard configurator</title>
   <meta name="description" content="Remap keys, edit layers, create macros and customise lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
   <link rel="canonical" href="https://keyhoarder.com/">
@@ -49,33 +50,43 @@
     document.getElementById("theme-colour").content = choice === "Dark" ? "#1c1d2c" : "#f4f4fb";
   </script>
   <style>
-    html, body { margin: 0; height: 100%; }
-    html { color-scheme: dark; background: #1c1d2c; color: #f0f2f4; }
-    html[data-theme="light"] { color-scheme: light; background: #f4f4fb; color: #222139; }
-    main { box-sizing: border-box; max-width: 38rem; margin: auto; padding: 10vh 2rem; font: 1rem/1.55 system-ui, sans-serif; }
-    h1 { margin: .5em 0; font-size: 2rem; line-height: 1.2; }
+    html { color-scheme: dark; --glow: #28234a; --page: #1c1d2c; --pink: #fe007c; color: #f0f2f4; }
+    html[data-theme="light"] { color-scheme: light; --glow: #e4ddff; --page: #f4f4fb; --pink: #d90069; color: #222139; }
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    html, #loading { background: var(--page) linear-gradient(var(--glow), var(--page) 620px); }
+    #loading {
+      position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; overflow: auto;
+      padding: 2rem; text-align: center; font: 1rem/1.55 system-ui, sans-serif;
+    }
+    [data-theme] #loading [role="status"]:empty {
+      width: 36px; height: 36px; border-radius: 50%;
+      background: conic-gradient(transparent, #6b14f9 60%, var(--pink));
+      mask: radial-gradient(closest-side, transparent 76%, black 81%);
+    }
+    @keyframes spin { to { transform: rotate(1turn); } }
+    @media (prefers-reduced-motion: no-preference) {
+      #loading [role="status"]:empty { animation: spin .85s linear infinite; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <img src="icon.svg" alt="" width="56" height="56">
-    <h1>KeyHoarder keyboard configurator</h1>
-    <p>Remap keys, edit layers, create macros and customise lighting in your browser.</p>
-    <p>To edit a keyboard running KeyHoarder firmware, use Chrome or Edge.</p>
-    <noscript>Enable JavaScript to open the configurator.</noscript>
-    <p role="status"></p>
+  <main id="loading">
+    <noscript>
+      <h1>KeyHoarder keyboard configurator</h1>
+      <p>Enable JavaScript to remap keys, edit layers, create macros and customise lighting.</p>
+    </noscript>
+    <div role="status" aria-label="Loading KeyHoarder"></div>
   </main>
   <script type="module">
     const title = document.title;
-    const intro = document.querySelector("main");
     try {
       const { default: init } = await import("./app.js");
       await init({ module_or_path: "./app_bg.wasm" });
       document.title = title;
-      intro.remove();
-      document.body.style.overflow = "hidden";
     } catch {
-      intro.querySelector("[role=status]").textContent = "KeyHoarder could not start. Reload the page or try a browser with WebAssembly and WebGPU support.";
+      const status = document.querySelector("#loading [role=status]");
+      status.removeAttribute("aria-label");
+      status.textContent = "KeyHoarder could not start. Reload the page or try a browser with WebAssembly and WebGPU support.";
     }
   </script>
 </body>

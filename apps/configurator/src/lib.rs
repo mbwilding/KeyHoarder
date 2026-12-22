@@ -240,6 +240,12 @@ pub fn start() {
     let app = {
         let watch = handle.clone();
         app.on_ready(move |_| {
+            if let Some(loading) = web_sys::window()
+                .and_then(|window| window.document())
+                .and_then(|doc| doc.get_element_by_id("loading"))
+            {
+                loading.remove();
+            }
             device::web::watch(watch.clone());
             device::web::scan(watch.clone(), true);
         })

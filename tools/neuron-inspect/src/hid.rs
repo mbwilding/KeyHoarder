@@ -438,7 +438,31 @@ fn radio_report(
 }
 
 fn trial_failure(mut report: dygma_device::defy::trial::Report) -> String {
-    use dygma_device::defy::trial::{Stage, entry};
+    use dygma_device::defy::trial::{Mode, Stage, entry, menu};
+    if (report.mode, report.stage, report.result) == (Mode::Devices, Stage::TIMEOUT, 7) {
+        let detail = report.detail;
+        let mut message = String::from(" No slot selected before the menu closed.");
+        message.push_str(if detail & menu::READY == 0 {
+            " Both scanners never reported all keys released together."
+        } else if detail & menu::SELECTING != 0 {
+            " A slot press began but did not complete."
+        } else if detail & menu::PRESSED != 0 {
+            " A press was seen but did not start a slot selection."
+        } else {
+            " No press was seen."
+        });
+        if detail & menu::INTERRUPTED != 0 {
+            message.push_str(" Scanner reporting was interrupted.");
+        }
+        if detail & entry::COUNTERS != 0 {
+            message.push_str(&format!(
+                " Scanner handshakes on sockets 1 and 2 were {} and {} (capped at 255).",
+                (detail >> 16) & 255,
+                detail >> 24
+            ));
+        }
+        return message;
+    }
     if !report.mode.typing() || (report.stage, report.result) != (Stage::TIMEOUT, 2) {
         return trial_hint(report).into();
     }
@@ -500,7 +524,6 @@ fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
         return "";
     }
     match (report.stage, report.result, report.detail) {
-        (Stage::TIMEOUT, 7, 0) => " No slot selected before the menu closed.",
         (Stage::SETTINGS, 3, 0) => " Power or loader check failed. No storage access.",
         (Stage::SETTINGS, 3, storage::NO_VBUS) => " USB cable power is absent.",
         (Stage::SETTINGS, 3, storage::REMOVED) => " USB power was interrupted.",
@@ -558,6 +581,30 @@ fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
         (Stage::HID, 4, 0) => " Authentication succeeded but no notifications were accepted.",
         _ => "",
     }
+}
+
+#[test]
+fn menu_timeouts_distinguish_an_interrupted_selection_from_no_input() {
+    use dygma_device::defy::trial::{Mode, Report, Stage, entry, menu, with_reconnects};
+    let hint = |detail| {
+        trial_failure(Report {
+            mode: Mode::Devices,
+            stage: Stage::TIMEOUT,
+            result: 7,
+            detail,
+        })
+    };
+    assert!(hint(1).contains("never reported"));
+    assert!(hint(menu::READY).contains("No press"));
+    assert!(hint(menu::READY | menu::PRESSED).contains("did not start"));
+    let text = hint(with_reconnects(
+        menu::READY | menu::SELECTING | menu::INTERRUPTED | entry::COUNTERS,
+        [0; 2],
+        [1, 4],
+    ));
+    assert!(text.contains("did not complete"));
+    assert!(text.contains("interrupted"));
+    assert!(text.contains("1 and 4"));
 }
 
 #[test]

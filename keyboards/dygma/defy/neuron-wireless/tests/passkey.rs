@@ -13,6 +13,57 @@ use embassy_futures::poll_once;
 use zeroize::Zeroizing;
 
 #[test]
+fn slot_one_survives_a_brief_cable_rejoin_during_selection() {
+    use dygma_neuron_wireless::connection::channel::Choice;
+    for missed in [None, Some(0), Some(1)] {
+        let events = Events::new();
+        let pad = Keypad::default();
+        let bridge = Bridge::pairing(&events, &pad);
+        let mut halves = [Side::Left, Side::Right].map(Half::new);
+        let mut menu = core::pin::pin!(pad.choose([false; 5]));
+        let mut result = Poll::Pending;
+        for now in 0..1250 {
+            bridge.tick(now, [true; 2]);
+            for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
+                let mut rows = [0; 5];
+                if i == 0 && (100..1100).contains(&now) {
+                    rows[0] = 2;
+                }
+                let lost = missed == Some(i) && now == 550;
+                let mut cable = Cable((!lost).then_some(&bridge), port, now);
+                let sent = halves[i].scan(&mut cable, now, rows);
+                if lost {
+                    assert_eq!(sent, Err(Error::Truncated));
+                } else {
+                    sent.unwrap();
+                }
+            }
+            result = poll_once(menu.as_mut());
+            if result.is_ready() {
+                assert!(now >= 1100);
+                break;
+            }
+        }
+        assert_eq!(
+            result,
+            Poll::Ready(Choice::Pair(0)),
+            "lost socket {missed:?}"
+        );
+        use dygma_device::defy::trial::menu;
+        let flags = menu::READY | menu::PRESSED | menu::SELECTING;
+        assert_eq!(
+            pad.menu_detail(),
+            flags
+                | if missed.is_some() {
+                    menu::INTERRUPTED
+                } else {
+                    0
+                }
+        );
+    }
+}
+
+#[test]
 fn reconnects_during_one_press_do_not_type_the_key_again() {
     use dygma_neuron_wireless::bluetooth::{Endpoint, Input, Progress};
     use keyboard_engine::geometry::{COLUMNS, KEYS};

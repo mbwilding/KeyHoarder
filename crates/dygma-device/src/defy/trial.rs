@@ -45,6 +45,13 @@ pub mod storage {
     pub const LOADER: u32 = 8;
 }
 
+pub mod menu {
+    pub const READY: u32 = 1 << 2;
+    pub const PRESSED: u32 = 1 << 3;
+    pub const SELECTING: u32 = 1 << 4;
+    pub const INTERRUPTED: u32 = 1 << 5;
+}
+
 pub mod entry {
     pub const REQUEST: u32 = 0x13;
     pub const INITIAL_RELEASE: u32 = 0x14;

@@ -8,7 +8,7 @@ use crate::{
 use dygma_protocol::{BATTERY_SAVING, Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
-const REJOIN_MS: u32 = 12;
+pub const REJOIN_MS: u32 = 12;
 pub const DISCONNECT_MS: u32 = 1000;
 const NEURON: u8 = 5;
 const IS_ALIVE: u8 = 1;

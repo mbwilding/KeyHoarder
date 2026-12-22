@@ -275,7 +275,7 @@ fn notify(handle: u16, attr: u16, data: &[u8]) -> Result<(), u32> {
 }
 
 #[cfg(feature = "spi-diagnostics")]
-fn connections() -> [u16; 2] {
+pub(crate) fn connections() -> [u16; 2] {
     use dygma_split_link::{diagnostics, wired::Port};
     [Port::One, Port::Two].map(|port| diagnostics::port(port).connections())
 }

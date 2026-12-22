@@ -234,12 +234,26 @@ async fn devices(
             return Err((Stage::SETTINGS, 4, 0));
         }
     }
+    // S140 is still off during selection. Keep scanner wakeup latency low.
+    pac::POWER.tasks_constlat().write_value(1);
+    #[cfg(feature = "spi-diagnostics")]
+    let initial = s140::peer::connections();
     let choice = with_timeout(
         Duration::from_secs(typing::MENU_SECONDS.into()),
         keypad.choose(store.occupied()),
     )
-    .await
-    .map_err(|_| (Stage::TIMEOUT, 7, 0))?;
+    .await;
+    pac::POWER.tasks_lowpwr().write_value(1);
+    let choice = choice.map_err(|_| {
+        let detail = keypad.menu_detail();
+        #[cfg(feature = "spi-diagnostics")]
+        let detail = dygma_device::defy::trial::with_reconnects(
+            detail | dygma_device::defy::trial::entry::COUNTERS,
+            initial,
+            s140::peer::connections(),
+        );
+        (Stage::TIMEOUT, 7, detail)
+    })?;
     let slot = match choice {
         Choice::Exit => return Ok(0),
         Choice::Forget(slot) => {

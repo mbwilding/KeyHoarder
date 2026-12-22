@@ -78,15 +78,15 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=3668c861dad996324555425e6bb6fe0e82b9a2ff19c515e20e2b6680db16e2d9
-trial=bc4e99bdc8fcb5f4f9b123bcb28f6cc4d85d8184e4c4180b69dc9ecfd9650311
+prior=bc4e99bdc8fcb5f4f9b123bcb28f6cc4d85d8184e4c4180b69dc9ecfd9650311
+trial=2fafadaab974dc69b14c0c92d31c4f6f58ebebf71aa46f435ab240cfb04b0b81
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `79340d3a` and installs 144,568 bytes with CRC32 `6b9d70c6`. Return restores `79340d3a`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `6b9d70c6` and installs 144,912 bytes with CRC32 `7c8c31ad`. Return restores `6b9d70c6`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
 **First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
 
@@ -138,6 +138,8 @@ The owner confirmed moving or unplugging USB before the four key test. Settings 
 **First slot attempt, 22 December 2026.** The owner confirmed installation of `79340d3a`. Both wired halves typed and changed layers. The first device trial returned stage settings, result 3 and detail 0 before opening the menu. No peer pages were read or written. USB returned with both links and all 7,852 settings bytes intact. The old error grouped power and loader checks. The [revised checks](connection.md#bluetooth-peer-storage) identify the cause on the next failure.
 
 **Cabled Bluetooth power check, 22 December 2026.** The guard verified `79340d3a` and installed `6b9d70c6` after 7,070 recovery states per erase limit. N2 acknowledged CRC and start but the Neuron did not enumerate until the owner reconnected USB. Both scanners then worked and the three loader requests armed and cancelled. Both attempts to select device 1 reached the menu and timed out with result 7. The owner saw blue animations on both sides. A separate wired switch check confirmed the intended press and release at row 0, column 1. Neither attempt reached pairing. All 7,852 settings bytes including the newly assigned Bluetooth key matched after each restart.
+
+**Slot selection trial prepared, 22 December 2026.** A [scanner replay](connection.md#bluetooth-peer-storage) reproduced a missed press on either socket. This is a possible explanation for the two timeouts. The earlier build did not collect menu diagnostics. In wired mode after the second timeout the left handshake count rose from 5 to 29 in roughly five minutes while the right stayed at 5. Neither side reported an expiry. The revised application `7c8c31ad` passed 31 S140 simulations, 288 startup cases and 7,078 recovery states per erase limit. The measured stack frames use 24,880 of 40,552 bytes. Neither scanner needs an update for this test.
 
 Both Bluetooth trials require cabled halves. RF typing still needs scanner coprocessor and power checks.
 

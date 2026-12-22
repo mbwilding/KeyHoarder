@@ -1,6 +1,6 @@
 use core::cell::RefCell;
 use dygma_connection::channel::{Choice, Menu};
-use dygma_device::defy::trial::entry;
+use dygma_device::defy::trial::{entry, menu};
 use dygma_protocol::ROWS;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use zeroize::{Zeroize, Zeroizing};
@@ -32,6 +32,7 @@ pub enum Cancel {
 struct Entry {
     phase: Phase,
     menu: Option<(Menu, [bool; 5])>,
+    menu_flags: u32,
     slot: u8,
     columns: u16,
     ready: bool,
@@ -54,8 +55,13 @@ pub struct Keypad {
 
 impl Keypad {
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
+        self.state.borrow_mut().menu_flags = 0;
         self.state.borrow_mut().menu = Some((Menu::default(), occupied));
         self.choice.wait().await
+    }
+
+    pub fn menu_detail(&self) -> u32 {
+        self.state.borrow().menu_flags | u32::from(self.missing())
     }
 
     pub(crate) fn advertising(&self) -> Option<u8> {
@@ -165,7 +171,20 @@ impl Keypad {
         }
         entry.columns = columns;
         if let Some((menu, occupied)) = &mut entry.menu {
-            if let Some(choice) = menu.sample(rows, columns, *occupied, now_ms) {
+            let choice = menu.sample(rows, columns, *occupied, now_ms);
+            let selecting = menu.selecting();
+            if both && rows == [0; ROWS] {
+                entry.menu_flags |= menu::READY;
+            } else if rows != [0; ROWS] {
+                entry.menu_flags |= menu::PRESSED;
+            }
+            if !both && entry.menu_flags & menu::READY != 0 {
+                entry.menu_flags |= menu::INTERRUPTED;
+            }
+            if selecting {
+                entry.menu_flags |= menu::SELECTING;
+            }
+            if let Some(choice) = choice {
                 if let Choice::Pair(slot) | Choice::Reconnect(slot) = choice {
                     entry.slot = slot;
                 }

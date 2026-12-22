@@ -24,7 +24,10 @@ pub enum Choice {
 }
 
 #[derive(Default)]
-pub struct Menu(Gesture);
+pub struct Menu {
+    gesture: Gesture,
+    interrupted: Option<u32>,
+}
 
 #[derive(Default)]
 enum Gesture {
@@ -39,6 +42,10 @@ enum Gesture {
 }
 
 impl Menu {
+    pub fn selecting(&self) -> bool {
+        matches!(self.gesture, Gesture::Selecting(_))
+    }
+
     pub fn sample(
         &mut self,
         rows: [u16; 5],
@@ -46,12 +53,25 @@ impl Menu {
         occupied: [bool; 5],
         now_ms: u32,
     ) -> Option<Choice> {
-        let previous = core::mem::take(&mut self.0);
+        use dygma_split_link::wired::REJOIN_MS;
+        if self
+            .interrupted
+            .is_some_and(|start| now_ms.wrapping_sub(start) >= REJOIN_MS)
+        {
+            self.gesture = Gesture::WaitForRelease;
+        }
         if reported_columns != u16::MAX {
+            if self.selecting() {
+                self.interrupted.get_or_insert(now_ms);
+            } else {
+                self.gesture = Gesture::WaitForRelease;
+            }
             return None;
         }
+        self.interrupted = None;
+        let previous = core::mem::take(&mut self.gesture);
         if rows == [0; 5] {
-            self.0 = Gesture::Ready;
+            self.gesture = Gesture::Ready;
             if let Gesture::Selecting(column) = previous {
                 let id = slot(column)?;
                 return Some(if occupied[usize::from(id)] {
@@ -70,10 +90,11 @@ impl Menu {
             if matches!(column, 0 | 9) && matches!(previous, Gesture::Ready) {
                 return Some(Choice::Exit);
             }
-            if matches!(previous, Gesture::Ready)
-                || matches!(previous, Gesture::Selecting(held) if held == column)
+            if slot(column).is_some()
+                && (matches!(previous, Gesture::Ready)
+                    || matches!(previous, Gesture::Selecting(held) if held == column))
             {
-                self.0 = Gesture::Selecting(column);
+                self.gesture = Gesture::Selecting(column);
             }
         } else if rows[1] != 0 {
             let id = slot(column)?;
@@ -91,9 +112,39 @@ impl Menu {
             if now_ms.wrapping_sub(since) >= 3000 {
                 return Some(Choice::Forget(id));
             }
-            self.0 = Gesture::Clearing { column, since };
+            self.gesture = Gesture::Clearing { column, since };
         }
         None
+    }
+}
+
+#[test]
+fn selection_requires_a_fresh_release_and_forgetting_cannot_span_a_rejoin() {
+    use dygma_split_link::wired::REJOIN_MS;
+    let start = u32::MAX - 3;
+    for delay in [1, REJOIN_MS - 1, REJOIN_MS, 1000] {
+        let mut menu = Menu::default();
+        let mut sample = |top, below, mask, elapsed| {
+            menu.sample(
+                [top, below, 0, 0, 0],
+                mask,
+                [true; 5],
+                start.wrapping_add(elapsed),
+            )
+        };
+        let both = u16::MAX;
+        assert_eq!(sample(0, 0, both, 0), None);
+        assert_eq!(sample(2, 0, both, 1), None);
+        assert_eq!(sample(0, 0, 0xff00, 2), None);
+        assert_eq!(sample(0, 0, 0xff00, 1 + delay), None);
+        assert_eq!(
+            sample(0, 0, both, 2 + delay),
+            (delay < REJOIN_MS).then_some(Choice::Reconnect(0))
+        );
+        assert_eq!(sample(0, 2, both, 1100), None);
+        assert_eq!(sample(0, 2, 0xff, 4099), None);
+        assert_eq!(sample(0, 2, both, 4100), None);
+        assert_eq!(sample(0, 2, both, 7100), None);
     }
 }
 

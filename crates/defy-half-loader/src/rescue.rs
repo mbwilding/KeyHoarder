@@ -39,6 +39,8 @@ pub fn tag(side: Side, mut value: [u8; 8]) -> [u8; 8] {
     value
 }
 
+pub const WINDOW_CHECK: [u8; 8] = *b"WINDOW-R";
+pub const SKIP: [u8; 8] = *b"SKIP---R";
 pub const BEFORE: [u8; 8] = *b"BEFORE-R";
 pub const AFTER: [u8; 8] = *b"AFTER--R";
 pub const DONE: [u8; 8] = *b"DONE---R";
@@ -422,8 +424,15 @@ impl<'a, B: Bus> Scanner<'a, B> {
         self.offset == backup::SIZE && self.hash.clone().finalize()[..] == SUFFIX
     }
 
-    pub fn current(&self, mode: Mode) -> bool {
-        self.offset == backup::SIZE && Mode::identify(self.prefix) == Some(mode)
+    pub fn matches_update(&self) -> bool {
+        self.offset == WINDOW && self.prefix == BRIGHT
+    }
+
+    pub fn finish_unchanged(self) -> Result<(), Error> {
+        if !self.matches_update() {
+            return Err(Error::Readback);
+        }
+        self.bus.write(address(self.side), b"F")
     }
 
     pub fn rewrite(self, mode: Mode, data: &[u8; WINDOW]) -> Result<Self, Error> {
@@ -442,7 +451,7 @@ impl<'a, B: Bus> Scanner<'a, B> {
         let matches = if mode == Mode::Check {
             Mode::installed(self.prefix).is_some()
         } else {
-            self.current(mode)
+            Mode::identify(self.prefix) == Some(mode)
         };
         if !matches || !self.intact_suffix() {
             return Err(Error::Readback);

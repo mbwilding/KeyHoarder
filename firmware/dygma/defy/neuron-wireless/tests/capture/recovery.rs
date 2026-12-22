@@ -25,6 +25,10 @@ struct Loader {
     at: usize,
     erase: usize,
     writes: usize,
+    before: usize,
+    after: usize,
+    validated: bool,
+    corrupt_after: bool,
     finished: bool,
     wrong_id: bool,
     fail: u8,
@@ -104,7 +108,16 @@ impl Bus for Loader {
                     data[4] ^= 1;
                 }
             }
-            b'R' => data.copy_from_slice(&self.bytes[self.at..self.at + data.len()]),
+            b'R' => {
+                if data.len() == 256 {
+                    if self.erase == 0 {
+                        self.before += data.len();
+                    } else if self.validated {
+                        self.after += data.len();
+                    }
+                }
+                data.copy_from_slice(&self.bytes[self.at..self.at + data.len()]);
+            }
             b'E' => data[0] = 1,
             b'W' => {
                 let crc = settings_store::crc32(&self.bytes[self.at..self.at + 256]);
@@ -115,6 +128,10 @@ impl Bus for Loader {
                 let len = (4096 + program).next_multiple_of(256);
                 assert_eq!(self.writes * 256, len.min(WINDOW));
                 Image::parse(&self.bytes[..len]).unwrap();
+                self.validated = true;
+                if self.corrupt_after {
+                    self.bytes[SIZE - 1] ^= 1;
+                }
                 data[0] = 1;
             }
             _ => unreachable!(),
@@ -694,14 +711,21 @@ fn one_update_verifies_both_halves_before_the_controller() {
             assert_eq!(result, (Some(()), 4, next));
             for (half, bit) in [(&pair.right, 1), (&pair.left, 2)] {
                 assert!(half.finished);
-                assert_eq!(half.erase, if current & bit == 0 { 4 } else { 0 });
+                if current & bit == 0 {
+                    assert_eq!((half.before, half.after, half.erase), (SIZE, SIZE, 4));
+                } else {
+                    assert_eq!(
+                        (half.before, half.after, half.erase, half.writes),
+                        (WINDOW, 0, 0, 0)
+                    );
+                }
                 assert_eq!(&half.bytes[..image.len()], &image);
                 assert_eq!(half.bytes[WINDOW..], stock[WINDOW..]);
             }
         }
     }
     for side in [Side::Right, Side::Left] {
-        for fault in 0..4 {
+        for fault in 0..6 {
             let mut pair = Halves {
                 right: scanner(&prior),
                 left: scanner(&prior),
@@ -716,7 +740,12 @@ fn one_update_verifies_both_halves_before_the_controller() {
                 0 => half.wrong_id = true,
                 1 => half.bytes[WINDOW] ^= 1,
                 2 => half.cut = Some((4, true)),
-                _ => half.fail = b'V',
+                3 => half.fail = b'V',
+                4 => half.corrupt_after = true,
+                _ => {
+                    install_fixture(&mut half.bytes, &image);
+                    half.bytes[WINDOW - 1] ^= 1;
+                }
             }
             let plan = Update::new(&stock, &image).unwrap();
             let (result, _, install) = transact(&mut pair, Recovery::Update, |port| {
@@ -725,6 +754,13 @@ fn one_update_verifies_both_halves_before_the_controller() {
             assert_eq!(result, None);
             assert!(!install);
             assert_eq!(pair.active, Some(side));
+            let failed = pair.selected();
+            if fault == 4 {
+                assert_eq!(failed.after, SIZE);
+            }
+            if fault == 1 || fault == 5 {
+                assert_eq!((failed.before, failed.erase), (SIZE, 0));
+            }
             if side == Side::Right {
                 assert_eq!(pair.left.erase, 0);
             }

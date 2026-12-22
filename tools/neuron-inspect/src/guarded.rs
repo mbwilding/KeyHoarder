@@ -37,10 +37,10 @@ const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e51
 const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
 const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
-const PRIOR_RADIO: &str = "d79f3ae42e8d07824fcd8e26f923970ebb8d18937b4625aa99319d49045b3b68";
-const PRIOR_RADIO_CRC: &str = "C0002e000,00023840,f5c2d72f#";
-const RADIO_TRIAL: &str = "3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023170,18ffed63#";
+const PRIOR_RADIO: &str = "3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1";
+const PRIOR_RADIO_CRC: &str = "C0002e000,00023170,18ffed63#";
+const RADIO_TRIAL: &str = "d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd";
+const RADIO_TRIAL_CRC: &str = "C0002e000,000232b0,4d3b093e#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,11 +261,8 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "USB handoff trial application")),
-            Mode::RadioTrial => Some((
-                PRIOR_RADIO_CRC.into(),
-                "first coordinated update trial application",
-            )),
+            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "scanner window trial application")),
+            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "USB handoff trial application")),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
             }
@@ -384,7 +381,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 25] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 26] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
@@ -445,11 +442,12 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             Profile::Hid,
         ),
         (
-            PRIOR_RADIO_CRC.into(),
+            "C0002e000,00023840,f5c2d72f#".into(),
             "first coordinated update trial",
             Profile::Hid,
         ),
-        (RADIO_TRIAL_CRC.into(), "USB handoff trial", Profile::Hid),
+        (PRIOR_RADIO_CRC.into(), "USB handoff trial", Profile::Hid),
+        (RADIO_TRIAL_CRC.into(), "scanner window trial", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -548,9 +546,17 @@ pub(super) fn start_if_current(
     port: &mut (impl Link + ?Sized),
     same_device: impl FnOnce() -> Result<()>,
 ) -> Result<bool> {
+    let checks = std::time::Instant::now();
     guard.preflight(port)?;
     identify::compare_s140(port)?;
-    if super::exchange(port, RADIO_TRIAL_CRC, 2)? != super::Reply::Ack {
+    let application = std::time::Instant::now();
+    let reply = super::exchange(port, RADIO_TRIAL_CRC, 2)?;
+    println!(
+        "Neuron checks took {:.2?}, including {:.2?} for the application CRC.",
+        checks.elapsed(),
+        application.elapsed()
+    );
+    if reply != super::Reply::Ack {
         return Ok(false);
     }
     same_device()?;
@@ -604,11 +610,11 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
         Mode::RadioTrial => println!(
-            "Require first coordinated update trial via {PRIOR_RADIO_CRC}. Install the USB handoff trial."
+            "Require USB handoff trial via {PRIOR_RADIO_CRC}. Install the scanner window trial."
         ),
         Mode::RadioReturn => {
             println!(
-                "Require USB handoff trial via {RADIO_TRIAL_CRC}. Restore the first coordinated update trial."
+                "Require scanner window trial via {RADIO_TRIAL_CRC}. Restore the USB handoff trial."
             )
         }
         Mode::UpdateRescue => {

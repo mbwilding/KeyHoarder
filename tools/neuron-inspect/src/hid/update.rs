@@ -62,6 +62,7 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
         return Err("Backup or Defy identity changed".into());
     }
     enter(&mut client, Entry::Update)?;
+    let started = Instant::now();
     drop(client);
     let path = watch.wait_for_serial(Some(UPDATE_PRODUCT))?;
     let mut port = serialport::new(&path, 115200)
@@ -70,23 +71,33 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     if watch.wait_for_serial(Some(UPDATE_PRODUCT))? != path {
         return Err("Defy update port changed".into());
     }
+    let scanners = Instant::now();
     update.run(&mut port, controller)?;
-    println!("Right and left scanner contents verified.");
+    println!(
+        "Right and left scanner contents verified in {:.2?}.",
+        scanners.elapsed()
+    );
     if controller {
+        let neuron = Instant::now();
         let path = watch.wait_for_serial(None)?;
         let loader = Watch::guarded(&path)?;
         install.extend(["--write", &path, application].map(OsString::from));
         guarded::run_on(&install, Some(&loader))?;
+        println!(
+            "Neuron loader entry through start took {:.2?}.",
+            neuron.elapsed()
+        );
     }
     drop(port);
     let path = watch.wait_for_hid(30)?;
+    let reconnected = started.elapsed();
     let mut client = open(path.to_str().ok_or(USAGE)?)?;
     require_defy(&mut client)?;
     if client.save_status()? != SaveState::Loaded || record(&read_model(&mut client)?)? != before {
         return Err("Defy settings differ from the backup after restart".into());
     }
     println!(
-        "Defy returned with {} matching settings bytes.",
+        "Defy returned in {reconnected:.2?} with {} matching settings bytes.",
         before.len()
     );
     Ok(())

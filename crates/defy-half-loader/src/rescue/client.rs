@@ -67,31 +67,45 @@ impl<'a> Plan<'a> {
         let mode = self.mode;
         let mut data = vec![0; backup::SIZE];
         port.write_all(&hello(side))?;
-        expect(port, ready(side))?;
+        let mut response = [0; 8];
+        port.read_exact(&mut response)?;
+        let window_check = update && response == tag(side, WINDOW_CHECK);
+        if !window_check && response != ready(side) {
+            return Err(io::Error::other("Unexpected scanner recovery response"));
+        }
         port.write_all(&mode.request(side))?;
         expect(port, mode.request(side))?;
         if mode != Mode::Check {
             port.write_all(&self.window)?;
         }
-        port.read_exact(&mut data)?;
-        expect(port, tag(side, BEFORE))?;
-        if data[WINDOW..] != self.stock[WINDOW..] {
-            return Err(io::Error::other(
-                "Outside the trial area stock differs. No write requested",
-            ));
+        port.read_exact(&mut data[..WINDOW])?;
+        let current = update && data[..WINDOW] == self.window;
+        let skip = current && window_check;
+        if !skip {
+            port.read_exact(&mut data[WINDOW..])?;
+            if data[WINDOW..] != self.stock[WINDOW..] {
+                return Err(io::Error::other(
+                    "Outside the trial area stock differs. No write requested",
+                ));
+            }
         }
+        expect(port, tag(side, BEFORE))?;
         let hash = Sha256::digest(&data[..WINDOW]).into();
         let installed = Mode::installed(hash);
         if mode == Mode::Check && installed.is_none() {
             return Err(io::Error::other("Unrecognised scanner. No write requested"));
         }
-        let current = update && Mode::identify(hash) == Some(mode);
         if mode != Mode::Check && !current && !mode.can_replace(side, hash) {
             return Err(io::Error::other(
                 "Unknown or identical scanner. No write requested",
             ));
         }
-        port.write_all(&mode.confirm(side))?;
+        let reply = if skip {
+            tag(side, SKIP)
+        } else {
+            mode.confirm(side)
+        };
+        port.write_all(&reply)?;
         if mode != Mode::Check && !current {
             port.read_exact(&mut data)?;
             expect(port, tag(side, AFTER))?;

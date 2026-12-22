@@ -32,11 +32,17 @@ impl HalfRestart {
 async fn receive<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
     side: Side,
+    update: bool,
     window: &mut [u8; WINDOW],
 ) -> Result<Mode, ()> {
     port.wait_connection().await;
     expect(port, hello(side)).await?;
-    port.write_packet(&ready(side)).await.map_err(|_| ())?;
+    let response = if update {
+        tag(side, WINDOW_CHECK)
+    } else {
+        ready(side)
+    };
+    port.write_packet(&response).await.map_err(|_| ())?;
     let mut packet = [0; 64];
     let n = port.read_packet(&mut packet).await.map_err(|_| ())?;
     let mode = Mode::ALL
@@ -67,12 +73,16 @@ async fn audit<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
     reader: &mut Scanner<'_, impl Bus>,
     tag: [u8; 8],
+    allow_skip: bool,
 ) -> Result<(), ()> {
     let mut block = [0; CHUNK];
     for _ in 0..SIZE / CHUNK {
         reader.read(&mut block).map_err(|_| ())?;
         for packet in block.as_chunks::<64>().0 {
             port.write_packet(packet).await.map_err(|_| ())?;
+        }
+        if allow_skip && reader.matches_update() {
+            break;
         }
     }
     port.write_packet(&tag).await.map_err(|_| ())
@@ -96,13 +106,10 @@ async fn session<'d>(
     loop {
         bus.select_side(side);
         let mut window = [0; WINDOW];
-        let timeout = if target == Recovery::Update {
-            30000
-        } else {
-            10000
-        };
-        let mode = bounded(delay, timeout, receive(port, side, &mut window)).await?;
-        if target == Recovery::Update && mode != Mode::Bright {
+        let update = target == Recovery::Update;
+        let timeout = if update { 30000 } else { 10000 };
+        let mode = bounded(delay, timeout, receive(port, side, update, &mut window)).await?;
+        if update && mode != Mode::Bright {
             return Err(());
         }
         if !lines.both_high() {
@@ -111,14 +118,28 @@ async fn session<'d>(
         reset(lines, delay).await?;
         let result = async {
             let mut scanner = Scanner::begin(bus, side).map_err(|_| ())?;
-            bounded(delay, 90000, audit(port, &mut scanner, tag(side, BEFORE))).await?;
+            bounded(
+                delay,
+                90000,
+                audit(port, &mut scanner, tag(side, BEFORE), update),
+            )
+            .await?;
+            if update && scanner.matches_update() {
+                bounded(delay, 3000, expect(port, tag(side, SKIP))).await?;
+                return scanner.finish_unchanged().map_err(|_| ());
+            }
             bounded(delay, 3000, expect(port, mode.confirm(side))).await?;
-            if mode != Mode::Check && !(target == Recovery::Update && scanner.current(mode)) {
+            if mode != Mode::Check {
                 if !lines.both_high() {
                     return Err(());
                 }
                 scanner = scanner.rewrite(mode, &window).map_err(|_| ())?;
-                bounded(delay, 90000, audit(port, &mut scanner, tag(side, AFTER))).await?;
+                bounded(
+                    delay,
+                    90000,
+                    audit(port, &mut scanner, tag(side, AFTER), false),
+                )
+                .await?;
             }
             scanner.finish(mode).map_err(|_| ())
         }

@@ -78,15 +78,15 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=d79f3ae42e8d07824fcd8e26f923970ebb8d18937b4625aa99319d49045b3b68
-trial=3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1
+prior=3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1
+trial=d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `f5c2d72f` and installs 143,728 bytes with CRC32 `18ffed63`. Return restores `f5c2d72f`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `18ffed63` and installs 144,048 bytes with CRC32 `4d3b093e`. Return restores `18ffed63`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
 **Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Both omit the retired layer fade setting. Compare all remaining fields. Save a backup before any update. The Neuron sends immediate layer changes to the installed scanners.
 
@@ -359,13 +359,15 @@ cargo flash-neuron --update-defy "$stock_capture" "$scanner" --controller "$rele
 For the full update, append `--device "$hid" --backup "$new_record" --write "$scanner_sha256" "$trial"` with a new private backup path and the reviewed digests. To update only the scanners, omit `--controller` with its three paths and omit the final controller digest. The updater checks the live settings and writes and verifies a fresh backup before asking for a single tap of the top left key on the left half.
 
 1. The `UpdateDefy` request has its own confirmation. A normal loader or recovery confirmation cannot start it. USB returns on the same physical port as `Defy update`.
-2. The host and Neuron check each scanner, right then left. Each transfer stages the pinned image in RAM and checks the complete scanner contents. Matching scanners skip the erase. A changed scanner must pass the source, suffix, write, readback and finish checks before the next step. Only one address is active at a time. Both reset lines pulse together.
+2. The host and Neuron check the right scanner, then the left. A `WINDOW` response enables a 16,384 byte check, including the seal, application and padding. The Neuron checks the pinned digest and the host compares every byte. Only a match on both ends permits a side specific `SKIP` reply. This skips the unused tail. An older Neuron such as `18ffed63` sends the full capture instead. A changed scanner must pass the full 221,184 byte check before any erase and the full readback after programming. Individual recovery always reads the full capture. Only one address is active at a time. Both reset lines pulse together.
 3. After verifying the left half the host sends either stop or the controller loader request. The Neuron probes N2 and checks power while USB is still active. Failure or expiry before this point ends the session without entering N2. The host checks the loader, pointer, RF prefix and S140 before comparing the target application CRC. A matching application starts without a write. Otherwise the normal guarded update requires the pinned source and checks the upload before start.
-4. The host waits for the original HID identity and compares all live settings with the backup. It never restores automatically. An interrupted update can leave different versions installed. Check both halves before retrying and retain the [individual recovery paths](#guarded-scanner-recovery).
+4. The host waits for the original HID identity and compares all live settings with the backup. It times the scanner transfers, Neuron checks, application CRC and USB return separately. It never restores automatically. An interrupted update can leave different versions installed. Check both halves before retrying and retain the [individual recovery paths](#guarded-scanner-recovery).
 
 **Hardware result, 23 December 2026.** With `f5c2d72f`, one tap updated both scanners to `aa30b203…2e9b` and verified 221,184 bytes on each side. The Neuron returned directly to HID. All 2,256 settings bytes matched. That build disabled the USB peripheral before the loader power check, which requires USB regulator readiness. The revision calls the guarded loader path while USB is still active. The simulator checks this ordering and rejects a controller handoff after a failed scanner check.
 
 Installed the 143,728 byte revision `18ffed63` through the individual Neuron loader. The application CRC and start were acknowledged. On the next single tap, Linux saw `Defy update` at 00:43:19 AWST, N2 at 00:44:04 and the original Defy HID in the same second. Both complete scanner reads matched, as did the Neuron application CRC. All three image writes were skipped. The settings matched the fresh backup, both links returned and the attached Configurator loaded the keyboard. A second single tap repeated the same sequence from 00:44:47 to 00:45:32 with identical settings and a fresh Configurator load. Installing three changed images in one session remains untested on hardware.
+
+**Scanner window timing, 23 December 2026.** One tap on `18ffed63` verified both current scanners in 43.60 seconds, installed `4d3b093e` on the Neuron and returned to HID in 53.08 seconds. A second run on the new build skipped all three matching images. The scanner checks took 3.56 seconds. The Neuron checks took 140.12 ms, including 56.52 ms for the application CRC. Loader entry through start took 1.09 seconds including those checks. The complete interval from confirmation to the original HID returning was 6.56 seconds. Both runs preserved all 2,256 settings bytes. The timings exclude the initial backup, waiting for the key press and comparing settings after reconnection.
 
 ### Firmware size checks
 
@@ -380,7 +382,7 @@ These are application image bytes from Rust 1.100.1, including alignment padding
 | Voyager | 81,848 | 80,160 | 1,688 |
 | Moonlander | 84,608 | 82,568 | 2,040 |
 
-The radio trial has 3,728 bytes left before the guarded erase boundary at `0x52000`. The measured pairing frames still need 25,200 of the available 44,072 stack bytes. Both ARM targets already abort on panic. Explicitly setting `panic=abort` saved zero bytes. Immediate abort would bypass the Neuron failure report and scanner shutdown handlers.
+The `18ffed63` radio trial had 3,728 bytes left before the guarded erase boundary at `0x52000`. The scanner window check uses another 320 bytes, leaving 3,408. The measured pairing frames still need 25,200 of the available 44,072 stack bytes. Both ARM targets already abort on panic. Explicitly setting `panic=abort` saved zero bytes. Immediate abort would bypass the Neuron failure report and scanner shutdown handlers.
 
 ## Guarded scanner recovery
 

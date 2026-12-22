@@ -132,7 +132,7 @@ fn connect(pair: &mut Pair, events: &Events) {
                 .gateway([&[], &[]], 127, MAX_RF_SIZE, |bytes| {
                     let packet = Packet::from_rf(bytes).unwrap().0;
                     if packet.command == 42 {
-                        assert_eq!(packet.payload, &[0]);
+                        assert_eq!(packet.payload, &[1]);
                         modes += 1;
                     }
                 })

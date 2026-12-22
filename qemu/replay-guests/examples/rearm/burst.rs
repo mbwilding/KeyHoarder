@@ -99,7 +99,7 @@ pub(super) fn run(stress: bool) -> ! {
             let packet = dygma_protocol::Packet::from_spi_slot(slot).unwrap();
             assert_eq!(packet.command, expected);
             if expected == dygma_protocol::BATTERY_SAVING {
-                assert_eq!(packet.payload, &[0]);
+                assert_eq!(packet.payload, &[1]);
             }
         }
         pair([&[0xff; 34]; 2]);

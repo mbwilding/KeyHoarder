@@ -61,7 +61,7 @@ fn raise() {
 pub fn run() -> ! {
     let p = unsafe { Peripherals::steal() };
     let mut events = Events::new();
-    let keypad = Keypad::default();
+    let keypad = Keypad::temporary();
     let endpoint = Endpoint::new(&mut events);
     let bridge = Bridge::pairing(endpoint.events(), &keypad);
     bridge.tick(0, [true; 2]);

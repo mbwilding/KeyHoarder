@@ -2,6 +2,7 @@ use core::cell::RefCell;
 use dygma_connection::channel::{Choice, Menu};
 use dygma_device::defy::trial::{entry, menu};
 use dygma_protocol::ROWS;
+use dygma_split_link::half_lighting::PairingLights;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -33,7 +34,8 @@ struct Entry {
     phase: Phase,
     menu: Option<(Menu, [bool; 5])>,
     menu_flags: u32,
-    slot: u8,
+    slot: Option<u8>,
+    paired: u8,
     columns: u16,
     ready: bool,
     last: Rows,
@@ -54,9 +56,23 @@ pub struct Keypad {
 }
 
 impl Keypad {
+    pub fn temporary() -> Self {
+        let mut keypad = Self::default();
+        keypad.state.get_mut().slot = Some(0);
+        keypad
+    }
+
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
-        self.state.borrow_mut().menu_flags = 0;
-        self.state.borrow_mut().menu = Some((Menu::default(), occupied));
+        {
+            let mut state = self.state.borrow_mut();
+            state.menu_flags = 0;
+            state.slot = None;
+            state.paired = occupied
+                .iter()
+                .rev()
+                .fold(0, |mask, &saved| mask << 1 | u8::from(saved));
+            state.menu = Some((Menu::default(), occupied));
+        }
         self.choice.wait().await
     }
 
@@ -64,8 +80,14 @@ impl Keypad {
         self.state.borrow().menu_flags | u32::from(self.missing())
     }
 
-    pub(crate) fn advertising(&self) -> Option<u8> {
-        self.pairing().then(|| self.state.borrow().slot)
+    pub(crate) fn advertising(&self) -> Option<PairingLights> {
+        self.pairing().then(|| {
+            let state = self.state.borrow();
+            PairingLights {
+                paired: state.paired,
+                selected: state.slot,
+            }
+        })
     }
 
     pub(crate) fn pairing(&self) -> bool {
@@ -186,7 +208,7 @@ impl Keypad {
             }
             if let Some(choice) = choice {
                 if let Choice::Pair(slot) | Choice::Reconnect(slot) = choice {
-                    entry.slot = slot;
+                    entry.slot = Some(slot);
                 }
                 entry.menu = None;
                 entry.ready = both && rows == [0; ROWS];

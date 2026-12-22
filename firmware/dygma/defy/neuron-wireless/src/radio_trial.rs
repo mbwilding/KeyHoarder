@@ -170,7 +170,11 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
         return Err((Stage::SETTINGS, 2, 0));
     }
     let endpoint = Endpoint::new(&mut events);
-    let keypad = Keypad::default();
+    let keypad = if mode == Mode::Devices {
+        Keypad::default()
+    } else {
+        Keypad::temporary()
+    };
     let bridge = Bridge::pairing(endpoint.events(), &keypad);
     let left = Input::new(p.P0_28, Pull::None);
     let right = Input::new(p.P0_29, Pull::None);

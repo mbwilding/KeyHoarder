@@ -157,8 +157,13 @@ extern "C" fn fault(frame: usize) {
     let (load, reg, len) = if op & 0xf000 == 0x6000 || op & 0xf600 == 0x5000 {
         (op & 0x800 != 0, op & 7, 2)
     } else {
-        assert_eq!(op & 0xffe0, 0xf8c0);
         let second = unsafe { core::ptr::read_volatile((pc + 2) as *const u16) };
+        if op & 0xffe0 == 0xf840 {
+            // Thumb word transfer with register offset and no base writeback.
+            assert_eq!(second & 0x0fc0, 0);
+        } else {
+            assert_eq!(op & 0xffe0, 0xf8c0);
+        }
         (op & 16 != 0, second >> 12, 4)
     };
     // r4..r11 precede the hardware frame (r0..r3, r12, lr, pc, xPSR).

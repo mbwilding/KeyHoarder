@@ -542,7 +542,7 @@ fn pairing_lights(restart: Option<usize>) {
 
     let events = Events::new();
     events.display.borrow_mut().state.palette[..4].copy_from_slice(&[255, 0, 0, 0]);
-    let pad = Keypad::default();
+    let pad = Keypad::temporary();
     let bridge = Bridge::pairing(&events, &pad);
     let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
     let mut visited = [false; 53];

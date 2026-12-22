@@ -149,7 +149,7 @@ pub enum Sample {
 #[derive(Default)]
 pub struct Wired {
     #[cfg(feature = "rf-replay")]
-    advertising: Option<u8>,
+    advertising: Option<crate::half_lighting::PairingLights>,
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub(crate) samples: [Option<Sample>; 2],
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
@@ -166,8 +166,10 @@ pub struct Wired {
 
 impl Wired {
     #[cfg(feature = "rf-replay")]
-    pub(crate) fn advertise_bluetooth(&mut self, channel: Option<u8>) -> bool {
-        let channel = channel.filter(|&slot| slot < 5);
+    pub(crate) fn advertise_bluetooth(
+        &mut self,
+        channel: Option<crate::half_lighting::PairingLights>,
+    ) -> bool {
         if self.advertising == channel {
             return false;
         }

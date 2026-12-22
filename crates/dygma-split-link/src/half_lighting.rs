@@ -7,8 +7,33 @@ const NEURON: u8 = 5;
 const PAIRING: u32 = 0x1f808ed4;
 
 #[cfg(feature = "rf-replay")]
-pub(crate) fn advertising_slot(channel: u8, more: bool) -> Option<[u8; dygma_protocol::SLOT_SIZE]> {
-    let mut payload = [0, 0, 0, 0, 0, 0, 0, 20, 0, 5, channel, 0, 0];
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PairingLights {
+    pub paired: u8,
+    pub selected: Option<u8>,
+}
+
+#[cfg(feature = "rf-replay")]
+pub(crate) fn advertising_slot(
+    lights: PairingLights,
+    more: bool,
+) -> Option<[u8; dygma_protocol::SLOT_SIZE]> {
+    let channel = lights.selected.filter(|slot| *slot < 5).unwrap_or(6);
+    let mut payload = [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        20,
+        lights.paired & 31,
+        5,
+        channel,
+        0,
+        0,
+    ];
     payload[..4].copy_from_slice(&PAIRING.to_le_bytes());
     Packet {
         command: 21,

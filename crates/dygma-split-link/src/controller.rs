@@ -13,7 +13,10 @@ pub struct Controller {
 
 impl Controller {
     #[cfg(feature = "rf-replay")]
-    pub fn advertise_bluetooth(&mut self, channel: Option<u8>) -> bool {
+    pub fn advertise_bluetooth(
+        &mut self,
+        channel: Option<crate::half_lighting::PairingLights>,
+    ) -> bool {
         self.wired.advertise_bluetooth(channel)
     }
 

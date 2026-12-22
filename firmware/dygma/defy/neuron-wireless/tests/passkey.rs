@@ -57,11 +57,41 @@ fn select_slot(slot: u8, side: usize, key: u8, saved: bool) {
                     sent.unwrap();
                 }
             }
-            result = poll_once(menu.as_mut());
-            if result.is_ready() {
-                assert!(now >= 1100);
-                break;
+            if now == 90 {
+                for (hand, half) in halves.iter().enumerate() {
+                    let index = if hand == 0 { slot + 1 } else { 5 - slot } as usize;
+                    let lights = half.lights();
+                    assert_eq!(
+                        lights.rgbw(index),
+                        if saved {
+                            [0, 0, 0, 255]
+                        } else {
+                            [0, 0, 255, 0]
+                        }
+                    );
+                    assert_eq!(
+                        lights.rgbw(index + 7),
+                        if saved { [255, 0, 0, 0] } else { [0; 4] }
+                    );
+                    assert_eq!(lights.strip_buffer(255), [0; 53]);
+                }
             }
+            if result.is_pending() {
+                result = poll_once(menu.as_mut());
+                if result.is_ready() {
+                    assert!(now >= 1100);
+                }
+            }
+        }
+        for half in &halves {
+            assert_eq!(
+                half.lights()
+                    .strip_buffer(255)
+                    .iter()
+                    .filter(|&&pixel| pixel != 0)
+                    .count(),
+                2
+            );
         }
         assert_eq!(
             result,
@@ -147,7 +177,7 @@ fn reconnects_during_one_press_do_not_type_the_key_again() {
 fn delayed_right_scanner_accepts_all_four_digits_and_delete_on_either_socket() {
     for [left, right] in [[Port::One, Port::Two], [Port::Two, Port::One]] {
         let events = Events::new();
-        let pad = Keypad::default();
+        let pad = Keypad::temporary();
         let bridge = Bridge::pairing(&events, &pad);
         let mut left_half = Half::new(Side::Left);
         let mut right_half = Half::new(Side::Right);

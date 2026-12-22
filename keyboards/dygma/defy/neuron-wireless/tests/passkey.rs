@@ -6,28 +6,47 @@ mod cable;
 use cable::Cable;
 use core::task::Poll;
 use defy_half::Half;
-use dygma_neuron_wireless::{Events, ble_host::pairing::Keypad, bridge::Bridge};
+use dygma_device::defy::trial::menu;
+use dygma_neuron_wireless::{
+    Events, ble_host::pairing::Keypad, bridge::Bridge, connection::channel::Choice,
+};
 use dygma_protocol::{Error, Side};
 use dygma_split_link::wired::Port;
 use embassy_futures::poll_once;
 use zeroize::Zeroizing;
 
 #[test]
-fn slot_one_survives_a_brief_cable_rejoin_during_selection() {
-    use dygma_neuron_wireless::connection::channel::Choice;
+fn either_half_selects_the_same_slot_across_a_brief_cable_rejoin() {
+    for slot in 0..5 {
+        for (side, key) in [(0, 1 + slot), (1, 5 - slot)] {
+            for saved in [false, true] {
+                select_slot(slot, side, key, saved);
+            }
+        }
+    }
+}
+
+fn select_slot(slot: u8, side: usize, key: u8, saved: bool) {
+    let mut occupied = [!saved; 5];
+    occupied[usize::from(slot)] = saved;
+    let expected = if saved {
+        Choice::Reconnect(slot)
+    } else {
+        Choice::Pair(slot)
+    };
     for missed in [None, Some(0), Some(1)] {
         let events = Events::new();
         let pad = Keypad::default();
         let bridge = Bridge::pairing(&events, &pad);
         let mut halves = [Side::Left, Side::Right].map(Half::new);
-        let mut menu = core::pin::pin!(pad.choose([false; 5]));
+        let mut menu = core::pin::pin!(pad.choose(occupied));
         let mut result = Poll::Pending;
         for now in 0..1250 {
             bridge.tick(now, [true; 2]);
             for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
                 let mut rows = [0; 5];
-                if i == 0 && (100..1100).contains(&now) {
-                    rows[0] = 2;
+                if i == side && (100..1100).contains(&now) {
+                    rows[0] = 1 << key;
                 }
                 let lost = missed == Some(i) && now == 550;
                 let mut cable = Cable((!lost).then_some(&bridge), port, now);
@@ -46,10 +65,9 @@ fn slot_one_survives_a_brief_cable_rejoin_during_selection() {
         }
         assert_eq!(
             result,
-            Poll::Ready(Choice::Pair(0)),
-            "lost socket {missed:?}"
+            Poll::Ready(expected),
+            "side {side}, key {key}, lost socket {missed:?}"
         );
-        use dygma_device::defy::trial::menu;
         let flags = menu::READY | menu::PRESSED | menu::SELECTING;
         assert_eq!(
             pad.menu_detail(),

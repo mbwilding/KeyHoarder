@@ -1659,6 +1659,60 @@ fn shared_actions_match_the_hardware_and_media_aliases_have_one_tile() {
 }
 
 #[test]
+fn picker_actions_keep_readable_equal_columns_even_in_sparse_groups() {
+    use crate::ui::components::picker::PickerTab;
+    for width in [320., 412., 760., 1024., 1280., 1360., 2080.] {
+        let mut rt = sized(connected(), (width, 768.));
+        let mut column = None;
+        for (tab, groups) in [
+            (PickerTab::Media, &[kc::MEDIA, kc::LED, kc::SYSTEM][..]),
+            (
+                PickerTab::Mouse,
+                &[kc::MOUSE_BUTTONS, kc::MOUSE_MOVE, kc::MOUSE_WHEEL][..],
+            ),
+            (PickerTab::Wireless, &[kc::BATTERY, kc::WIRELESS][..]),
+        ] {
+            change(&mut rt, |s| s.ui.picker = tab);
+            let [left, top, panel, height] = rt.presented("picker-content").unwrap().0;
+            for action in groups.iter().copied().flatten() {
+                let key = format!("pick/code/{}", action.code);
+                let [x, y, w, h] = rt.presented(&key).unwrap().0;
+                let min = if width < 500. { 104. } else { 140. };
+                assert!((min..=300.).contains(&w), "{width} {key} {w}");
+                assert!((w - *column.get_or_insert(w)).abs() <= 1., "{width} {key}");
+                assert!(x >= left && x + w <= left + panel, "{width} {key}");
+                if width >= 1280. {
+                    assert!(y >= top && y + h <= top + height, "{width} {key}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn layer_actions_wrap_inside_the_picker_and_chord_editor() {
+    for width in [320., 760., 900., 1024., 1360.] {
+        let mut rt = sized(connected(), (width, 1600.));
+        let check = |rt: &Runtime<State>, key: &str| {
+            let [left, _, panel, _] = rt.presented("picker-content").unwrap().0;
+            let [x, _, w, _] = rt.presented(key).unwrap().0;
+            assert!(x >= left && x + w <= left + panel, "{width} {key}");
+        };
+        change(&mut rt, |s| {
+            s.ui.picker = crate::ui::components::picker::PickerTab::Layers
+        });
+        for code in [kc::LAYER_SHIFT + 9, kc::LAYER_LOCK + 9, kc::CAPS_WORD] {
+            check(&rt, &format!("pick/code/{code}"));
+        }
+        change(&mut rt, |s| {
+            s.open_chords();
+            s.add_chord();
+        });
+        check(&rt, "chord-layer/9");
+    }
+}
+
+#[test]
 fn flash_is_a_key_assignment_on_each_keyboard() {
     use hid_reports::names::BOOTLOADER;
     for board in keyboards::ALL {
@@ -2638,6 +2692,18 @@ fn macro_controls_fit_the_desktop_workspace() {
             ("Keys", "pick/88"),
         ] {
             click(&mut rt, &format!("macro-action/{tab}"));
+            if tab == "Special" {
+                click(&mut rt, "picker-tab/Media");
+                let [left, _, panel, _] = rt.presented("picker-content").unwrap().0;
+                for action in kc::MEDIA.iter().chain(kc::LED) {
+                    let key = format!("pick/code/{}", action.code);
+                    let [x, _, w, _] = rt.presented(&key).unwrap().0;
+                    assert!(
+                        w >= 140. && x >= left && x + w <= left + panel,
+                        "{size:?} {key}"
+                    );
+                }
+            }
             assert_eq!(rt.presented("keyboard").unwrap().0, board);
             let ([a, b, c, d], _) = rt.presented(id).unwrap_or_else(|| panic!("{size:?} {id}"));
             assert!(

@@ -19,7 +19,7 @@ pub fn layer_chips(
     prefix: &str,
     choose: impl Fn(&mut State, u8) + Clone + 'static,
 ) -> El {
-    let mut chips = row().gap(4.0).items_center();
+    let mut chips = row().gap(4.0).items_center().flex_wrap().shrink();
     for layer in 0..kb.layers() {
         let choose = choose.clone();
         chips = chips.child(
@@ -326,7 +326,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
 
 /// The chords, shown in place of the key picker: keys pressed together that produce another.
 fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let mut list = col().w(250.0).gap(6.0);
+    let mut list = col().w_full().max_w(250.0).gap(6.0);
     for (i, chord) in kb.chords.iter().enumerate() {
         let what = if chord.action == 0 {
             "no result".to_owned()
@@ -364,7 +364,8 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         return stack().key("chords").gap(28.0).px(10.0).child(list).child(
             rune::text("Press New, click the keys to press together, then pick the result.")
                 .font(crate::ui::theme::BODY)
-                .color(p.soft),
+                .color(p.soft)
+                .wrap(),
         );
     };
     let slot = |label: String, filled: bool| {
@@ -440,7 +441,8 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
             rune::text("A chord needs at least two keys and a result.")
                 .key("chord-warning")
                 .font(crate::ui::theme::SMALL)
-                .color(p.warn),
+                .color(p.warn)
+                .wrap(),
         );
     }
     detail = detail.child(

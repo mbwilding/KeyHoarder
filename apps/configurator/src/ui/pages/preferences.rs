@@ -164,9 +164,7 @@ fn layers(p: &Palette, kb: &Keyboard) -> El {
                 default,
                 "default-layer",
                 move |s: &mut State, layer| s.set_default_layer(layer),
-            )
-            .shrink()
-            .flex_wrap(),
+            ),
         )),
     )
 }
@@ -174,12 +172,8 @@ fn layers(p: &Palette, kb: &Keyboard) -> El {
 fn lighting(p: &Palette, kb: &Keyboard) -> El {
     use keyboard_lighting::Effect;
     use rune::Color;
-    let columns = if crate::ui::room() < 316. { 2 } else { 3 };
-    let modes: Vec<_> = (0..EFFECTS.len())
-        .filter(|&i| kb.supports_effect(i as u8))
-        .collect();
-    let effects = controls::grid(modes.len(), columns, |slot| {
-        let i = modes[slot];
+    let modes = (0..EFFECTS.len()).filter(|&i| kb.supports_effect(i as u8));
+    let effects = controls::tile_grid(modes.map(|i| {
         let mode = i as u8;
         let selected = kb.mode == mode;
         let stroke = |path: &str| controls::line_icon(p, path, selected);
@@ -217,7 +211,7 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
             true,
             move |s| s.set_mode(mode),
         )
-    });
+    }));
     let mut body = col().gap(10.).child(effects);
     for setting in settings::ORDER
         .iter()

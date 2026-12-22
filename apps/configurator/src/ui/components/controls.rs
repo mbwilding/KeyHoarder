@@ -514,17 +514,15 @@ pub fn meter(p: &Palette, label: &str, used: usize, total: usize) -> El {
         )
 }
 
-pub fn grid(count: usize, columns: usize, item: impl Fn(usize) -> El) -> El {
-    let mut grid = col().w_full().gap(6.);
-    for start in (0..count).step_by(columns) {
-        let mut line = row().w_full().gap(6.);
-        for i in start..start + columns {
-            let cell = if i < count { item(i) } else { el() };
-            line = line.child(cell.flex_basis(0.).grow(1.).shrink());
-        }
-        grid = grid.child(line);
-    }
-    grid
+fn compact_tiles() -> bool {
+    crate::ui::room() < 460.
+}
+
+pub fn tile_grid(items: impl IntoIterator<Item = El>) -> El {
+    el().w_full()
+        .auto_fill_columns(if compact_tiles() { 104. } else { 140. })
+        .gap(6.)
+        .children(items)
 }
 
 pub fn line_icon(p: &Palette, path: &str, selected: bool) -> El {
@@ -556,13 +554,14 @@ pub fn tile(
     } else {
         p.text
     };
-    let compact = crate::ui::room() < 460.;
+    let compact = compact_tiles();
     let base = if compact {
-        col().h(54.).gap(3.).center().px(2.)
+        col().min_h(54.).gap(3.).center().px(2.)
     } else {
-        row().items_center().gap(7.).h(36.).px(10.)
+        row().items_center().gap(6.).min_h(36.).px(8.)
     };
     let b = pressable(base, key, label, enabled)
+        .py(6.)
         .checked(selected)
         .radius(theme::RADIUS)
         .fill(if selected { p.selected } else { p.well })
@@ -573,7 +572,7 @@ pub fn tile(
                 .font(if compact { theme::SMALL } else { theme::TOOL })
                 .color(ink)
                 .shrink()
-                .truncate(),
+                .wrap(),
         );
     if enabled {
         b.hover_fill(if selected { p.selected } else { p.chip_hover })

@@ -706,7 +706,11 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
 }
 
 fn group(p: &Palette, title: &str, chips: El) -> El {
-    col().gap(8.0).child(heading(p, title)).child(chips)
+    col()
+        .max_w_full()
+        .gap(8.0)
+        .child(heading(p, title))
+        .child(chips)
 }
 
 fn code_chip(p: &Palette, label: &str, tip: String, target: u16, code: Option<u16>) -> El {
@@ -821,43 +825,36 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
         Some(usage) => format!("{} on tap, and when held:", kc::usage_name(usage)),
         None => "Assign an ordinary key first, then choose what it does when held.".into(),
     };
-    col()
+    row()
+        .flex_wrap()
         .gap(16.0)
-        .child(
-            row()
-                .gap(32.0)
-                .child(group(
-                    p,
-                    "Layer shift while held",
-                    numbered(kc::LAYER_SHIFT, layers),
-                ))
-                .child(group(p, "Move to layer", numbered(kc::LAYER_LOCK, layers))),
-        )
+        .child(group(
+            p,
+            "Layer shift while held",
+            numbered(kc::LAYER_SHIFT, layers),
+        ))
+        .child(group(p, "Move to layer", numbered(kc::LAYER_LOCK, layers)))
         .child(group(p, "Toggle layer", numbered(kc::LAYER_TOGGLE, layers)))
-        .child(
-            row()
-                .gap(32.0)
-                .child(group(
-                    p,
-                    "One shot layer",
-                    numbered(kc::ONESHOT_LAYER, layers.min(kc::ONESHOT_LAYERS)),
-                ))
-                .children(
-                    kb.supports_setting(keyboard_settings::Field::CapsWordEnabled)
-                        .then(|| {
-                            group(
-                                p,
-                                "Other",
-                                row().child(code_chip(
-                                    p,
-                                    "Caps Word",
-                                    kc::name(kc::CAPS_WORD),
-                                    kc::CAPS_WORD,
-                                    code,
-                                )),
-                            )
-                        }),
-                ),
+        .child(group(
+            p,
+            "One shot layer",
+            numbered(kc::ONESHOT_LAYER, layers.min(kc::ONESHOT_LAYERS)),
+        ))
+        .children(
+            kb.supports_setting(keyboard_settings::Field::CapsWordEnabled)
+                .then(|| {
+                    group(
+                        p,
+                        "Other",
+                        row().child(code_chip(
+                            p,
+                            "Caps Word",
+                            kc::name(kc::CAPS_WORD),
+                            kc::CAPS_WORD,
+                            code,
+                        )),
+                    )
+                }),
         )
         .child(group(p, "One shot modifier", oneshot))
         // Where a key's own hold action is shown, that replaces these.
@@ -946,30 +943,15 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
 }
 
 fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16>) -> El {
-    let room = crate::ui::room();
-    let inline = room >= 920.;
-    let available = room
-        - if inline {
-            330.
-        } else if crate::ui::narrow() {
-            48.
-        } else {
-            250.
-        };
-    let max = (available / 148.).floor().max(1.) as usize;
-    let columns = match list.len() {
-        8 if max >= 4 => 4,
-        9 if max >= 3 => 3,
-        n => n.min(max),
-    };
-    let grid = super::controls::grid(list.len(), columns, |i| {
-        let special = &list[i];
+    let grid = super::controls::tile_grid(list.iter().map(|special| {
         let target = special.code;
         let selected = code.is_some_and(|key| kc::same_action(key, target));
-        let label = match special.label {
-            "Flash" => "Flash",
-            "Dim" if special.top == "Screen" => "Dim screen",
-            "Bright" if special.top == "Screen" => "Brighten screen",
+        let label = match (special.top, special.label) {
+            ("", "Flash") => "Flash",
+            ("Batt", "Level") => "Battery level",
+            ("BT", "Pair") => "Pair Bluetooth",
+            ("Screen", "Dim") => "Dim screen",
+            ("Screen", "Bright") => "Brighten screen",
             _ => special.name,
         };
         super::controls::tile(
@@ -983,13 +965,13 @@ fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16
         )
         .label(special.name)
         .help(special.name)
-    });
-    if inline {
+    }));
+    if crate::ui::room() >= 920. {
         row()
             .w_full()
-            .gap(10.)
-            .child(heading(p, title).w(70.).pt(10.))
-            .child(grid.shrink())
+            .gap(8.)
+            .child(heading(p, title).w(56.).pt(10.))
+            .child(grid.flex_basis(0.).grow(1.).min_w(0.))
     } else {
         group(p, title, grid)
     }
@@ -1304,7 +1286,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .child(specials(p, "Mouse", kc::MOUSE_MOVE, code))
             .child(specials(p, "Scroll", kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
-            .gap(16.0)
+            .gap(12.0)
             .children(
                 kb.has_battery()
                     .then(|| specials(p, "Battery", kc::BATTERY, code)),

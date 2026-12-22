@@ -35,6 +35,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Web startup, 23 December 2026.** The [loading screen](apps/configurator/assets/web/index.html) preloads WebAssembly and shows just a spinner on the selected theme's gradient. Verified one download per load in Chrome. Reproduced the spinner covering an older app and fixed the stacking order. Next, check a slow load on a physical phone.
+
 **Web preview and themes, 23 December 2026.** Published `c7f97a5`. The [generated preview](apps/configurator/README.md#browser) and search and sharing metadata now use “Keyboard configurator”. The loading screen follows System unless Light or Dark is saved. Verified the live HTML, 1200 × 630 PNG and system change in Chrome. All 14 local browser cases and 144 Configurator tests passed. Next, check a fresh link preview after social platforms refresh their caches.
 
 **Defy saved Bluetooth hosts, 23 December 2026.** Slot 1 connected but the Neuron refused the host parameters before passkey entry. The [saved host trial](docs/neuron-flash.md#neuron-radio-trial) supports a public or static random address when the host omits identity key distribution. All 32 simulated S140 cases and 14 emulator suites passed. Verify a saved slot on hardware, then reconnect after power cycling without a new passkey.

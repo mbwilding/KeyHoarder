@@ -4,6 +4,10 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Web startup, 23 December 2026.** The owner confirmed the site loaded after reporting a stuck spinner on `e7c777b`. An older WebAssembly build reproduced the problem with the new HTML. The [spinner](apps/configurator/assets/web/index.html) now sits behind the canvas until the first frame removes it. The owner's cache state is unknown.
+
+Passed 144 isolated Configurator tests with two hardware checks skipped, host and WebAssembly Clippy, formatting, links, the web build, eight Chrome loading cases, three fallbacks and the older build replay. Each load fetched WebAssembly once. The background differed by at most one RGB level in a vertical sample. Next, verify the handover on a physical phone over a slow connection.
+
 **Web preview and themes, 23 December 2026.** GitHub Pages deployed `c7f97a5`. The live HTML and [preview](https://keyhoarder.com/preview.png) matched the build byte for byte. [The build](apps/configurator/xtask/src/branding.rs) generates `target/web/preview.png`. The browser converts older saved theme names to Light or Dark on first app load. Until then the loading screen follows System.
 
 Passed 144 Configurator tests with two hardware checks skipped, host and WebAssembly Clippy, formatting, links, the web build and 14 Chrome cases with WebGPU. Verified a live system theme change, metadata, robots.txt and sitemap.xml. Social platforms may cache the old image. Next, check a fresh share after their caches refresh.

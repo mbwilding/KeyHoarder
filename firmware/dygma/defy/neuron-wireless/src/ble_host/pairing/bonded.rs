@@ -5,6 +5,7 @@ use zeroize::Zeroizing;
 
 pub const PARAMETERS: [u8; 5] = [0x27, 16, 16, 1, 2];
 const FORMAT: u8 = 2;
+const FIXED: u8 = 3;
 const HEADER: usize = 2 + 17 + 23;
 pub const MAX_ATTRIBUTES: usize = MAX_PEER - HEADER;
 
@@ -25,7 +26,34 @@ pub struct Peer<'a> {
     attributes: &'a [u8],
 }
 
+fn stable(address: &[u8]) -> bool {
+    match address {
+        [0, bytes @ ..] => bytes != [0; 6] && bytes != [0xff; 6],
+        [2, bytes @ .., high] => {
+            high & 0xc0 == 0xc0
+                && !(bytes == [0; 5] && *high == 0xc0)
+                && !(bytes == [0xff; 5] && *high == 0xff)
+        }
+        _ => false,
+    }
+}
+
 impl Bonding {
+    pub fn connected(mut self, handle: u16, data: &[u8]) -> Option<Self> {
+        if self.pairing.handle.is_some()
+            || !event(handle, data)
+            || word(data, 0)? != 0x10
+            || data.len() < 25
+            || data[15] != 1
+        {
+            return None;
+        }
+        self.pairing.handle = Some(handle);
+        let addr = data[8..].first_chunk::<7>()?;
+        self.pairing.fixed_address = stable(addr).then_some(*addr);
+        Some(self)
+    }
+
     pub fn start(store: &Bonds, slot: u8) -> Result<Self, Error> {
         if usize::from(slot) >= COUNT {
             return Err(Error::Slot);
@@ -53,12 +81,22 @@ impl Bonding {
         encryption: &[u8; 17],
         identity: &[u8; 23],
     ) -> Option<(Link, Pending)> {
+        let fixed = self.pairing.fixed_address;
         let link = self.pairing.authorise(link)?;
-        Peer::new(encryption, identity, &[])?;
         let mut record = Zeroizing::new([0; MAX_PEER]);
-        record[..2].copy_from_slice(&[FORMAT, self.slot]);
+        record[1] = self.slot;
         record[2..19].copy_from_slice(encryption);
-        record[19..HEADER].copy_from_slice(identity);
+        if let Some(addr) = fixed {
+            if identity != &[0; 23] {
+                return None;
+            }
+            record[0] = FIXED;
+            record[35..HEADER].copy_from_slice(&addr);
+        } else {
+            record[0] = FORMAT;
+            record[19..HEADER].copy_from_slice(identity);
+        }
+        Peer::new(record[0], encryption, record[19..].first_chunk()?, &[])?;
         Some((
             link,
             Pending {
@@ -95,15 +133,18 @@ impl Pending {
 }
 
 impl<'a> Peer<'a> {
-    fn new(encryption: &'a [u8; 17], identity: &'a [u8; 23], attributes: &'a [u8]) -> Option<Self> {
+    fn new(
+        format: u8,
+        encryption: &'a [u8; 17],
+        identity: &'a [u8; 23],
+        attributes: &'a [u8],
+    ) -> Option<Self> {
         let address = &identity[16..];
         if encryption[16] != (16 << 2 | 3)
             || encryption[..16] == [0; 16]
-            || identity[..16] == [0; 16]
-            || !matches!(address[0], 0 | 2)
-            || address[1..] == [0; 6]
-            || address[1..] == [0xff; 6]
-            || address[0] == 2 && address[6] & 0xc0 != 0xc0
+            || !matches!(format, FORMAT | FIXED)
+            || (identity[..16] == [0; 16]) != (format == FIXED)
+            || !stable(address)
         {
             return None;
         }
@@ -120,10 +161,11 @@ impl<'a> Peer<'a> {
 
     pub fn at(store: &'a Bonds, slot: u8) -> Result<Self, Error> {
         let raw = store.peer_at(usize::from(slot)).ok_or(Error::Slot)?;
-        if raw.len() <= HEADER || raw[..2] != [FORMAT, slot] {
+        if raw.len() <= HEADER || raw[1] != slot {
             return Err(Error::Format);
         }
         Self::new(
+            raw[0],
             raw[2..].first_chunk().unwrap(),
             raw[19..].first_chunk().unwrap(),
             &raw[HEADER..],
@@ -151,8 +193,13 @@ impl<'a> Peer<'a> {
         self.identity
     }
 
+    pub fn has_irk(&self) -> bool {
+        self.identity[..16] != [0; 16]
+    }
+
     fn matches(&self, address: &[u8]) -> bool {
         address.len() == 7
+            && (address[0] & 1 == 0 || self.has_irk())
             && address[0] & !1 == self.identity[16]
             && address[1..] == self.identity[17..]
     }

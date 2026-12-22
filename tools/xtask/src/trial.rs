@@ -502,7 +502,7 @@ impl Trial {
             .join("release/radio-guest");
         let vectors = self.p("radio-vectors.bin");
         fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
-        for case in 0..31 {
+        for case in 0..32 {
             Guest {
                 machine: "mps2-an386",
                 kernel: &guest,
@@ -515,7 +515,7 @@ impl Trial {
             .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
         }
         println!(
-            "S140 SVC rehearsal passed 31 simulated cases including pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
+            "S140 SVC rehearsal passed 32 simulated cases including pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
         );
         Ok(())
     }

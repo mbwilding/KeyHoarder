@@ -152,7 +152,9 @@ fn packet(a: u32, b: u32) -> u32 {
     let resumed = saved::resumed();
     let (id, len): (u8, u16) = match n {
         0 => {
-            if resumed {
+            if scenario() == 31 {
+                data[8..15].copy_from_slice(&saved::ADDRESS);
+            } else if resumed {
                 data[8..15].copy_from_slice(&saved::ADDRESS);
                 data[8] |= 1;
                 data[9] ^= u8::from(scenario() == 19);
@@ -178,7 +180,7 @@ fn packet(a: u32, b: u32) -> u32 {
         4 if resumed => return 5,
         2 => {
             data[8..13].copy_from_slice(&[if scenario() == 8 { 0x41 } else { 0x45 }, 0, 16, 0, 0]);
-            if scenario() >= 18 {
+            if (18..31).contains(&scenario()) {
                 data[11] = 2;
             }
             (0x13, 13)
@@ -194,7 +196,7 @@ fn packet(a: u32, b: u32) -> u32 {
         6 => {
             data[8..11].copy_from_slice(&[if scenario() == 9 { 0x81 } else { 0 }, 8, 15]);
             if scenario() >= 18 {
-                data[9..14].copy_from_slice(&[12, 15, 0, 1, 2]);
+                data[9..14].copy_from_slice(&[12, 15, 0, 1, if scenario() == 31 { 0 } else { 2 }]);
             }
             (0x19, 14)
         }

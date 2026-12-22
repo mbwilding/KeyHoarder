@@ -70,6 +70,68 @@ fn volatile_pairing_cannot_create_a_saved_peer_and_bonding_requires_both_keys() 
 }
 
 #[test]
+fn hosts_without_an_irk_need_a_stable_address_and_the_full_bond() {
+    block_on(async {
+        let mut flash = Flash::new();
+        let mut store = Bonds::load(&mut flash).await.unwrap();
+        let link = || Link::new(3, 247).unwrap();
+        let mut event = [0; 44];
+        event[..6].copy_from_slice(&[0x10, 0, 44, 0, 3, 0]);
+        event[15] = 1;
+        for addr in [
+            [0; 7],
+            [0, 255, 255, 255, 255, 255, 255],
+            [1, 1, 2, 3, 4, 5, 6],
+            [2, 0, 0, 0, 0, 0, 192],
+            [2, 1, 2, 3, 4, 5, 65],
+            [4, 1, 2, 3, 4, 5, 65],
+            [6, 1, 2, 3, 4, 5, 6],
+        ] {
+            event[8..15].copy_from_slice(&addr);
+            let mut p = Bonding::start(&store, 0)
+                .unwrap()
+                .connected(3, &event)
+                .unwrap();
+            assert_eq!(p.receive(&link(), &PARAMS), Step::Reject);
+        }
+        for (slot, addr) in [(0, [0, 1, 2, 3, 4, 5, 6]), (1, [2, 1, 2, 3, 4, 5, 193])] {
+            event[8..15].copy_from_slice(&addr);
+            let begin = || {
+                let mut p = Bonding::start(&store, slot)
+                    .unwrap()
+                    .connected(3, &event)
+                    .unwrap();
+                assert_eq!(p.receive(&link(), &PARAMS), Step::Parameters);
+                assert_eq!(p.receive(&link(), &DH), Step::Exchange(0x20010000));
+                assert_eq!(p.receive(&link(), &REQUEST), Step::RequestDigits);
+                assert!(p.submitted());
+                p
+            };
+            assert_eq!(begin().receive(&link(), &BONDED), Step::Reject);
+            let mut status = BONDED;
+            status[13] = 0;
+            let mut p = begin();
+            assert_eq!(p.receive(&link(), &status), Step::Waiting);
+            assert_eq!(p.receive(&link(), &SECURITY), Step::Ready);
+            let mut key = [5; 17];
+            key[16] = 0x43;
+            let (_, pending) = p.finish(link(), &key, &[0; 23]).unwrap();
+            pending.save(&mut store, &mut flash, &[7; 9]).await.unwrap();
+            store = Bonds::load(&mut flash).await.unwrap();
+            let peer = Peer::at(&store, slot).unwrap();
+            assert!(!peer.has_irk());
+            let resume = peer.reconnect(&link(), &event).unwrap();
+            assert!(resume.authorise(link()).is_none());
+            for at in [4, 8, 9] {
+                let mut bad = event;
+                bad[at] ^= 1;
+                assert!(peer.reconnect(&link(), &bad).is_none());
+            }
+        }
+    });
+}
+
+#[test]
 fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
     block_on(async {
         let mut flash = Flash::new();

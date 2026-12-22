@@ -39,8 +39,8 @@ const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b2
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
 const PRIOR_RADIO: &str = "d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd";
 const PRIOR_RADIO_CRC: &str = "C0002e000,000232b0,4d3b093e#";
-const RADIO_TRIAL: &str = "c6d3eb591fa78c9a8c53f1e599c1e949163a75745da67839fe2140ce037e4055";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023170,01843dc8#";
+const RADIO_TRIAL: &str = "5f34a2c225e2426ab5b7f34b7b71b094cb27d0e1c6fd55edb9b80f763f9ed07e";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00023698,95b31226#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,7 +261,7 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "slot lighting trial application")),
+            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "saved host trial application")),
             Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "scanner window trial application")),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
@@ -447,7 +447,7 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             Profile::Hid,
         ),
         (PRIOR_RADIO_CRC.into(), "scanner window trial", Profile::Hid),
-        (RADIO_TRIAL_CRC.into(), "slot lighting trial", Profile::Hid),
+        (RADIO_TRIAL_CRC.into(), "saved host trial", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -610,11 +610,11 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
         Mode::RadioTrial => println!(
-            "Require scanner window trial via {PRIOR_RADIO_CRC}. Install the slot lighting trial."
+            "Require scanner window trial via {PRIOR_RADIO_CRC}. Install the saved host trial."
         ),
         Mode::RadioReturn => {
             println!(
-                "Require slot lighting trial via {RADIO_TRIAL_CRC}. Restore the scanner window trial."
+                "Require saved host trial via {RADIO_TRIAL_CRC}. Restore the scanner window trial."
             )
         }
         Mode::UpdateRescue => {

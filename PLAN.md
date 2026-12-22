@@ -35,6 +35,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Defy saved Bluetooth hosts, 23 December 2026.** Slot 1 connected but the Neuron refused the host parameters before passkey entry. The [saved host trial](docs/neuron-flash.md#neuron-radio-trial) supports a public or static random address when the host omits identity key distribution. All 32 simulated S140 cases and 14 emulator suites passed. Verify a saved slot on hardware, then reconnect after power cycling without a new passkey.
+
 **Defy Bluetooth menu feedback, 23 December 2026.** [Slot lighting](docs/connection.md#bluetooth-peer-storage) now displays occupied slots and waits for selection before animating. The scanner replay passed all 60 slot combinations. All 14 emulator suites passed including three corrected replays. The [controller candidate](docs/neuron-flash.md#neuron-radio-trial) passed 31 S140 cases and 7,050 simulated recovery states per erase limit. The attached keyboard stayed on `4d3b093e` and the saved settings matched. Next, test a real slot 1 save and reconnect with the owner. The assigned Bluetooth key, multiple hosts, selective removal and uncabled halves still need verification.
 
 **Faster Defy checks, 23 December 2026.** The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) installed Neuron `4d3b093e` in one confirmed session. Both scanners stayed on `aa30b203…2e9b`. The next tap verified both 16 KiB windows in 3.56 seconds instead of 43.60. Neuron checks took 140 ms, including 57 ms for the application CRC. HID returned after 6.56 seconds. All 2,256 settings bytes matched after both runs. Archive `~/Documents/Dygma/defy-2026-12-23-window-yIQZom`. The application uses 144,048 bytes with 3,408 spare.

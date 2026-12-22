@@ -32,7 +32,7 @@ fn key() -> [u8; 17] {
 }
 
 fn identity() -> [u8; 23] {
-    let mut value = [9; 23];
+    let mut value = [if scenario() == 31 { 0 } else { 9 }; 23];
     value[16..].copy_from_slice(&ADDRESS);
     value
 }
@@ -42,7 +42,7 @@ pub(super) fn distribute_keys(d: u32) {
     assert_eq!(read(d) % 4, 0);
     assert_eq!(read(d + 20) % 4, 0);
     write(read(d), key());
-    if scenario() != 29 {
+    if !matches!(scenario(), 29 | 31) {
         write(read(d + 20), identity());
     }
 }
@@ -199,7 +199,10 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             assert_eq!(bytes::<23>(read(a)), identity());
         }
         0x6e => {
-            assert_eq!(FILTER.fetch_add(1, Ordering::Relaxed), 1);
+            assert_eq!(
+                FILTER.swap(2, Ordering::Relaxed),
+                u32::from(scenario() != 31)
+            );
             assert_eq!((b, c, d), (1, 0, 0));
             assert_eq!(bytes::<7>(read(a)), ADDRESS);
         }

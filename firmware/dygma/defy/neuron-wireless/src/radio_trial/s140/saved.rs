@@ -51,7 +51,9 @@ impl Challenge for Bonding {
 
 fn restrict_to(peer: &Peer<'_>) -> Result<(), Failure> {
     let identity = address(peer.identity());
-    check::<0x6f>(Stage::SECURITY, [address(&identity), 0, 1, 0])?;
+    if peer.has_irk() {
+        check::<0x6f>(Stage::SECURITY, [address(&identity), 0, 1, 0])?;
+    }
     check::<0x6e>(Stage::SECURITY, [address(&(identity + 16)), 1, 0, 0])
 }
 
@@ -162,7 +164,10 @@ async fn session(
     } else {
         let pairing = Bonding::start(store, slot).map_err(|_| (Stage::SECURITY, 5, 0))?;
         let secret = prepare_exchange().await?;
-        let (handle, _) = connect(&mut rx, keypad, 0).await?;
+        let (handle, event) = connect(&mut rx, keypad, 0).await?;
+        let pairing = pairing
+            .connected(handle, event.as_ref())
+            .ok_or((Stage::CONNECT, 1, 0x10))?;
         let (link, pending) = with_timeout(
             Duration::from_secs(28),
             authenticate(&mut rx, &service, keypad, handle, secret, pairing),

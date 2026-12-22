@@ -370,8 +370,17 @@ fn test_radio(device: &str, mut client: Client<Hidraw>, action: Maintenance) -> 
     })?;
     let mut client = open(path.to_str().ok_or(USAGE)?)?;
     require_defy(&mut client)?;
-    if client.save_status()? != SaveState::Loaded || record(&read_model(&mut client)?)? != before {
-        return Err("settings after restart differ from the live record before the trial".into());
+    let state = client.save_status()?;
+    let after = record(&read_model(&mut client)?)?;
+    if state != SaveState::Loaded || after != before {
+        let _ = radio_report(&mut client, Some(mode)).map_err(|e| eprintln!("{e}"));
+        return Err(format!(
+            "settings after restart: {state:?}, {} bytes before, {} after, contents match: {}",
+            before.len(),
+            after.len(),
+            after == before
+        )
+        .into());
     }
     println!(
         "Wired mode returned on {} with {} matching settings bytes.",

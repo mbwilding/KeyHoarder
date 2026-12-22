@@ -79,14 +79,14 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
 prior=d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd
-trial=c6d3eb591fa78c9a8c53f1e599c1e949163a75745da67839fe2140ce037e4055
+trial=5f34a2c225e2426ab5b7f34b7b71b094cb27d0e1c6fd55edb9b80f763f9ed07e
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `4d3b093e` and installs 143,728 bytes with CRC32 `01843dc8`. Return restores `4d3b093e`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `4d3b093e` and installs 145,048 bytes with CRC32 `95b31226`. Return restores `4d3b093e`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
 **Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Both omit the retired layer fade setting. Compare all remaining fields. Save a backup before any update. The Neuron sends immediate layer changes to the installed scanners.
 
@@ -150,6 +150,8 @@ The owner confirmed the right and left scanner updates separately. Each passed t
 **Save timing installed, 22 December 2026.** With the owner's confirmation, N2 installed `09d7294b` over `12efab1d` after the loader, pointer, RF and S140 checks. Both scanners stayed on `014502d1…1a66`. USB returned with both links active, all three loader requests armed and cancelled, and the attached Configurator passed. All 2,260 bytes matched after restart and after an unchanged save. The owner confirmed that saving no longer made the LEDs flicker. [Short reconnects](defy-halves.md#brief-wired-interruptions) still occurred.
 
 **Layer fades installed, 22 December 2026.** The owner confirmed Neuron `5332c0bb` over `09d7294b` and then the right and left [scanner updates](defy-halves.md#wired-lab-build) separately. N2 accepted the CRC and start. Both scanners matched all 221,184 bytes each with the new `19844701…2763` package. Both wired links were active with no expiries. The Configurator loaded all ten layers. All 2,260 settings bytes matched after each restart and all three loader requests armed and cancelled. The next build removes the setting.
+
+**Saved host trial, 23 December 2026.** Slot 1 on `4d3b093e` advertised and connected. BlueZ reported authentication failure before displaying a code. The controller rejected event `0x13`. The exact parameter was not logged. [Linux](https://github.com/torvalds/linux/blob/master/net/bluetooth/smp.c) can omit its identity key when privacy is off. The [saved host revision](connection.md#bluetooth-peer-storage) `95b31226` handles that case and retains the passkey and authenticated encryption checks. Measured pairing frames use 25,680 of 44,072 bytes. No scanner change is required.
 
 **Slot lighting trial, 23 December 2026.** The refactored controller `4d3b093e` already includes the menu retry logic. The [lighting revision](connection.md#bluetooth-peer-storage) `01843dc8` distinguishes an open menu from an active pairing attempt. The measured stack frames use 25,208 of 44,072 bytes. Both scanner applications stay unchanged. The standard USB build does not start this trial.
 

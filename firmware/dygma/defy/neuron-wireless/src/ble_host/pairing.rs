@@ -55,6 +55,7 @@ pub enum Step {
 #[derive(Default)]
 pub struct Pairing {
     handle: Option<u16>,
+    fixed_address: Option<[u8; 7]>,
     accepted: bool,
     requested: bool,
     answered: bool,
@@ -97,12 +98,15 @@ impl Pairing {
             0x13 if !self.accepted => {
                 let &[flags, min, max, own, _] = data.get(8..)?.first_chunk()?;
                 if flags & 0x84 != 4
-                    || bond && (flags & 1 == 0 || own & 2 == 0)
+                    || bond && (flags & 1 == 0 || own & 2 == 0 && self.fixed_address.is_none())
                     || !matches!(flags >> 4, 0 | 1 | 4)
                     || !matches!(min, 0 | 7..=16)
                     || max != 16
                 {
                     return None;
+                }
+                if own & 2 != 0 {
+                    self.fixed_address = None;
                 }
                 self.accepted = true;
                 self.handle = Some(link.handle);
@@ -123,7 +127,8 @@ impl Pairing {
                 if status != 0
                     || flags & 12 != (8 | u8::from(bond) << 2)
                     || levels & 8 == 0
-                    || bond && (own != 1 || peer != 2)
+                    || bond
+                        && (own != 1 || peer != if self.fixed_address.is_some() { 0 } else { 2 })
                 {
                     return None;
                 }

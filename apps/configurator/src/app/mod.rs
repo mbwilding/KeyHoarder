@@ -4,7 +4,6 @@
 mod backup;
 mod edit;
 mod flash;
-#[cfg(all(web_firmware, target_arch = "wasm32"))]
 pub(crate) mod install;
 mod keyboard;
 pub(crate) mod manager;
@@ -204,7 +203,6 @@ pub struct State {
     pub handle: Option<rune::AppHandle<State>>,
     pub firmware: Option<Firmware>,
     pub flash: Flash,
-    #[cfg(all(web_firmware, target_arch = "wasm32"))]
     pub(crate) install: install::Install,
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
@@ -239,7 +237,6 @@ impl State {
             handle: None,
             firmware: None,
             flash: Flash::Idle,
-            #[cfg(all(web_firmware, target_arch = "wasm32"))]
             install: install::Install::default(),
             flash_before: None,
             manager: manager::Manager::default(),
@@ -258,7 +255,6 @@ impl State {
 
     pub fn go(&mut self, page: Page) {
         self.stop_capture();
-        #[cfg(all(web_firmware, target_arch = "wasm32"))]
         if self.page == Page::Firmware && page != Page::Firmware && self.install.target.is_some() {
             self.cancel_install();
         }

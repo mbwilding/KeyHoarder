@@ -311,7 +311,6 @@ pub fn watch(handle: AppHandle<State>) {
     DISCONNECT.with(|d| *d.borrow_mut() = Some(closure));
 }
 
-#[cfg(web_firmware)]
 async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<HidDevice>, String> {
     if ask {
         let found = choose().await?;
@@ -333,7 +332,6 @@ async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<HidDevice>,
     Ok(None)
 }
 
-#[cfg(web_firmware)]
 pub(crate) fn restore_settings(
     handle: AppHandle<State>,
     pending: firmware_installer::restore::Pending,

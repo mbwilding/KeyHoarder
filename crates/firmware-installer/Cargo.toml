@@ -24,6 +24,8 @@ sha2.workspace = true
 embassy-futures.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+nusb = "0.2"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 serialport = { version = "4.10.1", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -172,3 +172,68 @@ fn hotplug_detects_hidraw_creation_and_removal() {
         assert_eq!(is_hidraw_event(&reader.next().unwrap()), relevant);
     }
 }
+
+pub(crate) fn restore_settings(
+    handle: rune::AppHandle<State>,
+    pending: firmware_installer::restore::Pending,
+    retry: bool,
+) {
+    use crate::app::{Flash, Page, Tone, install::Stage};
+    std::thread::spawn(move || {
+        let result = restore_device(&handle, &pending, retry);
+        handle.update(move |s, _| {
+            s.flash = Flash::Idle;
+            match result {
+                Ok(found) => {
+                    s.cancel_install();
+                    s.go(Page::Devices);
+                    s.connect_to(&found);
+                    s.notify(Tone::Good, "Settings restored, saved and verified.");
+                }
+                Err(why) => s.install.stage = Stage::Reconnect(Some(why)),
+            }
+        });
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn restore_device(
+    handle: &rune::AppHandle<State>,
+    pending: &firmware_installer::restore::Pending,
+    retry: bool,
+) -> Result<Found, String> {
+    let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
+    for _ in 0..if retry { 1 } else { 30 } {
+        let mut matching = scan()?.into_iter().filter(|f| f.id == Some(usb));
+        if let Some(found) = matching.next() {
+            if matching.next().is_some() {
+                return Err("Connect only the keyboard being restored.".into());
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            let device =
+                config_client::hidraw::Hidraw::open(&found.path).map_err(|e| e.to_string())?;
+            let mut client = config_client::Client::new(device);
+            handle.update(|s, _| s.install.stage = crate::app::install::Stage::Restoring);
+            pollster::block_on(firmware_installer::restore::restore(
+                pending,
+                async |bytes, ms| {
+                    client
+                        .call_raw(&bytes, Duration::from_millis(ms.into()))
+                        .map_err(|e| e.to_string())
+                },
+            ))?;
+            return Ok(found);
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    Err("Waiting for the installed keyboard. Check USB and retry.".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn restore_device(
+    _: &rune::AppHandle<State>,
+    _: &firmware_installer::restore::Pending,
+    _: bool,
+) -> Result<Found, String> {
+    Err("Use KeyHoarder in a browser to restore your backup.".into())
+}

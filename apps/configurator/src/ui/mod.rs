@@ -110,7 +110,6 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .child(right)
 }
 
-#[cfg(all(web_firmware, target_arch = "wasm32"))]
 fn installing(s: &State) -> bool {
     s.page == Page::Firmware
         && s.ready().is_none()
@@ -118,7 +117,6 @@ fn installing(s: &State) -> bool {
 }
 
 fn page(s: &State, p: &Palette, space: &Space) -> El {
-    #[cfg(all(web_firmware, target_arch = "wasm32"))]
     if installing(s) {
         return pages::firmware::first_install(s, p);
     }
@@ -143,7 +141,6 @@ fn dismiss(s: &mut State) {
 }
 
 fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
-    #[cfg(all(web_firmware, target_arch = "wasm32"))]
     if installing(s) {
         return None;
     }

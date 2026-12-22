@@ -193,11 +193,7 @@ pub fn tools(s: &State, p: &Palette) -> El {
             tools = tools.child(controls::outline(
                 p,
                 "nav/Firmware",
-                if cfg!(all(web_firmware, target_arch = "wasm32")) {
-                    "Install firmware"
-                } else {
-                    "Firmware"
-                },
+                "Install firmware",
                 true,
                 |s| s.go(crate::app::Page::Firmware),
             ));

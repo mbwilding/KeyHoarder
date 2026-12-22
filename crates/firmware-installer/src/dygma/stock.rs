@@ -1,0 +1,152 @@
+use super::{
+    Backup,
+    focus::{self, Bridge, Step},
+};
+use crate::{
+    Package,
+    restore::{Pending, Phase},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+use super::native::{Link, Port, open, program};
+#[cfg(target_arch = "wasm32")]
+use super::web::{Link, Port, open, program};
+use neuron_loader::Stage;
+
+struct Focus<'a> {
+    link: &'a mut Link,
+    package: &'a Package,
+    progress: &'a mut dyn FnMut(Step),
+    checkpoint: &'a mut dyn FnMut(&Pending) -> Result<(), String>,
+    pending: Option<Pending>,
+    writing: Option<&'static str>,
+}
+
+impl Bridge for Focus<'_> {
+    async fn request(&mut self, packet: &[u8], seconds: u8) -> Result<String, String> {
+        self.link.request(packet, seconds).await
+    }
+
+    fn milliseconds(&self) -> f64 {
+        self.link.milliseconds()
+    }
+    async fn pause(&self) {
+        self.link.pause().await
+    }
+
+    fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String> {
+        let mut pending = Pending::new(backup.target, chip, &backup.model)?;
+        pending.local = self.package.local;
+        (self.checkpoint)(&pending)?;
+        self.pending = Some(pending);
+        Ok(())
+    }
+    fn progress(&mut self, step: Step) {
+        if let Step::Writing(side, ..) = step {
+            self.writing = Some(side);
+        }
+        (self.progress)(step);
+    }
+}
+
+pub enum Failure {
+    Stopped(String),
+    RetryChooser(String),
+    Recovery(String),
+}
+
+pub async fn scanners(
+    package: &Package,
+    backup: &Backup,
+    mut progress: impl FnMut(Step),
+    mut checkpoint: impl FnMut(&Pending) -> Result<(), String>,
+) -> Result<Option<String>, Failure> {
+    let (_, scanner) = package.focus(backup.target).map_err(Failure::Stopped)?;
+    let mut link = open(backup.target.usb(), Port::Focus)
+        .await
+        .map_err(Failure::Stopped)?;
+    let mut focus = Focus {
+        link: &mut link,
+        package,
+        progress: &mut progress,
+        checkpoint: &mut checkpoint,
+        pending: None,
+        writing: None,
+    };
+    let result = async {
+        if let Err(reason) = focus::prepare(&mut focus, backup, scanner).await {
+            return Err(match focus.writing {
+                Some(side) => Failure::Recovery(format!(
+                    "Stopped during the {side} scanner update. {reason} The Neuron is still on \
+                    stock firmware."
+                )),
+                None => Failure::Stopped(reason),
+            });
+        }
+        let mut pending = focus
+            .pending
+            .ok_or_else(|| Failure::Recovery("No session backup.".into()))?;
+        pending.phase = Phase::Loader;
+        (focus.checkpoint)(&pending).map_err(Failure::Recovery)?;
+        let restart = focus.link.write(b"upgrade.neuron\n").await;
+        Ok(restart
+            .err()
+            .map(|_| "Restart unconfirmed. Continue only if the N2 loader appeared.".into()))
+    }
+    .await;
+    link.close().await;
+    result
+}
+
+pub async fn controller(
+    package: &Package,
+    pending: &mut Pending,
+    progress: impl FnMut(Stage, usize, usize),
+    checkpoint: impl Fn(&Pending) -> Result<(), String>,
+) -> Result<(), Failure> {
+    let target = pending
+        .target()
+        .filter(|_| pending.phase == Phase::Loader && pending.matches(package))
+        .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
+    let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
+    let ops = neuron_loader::stock_script(image).map_err(|e| Failure::Recovery(e.text().into()))?;
+    let mut link = open(target.loader(), Port::Loader)
+        .await
+        .map_err(Failure::RetryChooser)?;
+    let result = async {
+        pending.phase = Phase::Programming;
+        checkpoint(pending)?;
+        program(&mut link, image, ops, progress).await?;
+        pending.phase = Phase::Restore;
+        checkpoint(pending)
+    }
+    .await;
+    link.close().await;
+    result.map_err(Failure::Recovery)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires the stock Defy and its private Bazecor backup"]
+fn attached_stock_read_only() {
+    let target = crate::targets()
+        .find(|t| t.keyboard.model == "defy")
+        .unwrap();
+    let file = std::fs::read(std::env::var_os("DYGMA_BACKUP").unwrap()).unwrap();
+    let backup = Backup::parse(target, &file).unwrap();
+    let dir = std::env::var_os("KEYHOARDER_WEB_FIRMWARE").unwrap();
+    embassy_futures::block_on(async {
+        let package = Package::from_directory(target, dir.as_ref()).await.unwrap();
+        let mut link = open(target.usb(), Port::Focus).await.unwrap();
+        let mut focus = Focus {
+            link: &mut link,
+            package: &package,
+            progress: &mut |_| {},
+            checkpoint: &mut |_| panic!("unexpected checkpoint"),
+            pending: None,
+            writing: None,
+        };
+        focus::inspect(&mut focus, &backup).await.unwrap();
+        assert!(focus.writing.is_none() && focus.pending.is_none());
+    })
+}

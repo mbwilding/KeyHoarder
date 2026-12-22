@@ -19,6 +19,8 @@ pub struct Pending {
     pub phase: Phase,
     artifact: String,
     bundle: [u8; 32],
+    #[serde(default)]
+    pub(crate) local: Option<[u8; 32]>,
     chip: [u32; 2],
     settings: Vec<u8>,
 }
@@ -29,6 +31,7 @@ impl Pending {
             phase: Phase::Scanners,
             artifact: target.firmware.artifact.into(),
             bundle: crate::package::BUNDLE,
+            local: None,
             chip,
             settings: record(model).map_err(|e| e.to_string())?,
         })
@@ -36,13 +39,19 @@ impl Pending {
     pub fn same_bundle(&self) -> bool {
         self.bundle == crate::package::BUNDLE
     }
+    pub fn needs_files(&self) -> bool {
+        self.local.is_some()
+    }
+    pub fn matches(&self, package: &crate::Package) -> bool {
+        self.local == package.local && (self.needs_files() || self.same_bundle())
+    }
     pub fn target(&self) -> Option<Target> {
         crate::targets()
             .find(|t| t.profile.driver == Driver::FocusN2 && t.firmware.artifact == self.artifact)
     }
 
     pub fn decode(json: &str) -> Option<Self> {
-        if json.len() > MAX_RECORD * 5 + 256 {
+        if json.len() > MAX_RECORD * 5 + 512 {
             return None;
         }
         let pending: Self = serde_json::from_str(json).ok()?;

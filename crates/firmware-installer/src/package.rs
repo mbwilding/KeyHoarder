@@ -33,6 +33,7 @@ impl Asset {
 pub struct Package {
     target: Target,
     payload: Payload,
+    pub(crate) local: Option<[u8; 32]>,
 }
 
 enum Payload {
@@ -52,17 +53,56 @@ impl Package {
             Ok::<_, String>(bytes)
         };
         let bytes = read(target.firmware.artifact).await?;
+        let scanner = match target.profile.scanner_artifact {
+            Some(id) => Some(read(id).await?),
+            None => None,
+        };
+        Self::assemble(target, bytes, scanner, None)
+    }
+
+    pub fn from_files(
+        target: Target,
+        bytes: Vec<u8>,
+        scanner: Option<Vec<u8>>,
+    ) -> Result<Self, String> {
+        let mut hash = Sha256::new();
+        hash.update(Sha256::digest(&bytes));
+        if let Some(part) = &scanner {
+            hash.update(Sha256::digest(part));
+        }
+        Self::assemble(target, bytes, scanner, Some(hash.finalize().into()))
+    }
+
+    pub fn check_neuron(target: Target, bytes: &[u8]) -> Result<Image, String> {
+        let image = Image::from_bin(bytes).map_err(|e| e.text())?;
+        if target.profile.driver != Driver::FocusN2
+            || ![
+                target.keyboard.vendor,
+                target.keyboard.model,
+                target.firmware.board,
+            ]
+            .iter()
+            .all(|id| bytes.windows(id.len()).any(|w| w == id.as_bytes()))
+        {
+            return Err(format!(
+                "Choose the {} controller image for {}.",
+                target.firmware.board, target.keyboard.name
+            ));
+        }
+        Ok(image)
+    }
+
+    fn assemble(
+        target: Target,
+        bytes: Vec<u8>,
+        scanner: Option<Vec<u8>>,
+        local: Option<[u8; 32]>,
+    ) -> Result<Self, String> {
         let payload = match target.profile.driver {
             Driver::FocusN2 => {
-                let controller = Image::from_bin(&bytes).map_err(|e| e.text())?;
+                let controller = Self::check_neuron(target, &bytes)?;
                 stock_script(&controller).map_err(|e| e.text())?;
-                let scanner = read(
-                    target
-                        .profile
-                        .scanner_artifact
-                        .ok_or("Missing scanner profile.")?,
-                )
-                .await?;
+                let scanner = scanner.ok_or("Choose the matching keyscanner image.")?;
                 dygma::focus::validate(&scanner)?;
                 Payload::Focus {
                     controller,
@@ -70,11 +110,22 @@ impl Package {
                 }
             }
             Driver::Stm32Dfu => {
+                if scanner.is_some() {
+                    return Err("DFU requires only one image.".into());
+                }
                 dfu::validate(target, &bytes)?;
                 Payload::Dfu(bytes)
             }
         };
-        Ok(Self { target, payload })
+        Ok(Self {
+            target,
+            payload,
+            local,
+        })
+    }
+
+    pub fn hosted() -> bool {
+        cfg!(not(target_arch = "wasm32")) || !IMAGES.is_empty()
     }
 
     pub fn focus(&self, target: Target) -> Result<(&Image, &[u8]), String> {
@@ -92,6 +143,14 @@ impl Package {
             Payload::Dfu(bytes) if self.target == target => Ok(bytes),
             _ => Err("Wrong DFU firmware package.".into()),
         }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub async fn controller_bytes(target: Target) -> Result<Vec<u8>, String> {
+        let asset = Asset::find(target.firmware.artifact)?;
+        let bytes = asset.download().await?;
+        asset.verify(&bytes)?;
+        Ok(bytes)
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -159,6 +218,48 @@ mod tests {
     }
 
     #[test]
+    fn local_files_require_the_right_controller_and_scanner() {
+        let Some(dir) = option_env!("KEYHOARDER_WEB_FIRMWARE") else {
+            return;
+        };
+        let read = |name: &str| {
+            std::fs::read(std::path::Path::new(dir).join(format!("{name}.bin"))).unwrap()
+        };
+        for t in crate::targets() {
+            let bytes = read(t.firmware.artifact);
+            let scanner = t.profile.scanner_artifact.map(read);
+            let package = Package::from_files(t, bytes.clone(), scanner.clone()).unwrap();
+            assert!(package.local.is_some());
+            for other in crate::targets().filter(|o| o.keyboard.model != t.keyboard.model) {
+                assert!(
+                    Package::from_files(
+                        other,
+                        bytes.clone(),
+                        other.profile.scanner_artifact.map(read)
+                    )
+                    .is_err()
+                );
+            }
+            if let Some(mut scanner) = scanner {
+                assert!(Package::from_files(t, bytes.clone(), None).is_err());
+                let mut pending =
+                    crate::restore::Pending::new(t, [123, 456], &Default::default()).unwrap();
+                assert!(!pending.matches(&package));
+                pending.local = package.local;
+                assert!(pending.matches(&package));
+                let mut changed = bytes.clone();
+                changed[1200] ^= 1;
+                assert!(
+                    !pending
+                        .matches(&Package::from_files(t, changed, Some(scanner.clone())).unwrap())
+                );
+                scanner[4500] ^= 1;
+                assert!(Package::from_files(t, bytes, Some(scanner)).is_err());
+            }
+        }
+    }
+
+    #[test]
     fn check_web_firmware() {
         let Some(dir) = option_env!("KEYHOARDER_WEB_FIRMWARE") else {
             return;
@@ -175,6 +276,110 @@ mod tests {
                 assert_eq!(
                     package.focus(other).is_ok(),
                     target == other && target.profile.driver == Driver::FocusN2
+                );
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use std::time::Duration;
+
+    fn checksum(sums: &str, name: &str) -> Result<[u8; 32], String> {
+        let mut matches = sums.lines().filter_map(|line| {
+            let (hex, file) = line.split_once("  ")?;
+            (file == name).then_some(hex)
+        });
+        let fail = || format!("Missing or invalid checksum for {name}.");
+        let hex = matches.next().ok_or_else(fail)?;
+        if matches.next().is_some()
+            || hex.len() != 64
+            || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(fail());
+        }
+        let mut result = [0; 32];
+        for (i, byte) in result.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| fail())?;
+        }
+        Ok(result)
+    }
+
+    impl Package {
+        pub async fn controller_bytes(target: Target) -> Result<Vec<u8>, String> {
+            reader()?(target.firmware.artifact)
+        }
+        pub async fn download(target: Target) -> Result<Self, String> {
+            let read = reader()?;
+            let controller = read(target.firmware.artifact)?;
+            let scanner = target.profile.scanner_artifact.map(read).transpose()?;
+            Self::assemble(target, controller, scanner, None)
+        }
+    }
+    fn reader() -> Result<impl Fn(&str) -> Result<Vec<u8>, String>, String> {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .timeout_global(Some(Duration::from_secs(20)))
+            .build()
+            .into();
+        let get = move |path: &str| {
+            let fail = || format!("Could not download {path}. Check your connection and retry.");
+            let mut response = agent
+                .get(format!("https://keyhoarder.com/firmware/{path}"))
+                .call()
+                .map_err(|_| fail())?;
+            if response.status() != 200 {
+                return Err(fail());
+            }
+            response
+                .body_mut()
+                .with_config()
+                .limit(512 * 1024)
+                .read_to_vec()
+                .map_err(|_| fail())
+        };
+        let sums =
+            String::from_utf8(get("SHA256SUMS")?).map_err(|_| "Invalid firmware checksums.")?;
+        Ok(move |id: &str| {
+            let name = format!("{id}.bin");
+            let expected = checksum(&sums, &name)?;
+            let version = u64::from_be_bytes(expected[..8].try_into().unwrap());
+            let bytes = get(&format!("{name}?v={version:016x}"))?;
+            if Sha256::digest(&bytes).as_slice() != expected {
+                return Err(format!("{name} failed verification. Please retry."));
+            }
+            Ok(bytes)
+        })
+    }
+
+    #[test]
+    fn requires_one_exact_checksum_for_the_selected_file() {
+        let sum = format!("{}  board.bin", "ab".repeat(32));
+        assert_eq!(checksum(&sum, "board.bin").unwrap(), [0xab; 32]);
+        assert!(checksum(&sum, "other.bin").is_err());
+        assert!(checksum(&format!("{sum}\n{sum}"), "board.bin").is_err());
+        assert!(checksum(&sum.replace("ab", "gg"), "board.bin").is_err());
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires the live firmware service"]
+fn published_packages_match_their_targets() {
+    for target in crate::targets() {
+        let pkg = embassy_futures::block_on(Package::download(target)).unwrap();
+        match target.profile.driver {
+            Driver::Stm32Dfu => {
+                pkg.dfu(target).unwrap();
+            }
+            Driver::FocusN2 => {
+                let bytes = embassy_futures::block_on(Package::controller_bytes(target)).unwrap();
+                assert!(
+                    Package::check_neuron(target, &bytes).unwrap().bytes()
+                        == pkg.focus(target).unwrap().0.bytes()
                 );
             }
         }

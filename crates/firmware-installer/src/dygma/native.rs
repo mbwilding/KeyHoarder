@@ -1,27 +1,111 @@
 //! Desktop install: a thread finds the loader's serial port and runs the script on it.
 
-use super::refused;
+use super::{focus, refused};
 use neuron_loader::{Image, Op, Stage, reply, script};
 use std::io::Write;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// The loader's tty, found by its USB identity in sysfs.
-fn port(loader: (u16, u16)) -> Option<PathBuf> {
-    let id = |device: &std::path::Path, name: &str| {
-        let text = std::fs::read_to_string(device.join(name)).ok()?;
-        u16::from_str_radix(text.trim(), 16).ok()
+fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
+    let candidates = serialport::available_ports().map_err(|_| "Cannot list serial ports.")?;
+    let mut matches = candidates.into_iter().filter_map(|p| {
+        let serialport::SerialPortType::UsbPort(info) = p.port_type else {
+            return None;
+        };
+        let id = (info.vid, info.pid);
+        crate::targets()
+            .any(|t| {
+                t.profile.driver == crate::Driver::FocusN2 && [t.usb(), t.loader()].contains(&id)
+            })
+            .then_some((id, p.port_name))
+    });
+    let Some((id, name)) = matches.next() else {
+        return Ok(None);
     };
-    std::fs::read_dir("/sys/class/tty")
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("ttyACM"))
-        .find_map(|entry| {
-            let usb = std::fs::canonicalize(entry.path().join("device")).ok()?;
-            let usb = usb.parent()?;
-            ((id(usb, "idVendor")?, id(usb, "idProduct")?) == loader)
-                .then(|| PathBuf::from("/dev").join(entry.file_name()))
-        })
+    if matches.next().is_some() {
+        return Err("Connect only the keyboard you want to install.".into());
+    }
+    Ok((id == usb).then_some(name))
+}
+
+pub(super) enum Port {
+    Focus,
+    Loader,
+}
+
+pub(super) struct Link {
+    serial: Box<dyn serialport::SerialPort>,
+    start: Instant,
+}
+
+impl Link {
+    pub(super) async fn write(&mut self, data: &[u8]) -> Result<(), String> {
+        self.serial
+            .write_all(data)
+            .and_then(|_| self.serial.flush())
+            .map_err(|_| "Serial write failed.".into())
+    }
+    pub(super) async fn request(&mut self, packet: &[u8], seconds: u8) -> Result<String, String> {
+        self.write(packet).await?;
+        let end = Instant::now() + Duration::from_secs(seconds.into());
+        let mut bytes = Vec::new();
+        let mut data = [0; 1024];
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err("Stock reply timed out.".into());
+            }
+            self.serial.set_timeout(left).map_err(|e| e.to_string())?;
+            let n = self
+                .serial
+                .read(&mut data)
+                .map_err(|_| "Could not read the stock keyboard.")?;
+            if n == 0 {
+                return Err("Stock keyboard disconnected.".into());
+            }
+            bytes.extend_from_slice(&data[..n]);
+            if let Some(response) = focus::frame(&bytes, packet == b"help\n")? {
+                return Ok(response.to_owned());
+            }
+        }
+    }
+    pub(super) fn milliseconds(&self) -> f64 {
+        self.start.elapsed().as_secs_f64() * 1000.
+    }
+    pub(super) async fn pause(&self) {
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    pub(super) async fn close(self) {}
+}
+
+pub(super) async fn open(usb: (u16, u16), mode: Port) -> Result<Link, String> {
+    let path =
+        port(usb)?.ok_or("Expected USB serial port missing. Check the keyboard and try again.")?;
+    let mut serial = open_serial(&path)?;
+    if matches!(mode, Port::Focus) {
+        serial
+            .write_data_terminal_ready(true)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(Link {
+        serial,
+        start: Instant::now(),
+    })
+}
+
+fn open_serial(path: &str) -> Result<Box<dyn serialport::SerialPort>, String> {
+    serialport::new(path, 115_200)
+        .timeout(Duration::from_secs(5))
+        .open()
+        .map_err(|e| format!("Cannot open {path}. Close other configurators. {e}"))
+}
+
+pub(super) async fn program(
+    link: &mut Link,
+    image: &Image,
+    ops: Vec<Op>,
+    progress: impl FnMut(Stage, usize, usize),
+) -> Result<(), String> {
+    transfer(link.serial.as_mut(), image, ops, progress)
 }
 
 fn ask(
@@ -56,11 +140,11 @@ fn ask(
 pub fn run(
     loader: (u16, u16),
     image: &Image,
-    mut progress: impl FnMut(Stage, usize, usize),
+    progress: impl FnMut(Stage, usize, usize),
 ) -> Result<(), String> {
     let found = Instant::now() + Duration::from_secs(15);
     let path = loop {
-        match port(loader) {
+        match port(loader)? {
             Some(path) => break path,
             None if Instant::now() > found => {
                 return Err("The loader's serial port did not appear. Nothing was erased.".into());
@@ -69,13 +153,18 @@ pub fn run(
         }
     };
     std::thread::sleep(Duration::from_millis(500));
-    let mut link = serialport::new(path.to_string_lossy(), 115_200)
-        .timeout(Duration::from_secs(2))
-        .open()
-        .map_err(|e| format!("{}: {e}. Nothing was erased.", path.display()))?;
+    transfer(open_serial(&path)?.as_mut(), image, script(image), progress)
+}
+
+fn transfer(
+    link: &mut dyn serialport::SerialPort,
+    image: &Image,
+    ops: Vec<Op>,
+    mut progress: impl FnMut(Stage, usize, usize),
+) -> Result<(), String> {
     let total = image.bytes().len();
     let mut done = 0;
-    for op in script(image) {
+    for op in ops {
         match op {
             Op::Ask {
                 text,
@@ -84,7 +173,7 @@ pub fn run(
                 stage,
             } => {
                 progress(stage, done, total);
-                match ask(link.as_mut(), &text, seconds) {
+                match ask(link, &text, seconds) {
                     Ok(answer) if answer == expect => {}
                     // The keyboard restarts on a start request, which can swallow the reply.
                     Err(_) if stage == Stage::Start => {}

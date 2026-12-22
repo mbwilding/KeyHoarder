@@ -2,8 +2,9 @@
 
 use crate::{Driver, Target};
 
-#[cfg(any(target_arch = "wasm32", test))]
 mod descriptors;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 

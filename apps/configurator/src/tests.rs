@@ -241,7 +241,15 @@ fn editor_pages_need_a_keyboard() {
     assert_eq!(rt.state.page, Page::Devices);
     click(&mut rt, "nav/Firmware");
     assert_eq!(rt.state.page, Page::Firmware);
-    click(&mut rt, "nav/Devices");
+    for target in firmware_installer::targets() {
+        let key = format!("stock-{}", target.firmware.artifact);
+        click_visible(&mut rt, &key);
+        assert!(rt.find("hosted-firmware").is_some());
+        assert!(rt.find("local-firmware").is_some());
+        click(&mut rt, "stock-back");
+    }
+    click(&mut rt, "stock-back");
+    assert_eq!(rt.state.page, Page::Devices);
     assert!(rt.find("virtual/dygma/defy").is_none());
     click(&mut rt, "add-virtual");
     assert!(rt.find("virtual/zsa/voyager").is_none());

@@ -45,6 +45,7 @@ rune-svg = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962
 rustix = { version = "1", features = ["fs"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+pollster = "0.4"
 rune = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", features = ["native-file-dialog"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -284,7 +284,7 @@ pub fn start() {
             handle: Some(handle.clone()),
             ..State::new()
         };
-        #[cfg(all(web_firmware, target_arch = "wasm32"))]
+        #[cfg(target_arch = "wasm32")]
         state.resume_install();
         #[cfg(target_os = "linux")]
         state.scan_keyboards();

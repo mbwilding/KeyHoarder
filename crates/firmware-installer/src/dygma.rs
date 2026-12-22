@@ -1,5 +1,6 @@
 mod backup;
 pub mod focus;
+pub mod stock;
 pub use backup::Backup;
 pub use focus::Step;
 #[cfg(not(target_arch = "wasm32"))]

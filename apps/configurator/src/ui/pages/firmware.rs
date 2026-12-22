@@ -33,7 +33,6 @@ fn bar(p: &Palette, done: usize, total: usize) -> El {
 
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
-    #[cfg(all(web_firmware, target_arch = "wasm32"))]
     if s.dfu_target().is_some() {
         let ready =
             !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
@@ -84,27 +83,22 @@ fn update(s: &State, p: &Palette) -> El {
         None => note("No image chosen."),
     };
     let busy = s.flash.busy();
-    let mut card = col()
-        .gap(12.0)
-        .child(note(
-            "Choose a Neuron .bin linked at 0x2E000. Builds without loader entry require the internal button for future updates.",
-        ))
+    let mut actions = row().gap(8.).items_center().flex_wrap();
+    if firmware_installer::Package::hosted() {
+        actions = actions.child(controls::outline(
+            p,
+            "firmware-hosted",
+            "Use hosted firmware",
+            !busy,
+            State::hosted_update,
+        ));
+    }
+    let mut card=col().gap(12.)
+        .child(note("This updates the Neuron only. For a local build, choose a matching .bin linked at 0x2E000."))
         .child(chosen)
-        .child(
-            row()
-                .gap(8.0)
-                .items_center()
-                .child(
-                    controls::button(p,"firmware-choose","Choose image",!busy,false).on_press(State::open_firmware),
-                )
-                .child(controls::primary(
-                    p,
-                    "firmware-install",
-                    "Install",
-                    s.can_flash(),
-                    State::ask_flash,
-                )),
-        );
+        .child(actions
+            .child(controls::button(p,"firmware-choose","Choose local .bin",!busy,false).on_press(State::open_firmware))
+            .child(controls::primary(p,"firmware-install","Install",s.can_flash(),State::ask_flash)));
     if matches!(s.flash, Flash::Idle | Flash::Confirm)
         && let Some(words) = instructions
     {
@@ -112,6 +106,7 @@ fn update(s: &State, p: &Palette) -> El {
     }
     card = match &s.flash {
         Flash::Idle => card,
+        Flash::Downloading => card.child(note("Downloading and verifying firmware…")),
         Flash::Confirm => card
             .child(note(
                 "Keep the keyboard plugged in. Typing pauses during installation.",
@@ -213,7 +208,5 @@ pub fn view(s: &State, p: &Palette) -> El {
     )
 }
 
-#[cfg(all(web_firmware, target_arch = "wasm32"))]
 mod install;
-#[cfg(all(web_firmware, target_arch = "wasm32"))]
 pub use install::first_install;

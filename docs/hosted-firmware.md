@@ -1,6 +1,6 @@
-# Hosted firmware
+# Installing firmware
 
-Choose **Keyboard Manager → Install firmware** before connecting a keyboard. The [web build](#building-the-web-app) lists each controller that declares a first install profile. These browser installers have passed simulated USB tests. Physical browser migration still needs testing. Keep another input device handy and leave USB power connected throughout installation.
+Choose **Keyboard Manager → Install firmware** before connecting a keyboard. The desktop and web apps list controllers that declare a first install profile. These installers are experimental. USB simulations have passed, but complete physical installs still need testing. Keep another input device handy and leave USB power connected throughout installation.
 
 | Keyboard | Supported hardware | Browser access | Backup |
 | --- | --- | --- | --- |
@@ -8,7 +8,16 @@ Choose **Keyboard Manager → Install firmware** before connecting a keyboard. T
 | [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB | 248 KiB of internal flash above the loader |
 | [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB | 256 KiB of internal flash |
 
-Use a desktop browser that supports the listed APIs over HTTPS or localhost. Close other flashing tools. Connect only the keyboard being installed. Browser permission prompts can require a new device selection after a USB identity change.
+Close other flashing tools and connect only the keyboard being installed. On the web, use HTTPS or localhost. After a USB identity change, the browser may ask you to select the device again. The desktop app uses USB directly. Stock Defy installation on desktop requires Linux for HID restore and permission to access both serial ports and the HID device. ZSA installation needs access to the DFU device.
+
+## Choose firmware
+
+Select the model and revision before selecting a source.
+
+* **Use hosted firmware** downloads the current KeyHoarder release for this target. The desktop app reads [the published checksums](https://keyhoarder.com/firmware/SHA256SUMS) over HTTPS and checks each download. The [web build](#building-the-web-app) pins its own digests. Neither flow contacts the keyboard until the package passes verification.
+* **Choose local .bin** uses a local KeyHoarder build without downloading firmware. On a stock Defy, choose the Neuron first, then the matching sealed keyscanner image for both halves. For ZSA choose one application binary for the selected board. The installer checks the image format and target. A local file has no proof of origin. Only use trusted builds. To build matching files, run `cargo xtask web-firmware` and use `target/web-firmware/`.
+
+Keep the installer open until verification finishes. On desktop, temporary restore data lives in memory and closing the app loses it. If the browser is refreshed at the Neuron loader after using local files, reselect the same pair. The installer compares the fingerprints of both files before continuing.
 
 ## Defy first install preview
 
@@ -16,8 +25,8 @@ Use a desktop browser that supports the listed APIs over HTTPS or localhost. Clo
 
 1. Export a fresh Bazecor JSON backup with a custom keymap. Keep the original file and close Bazecor. [Stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
 2. Select **Dygma Defy**, choose the backup, then select **Start installation**. Choose the stock serial port. Wait for the prompt before tapping the top left key on the left half once.
-3. After both scanners verify, select **Choose N2 loader** for the same Neuron. Web Serial cannot prove physical continuity across this restart. Stop if the expected loader does not appear or another keyboard is connected.
-4. The app looks for the restarted keyboard over WebHID. If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
+3. After both scanners verify, select **Choose N2 loader** in the browser or **Install Neuron firmware** on desktop for the same Neuron. Web Serial cannot prove physical continuity across this restart. Stop if the expected loader does not appear or another keyboard is connected.
+4. The app looks for the restarted keyboard over HID. If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
 5. Check typing, lighting and your layers after a power cycle. If you need a manual import, use **Settings → Backups** and select the original JSON. Review the result and select **Save changes**.
 
 The browser keeps the converted settings record, chip ID, target, build fingerprint and progress in this tab’s session storage. It never uploads the export or puts it in local storage. Successful restore and explicit cancellation clear the temporary copy. Refreshing at a chooser can resume that step. An interrupted firmware write requires recovery. An updated package cannot silently replace the controller image between stages. If session storage is unavailable, the install stops before upgrade activation.
@@ -34,7 +43,7 @@ Both scanner programs must validate before the first write. The driver checks th
 
 The [N2 script](../crates/neuron-loader/src/lib.rs) checks the loader, MBR pointer, RF host, S140 stack and erase boundary before erasing the controller application. This is after scanner installation and possible settings erasure. The application CRC must pass before start. A controller refusal leaves the updated scanners in place. Stop on a write failure and use [desktop recovery](neuron-flash.md#return-to-stock-with-bazecor). Bazecor can [skip a damaged half](defy-halves.md#restoring-stock-with-bazecor) if only its seal survived. The Neuron button alone cannot repair a scanner.
 
-For a keyboard already running KeyHoarder, the existing Firmware Update page accepts a local Neuron image. The [coordinated Linux updater](neuron-flash.md#coordinated-defy-update) checks all three components.
+For a Defy already running KeyHoarder, **Firmware Update** offers a hosted or local Neuron image. This update only writes the Neuron. The [coordinated Linux updater](neuron-flash.md#coordinated-defy-update) checks all three components.
 
 ### Return to stock
 
@@ -70,11 +79,11 @@ cargo test --locked -p firmware-installer -p neuron-loader
 cargo config-web build
 ```
 
-Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app omits first install. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
+Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app offers local files only. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
 
 The [web build](../apps/configurator/xtask/src/main.rs) publishes the declared binaries and `SHA256SUMS` from `target/web-firmware/` to `target/web/firmware/`. Pages serves them under `https://keyhoarder.com/firmware/`. The [installer build](../crates/firmware-installer/build.rs) puts filenames, lengths and SHA256 digests in WebAssembly. Missing or altered images fail the build.
 
-Opening the app or browsing the catalogue downloads no firmware. Selecting an installer downloads only that keyboard’s files. The [installer](../crates/firmware-installer/src/package.rs) checks the size, full digest and hardware format of every required image before offering USB access. It keeps the verified bytes in memory through the install. Resuming at the Neuron loader after a refresh requires the same build and fresh verification. A failed download can be retried before flashing. The checksums identify the build outputs and do not attest to a hardware test or independent approval.
+Opening the app or browsing the catalogue downloads no firmware. Choosing hosted firmware downloads only the files for the selected keyboard. The [installer](../crates/firmware-installer/src/package.rs) checks the size, full digest and hardware format of every required image before offering USB access. It keeps the verified bytes in memory through the install. Resuming at the Neuron loader after a refresh requires the same build and fresh verification. A failed download can be retried before flashing. The checksums identify the build outputs and do not attest to a hardware test or independent approval.
 
 The Defy Wireless Neuron uses `dygma-defy-neuron-wireless.bin` and both cabled halves use `dygma-defy-neuron-wireless-keyscanner.bin`. The name identifies the controller hardware even when it is connected by cable. The wired Neuron is a separate hardware variant and has no build here.
 

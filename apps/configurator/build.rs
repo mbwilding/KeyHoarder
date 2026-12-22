@@ -89,11 +89,6 @@ fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
     let out = Path::new(&out);
     scenes(out);
-    println!("cargo::rustc-check-cfg=cfg(web_firmware)");
-    println!("cargo::rerun-if-env-changed=KEYHOARDER_WEB_FIRMWARE");
-    if std::env::var_os("KEYHOARDER_WEB_FIRMWARE").is_some() {
-        println!("cargo::rustc-cfg=web_firmware");
-    }
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(
         out.join("icon.png"),

@@ -21,6 +21,7 @@ pub struct Firmware {
 pub enum Flash {
     #[default]
     Idle,
+    Downloading,
     /// The owner is asked to confirm before anything is sent.
     Confirm,
     /// Armed and waiting for the top left key.
@@ -54,6 +55,36 @@ impl Flash {
 }
 
 impl State {
+    pub fn hosted_update(&mut self) {
+        let (Some(handle), Some(target)) = (self.handle.clone(), self.focus_target()) else {
+            return;
+        };
+        if self.flash.busy() {
+            return;
+        }
+        let id = self.id;
+        self.firmware = None;
+        self.flash = Flash::Downloading;
+        super::install::run(move || async move {
+            let result = firmware_installer::Package::controller_bytes(target).await;
+            handle.update(move |s, _| {
+                if s.id != id || s.flash != Flash::Downloading {
+                    return;
+                }
+                s.flash = Flash::Idle;
+                if s.focus_target() != Some(target) {
+                    return;
+                }
+                match result {
+                    Ok(bytes) => {
+                        s.take_firmware(format!("{}.bin", target.firmware.artifact), Ok(bytes))
+                    }
+                    Err(why) => s.flash = Flash::Failed(why),
+                }
+            });
+        });
+    }
+
     /// Asks for a firmware image to install.
     pub fn open_firmware(&mut self, tx: &mut Tx) {
         let options = FileDialogOptions::new().filter("Firmware image", &["bin"]);
@@ -89,7 +120,12 @@ impl State {
             return;
         }
         let image = match bytes {
-            Ok(bytes) => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
+            Ok(bytes) => match self.focus_target() {
+                Some(target) if !self.simulated() => {
+                    firmware_installer::Package::check_neuron(target, &bytes)
+                }
+                _ => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
+            },
             Err(e) => Err(format!("The image was not read: {e}")),
         };
         match image {
@@ -100,7 +136,10 @@ impl State {
                 });
                 self.flash = Flash::Idle;
             }
-            Err(why) => self.notify(Tone::Bad, why),
+            Err(why) => {
+                self.firmware = None;
+                self.flash = Flash::Failed(why);
+            }
         }
     }
 

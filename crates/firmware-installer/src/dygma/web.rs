@@ -1,12 +1,4 @@
-use super::{
-    Backup,
-    focus::{self, Bridge, Step},
-};
-use crate::{
-    Package,
-    restore::{Pending, Phase},
-};
-
+use super::focus;
 use super::refused;
 use crate::web::{deadline, sleep};
 use js_sys::{Promise, Reflect, Uint8Array};
@@ -24,14 +16,35 @@ pub fn supported() -> bool {
     })
 }
 
-struct Link {
+pub(super) struct Link {
     port: SerialPort,
     reader: ReadableStreamDefaultReader,
     writer: WritableStreamDefaultWriter,
 }
 
 impl Link {
-    async fn write(&self, bytes: &[u8]) -> Result<(), &'static str> {
+    pub(super) async fn request(&self, packet: &[u8], seconds: u8) -> Result<String, String> {
+        self.write(packet).await?;
+        let timeout = sleep(i32::from(seconds) * 1000);
+        let mut bytes = Vec::new();
+        loop {
+            bytes.extend(self.read(&timeout).await?);
+            if let Some(answer) = focus::frame(&bytes, packet == b"help\n")? {
+                return Ok(answer.to_owned());
+            }
+        }
+    }
+
+    pub(super) fn milliseconds(&self) -> f64 {
+        web_sys::window()
+            .and_then(|w| w.performance())
+            .map_or(f64::NAN, |p| p.now())
+    }
+    pub(super) async fn pause(&self) {
+        let _ = JsFuture::from(sleep(300)).await;
+    }
+
+    pub(super) async fn write(&self, bytes: &[u8]) -> Result<(), &'static str> {
         let chunk = Uint8Array::from(bytes);
         let write = self.writer.write_with_chunk(&chunk);
         JsFuture::from(Promise::race(&js_sys::Array::of2(&write, &deadline(5000))))
@@ -64,7 +77,7 @@ impl Link {
         }
     }
 
-    async fn close(self) {
+    pub(super) async fn close(self) {
         let _ = JsFuture::from(self.reader.cancel()).await;
         self.reader.release_lock();
         self.writer.release_lock();
@@ -73,13 +86,13 @@ impl Link {
 }
 
 #[derive(PartialEq)]
-enum Port {
+pub(super) enum Port {
     Focus,
     Loader,
     KnownLoader,
 }
 
-async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Link, String> {
+pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Link, String> {
     let serial = web_sys::window()
         .ok_or("No browser window.")?
         .navigator()
@@ -176,8 +189,8 @@ async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Link, String>
     })
 }
 
-async fn program(
-    link: &Link,
+pub(super) async fn program(
+    link: &mut Link,
     image: &Image,
     ops: Vec<Op>,
     mut progress: impl FnMut(Stage, usize, usize),
@@ -221,127 +234,8 @@ pub async fn update(
     image: &Image,
     progress: impl FnMut(Stage, usize, usize),
 ) -> Result<(), String> {
-    let link = open(loader, Port::KnownLoader).await?;
-    let result = program(&link, image, script(image), progress).await;
+    let mut link = open(loader, Port::KnownLoader).await?;
+    let result = program(&mut link, image, script(image), progress).await;
     link.close().await;
     result
-}
-
-struct Focus<'a> {
-    link: &'a Link,
-    progress: &'a mut dyn FnMut(Step),
-    checkpoint: &'a mut dyn FnMut(&Pending) -> Result<(), String>,
-    pending: Option<Pending>,
-    writing: Option<&'static str>,
-}
-
-impl Bridge for Focus<'_> {
-    async fn request(&mut self, packet: &[u8], seconds: u8) -> Result<String, String> {
-        self.link.write(packet).await?;
-        let timeout = sleep(i32::from(seconds) * 1000);
-        let mut bytes = Vec::new();
-        loop {
-            bytes.extend(self.link.read(&timeout).await?);
-            if let Some(answer) = focus::frame(&bytes, packet == b"help\n")? {
-                return Ok(answer.to_owned());
-            }
-        }
-    }
-
-    fn milliseconds(&self) -> f64 {
-        web_sys::window()
-            .and_then(|w| w.performance())
-            .map_or(f64::NAN, |p| p.now())
-    }
-    async fn pause(&self) {
-        let _ = JsFuture::from(sleep(300)).await;
-    }
-
-    fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String> {
-        let pending = Pending::new(backup.target, chip, &backup.model)?;
-        (self.checkpoint)(&pending)?;
-        self.pending = Some(pending);
-        Ok(())
-    }
-    fn progress(&mut self, step: Step) {
-        if let Step::Writing(side, ..) = step {
-            self.writing = Some(side);
-        }
-        (self.progress)(step);
-    }
-}
-
-pub enum Failure {
-    Stopped(String),
-    RetryChooser(String),
-    Recovery(String),
-}
-
-pub async fn scanners(
-    package: &Package,
-    backup: &Backup,
-    mut progress: impl FnMut(Step),
-    mut checkpoint: impl FnMut(&Pending) -> Result<(), String>,
-) -> Result<Option<String>, Failure> {
-    let (_, scanner) = package.focus(backup.target).map_err(Failure::Stopped)?;
-    let link = open(backup.target.usb(), Port::Focus)
-        .await
-        .map_err(Failure::Stopped)?;
-    let mut focus = Focus {
-        link: &link,
-        progress: &mut progress,
-        checkpoint: &mut checkpoint,
-        pending: None,
-        writing: None,
-    };
-    let result = async {
-        if let Err(reason) = focus::prepare(&mut focus, backup, scanner).await {
-            return Err(match focus.writing {
-                Some(side) => Failure::Recovery(format!(
-                    "Stopped during the {side} scanner update. {reason} The Neuron is still on \
-                    stock firmware."
-                )),
-                None => Failure::Stopped(reason),
-            });
-        }
-        let mut pending = focus
-            .pending
-            .ok_or_else(|| Failure::Recovery("No session backup.".into()))?;
-        pending.phase = Phase::Loader;
-        (focus.checkpoint)(&pending).map_err(Failure::Recovery)?;
-        let restart = link.write(b"upgrade.neuron\n").await;
-        Ok(restart
-            .err()
-            .map(|_| "Restart unconfirmed. Continue only if the N2 loader appeared.".into()))
-    }
-    .await;
-    link.close().await;
-    result
-}
-
-pub async fn controller(
-    package: &Package,
-    pending: &mut Pending,
-    progress: impl FnMut(Stage, usize, usize),
-    checkpoint: impl Fn(&Pending) -> Result<(), String>,
-) -> Result<(), Failure> {
-    let target = pending
-        .target()
-        .filter(|_| pending.phase == Phase::Loader && pending.same_bundle())
-        .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
-    let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
-    let ops = neuron_loader::stock_script(image).map_err(|e| Failure::Recovery(e.text().into()))?;
-    let link = open(target.loader(), Port::Loader)
-        .await
-        .map_err(Failure::RetryChooser)?;
-    let result = async {
-        pending.phase = Phase::Programming;
-        checkpoint(pending)?;
-        program(&link, image, ops, progress).await?;
-        pending.phase = Phase::Restore;
-        checkpoint(pending)
-    }
-    .await;
-    link.close().await;
-    result.map_err(Failure::Recovery)
 }

@@ -1,4 +1,5 @@
 const CONFIGURATION: u8 = 2;
+#[cfg(any(target_arch = "wasm32", test))]
 const STRING: u8 = 3;
 const INTERFACE: u8 = 4;
 
@@ -35,6 +36,7 @@ pub(super) fn map_index(config: &[u8]) -> Option<u8> {
     index
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
 pub(super) fn words(descriptor: &[u8]) -> Option<Vec<u16>> {
     let [len, STRING, payload @ ..] = descriptor else {
         return None;

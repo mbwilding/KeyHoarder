@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Firmware sources, 23 December 2026.** Added local image selection and hosted downloads to the [desktop and browser installer](docs/hosted-firmware.md). Checked all four published images, the Voyager loader descriptors, local file validation, eight simulated browser flows and 165 focused tests. Native stock Defy serial access was busy. Next, test the desktop install and restore with the owner.
+
 **On demand firmware, 23 December 2026.** Pages now publishes verified images under [the firmware directory](docs/hosted-firmware.md#building-the-web-app). The local WebAssembly shrank from 25,806,998 to 25,534,994 bytes. Model selection fetches one STM32 file or both Defy files. The installer shows the current step and separate errors with retry actions. The owner confirmed stock recovery in Oryx on Voyager and Moonlander. Both Defy exports matched all 43 settings in direct reads. The original browser rejection remains unexplained. Passed 163 targeted tests, private import and restore, browser simulations, Clippy, formatting and links. No device writes. Next, add desktop downloads and custom file selection and verify browser preflight on a real Defy.
 
 **Defy Wireless stock recovery, 23 December 2026.** The owner confirmed the [two Bazecor flashes](README.md#return-to-stock) on hardware, with a full Bazecor restart between them. Documented both ways to reach the recovery button and checked local links. Next, check typing on each half and pairing after a power cycle. Interrupted writes remain a separate recovery case.

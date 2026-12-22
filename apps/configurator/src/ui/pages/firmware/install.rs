@@ -2,17 +2,12 @@ use super::{bar, stage};
 use crate::app::{Flash, Page, State, install::Stage as Install};
 use crate::ui::components::{controls, keyboard, surface};
 use crate::ui::theme::{self, Palette};
-use firmware_installer::{Driver, Target, dfu, dygma, targets};
+use firmware_installer::{Driver, Package, Target, dfu, dygma, targets};
 use rune::{El, col, el, row, text};
 
 pub fn first_install(s: &State, p: &Palette) -> El {
-    let cancel = matches!(
-        s.install.stage,
-        Install::Loader(_)
-            | Install::Reconnect(_)
-            | Install::Fetching { resume: true }
-            | Install::Unavailable { resume: true, .. }
-    );
+    let cancel =
+        s.install.resume || matches!(s.install.stage, Install::Loader(_) | Install::Reconnect(_));
     let narrow = crate::ui::narrow();
     let heading = row()
         .items_center()
@@ -51,41 +46,31 @@ pub fn first_install(s: &State, p: &Palette) -> El {
         .child(heading);
     if let Some(target) = s.install.target {
         let body = match &s.install.stage {
-            Install::Fetching { .. } => surface::note(p, "Downloading and verifying firmware…"),
-            Install::Unavailable { resume, why } => {
-                let resume = *resume;
-                panel()
-                    .child(surface::alert(p, "Firmware unavailable", why))
-                    .child(row().child(controls::primary(
-                        p,
-                        "firmware-retry",
-                        "Retry download",
-                        true,
-                        move |s| s.select_install(target, resume),
-                    )))
-            }
+            Install::Fetching => surface::note(p, "Loading and verifying firmware…"),
+            Install::Source(error) => source(s, p, target, error.as_deref()),
             _ if target.profile.driver == Driver::FocusN2 => focus(s, p, target),
             _ => stm32(s, p, target),
         };
-        let card = col()
-            .gap(20.)
-            .w_full()
-            .child(
-                row()
-                    .items_center()
-                    .gap(14.)
-                    .child(keyboard::thumbnail(p, target.keyboard, [90., 44.], None))
-                    .child(
-                        text(target.keyboard.name)
-                            .font(theme::TITLE)
-                            .color(p.text)
-                            .shrink()
-                            .wrap(),
-                    ),
-            )
-            .child(steps(p, target.profile.driver, &s.install.stage))
-            .child(body);
-        content = content.child(surface::card(p, "", card));
+        let mut card = col().gap(20.).w_full().child(
+            row()
+                .items_center()
+                .gap(14.)
+                .child(keyboard::thumbnail(p, target.keyboard, [90., 44.], None))
+                .child(
+                    text(target.keyboard.name)
+                        .font(theme::TITLE)
+                        .color(p.text)
+                        .shrink()
+                        .wrap(),
+                ),
+        );
+        if !matches!(s.install.stage, Install::Source(_) | Install::Fetching) {
+            if let Some(source) = &s.install.source {
+                card = card.child(surface::note(p, source));
+            }
+            card = card.child(steps(p, target.profile.driver, &s.install.stage));
+        }
+        content = content.child(surface::card(p, "", card.child(body)));
     } else {
         content = content.child(surface::note(
             p,
@@ -106,6 +91,72 @@ pub fn first_install(s: &State, p: &Palette) -> El {
     super::super::body(p, content)
 }
 
+fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
+    let mut content = panel();
+    if let Some(why) = error {
+        content = content.child(surface::alert(p, "Firmware unavailable", why));
+    }
+    if s.resuming_hosted() {
+        return content.child(row().child(controls::primary(
+            p,
+            "retry-hosted",
+            "Retry download",
+            true,
+            State::download_package,
+        )));
+    }
+    let scanner = s.picking_scanner();
+    let paired = target.profile.scanner_artifact.is_some();
+    let mut actions = row().gap(10.).flex_wrap();
+    let hosted = Package::hosted() && !scanner && !s.install.resume;
+    if hosted {
+        actions = actions.child(controls::primary(
+            p,
+            "hosted-firmware",
+            "Use hosted firmware",
+            true,
+            State::download_package,
+        ));
+    }
+    let label = if scanner {
+        content = content.child(surface::note(
+            p,
+            s.install.source.clone().unwrap_or_default(),
+        ));
+        "Choose keyscanner .bin"
+    } else if paired {
+        "Choose Neuron .bin"
+    } else {
+        "Choose local .bin"
+    };
+    content = content.child(title(
+        p,
+        if scanner {
+            "Choose the matching image for both halves."
+        } else if s.install.resume {
+            "Select the original Neuron and keyscanner files to resume."
+        } else if paired {
+            "From stock only. Use a matching Neuron and keyscanner pair."
+        } else {
+            "Install or update KeyHoarder."
+        },
+    ));
+    actions = actions.child(
+        controls::button(p, "local-firmware", label, true, !hosted).on_press(State::choose_part),
+    );
+    if scanner {
+        let resume = s.install.resume;
+        actions = actions.child(controls::outline(
+            p,
+            "reset-source",
+            "Start over",
+            true,
+            move |s| s.select_install(target, resume),
+        ));
+    }
+    content.child(actions)
+}
+
 fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
     let labels: &[&str] = match driver {
         Driver::FocusN2 => &["Backup", "Halves", "Neuron", "Restore"],
@@ -119,9 +170,7 @@ fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
         Install::Progress(dygma::Step::Restart)
         | Install::Loader(_)
         | Install::Programming
-        | Install::Confirm(_)
-        | Install::Fetching { resume: true }
-        | Install::Unavailable { resume: true, .. } => 2,
+        | Install::Confirm(_) => 2,
         Install::Reconnect(_) | Install::Reconnecting | Install::Restoring | Install::Done => 3,
         Install::Dfu(step, ..) if *step != dfu::Step::Backup => 2,
         Install::Recovery(_) => return el().h(1.).w_full().fill(p.line),
@@ -211,6 +260,15 @@ fn progress(p: &Palette, label: &str, done: usize, total: usize) -> El {
 
 fn focus(s: &State, p: &Palette, target: Target) -> El {
     use dygma::Step;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
+    if !crate::device::supported() {
+        return surface::alert(
+            p,
+            "HID restore unavailable",
+            "Use the web installer for this keyboard on this platform.",
+        );
+    }
+    #[cfg(target_arch = "wasm32")]
     if !dygma::web::supported() || !crate::device::web::supported() {
         return surface::alert(
             p,
@@ -218,6 +276,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             "Use desktop Chrome or Edge with Web Serial and WebHID.",
         );
     }
+    let web = cfg!(target_arch = "wasm32");
     let pick = |label, primary| {
         controls::button(p, "stock-backup", label, true, primary).on_press(State::pick_bazecor)
     };
@@ -241,12 +300,12 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         Install::Ready(_, None) => content
             .child(title(p, "Backup loaded"))
             .child(surface::note(p, "We’ll check your backup, install wired firmware on both halves and the Neuron, then restore supported settings."))
-            .child(caution(p, "Settings may be erased. Keep your backup and stay connected with this tab open."))
+            .child(caution(p, "Settings may be erased. Keep your backup and stay connected until the restore finishes."))
             .child(row().gap(10.).flex_wrap()
                 .child(action(p, "Start installation"))
                 .child(pick("Change backup", false))),
         Install::Progress(step) => match step {
-            Step::Checking => content.child(title(p, "Select the stock keyboard port"))
+            Step::Checking => content.child(title(p, if web {"Select the stock keyboard port"} else {"Checking keyboard and backup…"}))
                 .child(surface::note(p, "Keep keys released while we check your backup.")),
             Step::Key => content.child(title(p, target.keyboard.flash_instructions))
                 .child(caution(p, "Confirm within 30 seconds. Installation can erase settings. Keep USB connected.")),
@@ -260,12 +319,12 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             } else {
                 content.child(title(p, "Both halves verified"))
             };
-            content.child(surface::note(p, "Select the N2 loader for the same Neuron."))
-                .child(row().child(action(p, "Choose N2 loader")))
+            content.child(surface::note(p, if web {"Select the N2 loader for the same Neuron."}else{"Keep only this Neuron connected."}))
+                .child(row().child(action(p, if web {"Choose N2 loader"} else {"Install Neuron firmware"})))
         }
         Install::Programming => match s.flash {
             Flash::Running {stage: current, done, total} => progress(p, stage(current), done, total),
-            _ => title(p, "Choose the Neuron loader port"),
+            _ => title(p, if web {"Choose the Neuron loader port"}else{"Checking the Neuron loader…"}),
         },
         Install::Recovery(why) => content
             .child(surface::alert(p, "Check the keyboard before continuing", why))
@@ -276,8 +335,8 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             if let Some(why) = error {
                 content = content.child(surface::alert(p, "Restore incomplete", why));
             }
-            content.child(title(p, "Select the same keyboard to restore settings."))
-                .child(surface::note(p, "Cancelling clears the temporary copy in this tab."))
+            content.child(title(p, "Reconnect the same keyboard to restore settings."))
+                .child(surface::note(p, "Cancelling clears the temporary backup."))
                 .child(row().child(action(p, "Connect and restore")))
         }
         _ => content,
@@ -286,6 +345,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
 
 fn stm32(s: &State, p: &Palette, target: Target) -> El {
     use dfu::Step;
+    #[cfg(target_arch = "wasm32")]
     if !dfu::web::supported() {
         return surface::alert(
             p,

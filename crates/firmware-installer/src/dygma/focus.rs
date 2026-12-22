@@ -229,13 +229,10 @@ async fn check_setting(link: &mut impl Bridge, name: &str, saved: &[u16]) -> Res
     ))
 }
 
-pub async fn prepare(
+pub(super) async fn inspect(
     link: &mut impl Bridge,
     backup: &Backup,
-    scanner: &[u8],
-) -> Result<(), String> {
-    validate(scanner)?;
-    link.progress(Step::Checking);
+) -> Result<([u32; 2], bool), String> {
     if link.query("hardware.version").await? != backup.target.profile.hardware {
         return Err(format!(
             "Select the serial port for {}.",
@@ -257,6 +254,17 @@ pub async fn prepare(
     for (name, saved) in &backup.checks {
         check_setting(link, name, saved).await?;
     }
+    Ok((chip, size_query))
+}
+
+pub async fn prepare(
+    link: &mut impl Bridge,
+    backup: &Backup,
+    scanner: &[u8],
+) -> Result<(), String> {
+    validate(scanner)?;
+    link.progress(Step::Checking);
+    let (chip, size_query) = inspect(link, backup).await?;
     link.remember(chip, backup)?;
     if !link.request(b"upgrade.start\n", 10).await?.is_empty() {
         return Err("Stock upgrade activation failed.".into());

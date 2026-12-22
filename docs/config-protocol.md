@@ -31,6 +31,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Maintenance(RestartHalves)` | Acknowledge and pulse both scanner reset lines. The controller stays on USB. |
 | `Maintenance(RightRecovery(step))` | Arm, press the top left key, check status and confirm to open the [right scanner service](neuron-flash.md#guarded-scanner-recovery). A loader confirmation cannot be reused. |
 | `Maintenance(LeftRecovery(step))` | Arm, press the top right key, check status and confirm to open the left scanner service. The confirmation works with the left scanner offline. |
+| `Maintenance(UpdateDefy(step))` | Arm, tap the top left key, check status and confirm to open a [coordinated update](neuron-flash.md#coordinated-defy-update). This session checks the right and left scanners in order before allowing a Neuron loader request. |
 
 Maintenance is appended to the request list. Unsupported builds reject it. A reply acknowledges a request and does not confirm a successful restart. Verify the new HID session or the two wired links afterwards. None of the maintenance requests writes flash.
 

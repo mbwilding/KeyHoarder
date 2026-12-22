@@ -1,10 +1,13 @@
 //! Cabled Defy scanner. Only the four sectors covered by the keys trial may change.
 use crate::{BASE, BLOCK, Bus, Error, PAGE, address, backup, inspect, program, region};
-pub use dygma_protocol::Side;
+pub use dygma_protocol::{Recovery, Side};
 use sha2::{Digest, Sha256};
 
 #[cfg(all(feature = "host", not(target_os = "none")))]
 pub mod client;
+
+pub const UPDATE_PRODUCT: &str = "Defy update";
+pub const INSTALL: [u8; 8] = *b"ENTER-N2";
 
 pub const WINDOW: usize = 4 * PAGE;
 pub const KEYS_LEN: usize = 14_848;
@@ -419,6 +422,10 @@ impl<'a, B: Bus> Scanner<'a, B> {
         self.offset == backup::SIZE && self.hash.clone().finalize()[..] == SUFFIX
     }
 
+    pub fn current(&self, mode: Mode) -> bool {
+        self.offset == backup::SIZE && Mode::identify(self.prefix) == Some(mode)
+    }
+
     pub fn rewrite(self, mode: Mode, data: &[u8; WINDOW]) -> Result<Self, Error> {
         if !self.intact_suffix() || !mode.can_replace(self.side, self.prefix) {
             return Err(Error::Readback);
@@ -435,7 +442,7 @@ impl<'a, B: Bus> Scanner<'a, B> {
         let matches = if mode == Mode::Check {
             Mode::installed(self.prefix).is_some()
         } else {
-            Mode::identify(self.prefix) == Some(mode)
+            self.current(mode)
         };
         if !matches || !self.intact_suffix() {
             return Err(Error::Readback);

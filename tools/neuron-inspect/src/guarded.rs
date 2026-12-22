@@ -37,10 +37,10 @@ const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e51
 const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
 const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
-const PRIOR_RADIO: &str = "6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1";
-const PRIOR_RADIO_CRC: &str = "C0002e000,00023ce0,5332c0bb#";
-const RADIO_TRIAL: &str = "0ed2bee2a74f20fb59bf3a326058fa46ee5c838210f02d1e369de3669eb41d12";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023d40,8f331cc9#";
+const PRIOR_RADIO: &str = "d79f3ae42e8d07824fcd8e26f923970ebb8d18937b4625aa99319d49045b3b68";
+const PRIOR_RADIO_CRC: &str = "C0002e000,00023840,f5c2d72f#";
+const RADIO_TRIAL: &str = "3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00023170,18ffed63#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,8 +261,11 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "instant layers trial application")),
-            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "layer blend trial application")),
+            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "USB handoff trial application")),
+            Mode::RadioTrial => Some((
+                PRIOR_RADIO_CRC.into(),
+                "first coordinated update trial application",
+            )),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
             }
@@ -381,7 +384,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 24] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 25] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
@@ -436,8 +439,17 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             "scanner reconnect trial",
             Profile::Hid,
         ),
-        (PRIOR_RADIO_CRC.into(), "layer blend trial", Profile::Hid),
-        (RADIO_TRIAL_CRC.into(), "instant layers trial", Profile::Hid),
+        (
+            "C0002e000,00023d40,8f331cc9#".into(),
+            "instant layers trial",
+            Profile::Hid,
+        ),
+        (
+            PRIOR_RADIO_CRC.into(),
+            "first coordinated update trial",
+            Profile::Hid,
+        ),
+        (RADIO_TRIAL_CRC.into(), "USB handoff trial", Profile::Hid),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -528,6 +540,25 @@ pub fn start(args: &[OsString]) -> Result<()> {
 }
 
 pub fn run(args: &[OsString]) -> Result<()> {
+    run_on(args, None)
+}
+
+pub(super) fn start_if_current(
+    guard: &Guard<'_>,
+    port: &mut (impl Link + ?Sized),
+    same_device: impl FnOnce() -> Result<()>,
+) -> Result<bool> {
+    guard.preflight(port)?;
+    identify::compare_s140(port)?;
+    if super::exchange(port, RADIO_TRIAL_CRC, 2)? != super::Reply::Ack {
+        return Ok(false);
+    }
+    same_device()?;
+    command(port, "S#", 1)?;
+    Ok(true)
+}
+
+pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> {
     let args = parse(args, review_pin)?;
     let release = fs::read_to_string(args.release)?;
     let radio = fs::read_to_string(args.radio)?;
@@ -573,11 +604,11 @@ pub fn run(args: &[OsString]) -> Result<()> {
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
         Mode::RadioTrial => println!(
-            "Require layer blend trial via {PRIOR_RADIO_CRC}. Install the instant layers trial."
+            "Require first coordinated update trial via {PRIOR_RADIO_CRC}. Install the USB handoff trial."
         ),
         Mode::RadioReturn => {
             println!(
-                "Require instant layers trial via {RADIO_TRIAL_CRC}. Restore the layer blend trial."
+                "Require USB handoff trial via {RADIO_TRIAL_CRC}. Restore the first coordinated update trial."
             )
         }
         Mode::UpdateRescue => {
@@ -614,6 +645,16 @@ pub fn run(args: &[OsString]) -> Result<()> {
     };
     let mut port = transport::open(path)?;
     same_device()?;
+    if let Some(expected) = expected {
+        if expected != &watch || args.mode != Mode::RadioTrial {
+            return Err("Unexpected Defy update target".into());
+        }
+        let check = Guard::new(Mode::Rollback, &stock)?;
+        if start_if_current(&check, port.as_mut(), same_device)? {
+            println!("The Neuron already matches. Start acknowledged.");
+            return Ok(());
+        }
+    }
     let result = guard.execute(port.as_mut(), &plan, digest, same_device);
     drop(port);
     let profile = match args.mode {

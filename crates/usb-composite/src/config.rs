@@ -6,6 +6,9 @@ use config_protocol::{
     self as protocol, Assembler, Description, LoaderState, LoaderStep, MAX_CHUNK, MAX_MESSAGE,
     REPORT, Reason, Request, Response, SaveState, Table,
 };
+use dygma_protocol::Recovery;
+#[cfg(feature = "maintenance")]
+use dygma_protocol::Side;
 use embassy_futures::{
     select::{Either, select},
     yield_now,
@@ -370,9 +373,16 @@ pub fn handle<'s>(
         #[cfg(feature = "maintenance")]
         Request::Maintenance(action) if platform.maintenance_available() => {
             use protocol::Maintenance::*;
-            let (step, side) = match action {
-                LeftRecovery(step) => (step, dygma_protocol::Side::Left),
-                RightRecovery(step) => (step, dygma_protocol::Side::Right),
+            let (step, target) = match action {
+                LeftRecovery(step) => (step, Recovery::Half(Side::Left)),
+                RightRecovery(step) => (step, Recovery::Half(Side::Right)),
+                UpdateDefy(step) => {
+                    if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
+                        events.cancel_confirmation();
+                        return reject(Reason::Busy);
+                    }
+                    (step, Recovery::Update)
+                }
                 #[cfg(feature = "radio-trial")]
                 RadioStatus => {
                     let Some(report) = events.maintenance.radio_status.get() else {
@@ -395,7 +405,7 @@ pub fn handle<'s>(
                 #[allow(unreachable_patterns)]
                 _ => return reject(Reason::Unsupported),
             };
-            return loader(step, Some(side), config, events, platform);
+            return loader(step, Some(target), config, events, platform);
         }
         Request::Maintenance(_) => return reject(Reason::Unsupported),
     };
@@ -444,7 +454,7 @@ fn save<'s>(config: &mut Configuration) -> (Response<'s>, After) {
 
 fn loader<'s>(
     step: LoaderStep,
-    _recovery: Option<dygma_protocol::Side>,
+    _recovery: Option<Recovery>,
     config: &mut Configuration,
     events: &Events,
     platform: &impl Platform,
@@ -465,7 +475,7 @@ fn loader<'s>(
             if step != LoaderStep::Arm && events.maintenance.recovery_armed.get() != _recovery {
                 return (Response::Loader(LoaderState::KeyRequired), After::Nothing);
             }
-            let (key, other) = if _recovery == Some(dygma_protocol::Side::Left) {
+            let (key, other) = if _recovery == Some(Recovery::Half(Side::Left)) {
                 (&events.maintenance.right_key, &events.boot_key)
             } else {
                 (&events.boot_key, &events.maintenance.right_key)
@@ -489,10 +499,11 @@ fn loader<'s>(
             }
             LoaderStep::Confirm if key.confirm(now) => {
                 #[cfg(feature = "maintenance")]
-                if let Some(side) = _recovery {
-                    let action = match side {
-                        dygma_protocol::Side::Left => protocol::Maintenance::LeftRecovery(step),
-                        dygma_protocol::Side::Right => protocol::Maintenance::RightRecovery(step),
+                if let Some(target) = _recovery {
+                    let action = match target {
+                        Recovery::Update => protocol::Maintenance::UpdateDefy(step),
+                        Recovery::Half(Side::Left) => protocol::Maintenance::LeftRecovery(step),
+                        Recovery::Half(Side::Right) => protocol::Maintenance::RightRecovery(step),
                     };
                     return (
                         Response::Loader(LoaderState::Entering),
@@ -648,10 +659,11 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                             events.maintenance.stop.signal(());
                             core::future::pending::<()>().await;
                         }
-                        RestartController | RightRecovery(_) | LeftRecovery(_) => {
+                        RestartController | RightRecovery(_) | LeftRecovery(_) | UpdateDefy(_) => {
                             events.maintenance.recover.set(match action {
-                                LeftRecovery(_) => Some(dygma_protocol::Side::Left),
-                                RightRecovery(_) => Some(dygma_protocol::Side::Right),
+                                UpdateDefy(_) => Some(Recovery::Update),
+                                LeftRecovery(_) => Some(Recovery::Half(Side::Left)),
+                                RightRecovery(_) => Some(Recovery::Half(Side::Right)),
                                 _ => None,
                             });
                             events.maintenance.stop.signal(());

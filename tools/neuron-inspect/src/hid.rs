@@ -2,6 +2,7 @@
 //! record the firmware stores, built on the host through the typed model.
 
 mod switches;
+mod update;
 
 use config_client::{
     Client, Transport,
@@ -37,6 +38,7 @@ cargo flash-neuron --test-devices --device <hidraw> --confirm-bond-storage
 cargo flash-neuron --restart-neuron [--device <hidraw> --confirm-restart]
 cargo flash-neuron --restart-halves [--device <hidraw> --confirm-restart]
 cargo flash-neuron --left-recovery [--device <hidraw> --confirm-recovery]
+cargo flash-neuron --update-defy <stock.bin> <scanner.bin> [--controller <release.hex> <radio.hex> <neuron.elf>] [--device <hidraw> --backup <new.record> --write <scanner-sha256> [<controller-sha256>]]
 cargo flash-neuron --right-recovery [--device <hidraw> --confirm-recovery]
 HID modes list matching devices without --device. Restore writes live settings without saving.";
 
@@ -89,6 +91,7 @@ fn summary(model: &Model) {
 #[derive(Clone, Copy, Debug)]
 enum Entry {
     Neuron,
+    Update,
     Left,
     Right,
 }
@@ -100,6 +103,7 @@ fn loader_step(
 ) -> Result<LoaderState> {
     let action = match target {
         Entry::Neuron => return Ok(client.loader(step)?),
+        Entry::Update => Maintenance::UpdateDefy(step),
         Entry::Left => Maintenance::LeftRecovery(step),
         Entry::Right => Maintenance::RightRecovery(step),
     };
@@ -179,6 +183,7 @@ pub fn run(args: &[OsString]) -> Result<()> {
         .map(|a| a.to_str().ok_or(USAGE))
         .collect::<std::result::Result<_, _>>()?;
     match args.as_slice() {
+        ["--update-defy", tail @ ..] => update::run(tail),
         ["--identify"]
         | ["--half-loaders"]
         | ["--half-links" | "--watch-half-links"]

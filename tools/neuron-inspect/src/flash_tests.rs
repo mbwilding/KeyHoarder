@@ -837,8 +837,8 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::ExitRescue, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::UpdateRescue, "C0002e000,00019550,4689216f#"),
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
-        (Mode::RadioTrial, "C0002e000,00023ce0,5332c0bb#"),
-        (Mode::RadioReturn, "C0002e000,00023d40,8f331cc9#"),
+        (Mode::RadioTrial, "C0002e000,00023840,f5c2d72f#"),
+        (Mode::RadioReturn, "C0002e000,00023170,18ffed63#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();
@@ -906,8 +906,9 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     assert_eq!(known[18].0, "C0002e000,000218f8,7a2c681e#");
     assert_eq!(known[19].0, "C0002e000,00021be0,969eb983#");
     assert_eq!(known[20].0, "C0002e000,00021d18,6c42a6a8#");
-    assert_eq!(known[21].0, "C0002e000,00023ce0,5332c0bb#");
-    assert_eq!(known[22].0, "C0002e000,00023d40,8f331cc9#");
+    assert_eq!(known[21].0, "C0002e000,00023d40,8f331cc9#");
+    assert_eq!(known[22].0, "C0002e000,00023840,f5c2d72f#");
+    assert_eq!(known[23].0, "C0002e000,00023170,18ffed63#");
     for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;
@@ -993,5 +994,30 @@ fn the_shared_loader_script_sends_what_the_guarded_installer_sends() -> Result<(
         }
     }
     assert_eq!(link.sent, script);
+    Ok(())
+}
+
+#[test]
+fn a_matching_controller_starts_without_an_erase_only_after_all_checks() -> Result<()> {
+    let stock = synthetic_stock();
+    let guard = guarded::Guard::synthetic(guarded::Mode::Rollback, &stock)?;
+    let mut link = guard_replies();
+    assert!(guarded::start_if_current(&guard, &mut link, || Ok(()))?);
+    assert!(link.sent.ends_with(b"00023170,18ffed63#S#"));
+    assert!(!link.sent.contains(&b'E'));
+    for at in 5..=7 {
+        let mut link = guard_replies();
+        link.fault = Some((at, b"ERR\r\n"));
+        let res = guarded::start_if_current(&guard, &mut link, || Ok(()));
+        if at == 7 {
+            assert!(!res?);
+        } else {
+            assert!(res.is_err());
+        }
+        assert!(!link.sent.ends_with(b"S#"));
+    }
+    let mut moved = guard_replies();
+    assert!(guarded::start_if_current(&guard, &mut moved, || Err("moved".into())).is_err());
+    assert!(!moved.sent.ends_with(b"S#"));
     Ok(())
 }

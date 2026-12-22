@@ -2,18 +2,20 @@ use crate::Platform;
 use keyboard_settings::Configuration;
 
 #[derive(Default)]
-pub struct Neuron {
+pub struct Neuron<'d> {
+    #[cfg(not(all(feature = "n2-reboot", target_arch = "arm")))]
+    lifetime: core::marker::PhantomData<&'d ()>,
     #[cfg(feature = "half-probe")]
     pub half_report: Option<[u8; defy_half_loader::survey::SIZE]>,
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
-    pub(crate) loader: Option<crate::n2::N2<embassy_nrf::nvmc::Nvmc<'static>>>,
+    pub(crate) loader: Option<crate::n2::N2<embassy_nrf::nvmc::Nvmc<'d>>>,
     #[cfg(feature = "settings-diagnostics")]
     pub(crate) settings_pages: dygma_device::diagnostic_wire::SettingsPages,
     #[cfg(all(feature = "first-save", target_arch = "arm"))]
     pub(crate) record: Option<settings_store::Found>,
 }
 
-impl Neuron {
+impl<'d> Neuron<'d> {
     #[cfg(all(feature = "radio-trial", feature = "first-save", target_arch = "arm"))]
     pub fn load_bluetooth(
         events: &mut crate::Events,
@@ -40,7 +42,7 @@ impl Neuron {
     }
 
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
-    pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'static>) {
+    pub fn enable_n2_reboot(&mut self, flash: embassy_nrf::nvmc::Nvmc<'d>) {
         use embassy_nrf::pac;
         if !pac::WDT.runstatus().read().runstatus() {
             let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
@@ -49,7 +51,7 @@ impl Neuron {
     }
 }
 
-impl Platform for Neuron {
+impl Platform for Neuron<'_> {
     #[cfg(feature = "half-probe")]
     fn half_loaders(&self) -> Option<&[u8]> {
         self.half_report.as_ref().map(|v| v.as_slice())

@@ -826,6 +826,8 @@ cargo xtask image compare target/thumbv7em-none-eabihf/release/dygma-neuron-wire
 | `cargo neuron` at `61efd15` | `0x2E000..0x44D88` | `0x20009400..0x20012D84` | 86,080 | `d72e89c598de93646e306e092ec6499582fec92917bf962e8ae7c2fb3c6aed9e` |
 | `first-save`, SPI and settings diagnostics, N2 reboot, ordinary workspace | `0x2E000..0x48668` | private | private | private |
 
+On 23 December 2026 the [standard image record](../tools/xtask/baseline/neuron.txt) was refreshed for the [core library rebuild](neuron-flash.md#firmware-size-checks). The same source built with precompiled core occupied 72,944 bytes. Rebuilding core reduced this to 71,216 bytes with unchanged static RAM. The manifest build and `cargo neuron` produced identical ELFs. LLVM and the project image exporter produced identical binaries.
+
 On 20 December 2026 the record was refreshed twice for intended changes. Reading the factory layers, palette and color maps from `keyboard.toml` took the application from 83,112 to 83,512 bytes: the palette and two color maps are new data, since the lighting defaults were all zero before. The `WatchKeys` request and `Keys` event took it to 83,896 bytes. Neither image has run on hardware. Replacing the two gesture engines with `gestures` took it to 72,696 bytes and one tap-hold timing group to 72,280; neither has run on hardware.
 
 Neither image contains `crates/`, `firmware/`, `/home/` or `.rs`. Panic locations are not retained, and a build from a separate worktree reproduced the record exactly, so source paths cannot change the image.

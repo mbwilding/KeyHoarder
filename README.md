@@ -6,7 +6,7 @@ KeyHoarder combines keyboard firmware with a live configurator for desktop and b
 
 ## Build and flash keyboard firmware
 
-Run these commands in Bash from the repository root on Linux. Use `nix develop` for Rust and Cargo, or install stable Rust and run `rustup target add thumbv7em-none-eabihf`. Run `cargo xtask keyboards` to list the boards.
+Run these commands in Bash from the repository root on Linux. Use `nix develop` for the pinned Rust toolchain. With rustup, install stable Rust, then run `rustup component add rust-src` and `rustup target add thumbv7em-none-eabihf`. Controller builds [rebuild Rust’s core library](docs/neuron-flash.md#firmware-size-checks) to save flash. Run `cargo xtask keyboards` to list the boards.
 
 | Keyboard | Update method |
 | --- | --- |
@@ -78,7 +78,9 @@ This guide covers the **Wireless Neuron** controller. The wired Neuron and the t
 
 The [right scanner trial](docs/neuron-flash.md#revised-right-trial) demonstrated cabled typing and a forced return to stock through the Neuron. The [key LED trial](docs/neuron-flash.md#key-led-trial) also demonstrated layer colours. These builds require both halves cabled and battery switches off. The [underglow trial on both halves](docs/neuron-flash.md#both-strips-on-hardware) limits each strip channel to 4 of 255. Radio remains disabled.
 
-The [on demand recovery build](docs/neuron-flash.md#guarded-scanner-recovery) starts directly in HID mode. Its [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB. Scanner recovery requires the opposite half’s outermost top key and a separate host request before writing.
+The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap of the top left key on a supported KeyHoarder build. It verifies the right scanner, then the left, then the Neuron. Matching firmware skips the write. The browser currently accepts a local Neuron image. See the [hosted firmware proposal](docs/hosted-firmware.md) for first installs, multi-part updates and Corne downloads.
+
+The [individual recovery service](docs/neuron-flash.md#guarded-scanner-recovery) uses the opposite half’s outermost top key and a separate host request before writing. The [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB.
 
 To [return to stock with Bazecor](docs/neuron-flash.md#return-to-stock-with-bazecor), use the Defy Wireless Neuron’s physical recovery button and desktop Bazecor. Bazecor restores the controller first and checks the cabled halves on a second update. Recovery of custom halves remains unverified on hardware.
 

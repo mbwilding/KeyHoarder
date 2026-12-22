@@ -39,6 +39,12 @@ pub enum Side {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    Half(Side),
+    Update,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
     Truncated,
     InvalidLength,

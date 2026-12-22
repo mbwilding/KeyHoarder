@@ -747,8 +747,8 @@ impl<'a, P: Platform> Usb<'a, P> {
 pub struct Maintenance {
     stop: Signal<NoopRawMutex, ()>,
     pub right_key: keyboard_settings::boot_key::BootKey,
-    recovery_armed: Cell<Option<dygma_protocol::Side>>,
-    recover: Cell<Option<dygma_protocol::Side>>,
+    recovery_armed: Cell<Option<dygma_protocol::Recovery>>,
+    recover: Cell<Option<dygma_protocol::Recovery>>,
     restart_halves: Cell<bool>,
     #[cfg(feature = "radio-trial")]
     radio: Cell<Option<dygma_device::defy::trial::Mode>>,
@@ -763,7 +763,7 @@ impl Maintenance {
         self.radio.take()
     }
 
-    pub fn recovery_requested(&self) -> Option<dygma_protocol::Side> {
+    pub fn recovery_requested(&self) -> Option<dygma_protocol::Recovery> {
         self.recover.get()
     }
 

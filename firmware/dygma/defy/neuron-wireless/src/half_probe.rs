@@ -137,10 +137,11 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
     twi: Peri<'a, TWISPI0>,
     sda: Peri<'a, P0_04>,
     scl: Peri<'a, P0_05>,
-    one: Peri<'a, P0_28>,
-    two: Peri<'a, P0_29>,
-    #[cfg(feature = "half-recovery")] side: dygma_protocol::Side,
+    pins: (Peri<'a, P0_28>, Peri<'a, P0_29>),
+    #[cfg(feature = "half-recovery")] target: dygma_protocol::Recovery,
+    #[cfg(feature = "half-recovery")] enter_loader: impl Future<Output = ()>,
 ) {
+    let (one, two) = pins;
     let mut lines = Lines([Flex::new(one), Flex::new(two)]);
     lines.release();
     let mut config = twim::Config::default();
@@ -151,7 +152,7 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
         bus: Twim::new(twi, Irqs, sda, scl, config, &mut tx),
         rx: [0; survey::INFO],
         #[cfg(feature = "half-recovery")]
-        boundary: defy_half_loader::rescue::Boundary::new(side),
+        boundary: defy_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
     };
     #[cfg(not(feature = "half-recovery"))]
     use dygma_neuron_wireless::capture as service;
@@ -163,10 +164,19 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
         &mut lines,
         &mut wire,
         #[cfg(feature = "half-recovery")]
-        side,
+        target,
         async |ms| Timer::after_millis(ms).await,
+        #[cfg(feature = "half-recovery")]
+        enter_loader,
     )
     .await;
+}
+
+#[cfg(feature = "half-recovery")]
+impl dygma_neuron_wireless::recovery::ScannerBus for Wire<'_> {
+    fn select_side(&mut self, side: dygma_protocol::Side) {
+        self.boundary = defy_half_loader::rescue::Boundary::new(side);
+    }
 }
 
 #[cfg(feature = "half-recovery")]

@@ -5,7 +5,7 @@ use defy_half_loader::{
     rescue::*,
     survey::ResetLines,
 };
-use embassy_futures::select::select;
+use embassy_futures::select::{Either, select};
 use embassy_usb::{class::cdc_acm::CdcAcmClass, driver::Driver};
 
 #[derive(Default)]
@@ -78,51 +78,93 @@ async fn audit<'d>(
     port.write_packet(&tag).await.map_err(|_| ())
 }
 
+pub trait ScannerBus: Bus {
+    fn select_side(&mut self, side: Side);
+}
+
 async fn session<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
     lines: &mut impl ResetLines,
-    bus: &mut impl Bus,
-    side: Side,
+    bus: &mut impl ScannerBus,
+    target: Recovery,
     delay: &impl AsyncFn(u64),
-) -> Result<(), ()> {
-    let mut window = [0; WINDOW];
-    let mode = bounded(delay, 10000, receive(port, side, &mut window)).await?;
-    if !lines.both_high() {
-        return Err(());
-    }
-    reset(lines, delay).await?;
-    let result = async {
-        let mut scanner = Scanner::begin(bus, side).map_err(|_| ())?;
-        bounded(delay, 90000, audit(port, &mut scanner, tag(side, BEFORE))).await?;
-        bounded(delay, 3000, expect(port, mode.confirm(side))).await?;
-        if mode != Mode::Check {
-            if !lines.both_high() {
-                return Err(());
-            }
-            scanner = scanner.rewrite(mode, &window).map_err(|_| ())?;
-            bounded(delay, 90000, audit(port, &mut scanner, tag(side, AFTER))).await?;
+) -> Result<bool, ()> {
+    let mut side = match target {
+        Recovery::Half(side) => side,
+        Recovery::Update => Side::Right,
+    };
+    loop {
+        bus.select_side(side);
+        let mut window = [0; WINDOW];
+        let timeout = if target == Recovery::Update {
+            30000
+        } else {
+            10000
+        };
+        let mode = bounded(delay, timeout, receive(port, side, &mut window)).await?;
+        if target == Recovery::Update && mode != Mode::Bright {
+            return Err(());
         }
-        scanner.finish(mode).map_err(|_| ())
+        if !lines.both_high() {
+            return Err(());
+        }
+        reset(lines, delay).await?;
+        let result = async {
+            let mut scanner = Scanner::begin(bus, side).map_err(|_| ())?;
+            bounded(delay, 90000, audit(port, &mut scanner, tag(side, BEFORE))).await?;
+            bounded(delay, 3000, expect(port, mode.confirm(side))).await?;
+            if mode != Mode::Check && !(target == Recovery::Update && scanner.current(mode)) {
+                if !lines.both_high() {
+                    return Err(());
+                }
+                scanner = scanner.rewrite(mode, &window).map_err(|_| ())?;
+                bounded(delay, 90000, audit(port, &mut scanner, tag(side, AFTER))).await?;
+            }
+            scanner.finish(mode).map_err(|_| ())
+        }
+        .await;
+        reset(lines, delay).await?;
+        result?;
+        let install = bounded(delay, 2000, async {
+            port.write_packet(&tag(side, DONE)).await.map_err(|_| ())?;
+            if target == Recovery::Update && side == Side::Right {
+                return Ok(false);
+            }
+            let mut buf = [0; 64];
+            let n = port.read_packet(&mut buf).await.map_err(|_| ())?;
+            if buf[..n] == tag(side, STOP) {
+                Ok(false)
+            } else if target == Recovery::Update && side == Side::Left && buf[..n] == INSTALL {
+                Ok(true)
+            } else {
+                Err(())
+            }
+        })
+        .await?;
+        if target != Recovery::Update || side == Side::Left {
+            return Ok(install);
+        }
+        side = Side::Left;
     }
-    .await;
-    reset(lines, delay).await?;
-    result?;
-    bounded(delay, 2000, async {
-        port.write_packet(&tag(side, DONE)).await.map_err(|_| ())?;
-        expect(port, tag(side, STOP)).await
-    })
-    .await
 }
 
 pub async fn run<'d, D: Driver<'d>>(
     buffers: &'d mut Buffers<'d>,
     driver: D,
     lines: &mut impl ResetLines,
-    bus: &mut impl Bus,
-    side: Side,
+    bus: &mut impl ScannerBus,
+    target: Recovery,
     delay: impl AsyncFn(u64),
+    enter_loader: impl Future<Output = ()>,
 ) {
-    let (mut device, mut port) = interface(buffers, driver, product(side));
-    let _ = select(device.run(), session(&mut port, lines, bus, side, &delay)).await;
+    let name = match target {
+        Recovery::Half(side) => product(side),
+        Recovery::Update => UPDATE_PRODUCT,
+    };
+    let (mut device, mut port) = interface(buffers, driver, name);
+    let result = select(device.run(), session(&mut port, lines, bus, target, &delay)).await;
+    if matches!(result, Either::Second(Ok(true))) {
+        enter_loader.await;
+    }
     device.disable().await;
 }

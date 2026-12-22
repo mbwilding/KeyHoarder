@@ -35,7 +35,7 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const PRIOR_RADIO: &str = "6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1";
+const PRIOR_RADIO: &str = "d79f3ae42e8d07824fcd8e26f923970ebb8d18937b4625aa99319d49045b3b68";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
@@ -466,16 +466,29 @@ impl Trial {
         Ok(())
     }
 
-    fn radio_guest(&self) -> Result<()> {
-        cargo(
-            &self.root,
-            &[
-                "build",
-                "--release",
+    fn build_neuron(&self, target: &Path, args: &[&str]) -> Result<()> {
+        let status = crate::firmware::controller_command(&self.root)
+            .args([
+                "--offline",
                 "--target",
                 TARGET,
                 "-p",
                 "dygma-neuron-wireless",
+                "--target-dir",
+            ])
+            .arg(target)
+            .args(args)
+            .status()?;
+        if !status.success() {
+            return Err("Neuron build failed".into());
+        }
+        Ok(())
+    }
+
+    fn radio_guest(&self) -> Result<()> {
+        self.build_neuron(
+            &thumb_dir(&self.root),
+            &[
                 "--features",
                 "radio-guest",
                 "--config",
@@ -483,7 +496,6 @@ impl Trial {
                 "--bin",
                 "radio-guest",
             ],
-            &[],
         )?;
         let guest = thumb_dir(&self.root)
             .join(TARGET)
@@ -1023,30 +1035,18 @@ impl Trial {
             features.push_str(",dygma-neuron-wireless/n2-reboot");
         }
         let manifest_path = work.join("Cargo.toml").display().to_string();
-        let target_dir = work.join("target").display().to_string();
-        let mut args = vec![
-            "build",
-            "--manifest-path",
-            &manifest_path,
-            "--target-dir",
-            &target_dir,
-            "--release",
-            "--target",
-            TARGET,
-            "-p",
-            "dygma-neuron-wireless",
-            "--features",
-            &features,
-        ];
+        let mut args = vec!["--manifest-path", &manifest_path, "--features", &features];
         if self.o.half == Some(HalfDiagnostic::RadioTrial) {
             args.extend([
                 "--config",
                 RADIO_SIZE,
                 "--config",
                 r#"profile.release.package.usb-composite.opt-level="z""#,
+                "--config",
+                r#"profile.release.package.keyboard-engine.opt-level="z""#,
             ]);
         }
-        cargo(root, &args, &[])?;
+        self.build_neuron(&work.join("target"), &args)?;
         let elf = work
             .join("target")
             .join(TARGET)
@@ -1145,19 +1145,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         trial.bounded_build(false)?;
         trial.p("candidate.elf")
     } else {
-        cargo(
-            root,
-            &[
-                "build",
-                "--release",
-                "--target",
-                TARGET,
-                "-p",
-                "dygma-neuron-wireless",
-                "--features",
-                "dygma-neuron-wireless/device",
-            ],
-            &[],
+        trial.build_neuron(
+            &thumb_dir(root),
+            &["--features", "dygma-neuron-wireless/device"],
         )?;
         thumb_dir(root)
             .join(TARGET)

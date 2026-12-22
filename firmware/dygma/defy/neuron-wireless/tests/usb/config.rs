@@ -480,6 +480,7 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         RestartHalves,
         RightRecovery(Confirm),
         LeftRecovery(Confirm),
+        UpdateDefy(Confirm),
         #[cfg(feature = "radio-trial")]
         TestRf,
         #[cfg(feature = "radio-trial")]
@@ -575,6 +576,21 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
             sample(1, 102);
             assert!(!ask(Request::Loader(Confirm)));
         }
+        if action == UpdateDefy(Confirm) {
+            let sample =
+                |mut row: u16, time| events.boot_key.sample(Some(Port::One), &mut row, || time);
+            sample(0, 100);
+            assert!(!ask(Request::Maintenance(RightRecovery(Arm))));
+            sample(1, 101);
+            assert!(!ask(Request::Maintenance(UpdateDefy(Confirm))));
+            events.boot_key.cancel();
+            sample(0, 102);
+            assert!(!ask(Request::Maintenance(UpdateDefy(Arm))));
+            sample(1, 103);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
+            assert!(!ask(Request::Maintenance(RightRecovery(Confirm))));
+            assert!(!ask(Request::Loader(Confirm)));
+        }
         if action == LeftRecovery(Confirm) {
             let sample = |mut row: u16, port, time| {
                 events
@@ -600,8 +616,9 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         }
         let reply = link.ask(&mut poll, &Request::Maintenance(action));
         let recovery = match action {
-            LeftRecovery(_) => Some(Side::Left),
-            RightRecovery(_) => Some(Side::Right),
+            LeftRecovery(_) => Some(dygma_protocol::Recovery::Half(Side::Left)),
+            RightRecovery(_) => Some(dygma_protocol::Recovery::Half(Side::Right)),
+            UpdateDefy(_) => Some(dygma_protocol::Recovery::Update),
             _ => None,
         };
         assert_eq!(

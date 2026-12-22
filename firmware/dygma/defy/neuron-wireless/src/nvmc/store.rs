@@ -132,7 +132,7 @@ impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
 #[inline(never)]
 pub fn boot(
     config: &mut Configuration,
-    loader: &mut Option<N2<Nvmc<'static>>>,
+    loader: &mut Option<N2<Nvmc<'_>>>,
     pages: SettingsPages,
     current: &mut Option<Found>,
 ) {
@@ -160,7 +160,7 @@ pub(crate) fn load(config: &mut Configuration, flash: &mut Nvmc<'_>, current: &m
 
 pub async fn save(
     config: &mut Configuration,
-    loader: &mut Option<N2<Nvmc<'static>>>,
+    loader: &mut Option<N2<Nvmc<'_>>>,
     current: &mut Option<Found>,
 ) -> SaveState {
     let Some(loader) = loader else {

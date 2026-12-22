@@ -58,8 +58,7 @@ async fn main(_spawner: Spawner) {
             p.TWISPI0,
             p.P0_04,
             p.P0_05,
-            p.P0_28.reborrow(),
-            p.P0_29.reborrow(),
+            (p.P0_28.reborrow(), p.P0_29.reborrow()),
         )
         .await;
         Timer::after_millis(250).await;
@@ -85,7 +84,13 @@ async fn main(_spawner: Spawner) {
         ]);
         #[cfg(any(feature = "settings-diagnostics", feature = "n2-reboot"))]
         #[cfg_attr(not(feature = "settings-diagnostics"), allow(unused_mut))]
-        let mut flash = embassy_nrf::nvmc::Nvmc::new(p.NVMC);
+        let mut flash = embassy_nrf::nvmc::Nvmc::new({
+            #[cfg(feature = "half-recovery")]
+            let nvmc = p.NVMC.reborrow();
+            #[cfg(not(feature = "half-recovery"))]
+            let nvmc = p.NVMC;
+            nvmc
+        });
         #[cfg(feature = "settings-diagnostics")]
         usb.platform.inspect_settings_pages(&mut flash);
         #[cfg(feature = "n2-reboot")]
@@ -173,16 +178,24 @@ async fn main(_spawner: Spawner) {
         if let Some(mode) = events.maintenance.radio_requested() {
             radio_trial::restart(radio_trial::Mail::Run(mode));
         }
-        if let Some(side) = events.maintenance.recovery_requested() {
+        if let Some(target) = events.maintenance.recovery_requested() {
             let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
             half_probe::capture(
                 usb::Driver::new(p.USBD, Irqs, vbus),
                 p.TWISPI0,
                 p.P0_04,
                 p.P0_05,
-                p.P0_28,
-                p.P0_29,
-                side,
+                (p.P0_28, p.P0_29),
+                target,
+                async move {
+                    #[cfg(feature = "n2-reboot")]
+                    {
+                        use dygma_neuron_wireless::{Neuron, Platform};
+                        let mut controller = Neuron::default();
+                        controller.enable_n2_reboot(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
+                        controller.enter_loader().await;
+                    }
+                },
             )
             .await;
             Timer::after_millis(250).await;

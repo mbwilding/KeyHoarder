@@ -38,4 +38,4 @@ pub use neuron::Neuron;
 pub use usb_composite::HidResume;
 pub use usb_composite::{Events, NoPlatform, Platform};
 
-pub type Usb<'a> = usb_composite::Usb<'a, Neuron>;
+pub type Usb<'a> = usb_composite::Usb<'a, Neuron<'a>>;

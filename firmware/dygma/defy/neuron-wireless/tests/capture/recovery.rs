@@ -2,7 +2,10 @@ use super::{Cdc, Lines};
 use defy_half_loader::{
     Bus, Error, Image,
     backup::SIZE,
-    rescue::{Boundary, KEYS_LEN, Mode, Side, WINDOW, client::Plan},
+    rescue::{
+        Boundary, KEYS_LEN, Mode, Recovery, Side, WINDOW,
+        client::{Plan, Update},
+    },
 };
 use dygma_neuron_wireless::recovery;
 use embassy_usb::driver::Event;
@@ -45,6 +48,12 @@ impl Loader {
             return Err(Error::Transfer);
         }
         Ok(())
+    }
+}
+
+impl recovery::ScannerBus for Loader {
+    fn select_side(&mut self, side: Side) {
+        self.gate = Some(Boundary::new(side));
     }
 }
 
@@ -122,7 +131,18 @@ fn run(loader: &mut Loader, plan: &Plan<'_>) -> Option<Mode> {
 }
 
 fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
-    loader.gate = Some(Boundary::new(side));
+    let (outcome, pulses, install) =
+        transact(loader, Recovery::Half(side), |port| plan.run(port).ok());
+    assert!(!install);
+    assert_eq!(pulses, if side == plan.side() { 2 } else { 0 });
+    outcome
+}
+
+fn transact<T>(
+    loader: &mut impl recovery::ScannerBus,
+    target: Recovery,
+    client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
+) -> (Option<T>, usize, bool) {
     let mut lines = Lines {
         pulses: 0,
         high: true,
@@ -144,6 +164,7 @@ fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
     let driver = MockDriver::default();
     let io = driver.io();
     let outcome;
+    let mut install = false;
     {
         let mut buffers = Default::default();
         let mut task = pin!(recovery::run(
@@ -151,8 +172,12 @@ fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
             driver,
             &mut lines,
             loader,
-            side,
-            sleep
+            target,
+            sleep,
+            async {
+                assert!(io.pullup());
+                install = true;
+            }
         ));
         let mut pump = || {
             for _ in 0..8 {
@@ -180,7 +205,7 @@ fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
             pump: &mut pump,
             pending: Vec::new(),
         };
-        outcome = plan.run(&mut port).ok();
+        outcome = client(&mut port);
         if io.pullup() {
             if outcome.is_none() {
                 expired.set(true);
@@ -190,8 +215,7 @@ fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
         assert!(!io.pullup());
     }
     assert!(lines.high);
-    assert_eq!(lines.pulses, if side == plan.side() { 2 } else { 0 });
-    outcome
+    (outcome, lines.pulses, install)
 }
 
 fn install_fixture(bytes: &mut [u8], package: &[u8]) {
@@ -596,6 +620,114 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
             assert_eq!(run(&mut loader, plan), Some(mode));
             verify_install(&loader, expected, &stock);
             assert_eq!(run(&mut loader, &check), Some(mode));
+        }
+    }
+}
+
+struct Halves {
+    right: Loader,
+    left: Loader,
+    active: Option<Side>,
+}
+
+impl Halves {
+    fn selected(&mut self) -> &mut Loader {
+        match self.active.unwrap() {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        }
+    }
+}
+
+impl Bus for Halves {
+    fn write(&mut self, addr: u8, data: &[u8]) -> Result<(), Error> {
+        self.selected().write(addr, data)
+    }
+
+    fn read_exact(&mut self, addr: u8, data: &mut [u8]) -> Result<(), Error> {
+        self.selected().read_exact(addr, data)
+    }
+}
+
+impl recovery::ScannerBus for Halves {
+    fn select_side(&mut self, side: Side) {
+        match side {
+            Side::Right => assert_eq!(self.active, None),
+            Side::Left => {
+                assert_eq!(self.active, Some(Side::Right));
+                assert!(self.right.finished);
+            }
+        }
+        self.active = Some(side);
+        self.selected().select_side(side);
+    }
+}
+
+#[test]
+#[ignore = "requires the verified scanner packages"]
+fn one_update_verifies_both_halves_before_the_controller() {
+    let (stock, _) = packages();
+    let read = |version: &str| {
+        std::fs::read(format!("../../../../target/half/defy-bright-{version}.bin")).unwrap()
+    };
+    let image = read("lab");
+    let prior = read("fade");
+    let scanner = |package: &[u8]| {
+        let mut bytes = stock.clone();
+        install_fixture(&mut bytes, package);
+        Loader {
+            bytes,
+            ..Default::default()
+        }
+    };
+    for current in 0..4 {
+        for next in [false, true] {
+            let mut pair = Halves {
+                right: scanner(if current & 1 == 0 { &prior } else { &image }),
+                left: scanner(if current & 2 == 0 { &prior } else { &image }),
+                active: None,
+            };
+            let plan = Update::new(&stock, &image).unwrap();
+            let result = transact(&mut pair, Recovery::Update, |port| {
+                plan.run(port, next).ok()
+            });
+            assert_eq!(result, (Some(()), 4, next));
+            for (half, bit) in [(&pair.right, 1), (&pair.left, 2)] {
+                assert!(half.finished);
+                assert_eq!(half.erase, if current & bit == 0 { 4 } else { 0 });
+                assert_eq!(&half.bytes[..image.len()], &image);
+                assert_eq!(half.bytes[WINDOW..], stock[WINDOW..]);
+            }
+        }
+    }
+    for side in [Side::Right, Side::Left] {
+        for fault in 0..4 {
+            let mut pair = Halves {
+                right: scanner(&prior),
+                left: scanner(&prior),
+                active: None,
+            };
+            let half = if side == Side::Right {
+                &mut pair.right
+            } else {
+                &mut pair.left
+            };
+            match fault {
+                0 => half.wrong_id = true,
+                1 => half.bytes[WINDOW] ^= 1,
+                2 => half.cut = Some((4, true)),
+                _ => half.fail = b'V',
+            }
+            let plan = Update::new(&stock, &image).unwrap();
+            let (result, _, install) = transact(&mut pair, Recovery::Update, |port| {
+                plan.run(port, true).ok()
+            });
+            assert_eq!(result, None);
+            assert!(!install);
+            assert_eq!(pair.active, Some(side));
+            if side == Side::Right {
+                assert_eq!(pair.left.erase, 0);
+            }
         }
     }
 }

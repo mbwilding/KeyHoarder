@@ -25,18 +25,21 @@ pub fn list() -> Result<()> {
     Ok(())
 }
 
-fn arguments(firmware: &Firmware) -> Vec<String> {
-    let mut arguments: Vec<String> = [
+pub fn controller_command(root: &Path) -> Command {
+    let mut cargo = Command::new(env!("CARGO"));
+    cargo.current_dir(root).env("RUSTC_BOOTSTRAP", "1").args([
         "build",
         "--locked",
         "--release",
-        "--target",
-        firmware.target,
-        "-p",
-        firmware.package,
-    ]
-    .map(String::from)
-    .to_vec();
+        "-Zbuild-std=core",
+    ]);
+    cargo
+}
+
+fn arguments(firmware: &Firmware) -> Vec<String> {
+    let mut arguments: Vec<String> = ["--target", firmware.target, "-p", firmware.package]
+        .map(String::from)
+        .to_vec();
     if !firmware.features.is_empty() {
         let features: Vec<String> = firmware
             .features
@@ -69,7 +72,7 @@ fn selected(filter: Option<&str>) -> Result<Vec<(&'static Keyboard, &'static Fir
     Ok(builds)
 }
 
-pub fn build(root: &Path, filter: Option<&str>) -> Result<()> {
+pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
     for (keyboard, firmware) in selected(filter)? {
         println!(
             "Building {}/{}/{}",
@@ -78,14 +81,14 @@ pub fn build(root: &Path, filter: Option<&str>) -> Result<()> {
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map_or_else(|| root.join("target"), |dir| root.join(dir));
         let release = target.join(firmware.target).join("release");
-        let mut cargo = Command::new(env!("CARGO"));
+        let mut cargo = controller_command(root);
         cargo
-            .current_dir(root)
             .env(
                 "KEYBOARD",
                 format!("{}/{}", keyboard.vendor, keyboard.model),
             )
-            .args(arguments(firmware));
+            .args(arguments(firmware))
+            .args(extra);
         let shared = firmware.artifact != firmware.package;
         let build_dir = if shared {
             let dir = target.join("controllers").join(firmware.artifact);
@@ -118,11 +121,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_defy_build_matches_the_cargo_alias() {
+    fn controller_builds_rebuild_core_in_release_mode() {
         let builds = selected(Some("dygma/defy")).unwrap();
         assert_eq!(builds.len(), 1);
-        let alias = "build --locked --release --target thumbv7em-none-eabihf -p dygma-neuron-wireless --features dygma-neuron-wireless/device";
-        assert_eq!(arguments(builds[0].1).join(" "), alias);
+        let mut command = controller_command(Path::new("."));
+        command.args(arguments(builds[0].1));
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(
+            args,
+            [
+                "build",
+                "--locked",
+                "--release",
+                "-Zbuild-std=core",
+                "--target",
+                "thumbv7em-none-eabihf",
+                "-p",
+                "dygma-neuron-wireless",
+                "--features",
+                "dygma-neuron-wireless/device"
+            ]
+        );
         assert_eq!(
             selected(Some("dygma/defy/neuron-wireless")).unwrap(),
             builds

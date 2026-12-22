@@ -173,16 +173,12 @@ pub enum Maintenance {
     RestartHalves,
     RightRecovery(LoaderStep),
     LeftRecovery(LoaderStep),
-    #[cfg(feature = "radio-trial")]
     TestRf,
-    #[cfg(feature = "radio-trial")]
     TestBle,
-    #[cfg(feature = "radio-trial")]
     RadioStatus,
-    #[cfg(feature = "radio-trial")]
     TestPair,
-    #[cfg(feature = "radio-trial")]
     TestDevices,
+    UpdateDefy(LoaderStep),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

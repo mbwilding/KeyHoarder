@@ -54,6 +54,15 @@ impl<'a> Plan<'a> {
     }
 
     pub fn run(&self, port: &mut (impl Read + Write)) -> io::Result<Mode> {
+        self.transfer(port, false, false)
+    }
+
+    fn transfer(
+        &self,
+        port: &mut (impl Read + Write),
+        update: bool,
+        install: bool,
+    ) -> io::Result<Mode> {
         let side = self.side;
         let mode = self.mode;
         let mut data = vec![0; backup::SIZE];
@@ -76,13 +85,14 @@ impl<'a> Plan<'a> {
         if mode == Mode::Check && installed.is_none() {
             return Err(io::Error::other("Unrecognised scanner. No write requested"));
         }
-        if mode != Mode::Check && !mode.can_replace(side, hash) {
+        let current = update && Mode::identify(hash) == Some(mode);
+        if mode != Mode::Check && !current && !mode.can_replace(side, hash) {
             return Err(io::Error::other(
                 "Unknown or identical scanner. No write requested",
             ));
         }
         port.write_all(&mode.confirm(side))?;
-        if mode != Mode::Check {
+        if mode != Mode::Check && !current {
             port.read_exact(&mut data)?;
             expect(port, tag(side, AFTER))?;
             if data[..WINDOW] != self.window || data[WINDOW..] != self.stock[WINDOW..] {
@@ -90,12 +100,29 @@ impl<'a> Plan<'a> {
             }
         }
         expect(port, tag(side, DONE))?;
-        port.write_all(&tag(side, STOP))?;
+        if !update || side == Side::Left {
+            port.write_all(&if install { INSTALL } else { tag(side, STOP) })?;
+        }
         Ok(if mode == Mode::Check {
             installed.unwrap()
         } else {
             mode
         })
+    }
+}
+
+pub struct Update<'a>(Plan<'a>);
+
+impl<'a> Update<'a> {
+    pub fn new(stock: &'a [u8], image: &[u8]) -> Result<Self, &'static str> {
+        Plan::new(Side::Right, stock, Mode::Bright, Some(image)).map(Self)
+    }
+
+    pub fn run(mut self, port: &mut (impl Read + Write), enter_loader: bool) -> io::Result<()> {
+        self.0.transfer(port, true, false)?;
+        self.0.side = Side::Left;
+        self.0.transfer(port, true, enter_loader)?;
+        Ok(())
     }
 }
 

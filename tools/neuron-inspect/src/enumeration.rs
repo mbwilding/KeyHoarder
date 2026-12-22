@@ -245,6 +245,56 @@ impl Watch {
         Ok(None)
     }
 
+    fn serial_path(&self, product: Option<&str>) -> Result<Option<(u8, String)>> {
+        let port = &self.port;
+        let current = number(port)?;
+        if let Some(name) = product {
+            if current == self.number
+                || attribute(port, "idVendor")? != "35ef"
+                || attribute(port, "idProduct")? != "0012"
+                || attribute(port, "product")? != name
+            {
+                return Ok(None);
+            }
+        } else if self.loader()?.is_none() {
+            return Ok(None);
+        }
+        let mut found = None;
+        for entry in fs::read_dir(port)? {
+            let iface = entry?.path();
+            if !usb::acm(&iface)? || attribute(&iface, "bInterfaceNumber")? != "00" {
+                continue;
+            }
+            for tty in fs::read_dir(iface.join("tty"))? {
+                let name = tty?.file_name();
+                let name = name.to_str().ok_or("invalid tty name")?;
+                if name.starts_with("ttyACM") {
+                    if found.is_some() {
+                        return Err("multiple Defy update ports".into());
+                    }
+                    found = Some((current, format!("/dev/{name}")));
+                }
+            }
+        }
+        if number(port)? != current {
+            return Ok(None);
+        }
+        Ok(found)
+    }
+
+    pub fn wait_for_serial(&self, product: Option<&str>) -> Result<String> {
+        let start = Instant::now();
+        stable(
+            || self.serial_path(product),
+            || {
+                std::thread::sleep(Duration::from_millis(100));
+                start.elapsed() < Duration::from_secs(12)
+            },
+        )
+        .map(|(_, path)| path)
+        .ok_or_else(|| "No matching serial interface on the original Defy USB port".into())
+    }
+
     pub fn wait_for_loader(&self) -> bool {
         let deadline = Instant::now() + Duration::from_secs(10);
         stable(

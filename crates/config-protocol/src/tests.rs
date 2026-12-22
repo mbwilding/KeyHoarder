@@ -107,6 +107,7 @@ fn requests_and_responses_round_trip_through_postcard() {
         Request::Maintenance(Maintenance::RestartHalves),
         Request::Maintenance(Maintenance::RightRecovery(LoaderStep::Arm)),
         Request::Maintenance(Maintenance::LeftRecovery(LoaderStep::Arm)),
+        Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Arm)),
     ];
     let mut buf = [0u8; MAX_MESSAGE];
     for request in requests {

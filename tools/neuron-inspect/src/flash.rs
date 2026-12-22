@@ -279,6 +279,7 @@ fn main() -> Result<()> {
         first,
         Some(
             "--identify"
+                | "--update-defy"
                 | "--half-loaders"
                 | "--half-links"
                 | "--watch-half-links"

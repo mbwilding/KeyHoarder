@@ -314,3 +314,30 @@ fn capture_extends_the_wait_but_does_not_confirm_hid() -> Result<()> {
     assert!(!watch.capturing()?);
     Ok(())
 }
+
+#[test]
+fn update_port_must_be_new_and_have_the_right_product_and_one_tty() -> Result<()> {
+    let fixture = Fixture::new("update")?;
+    let watch = fixture.watch()?;
+    let port = &watch.port;
+    let iface = port.join("1-2:1.0");
+    for (name, value) in [
+        ("bInterfaceNumber", "00"),
+        ("bInterfaceClass", "02"),
+        ("bInterfaceSubClass", "02"),
+    ] {
+        fs::write(iface.join(name), value)?;
+    }
+    let name = defy_half_loader::rescue::UPDATE_PRODUCT;
+    fs::write(port.join("idProduct"), "0012")?;
+    fs::write(port.join("product"), name)?;
+    let get = || watch.serial_path(Some(name));
+    assert_eq!(get()?, None);
+    fs::write(port.join("devnum"), "4")?;
+    assert_eq!(get()?, Some((4, "/dev/ttyACM0".into())));
+    assert_eq!(watch.serial_path(None)?, None);
+    assert_eq!(watch.serial_path(Some("Defy right recovery"))?, None);
+    fs::create_dir(iface.join("tty/ttyACM1"))?;
+    assert!(get().is_err());
+    Ok(())
+}

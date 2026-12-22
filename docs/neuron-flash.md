@@ -71,24 +71,24 @@ On 21 December 2026 the owner confirmed entry with the top left key. The attache
 
 ## Neuron radio trial
 
-**Revised on 22 December 2026.** The [test modes](connection.md#neuron-radio-tests) only run on request. Keep both scanners cabled, battery switches off, USB connected and the Neuron recovery button accessible. Save or discard live edits and close the Configurator and Bazecor. A failed install may need the internal button. These tests leave both scanner loaders untouched.
+**Revised on 23 December 2026.** The [test modes](connection.md#neuron-radio-tests) only run on request. Keep both scanners cabled, battery switches off, USB connected and the Neuron recovery button accessible. Save or discard live edits and close the Configurator and Bazecor. A failed install may need the internal button. These tests leave both scanner loaders untouched.
 
 Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The current wired application must be archived. The guard accepts precisely the following pair of applications.
 
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1
-trial=0ed2bee2a74f20fb59bf3a326058fa46ee5c838210f02d1e369de3669eb41d12
+prior=d79f3ae42e8d07824fcd8e26f923970ebb8d18937b4625aa99319d49045b3b68
+trial=3c63122bb1d4cb27d294e10e1af6acd89858f47f0371ad131db2ec1434e144c1
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `5332c0bb` and installs 146,752 bytes with CRC32 `8f331cc9`. Return restores `5332c0bb`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `f5c2d72f` and installs 143,728 bytes with CRC32 `18ffed63`. Return restores `f5c2d72f`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
-**Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. The newer firmware skips retired setting ID 16. Compare the remaining fields by ID. Save a backup before any update. The Neuron sends immediate layer changes to the installed scanners.
+**Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. Both omit the retired layer fade setting. Compare all remaining fields. Save a backup before any update. The Neuron sends immediate layer changes to the installed scanners.
 
 **First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
 
@@ -343,6 +343,42 @@ With the owner's approval the cabled Defy ran the round trip above. The original
 The first diagnostic window expired without a capture. HID returned, the Configurator loaded all ten layers and the owner confirmed both sides typed. After a USB reconnect the [receiver verified both stock applications](defy-halves.md#usb-stock-capture). HID returned after the read and again after restoring the original Neuron application. All seven settings records matched the original 7,852 bytes. The last Configurator check reported Loaded and the owner reported normal typing on both sides after reconnecting. The final USB device number was unchanged between reads, so the host log does not independently establish a cold start after the return.
 
 Neither scanner was written. The backups cover the scanner application erase spans. They exclude the loaders, pairing sectors and radio processors.
+
+## Coordinated Defy update
+
+The Wireless Neuron needs the coordinated update service first. Older KeyHoarder builds, including `f5c2d72f`, need a [controller update](#neuron-radio-trial) before the first combined session. A stock controller speaks a different protocol. Keep the Neuron and both halves cabled, battery switches off and USB powered. Close other configurators and save or discard edits first.
+
+The Linux [updater](../tools/neuron-inspect/src/hid/update.rs) accepts the verified original 221,184 byte scanner capture and the pinned wired brightness build. Both scanner captures must be kept for recovery. The current left and right stock images are identical. Use the release, radio and trial variables from the [Neuron build](#neuron-radio-trial). Preview without a device first.
+
+```sh
+scanner=target/half/defy-bright-lab.bin
+elf="target/trial-candidate/$trial/neuron-wireless.elf"
+cargo flash-neuron --update-defy "$stock_capture" "$scanner" --controller "$release" "$radio" "$elf"
+```
+
+For the full update, append `--device "$hid" --backup "$new_record" --write "$scanner_sha256" "$trial"` with a new private backup path and the reviewed digests. To update only the scanners, omit `--controller` with its three paths and omit the final controller digest. The updater checks the live settings and writes and verifies a fresh backup before asking for a single tap of the top left key on the left half.
+
+1. The `UpdateDefy` request has its own confirmation. A normal loader or recovery confirmation cannot start it. USB returns on the same physical port as `Defy update`.
+2. The host and Neuron check each scanner, right then left. Each transfer stages the pinned image in RAM and checks the complete scanner contents. Matching scanners skip the erase. A changed scanner must pass the source, suffix, write, readback and finish checks before the next step. Only one address is active at a time. Both reset lines pulse together.
+3. After verifying the left half the host sends either stop or the controller loader request. The Neuron probes N2 and checks power while USB is still active. Failure or expiry before this point ends the session without entering N2. The host checks the loader, pointer, RF prefix and S140 before comparing the target application CRC. A matching application starts without a write. Otherwise the normal guarded update requires the pinned source and checks the upload before start.
+4. The host waits for the original HID identity and compares all live settings with the backup. It never restores automatically. An interrupted update can leave different versions installed. Check both halves before retrying and retain the [individual recovery paths](#guarded-scanner-recovery).
+
+**Hardware result, 23 December 2026.** With `f5c2d72f`, one tap updated both scanners to `aa30b203…2e9b` and verified 221,184 bytes on each side. The Neuron returned directly to HID. All 2,256 settings bytes matched. That build disabled the USB peripheral before the loader power check, which requires USB regulator readiness. The revision calls the guarded loader path while USB is still active. The simulator checks this ordering and rejects a controller handoff after a failed scanner check.
+
+### Firmware size checks
+
+The [controller build](../tools/xtask/src/firmware.rs) and [Neuron rehearsal](../tools/xtask/src/trial.rs) compile Rust’s `core` library with the firmware release profile. The Nix lock file pins the toolchain and the shell includes `rust-src`. Cargo’s `-Zbuild-std=core` is experimental. Only the firmware Cargo subprocess receives `RUSTC_BOOTSTRAP=1`. The scanner build already uses this option.
+
+These are application image bytes from Rust 1.100.1, including alignment padding. Static RAM stayed unchanged. In the radio trial, optimising `keyboard-engine` for size already reduced the revised application from 147,264 to 145,424 bytes before rebuilding `core`.
+
+| Controller | Prebuilt core | Rebuilt core | Bytes saved |
+| --- | ---: | ---: | ---: |
+| Defy radio trial | 145,424 | 143,728 | 1,696 |
+| Defy standard | 72,944 | 71,216 | 1,728 |
+| Voyager | 81,848 | 80,160 | 1,688 |
+| Moonlander | 84,608 | 82,568 | 2,040 |
+
+The radio trial has 3,728 bytes left before the guarded erase boundary at `0x52000`. The measured pairing frames still need 25,200 of the available 44,072 stack bytes. Both ARM targets already abort on panic. Explicitly setting `panic=abort` saved zero bytes. Immediate abort would bypass the Neuron failure report and scanner shutdown handlers.
 
 ## Guarded scanner recovery
 

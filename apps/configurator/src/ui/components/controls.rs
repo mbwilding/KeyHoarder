@@ -3,6 +3,7 @@
 use crate::app::State;
 use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
+use rune_kit::{ScrollBar, ScrollBarStyle};
 
 fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
     base.key(key)
@@ -12,7 +13,6 @@ fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
         .disabled(!enabled)
 }
 
-/// The main call to action, in the brand gradient.
 pub fn primary(
     p: &Palette,
     key: impl Into<String>,
@@ -20,25 +20,11 @@ pub fn primary(
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
-    let b = pressable(el(), key.into(), label, enabled)
-        .px(16.0)
-        .h(42.0)
-        .center()
-        .radius(theme::RADIUS)
-        .child(
-            text(label)
-                .font(theme::STRONG)
-                .color(if enabled { p.text } else { p.nav }),
-        );
+    let button = button(p, key, label, enabled, true);
     if enabled {
-        b.linear_gradient(
-            std::f32::consts::FRAC_PI_2,
-            [(0.0, p.pink), (1.0, p.violet)],
-        )
-        .hover_brightness(1.15)
-        .on_press(action)
+        button.on_press(action)
     } else {
-        b.linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, p.gray), (1.0, p.line)])
+        button
     }
 }
 
@@ -49,25 +35,168 @@ pub fn outline(
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
-    let b = pressable(el(), key.into(), label, enabled)
-        .px(16.0)
-        .h(42.0)
-        .center()
-        .radius(theme::RADIUS)
-        .border(1.0, if enabled { p.faint } else { p.line })
-        .child(
-            text(label)
-                .font(theme::STRONG)
-                .color(if enabled { p.text } else { p.faint }),
-        );
+    let button = button(p, key, label, enabled, false);
     if enabled {
-        b.hover_fill(p.chip).on_press(action)
+        button.on_press(action)
     } else {
-        b
+        button
     }
 }
 
-/// A smaller outlined button for a page header.
+pub fn button(
+    p: &Palette,
+    key: impl Into<String>,
+    label: &str,
+    enabled: bool,
+    primary: bool,
+) -> El {
+    let ink = match (enabled, primary) {
+        (false, _) => p.faint,
+        (true, true) if p.dark => p.accent_soft,
+        (true, true) => p.on_dark,
+        _ => p.text,
+    };
+    let b = pressable(el(), key.into(), label, enabled)
+        .px(14.)
+        .h(38.)
+        .center()
+        .radius(theme::RADIUS)
+        .child(text(label).font(theme::TOOL).color(ink));
+    if !enabled {
+        b.fill(p.well).border(1., p.line)
+    } else if primary && p.dark {
+        b.fill(p.selected)
+            .border(1., p.accent)
+            .hover_brightness(1.12)
+    } else if primary {
+        b.fill(p.primary).hover_brightness(1.08)
+    } else {
+        b.fill(p.chip).border(1., p.line).hover_fill(p.chip_hover)
+    }
+}
+
+fn swatch(p: &Palette, choice: theme::Theme) -> El {
+    let colours = choice.palette(p.dark);
+    let mut dots = row().items_center().gap(2.);
+    for colour in [colours.card, colours.accent, colours.detail] {
+        dots = dots.child(
+            el().size(10., 10.)
+                .radius(5.)
+                .fill(colour)
+                .border(1., p.text.alpha(0.18)),
+        );
+    }
+    dots
+}
+
+pub fn appearance(s: &State, p: &Palette) -> El {
+    let current = s.manager.appearance;
+    let width = (crate::ui::room() - 92.).clamp(172., 210.);
+    let trigger = pressable(row(), "appearance".into(), "Theme", true)
+        .w(width)
+        .h(36.)
+        .px(9.)
+        .gap(7.)
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(p.well)
+        .border(1., if s.ui.theme_menu { p.accent } else { p.line })
+        .hover_fill(p.chip)
+        .children((width >= 200.).then(|| swatch(p, current)))
+        .child(
+            el().grow(1.).shrink().child(
+                text(current.name())
+                    .font(theme::SMALL)
+                    .color(p.text)
+                    .truncate(),
+            ),
+        )
+        .child(super::select::chevrons(p))
+        .on_press(|s: &mut State| s.ui.theme_menu = !s.ui.theme_menu);
+    let menu = s.ui.theme_menu.then(|| {
+        let mut list = col()
+            .key("theme-list")
+            .w(crate::ui::room().min(252.))
+            .max_h(386.)
+            .gap(2.)
+            .padding(6.)
+            .radius(8.)
+            .fill(p.raised)
+            .border(1., p.line)
+            .anchored("appearance", rune::Side::Bottom, rune::Align::Start, 5.);
+        for choice in theme::Theme::ALL {
+            let active = current == choice;
+            list = list.child(
+                row()
+                    .key(format!("appearance/{choice:?}"))
+                    .role("option")
+                    .label(choice.name())
+                    .focusable(true)
+                    .checked(active)
+                    .px(8.)
+                    .h(32.)
+                    .w_full()
+                    .gap(9.)
+                    .items_center()
+                    .radius(5.)
+                    .fill(if active { p.selected } else { p.raised })
+                    .hover_fill(if active { p.selected } else { p.chip_hover })
+                    .child(swatch(p, choice))
+                    .child(
+                        el().grow(1.).shrink().child(
+                            text(choice.name())
+                                .font(theme::TOOL)
+                                .color(if active { p.accent_soft } else { p.text })
+                                .truncate(),
+                        ),
+                    )
+                    .children(active.then(|| {
+                        el().size(16., 16.).shape(
+                            rune::Shape::new()
+                                .stroke_svg(
+                                    "M3 8.5 6.5 12 13 4.5",
+                                    1.6,
+                                    rune::LineCap::Round,
+                                    p.accent,
+                                )
+                                .view_box(16., 16.),
+                        )
+                    }))
+                    .on_press(move |s: &mut State, tx: &mut rune::Tx| s.set_appearance(choice, tx)),
+            );
+        }
+        list.vertical(p)
+    });
+    super::select::dropdown(trigger, menu, |s| s.ui.theme_menu = false)
+}
+
+pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: El) -> El {
+    row()
+        .key(key)
+        .role("tab")
+        .label(title)
+        .focusable(true)
+        .checked(active)
+        .gap(8.)
+        .items_center()
+        .px(8.)
+        .radius(theme::RADIUS)
+        .fill(if active { p.selected } else { p.well.alpha(0.) })
+        .hover_fill(if active { p.selected } else { p.chip })
+        .child(icon)
+        .child(
+            text(title)
+                .font(theme::TOOL)
+                .color(if active { p.text } else { p.soft }),
+        )
+        .child(el().grow(1.))
+        .child(el().w(3.).h(18.).radius(2.).fill(if active {
+            p.accent
+        } else {
+            p.accent.alpha(0.)
+        }))
+}
+
 /// The icon a header tool shows in place of its label.
 fn tool_icon(label: &str) -> Option<&'static str> {
     Some(match label {
@@ -104,20 +233,19 @@ pub fn tool(
                 ),
             );
             if label == "New" && enabled {
-                b.fill(p.sidebar.alpha(0.5))
-                    .border_gradient(2.0, p.pink, p.violet)
+                b.fill(p.selected).border(1., p.accent)
             } else {
-                b.fill(p.gray.alpha(0.35))
+                b.fill(p.chip)
             }
         }
         None => b
             .px(12.0)
             .border(1.0, p.line)
-            .fill(p.sidebar.alpha(0.2))
+            .fill(p.chip)
             .child(text(label).font(theme::TOOL).color(ink)),
     };
     if enabled {
-        b.hover_fill(p.chip).on_press(action)
+        b.hover_fill(p.chip_hover).on_press(action)
     } else {
         b
     }
@@ -149,7 +277,7 @@ pub fn check_with(
     action: impl Fn(&mut State) + 'static,
 ) -> El {
     let tick = if on {
-        rune::Shape::new().stroke_svg("M4 9 7.5 12.5 14 5", 2.0, rune::LineCap::Round, p.text)
+        rune::Shape::new().stroke_svg("M4 9 7.5 12.5 14 5", 2.0, rune::LineCap::Round, p.on_dark)
     } else {
         rune::Shape::new()
     };
@@ -164,12 +292,12 @@ pub fn check_with(
         .child(
             el().size(18.0, 18.0)
                 .radius(3.0)
-                .fill(if on { p.accent } else { p.sidebar.alpha(0.3) })
+                .fill(if on { p.primary } else { p.sidebar.alpha(0.3) })
                 .border(1.0, if on { p.accent_soft } else { p.faint })
                 .shape(tick),
         );
     if enabled {
-        b.hover_fill(p.chip).on_press(action)
+        b.hover_fill(p.chip_hover).on_press(action)
     } else {
         b
     }
@@ -187,7 +315,7 @@ pub fn chip(
     let shown = text(label).font(theme::BODY).color(if !enabled {
         p.faint
     } else if selected {
-        p.text
+        p.accent_soft
     } else {
         p.soft
     });
@@ -208,10 +336,12 @@ pub fn chip_with(
         .px(12.0)
         .py(7.0)
         .radius(theme::RADIUS)
-        .fill(if selected { p.accent } else { p.chip })
+        .checked(selected)
+        .border(1., if selected { p.accent } else { p.line })
+        .fill(if selected { p.selected } else { p.chip })
         .child(shown);
     if enabled {
-        b.hover_fill(if selected { p.accent } else { p.chip_hover })
+        b.hover_fill(if selected { p.selected } else { p.chip_hover })
             .on_press(action)
     } else {
         b
@@ -228,12 +358,13 @@ pub fn switch(
     let knob = el()
         .size(16.0, 16.0)
         .radius(8.0)
-        .fill(if on { p.text } else { p.faint });
+        .fill(if on { p.on_dark } else { p.faint });
     pressable(row(), key.into(), label, true)
         .size(40.0, 22.0)
         .radius(11.0)
         .padding(3.0)
-        .fill(if on { p.accent } else { p.line })
+        .fill(if on { p.primary } else { p.line })
+        .border(1., if on { p.accent } else { p.line })
         .checked(on)
         .on_press(action)
         .child(el().grow(if on { 1.0 } else { 0.0 }))
@@ -255,7 +386,7 @@ pub fn follow(p: &Palette, on: bool) -> El {
         .size(36., 36.)
         .center()
         .radius(theme::RADIUS)
-        .fill(if on { p.accent } else { p.gray.alpha(0.35) })
+        .fill(if on { p.selected } else { p.chip })
         .hover_brightness(1.15)
         .child(el().size(22., 22.).shape(eye))
         .on_press(State::toggle_follow)
@@ -383,4 +514,104 @@ pub fn meter(p: &Palette, label: &str, used: usize, total: usize) -> El {
                     .color(p.text),
             ),
         )
+}
+
+pub fn grid(count: usize, columns: usize, item: impl Fn(usize) -> El) -> El {
+    let mut grid = col().w_full().gap(6.);
+    for start in (0..count).step_by(columns) {
+        let mut line = row().w_full().gap(6.);
+        for i in start..start + columns {
+            let cell = if i < count { item(i) } else { el() };
+            line = line.child(cell.flex_basis(0.).grow(1.).shrink());
+        }
+        grid = grid.child(line);
+    }
+    grid
+}
+
+pub fn line_icon(p: &Palette, path: &str, selected: bool) -> El {
+    el().size(18., 18.).shape(
+        rune::Shape::new()
+            .stroke_svg(
+                path,
+                1.7,
+                rune::LineCap::Round,
+                if selected { p.accent_soft } else { p.soft },
+            )
+            .view_box(24., 24.),
+    )
+}
+
+pub fn tile(
+    p: &Palette,
+    key: String,
+    label: &str,
+    icon: El,
+    selected: bool,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let ink = if !enabled {
+        p.faint
+    } else if selected {
+        p.accent_soft
+    } else {
+        p.text
+    };
+    let compact = crate::ui::room() < 460.;
+    let base = if compact {
+        col().h(54.).gap(3.).center().px(2.)
+    } else {
+        row().items_center().gap(7.).h(36.).px(10.)
+    };
+    let b = pressable(base, key, label, enabled)
+        .checked(selected)
+        .radius(theme::RADIUS)
+        .fill(if selected { p.selected } else { p.well })
+        .border(1., if selected { p.accent } else { p.line })
+        .child(icon)
+        .child(
+            text(label)
+                .font(if compact { theme::SMALL } else { theme::TOOL })
+                .color(ink)
+                .shrink()
+                .truncate(),
+        );
+    if enabled {
+        b.hover_fill(if selected { p.selected } else { p.chip_hover })
+            .on_press(action)
+    } else {
+        b
+    }
+}
+
+pub const GUTTER: f32 = 14.;
+
+pub trait Scroll {
+    fn vertical(self, p: &Palette) -> El;
+    fn horizontal(self, p: &Palette) -> El;
+}
+
+fn bar(p: &Palette) -> ScrollBarStyle {
+    ScrollBarStyle::native(p.faint.alpha(0.75), p.muted)
+        .gutter()
+        .width(5.)
+        .hover_width(8.)
+        .always_visible()
+}
+
+impl Scroll for El {
+    #[track_caller]
+    fn vertical(self, p: &Palette) -> El {
+        self.scroll(rune::ScrollSpec::default())
+            .scroll_bar_styled(bar(p))
+            .pr(GUTTER)
+    }
+
+    #[track_caller]
+    fn horizontal(self, p: &Palette) -> El {
+        self.scroll_x()
+            .scroll_bar_styled(bar(p).horizontal())
+            .pb(12.)
+    }
 }

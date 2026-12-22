@@ -143,6 +143,7 @@ fn demo_firmware(s: &mut State) {
 
 fn demo_keyboards(s: &mut State) {
     demo(s);
+    s.manager.found.clear();
     s.select_layer(1);
     s.simulate_key(18);
     s.go(Page::Devices);
@@ -150,11 +151,13 @@ fn demo_keyboards(s: &mut State) {
 
 fn demo_sessions(s: &mut State) {
     demo_keyboards(s);
+    let defy = s.id;
     if let Some(board) = keyboards::ALL
         .iter()
         .find(|b| b.vendor != keyboards::BOARD.vendor)
     {
         s.add_virtual(board);
+        s.edit_session(defy);
     }
     s.go(Page::Devices);
 }
@@ -187,6 +190,10 @@ const SCENES: &[Scene] = scenes!(
         s.pick(crate::model::keycode::GUI | 18);
     }),
     ("settings", demo_settings),
+    ("themes", |s| {
+        demo_settings(s);
+        s.ui.theme_menu = true;
+    }),
     ("settings-mouse", |s| {
         demo_settings(s);
         s.ui.prefs = app::PrefsTab::Mouse;
@@ -225,7 +232,8 @@ pub fn start() {
         on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("KeyHoarder", (1360.0, 900.0), State::new, ui::view)
     };
-    let app = rune::App::new(spec);
+    let appearance = app::panel::load_appearance();
+    let app = rune::App::new(spec).color_scheme(appearance.scheme());
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let app = {
@@ -263,6 +271,7 @@ pub fn start() {
         let mut state = State {
             manager: app::manager::Manager {
                 picker_layout: app::panel::load_layout(),
+                appearance,
                 ..Default::default()
             },
             handle: Some(handle.clone()),

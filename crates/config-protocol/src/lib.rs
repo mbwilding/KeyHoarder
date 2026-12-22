@@ -149,6 +149,17 @@ pub enum Table {
     Colors,
 }
 
+impl Table {
+    /// Alignment of table offsets and lengths in bytes.
+    pub const fn unit(self) -> usize {
+        match self {
+            Self::Palette => 4,
+            Self::Macros => 1,
+            Self::Keys | Self::MultiActions | Self::Chords | Self::Colors => 2,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LoaderStep {
     Status,

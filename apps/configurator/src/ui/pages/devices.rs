@@ -46,7 +46,7 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
         "Not connected"
     };
     let battery = match side.level {
-        Some(level) => format!("{level} %"),
+        Some(level) => format!("{level}%"),
         None => "No battery reading".into(),
     };
     col()
@@ -55,7 +55,7 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
         .padding(14.0)
         .grow(1.0)
         .radius(theme::RADIUS)
-        .fill(p.raised)
+        .fill(p.well)
         .child(text(name).font(theme::STRONG).color(p.text))
         .child(
             text(state)
@@ -86,7 +86,8 @@ fn entry(
         .padding(if narrow { 14. } else { 20. })
         .radius(12.)
         .fill(p.card)
-        .hover_fill(p.raised)
+        .border(1., p.line)
+        .hover_fill(p.chip)
         .on_press(run);
     if !narrow && let Some(layout) = board {
         item = item.child(
@@ -120,7 +121,7 @@ fn entry(
     )
 }
 
-fn connected(s: &State, p: &Palette, session: &State, width: f32) -> El {
+fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool) -> El {
     let kb = session.ready().unwrap();
     let id = session.id;
     let current = id == s.id;
@@ -148,8 +149,8 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32) -> El {
     let mut card = col()
         .key(key("session"))
         .w(width)
-        .padding(16.)
-        .gap(12.)
+        .padding(if compact { 12. } else { 16. })
+        .gap(if compact { 8. } else { 12. })
         .radius(12.)
         .fill(p.card)
         .border(1., if current { p.accent } else { p.line })
@@ -172,7 +173,7 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32) -> El {
                 ),
         );
     if let Some(layout) = kb.layout {
-        let w = (width - 52.).min(340.);
+        let w = (width - 52.).min(if compact { 215. } else { 340. });
         card = card.child(
             el().key(key("home-preview"))
                 .w_full()
@@ -293,7 +294,7 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
             "Search brands or models"
         },
         &s.ui.virtual_search,
-        crate::ui::room().min(960.),
+        (crate::ui::room() - 2. * controls::GUTTER).min(960.),
         |s| &mut s.ui.virtual_search,
         |_| {},
     );
@@ -365,7 +366,8 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
     }
 }
 
-fn choices(s: &State, p: &Palette) -> El {
+fn choices(s: &State, p: &Palette, height: f32) -> El {
+    let compact = height < 760.;
     let choosing = s.ui.choosing_virtual;
     let narrow = crate::ui::narrow();
     let mut list = col().w_full().gap(12.);
@@ -376,19 +378,34 @@ fn choices(s: &State, p: &Palette) -> El {
                 .w_full()
                 .gap(12.)
                 .child(
-                    text(if choosing {
-                        "Virtual keyboards"
-                    } else {
-                        "Keyboards"
-                    })
-                    .font(theme::BIG)
-                    .color(p.text)
-                    .grow(1.),
+                    row()
+                        .items_center()
+                        .gap(10.)
+                        .grow(1.)
+                        .child(crate::ui::components::nav::logo(36.))
+                        .child(
+                            text(if choosing {
+                                "Virtual keyboards"
+                            } else {
+                                "KeyHoarder"
+                            })
+                            .font(theme::BIG)
+                            .color(p.text),
+                        ),
                 )
                 .child(tools(s, p)),
         );
     } else if narrow {
         list = list.child(tools(s, p));
+    }
+    if s.ready().is_none() && !choosing {
+        list = list.child(
+            row()
+                .gap(10.)
+                .items_center()
+                .child(surface::heading(p, "Theme"))
+                .child(controls::appearance(s, p)),
+        );
     }
     if choosing {
         return virtual_choices(s, p, list);
@@ -396,7 +413,7 @@ fn choices(s: &State, p: &Palette) -> El {
     if let Link::Failed(why) = &s.link {
         list = list.child(surface::note(p, why.clone()).color(p.bad));
     }
-    let width = crate::ui::room().min(960.);
+    let width = (crate::ui::room() - 2. * controls::GUTTER).min(960.);
     let total = s.sessions().count();
     let columns = if width >= 740. && total > 1 { 2 } else { 1 };
     let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
@@ -406,17 +423,18 @@ fn choices(s: &State, p: &Palette) -> El {
                 row()
                     .w_full()
                     .gap(16.)
-                    .child(connected(s, p, s, 400.))
-                    .child(col().grow(1.).shrink().child(surface::card(
-                        p,
-                        "Keyboard details",
-                        details(s, p),
-                    ))),
+                    .child(connected(s, p, s, 380., false))
+                    .child(
+                        col()
+                            .grow(1.)
+                            .shrink()
+                            .child(details(s, p, "Keyboard details", false)),
+                    ),
             );
         } else {
             let grid = row().w_full().gap(16.).flex_wrap().children(
                 s.sessions()
-                    .map(|session| connected(s, p, session, card_width)),
+                    .map(|session| connected(s, p, session, card_width, compact)),
             );
             list = list.child(grid);
         }
@@ -451,17 +469,8 @@ fn choices(s: &State, p: &Palette) -> El {
             move |s| s.open_found(&found, true),
         ));
     }
-    if s.ready().is_some() {
-        if total > 1 || width < 860. {
-            list = list.child(surface::card(p, "Selected keyboard", details(s, p)));
-        }
-        list = list.child(controls::outline(
-            p,
-            "reload",
-            "Read settings again",
-            !s.loading,
-            State::reload,
-        ));
+    if s.ready().is_some() && (total > 1 || width < 860.) {
+        list = list.child(details(s, p, "Selected keyboard", width >= 740.));
     }
     if total > 0 || extra {
         return list;
@@ -485,13 +494,13 @@ fn choices(s: &State, p: &Palette) -> El {
     list.child(surface::empty(p, title, hint).key("keyboard-empty"))
 }
 
-fn details(s: &State, p: &Palette) -> El {
+fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
     let Some(kb) = s.ready() else {
         return surface::note(p, "Nothing connected.");
     };
     let d = &kb.device;
-    let mut facts = col()
-        .gap(8.0)
+    let first = col()
+        .gap(8.)
         .child(fact(
             p,
             "Keyboard",
@@ -503,7 +512,9 @@ fn details(s: &State, p: &Palette) -> El {
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
         .child(fact(p, "Firmware", d.version.clone()))
-        .child(fact(p, "Protocol", d.protocol.to_string()))
+        .child(fact(p, "Protocol", d.protocol.to_string()));
+    let second = col()
+        .gap(8.)
         .child(fact(
             p,
             "Matrix",
@@ -524,6 +535,16 @@ fn details(s: &State, p: &Palette) -> El {
             kb.active_layer
                 .map_or("Unknown".into(), |l| kb.layer_title(l)),
         ));
+    let mut facts = if split {
+        col().gap(8.).child(
+            row()
+                .gap(18.)
+                .child(first.flex_basis(0.).grow(1.))
+                .child(second.flex_basis(0.).grow(1.)),
+        )
+    } else {
+        col().gap(8.).child(first).child(second)
+    };
     if kb.layout.is_none() {
         facts = facts.child(surface::note(
             p,
@@ -533,19 +554,36 @@ fn details(s: &State, p: &Palette) -> El {
     if let Some(sides) = kb.battery_sides() {
         facts = facts.child(battery_cards(p, sides).pt(6.0));
     }
-    facts
+    let header = if crate::ui::narrow() {
+        col()
+    } else {
+        row().items_center().justify_between()
+    };
+    let heading = header
+        .gap(8.)
+        .child(text(title).font(theme::HEADING).color(p.soft))
+        .child(controls::outline(
+            p,
+            "reload",
+            "Read settings again",
+            !s.loading,
+            State::reload,
+        ));
+    surface::card(p, "", col().gap(10.).child(heading).child(facts))
 }
 
-pub fn view(s: &State, p: &Palette) -> El {
+pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let page = col()
         .key("keyboard-manager")
-        .w(crate::ui::room().min(960.))
+        .w_full()
+        .max_w(960.)
         .self_center()
         .py(if s.ready().is_some() { 0. } else { 12. })
-        .child(choices(s, p));
+        .child(choices(s, p, height));
+    let centred = col().w_full().pl(controls::GUTTER).child(page);
     if s.ready().is_some() {
-        super::scrolling(page)
+        super::scrolling(p, "page-body", centred)
     } else {
-        body(p, page)
+        body(p, centred)
     }
 }

@@ -67,7 +67,27 @@ fn rainbow(phase: u8) -> Rgbw {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    pub fade_ms: u16,
+    pub speed_percent: u8,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            fade_ms: 0,
+            speed_percent: 100,
+        }
+    }
+}
+
+const PHASE: u32 = FRAME_MS * 100;
+const CYCLE: u32 = PHASE * 255;
+
 pub struct Animation<const KEYS: usize> {
+    timing: Timing,
+    progress: u32,
     effect: Effect,
     trail: [u8; KEYS],
     fade: Option<u32>,
@@ -77,6 +97,8 @@ pub struct Animation<const KEYS: usize> {
 impl<const KEYS: usize> Default for Animation<KEYS> {
     fn default() -> Self {
         Self {
+            timing: Timing::default(),
+            progress: 0,
             effect: Effect::Off,
             trail: [0; KEYS],
             fade: None,
@@ -98,7 +120,9 @@ impl<const KEYS: usize> Animation<KEYS> {
         }
     }
 
-    pub fn select(&mut self, effect: Effect, fade: bool, now: u32) {
+    pub fn select(&mut self, effect: Effect, timing: Timing, now: u32) {
+        self.timing = timing;
+        let fade = timing.fade_ms != 0;
         if !fade {
             self.fade = None;
         }
@@ -106,6 +130,11 @@ impl<const KEYS: usize> Animation<KEYS> {
             self.fade = (fade && self.effect != Effect::Off && matches!(effect, Effect::Layer(_)))
                 .then_some(now);
             self.trail.fill(0);
+            self.progress = if matches!(effect, Effect::Rainbow { .. }) {
+                (now % CYCLE * u32::from(timing.speed_percent)) % CYCLE
+            } else {
+                0
+            };
             self.frame = now;
             self.effect = effect;
         }
@@ -115,14 +144,23 @@ impl<const KEYS: usize> Animation<KEYS> {
         let elapsed = now.wrapping_sub(self.frame);
         self.frame = now;
         match self.effect {
-            Effect::Rainbow { .. } => true,
+            Effect::Rainbow { .. } => {
+                self.progress = (self.progress
+                    + elapsed % CYCLE * u32::from(self.timing.speed_percent))
+                    % CYCLE;
+                true
+            }
             Effect::Stalker(_) => {
+                let elapsed =
+                    self.progress + elapsed.min(25500) * u32::from(self.timing.speed_percent);
+                self.progress = elapsed % 100;
+                let decay = (elapsed / 100).min(255) as u8;
                 let mut changed = false;
                 for (i, v) in self.trail.iter_mut().enumerate() {
                     let next = if pressed(i) {
                         255
                     } else {
-                        v.saturating_sub(elapsed.min(255) as u8)
+                        v.saturating_sub(decay)
                     };
                     changed |= *v != next;
                     *v = next;
@@ -131,7 +169,7 @@ impl<const KEYS: usize> Animation<KEYS> {
             }
             _ => {
                 let Some(start) = self.fade else { return false };
-                if now.wrapping_sub(start) >= 200 {
+                if now.wrapping_sub(start) >= u32::from(self.timing.fade_ms) {
                     self.fade = None;
                 }
                 true
@@ -142,7 +180,9 @@ impl<const KEYS: usize> Animation<KEYS> {
     pub fn level(&self, brightness: u8) -> u8 {
         match self.fade {
             Some(start) => {
-                (u32::from(brightness) * (50 + self.frame.wrapping_sub(start).min(200)) / 250) as u8
+                let duration = u32::from(self.timing.fade_ms);
+                let elapsed = self.frame.wrapping_sub(start).min(duration);
+                (u32::from(brightness) * (duration + 4 * elapsed) / (5 * duration)) as u8
             }
             None => brightness,
         }
@@ -160,8 +200,8 @@ impl<const KEYS: usize> Animation<KEYS> {
             Effect::Solid(colour) => colour,
             Effect::Stalker(colour) => scale(colour, self.trail.get(index).copied().unwrap_or(0)),
             Effect::Rainbow { wave } => {
-                let phase = (self.frame / FRAME_MS % 255) as u8;
-                rainbow(phase.wrapping_add(if wave { wave_offset } else { 0 }))
+                let offset = if wave { u32::from(wave_offset) } else { 0 };
+                rainbow(((self.progress / PHASE + offset) % 255) as u8)
             }
         }
     }
@@ -170,6 +210,75 @@ impl<const KEYS: usize> Animation<KEYS> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rainbow_wave_is_continuous_for_every_offset() {
+        for offset in 0..=u8::MAX {
+            let mut animation = Animation::<0>::default();
+            animation.select(Effect::Rainbow { wave: true }, Timing::default(), 0);
+            let colour = |a: &Animation<0>| a.colour(0, offset, |_| unreachable!());
+            animation.tick(0, |_| false);
+            let first = colour(&animation);
+            let mut previous = first;
+            for frame in 1..=255 {
+                animation.tick(frame * FRAME_MS, |_| false);
+                let next = colour(&animation);
+                assert!(
+                    previous.iter().zip(next).all(|(a, b)| a.abs_diff(b) <= 3),
+                    "offset {offset} frame {frame}: {previous:?} to {next:?}"
+                );
+                previous = next;
+            }
+            assert_eq!(previous, first);
+        }
+    }
+
+    #[test]
+    fn timing_controls_layer_fades_rainbows_and_trails() {
+        let mut a = Animation::<1>::default();
+        let mut timing = Timing {
+            fade_ms: 400,
+            speed_percent: 50,
+        };
+        a.select(Effect::Layer(0), timing, 0);
+        a.select(Effect::Layer(1), timing, 20);
+        assert_eq!(a.level(255), 51);
+        a.tick(220, |_| false);
+        assert_eq!(a.level(255), 153);
+        a.tick(420, |_| false);
+        assert_eq!(a.level(255), 255);
+        a.select(Effect::Layer(2), Timing::default(), 421);
+        assert_eq!(a.level(255), 255);
+        assert!(!a.needs_frame());
+
+        let effect = Effect::Rainbow { wave: false };
+        let colour = |anim: &Animation<1>| anim.colour(0, 0, |_| unreachable!());
+        a.select(effect, timing, 0);
+        a.tick(2 * FRAME_MS, |_| false);
+        assert_eq!(colour(&a), rainbow(1));
+        timing.speed_percent = 200;
+        a.select(effect, timing, 2 * FRAME_MS);
+        assert_eq!(colour(&a), rainbow(1));
+        a.tick(3 * FRAME_MS, |_| false);
+        assert_eq!(colour(&a), rainbow(3));
+
+        for speed_percent in [25, 50, 100, 200] {
+            let mut trail = Animation::<1>::default();
+            trail.select(
+                Effect::Stalker([255; 4]),
+                Timing {
+                    speed_percent,
+                    ..timing
+                },
+                0,
+            );
+            trail.tick(0, |_| true);
+            for ms in 1..=100 {
+                trail.tick(ms, |_| false);
+            }
+            assert_eq!(colour(&trail), [255 - speed_percent; 4]);
+        }
+    }
 
     #[test]
     fn only_regular_modes_have_names_and_colours() {
@@ -191,13 +300,17 @@ mod tests {
     #[test]
     fn repeated_layer_packets_preserve_fade_across_wrap() {
         let mut a = Animation::<1>::default();
-        a.select(Effect::Layer(0), true, u32::MAX - 110);
+        let timing = Timing {
+            fade_ms: 200,
+            ..Timing::default()
+        };
+        a.select(Effect::Layer(0), timing, u32::MAX - 110);
         assert!(!a.needs_frame());
         assert_eq!(a.level(255), 255);
-        a.select(Effect::Layer(1), true, u32::MAX - 99);
+        a.select(Effect::Layer(1), timing, u32::MAX - 99);
         assert!(a.needs_frame());
         assert_eq!(a.level(255), 51);
-        a.select(Effect::Layer(1), true, 0);
+        a.select(Effect::Layer(1), timing, 0);
         assert!(a.tick(0, |_| false));
         assert_eq!(a.level(255), 153);
         assert!(a.tick(100, |_| false));
@@ -210,15 +323,15 @@ mod tests {
     fn trails_only_light_keys_and_reset_on_mode_change() {
         let mut a = Animation::<2>::default();
         let effect = Effect::Stalker([255, 0, 0, 255]);
-        a.select(effect, false, 0);
+        a.select(effect, Timing::default(), 0);
         assert!(!a.needs_frame());
         a.tick(1, |i| i == 1);
         a.tick(128, |_| false);
         assert!(a.needs_frame());
         assert_eq!(a.colour(1, 0, |_| unreachable!()), [128, 0, 0, 128]);
         assert_eq!(a.colour(2, 0, |_| unreachable!()), [0; 4]);
-        a.select(Effect::Off, false, 129);
-        a.select(effect, false, 130);
+        a.select(Effect::Off, Timing::default(), 129);
+        a.select(effect, Timing::default(), 130);
         assert_eq!(a.colour(1, 0, |_| unreachable!()), [0; 4]);
         assert!(!a.needs_frame());
         a.tick(131, |_| true);

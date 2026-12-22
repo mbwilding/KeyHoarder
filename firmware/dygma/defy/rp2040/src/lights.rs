@@ -1,7 +1,7 @@
 use crate::{Battery, Status};
 use dygma_protocol::{BATTERY_SAVING, Error, Packet, Side};
 
-use keyboard_lighting::{Animation, Effect, FRAME_MS, scale};
+use keyboard_lighting::{Animation, Effect, FRAME_MS, Timing, scale};
 
 fn position(index: usize) -> (usize, usize) {
     if index < 27 {
@@ -160,10 +160,13 @@ impl Lights {
             self.status_changed(old);
             return Ok(());
         }
-        let mut fade = false;
+        let step = u16::from_le_bytes([payload[4], payload[5]]);
+        let mut timing = Timing::default();
         let effect = match (id, &payload[8..]) {
             (0x244792f5, [layer, enabled]) if *layer < 10 => {
-                fade = *enabled != 0 && self.layer().is_some();
+                if *enabled != 0 && self.layer().is_some() {
+                    timing.fade_ms = if step == 0 { 200 } else { step.min(2000) };
+                }
                 Effect::Layer(*layer)
             }
             (0xe50aa21e | 0x863116bf, []) => Effect::Rainbow {
@@ -182,7 +185,12 @@ impl Lights {
             self.held = [0; 5];
             self.frame = self.now;
         }
-        self.animation.select(effect, fade, self.now);
+        if matches!(effect, Effect::Rainbow { .. } | Effect::Stalker(_))
+            && (25..=200).contains(&step)
+        {
+            timing.speed_percent = step as u8;
+        }
+        self.animation.select(effect, timing, self.now);
         Ok(())
     }
 
@@ -300,7 +308,9 @@ mod tests {
             host: true,
             ..Default::default()
         };
-        lights.animation.select(Effect::Layer(0), false, 0);
+        lights
+            .animation
+            .select(Effect::Layer(0), Timing::default(), 0);
         for level in 0..=255u8 {
             lights.brightness = [level; 2];
             for value in 0..=255u8 {
@@ -313,13 +323,92 @@ mod tests {
     }
 
     #[test]
+    fn controller_timing_reaches_the_scanner() {
+        use dygma_split_link::half_lighting::HalfLighting;
+        use keyboard_engine::{delivery::Display, lighting::Update};
+        use keyboard_settings::Model;
+
+        let mut model = Model::default();
+        for (name, value) in [("led.fade", 600), ("led.speed", 150)] {
+            let index = (0..Model::scalar_count())
+                .find(|&i| Model::scalar_info(i).unwrap().0 == name)
+                .unwrap();
+            model.set_scalar(index, value).unwrap();
+        }
+        let mut display = Display::default();
+        let mut lights = Lights {
+            host: true,
+            brightness: [255; 2],
+            ..Default::default()
+        };
+        let send = |display: &Display, lights: &mut Lights| {
+            let mut buf = [0; dygma_protocol::MAX_PAYLOAD];
+            let packet = display
+                .state
+                .packet(Side::Left, Update::Mode, true, true, false, &mut buf)
+                .unwrap();
+            lights.accept(packet).unwrap();
+        };
+        model.apply_lighting(&mut display);
+        send(&display, &mut lights);
+        display.set_layer(1);
+        send(&display, &mut lights);
+        lights.tick(300, Side::Left, [0; 5]);
+        assert_eq!(lights.animation.level(255), 153);
+        lights.tick(600, Side::Left, [0; 5]);
+        assert_eq!(lights.animation.level(255), 255);
+        model.set_mode(1).unwrap();
+        model.apply_lighting(&mut display);
+        send(&display, &mut lights);
+        lights.tick(640, Side::Left, [0; 5]);
+        assert_eq!(
+            lights.animation.colour(0, 0, |_| unreachable!()),
+            [75, 180, 0, 0]
+        );
+    }
+
+    #[test]
+    fn rainbow_wave_wraps_smoothly_on_both_strips() {
+        for side in [Side::Left, Side::Right] {
+            let mut lights = Lights {
+                host: true,
+                brightness: [255; 2],
+                ..Default::default()
+            };
+            lights
+                .animation
+                .select(Effect::Rainbow { wave: true }, Timing::default(), 0);
+            lights.tick(FRAME_MS, side, [0; 5]);
+            let first = lights.strip_buffer(255);
+            let mut previous = first;
+            for frame in 2..=256 {
+                lights.tick(frame * FRAME_MS, side, [0; 5]);
+                let next = lights.strip_buffer(255);
+                for (i, (a, b)) in previous.into_iter().zip(next).enumerate() {
+                    assert!(
+                        a.to_be_bytes()
+                            .into_iter()
+                            .zip(b.to_be_bytes())
+                            .all(|(x, y)| x.abs_diff(y) <= 2),
+                        "{side:?} LED {i} frame {frame}: {a:08x} to {b:08x}"
+                    );
+                }
+                previous = next;
+            }
+            assert_eq!(previous, first);
+        }
+    }
+
+    #[test]
     fn strip_order_brightness_and_last_nibble() {
         let mut lights = Lights {
             host: true,
             brightness: [0, 255],
             ..Default::default()
         };
-        lights.animation.select(Effect::Layer(9), false, 0);
+        lights
+            .animation
+            .select(Effect::Layer(9), Timing::default(), 0);
         lights.palette[1] = [255, 128, 64, 32];
         for i in 0..53 {
             lights.glow[9].fill(0);
@@ -341,7 +430,9 @@ mod tests {
             brightness: [255, 0],
             ..Default::default()
         };
-        lights.animation.select(Effect::Layer(0), false, 0);
+        lights
+            .animation
+            .select(Effect::Layer(0), Timing::default(), 0);
         lights.palette[1] = [1, 2, 3, 4];
         let mut seen = [false; 35];
         for key in 0..35 {

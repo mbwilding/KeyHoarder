@@ -24,7 +24,7 @@ fn words(bytes: &[u8]) -> Vec<u16> {
 
 fn check(device: &Device) -> Result<()> {
     if device.tables != [1600, 1548, 578, 2048, 64, 1780]
-        || usize::from(device.scalars) != Model::scalar_count()
+        || !Model::supports_scalar_count(usize::from(device.scalars))
     {
         return Err(Error::Unexpected);
     }
@@ -68,7 +68,11 @@ pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
 }
 
 pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Result<()> {
-    check(&client.describe()?)?;
+    let device = client.describe()?;
+    check(&device)?;
+    if !model.fits_scalar_count(usize::from(device.scalars)) {
+        return Err(Error::Unexpected);
+    }
     let keys: Vec<u16> = (0..800).map(|i| model.key(i).unwrap_or(0)).collect();
     let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
     client.write_table(Table::MultiActions, &bytes(model.multi_actions()))?;
@@ -77,7 +81,7 @@ pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Resul
     client.write_table(Table::Macros, model.macros())?;
     client.write_table(Table::Palette, model.palette())?;
     client.write_table(Table::Colors, model.colors())?;
-    for index in 0..Model::scalar_count() {
+    for index in 0..usize::from(device.scalars) {
         client.write_scalar(index as u16, model.scalar(index).unwrap_or(0))?;
     }
     client.write_mode(model.mode())?;

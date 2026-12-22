@@ -1,8 +1,8 @@
 # KeyHoarder
 
-[KeyHoarder](https://keyhoarder.com/) runs on desktop and in the browser. The app uses Rune and follows Bazecor’s screens, workflows and palette. It includes no Bazecor code or assets.
+[KeyHoarder](https://keyhoarder.com/) runs on desktop and in the browser. The app uses Rune with shared controls and a keycap mark.
 
-Settings use the [HID configuration protocol](../../docs/config-protocol.md). Serial access is reserved for the Neuron bootloader. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
+Settings use the [HID configuration protocol](../../docs/config-protocol.md). Serial access is reserved for the Neuron bootloader. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
 
 On the Defy, connect the Neuron to the computer by USB to configure it. The [Bluetooth typing trial](../../docs/connection.md#configurator-access) suspends USB until the trial ends. Its Bluetooth HID service does not expose the configuration collection. RF between the halves and a USB Neuron can use the same USB configuration path once the wireless scanner link works.
 
@@ -26,16 +26,20 @@ Brightness sliders cover all 256 settings from 0 through 255. The [Defy scanner 
 
 On the Defy, Lighting settings control the wired and wireless idle timeouts. Battery settings control energy saving and True sleep separately. With True sleep enabled, the delay starts when the wireless lights turn off automatically. The controller requests sleep only when at least one half is wireless. The experimental half firmware simulates the lighting response. Physical sleep and wake still need hardware testing.
 
-The shared interface palette is in [theme.rs](src/ui/theme.rs). LED colours come from the keyboard.
+**Settings → Theme** defaults to **Tokyo Night**. The theme picker is also available in Keyboard Manager before connecting. Choose Night, Storm, Moon or Day from [Tokyo Night](https://github.com/folke/tokyonight.nvim), any of the four [Catppuccin flavours](https://catppuccin.com/palette/), or GitHub Dark or Light. **System** follows the desktop and switches between Tokyo Night and Tokyo Day. The app remembers your choice locally. The shared [interface colours](src/ui/theme.rs) leave the keyboard LED values unchanged.
+
+**Lighting** separates wired and wireless controls. **Fade between layers** sets the time for the incoming layer to reach full brightness. Zero is instant. **Animation speed** ranges from 25% to 200% for Rainbow wave, Rainbow and Key trail. Earlier firmware offers only the fade switch. The Defy needs updated firmware on both halves and the Neuron to use both sliders.
+
+**Radio** keeps transmit power as a saved preference. Wireless backups retain both RF power and channel hopping for the planned radio support. Neither value controls the current radio. The wired Defy scanner checks the matrix every millisecond independently of the original keyscan value.
 
 ## Screens
 
 | Screen | What it does |
 | --- | --- |
 | Keyboard Manager | Choose an available keyboard, add a virtual model, check connection details, reload settings or disconnect |
-| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag a key onto another to swap what they send and their colors. The Chords tab lists the chords: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
+| Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag one key onto another to swap their assignments and colours. With Follow on, hold a key with the pointer, press a layer key on the keyboard and drop on the destination layer. You can use the same position on both layers. The Chords tab lists the chords: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
 | Macro editor | Open **Macros → New macro** without selecting a key. **Manage macros** opens existing macros. The keyboard stays visible above the timeline while you add recordings, text, keys, special actions and delays. |
-| Settings | Keyboard, Mouse keys, Lighting, Battery, Radio and Backups follow the keyboard manifest. Keyboard includes the default layer and key scanning. |
+| Settings | Keyboard, Mouse keys, Lighting, Battery, Radio and Backups follow the keyboard manifest. Keyboard includes the default layer and typing behaviour. |
 | Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser. |
 
 The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
@@ -58,7 +62,9 @@ Before saving, KeyHoarder reads back the key assignments and multi-action entrie
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
-A backup is the firmware settings record, the same file [`neuron-flash --backup`](../../docs/neuron-flash.md) writes. Restoring applies it as live edits and reads everything back; nothing reaches flash until it is saved.
+**Settings → Backups** saves the current settings, including unsaved edits, in a TOML file such as `dygma-defy-2026-12-22-21-05-37.toml`. The suggested name uses the local date and time. The file contains the keyboard identity, named settings, layers, key codes and tables. Lighting data follows the keyboard manifest. Only the used portions of macro, chord and multi action tables need storing. KeyHoarder fills trailing defaults during reconstruction.
+
+Restore checks the model, layout, setting ranges and file format before applying live edits. It preserves the keyboard’s original keyscan value and any settings excluded for that model. Choose **Save changes** to keep the edits on restart. The [firmware tool](../../docs/neuron-flash.md) and internal snapshots still use binary settings records.
 
 ## Structure
 
@@ -90,7 +96,7 @@ Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Con
 cargo config-web serve
 ```
 
-Open <http://localhost:8000/>. `cargo config-web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
+Open <http://localhost:8000/>. `cargo config-web build` writes the page, search and sharing metadata, robots.txt and sitemap.xml to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
 ## Checks
 
@@ -122,7 +128,7 @@ cargo config-desktop --inspect-socket /tmp/configurator.sock --inspect-backgroun
 
 ## Rune
 
-The application icon is drawn by `build.rs` into a PNG and a multi size `.ico`. On Windows the `.ico` is embedded as icon resource 1 with `embed-resource` and the windows load it through `set_app_icon_resource`; elsewhere `main.rs` passes the PNG to `set_app_icon`. The sidebar draws the same mark in `ui/components/nav.rs` and the web build ships `assets/icon.svg` as its favicon. Change all three together.
+Edit [icon.svg](assets/icon.svg) to change the KeyHoarder mark. The desktop build renders it for the navigation bar, window PNG and seven sizes in the Windows `.ico`. Windows loads the embedded executable icon as resource 1. The browser build uses the same SVG for its navigation bar, favicon, touch icon and sharing preview. Run `cargo config-web build` to regenerate the site in `target/web`.
 
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 

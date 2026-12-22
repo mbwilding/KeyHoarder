@@ -1,6 +1,10 @@
 //! `cargo config-web build` compiles KeyHoarder for wasm32 and runs wasm-bindgen as a library.
 //! `cargo config-web serve [port]` also serves the page on localhost, a secure context for WebHID.
 
+#[path = "../../artwork.rs"]
+mod artwork;
+mod branding;
+
 use std::{
     error::Error,
     fs,
@@ -13,21 +17,6 @@ use std::{
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const TARGET: &str = "wasm32-unknown-unknown";
-const PAGE: &str = r#"<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>KeyHoarder</title>
-<meta name="description" content="Configure your keyboard with KeyHoarder. Remap keys, edit layers, create macros and customise lighting.">
-<link rel="icon" type="image/svg+xml" href="icon.svg">
-<style>html, body { margin: 0; height: 100%; background: #171425; overflow: hidden; }</style>
-</head>
-<body>
-<script type="module">import init from "./app.js"; init({ module_or_path: "./app_bg.wasm" });</script>
-</body>
-</html>
-"#;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -77,11 +66,11 @@ fn build() -> Result<PathBuf> {
     bindgen
         .generate(&out)
         .map_err(|e| format!("wasm-bindgen: {e:#}"))?;
-    fs::write(out.join("index.html"), PAGE)?;
-    fs::copy(
-        root.join("apps/configurator/assets/icon.svg"),
-        out.join("icon.svg"),
-    )?;
+    for entry in fs::read_dir(root.join("apps/configurator/assets/web"))? {
+        let entry = entry?;
+        fs::copy(entry.path(), out.join(entry.file_name()))?;
+    }
+    branding::write(&out)?;
     let size = fs::metadata(out.join("app_bg.wasm"))?.len();
     println!("Built {} ({} KiB wasm)", out.display(), size / 1024);
     Ok(out)
@@ -94,6 +83,9 @@ fn mime(path: &Path) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("css") => "text/css",
         Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("xml") => "application/xml",
+        Some("txt") => "text/plain; charset=utf-8",
         Some("ttf") => "font/ttf",
         _ => "application/octet-stream",
     }

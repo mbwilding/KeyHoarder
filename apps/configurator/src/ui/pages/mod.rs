@@ -6,20 +6,21 @@ pub mod layout;
 pub mod macros;
 pub mod preferences;
 
+use crate::ui::components::controls::Scroll;
 use crate::ui::theme::Palette;
-use rune::{El, ScrollSpec, col};
+use rune::{El, col};
 
 /// The scrolling body under a page header.
-pub fn body(_p: &Palette, content: El) -> El {
-    scrolling(content).grow(1.)
+pub fn body(p: &Palette, content: El) -> El {
+    scrolling(p, "page-body", content).grow(1.)
 }
 
-fn scrolling(content: El) -> El {
+fn scrolling(p: &Palette, key: &str, content: El) -> El {
     col()
-        .key("page-body")
+        .key(key.to_owned())
         .shrink()
         .min_h(0.0)
         .w_full()
-        .scroll(ScrollSpec::default())
         .child(content)
+        .vertical(p)
 }

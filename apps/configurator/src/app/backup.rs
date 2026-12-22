@@ -1,9 +1,10 @@
-//! Settings backups in the firmware's record format, the same file `neuron-flash --backup`
-//! writes.
+//! TOML files for users and firmware records for internal snapshots.
+
+mod file;
 
 use super::{State, Tone};
 use crate::model::words;
-use config_protocol::{Request, Table};
+use config_protocol::{MAX_CHUNK, Request, Response, Table};
 use keyboard_settings::{MAX_RECORD, Model};
 use rune::{FileDialogOptions, FileHandle, Tx};
 
@@ -17,9 +18,8 @@ const TABLES: [Table; 6] = [
 ];
 
 fn options(title: &str) -> FileDialogOptions {
-    let mut options = FileDialogOptions::new().filter("Settings backup", &["record"]);
+    let mut options = FileDialogOptions::new().filter("Keyboard backup", &["toml"]);
     options.title = title.into();
-    options.file_name = Some("keyboard.record".into());
     options
 }
 
@@ -41,7 +41,7 @@ impl State {
             }
             .map_err(|_| reject("tables"))?;
         }
-        if kb.scalars.len() != Model::scalar_count() {
+        if !Model::supports_scalar_count(kb.scalars.len()) {
             return Err(reject("settings"));
         }
         for (index, scalar) in kb.scalars.iter().enumerate() {
@@ -75,18 +75,39 @@ impl State {
                 "That file is not a settings backup for this firmware.",
             );
         };
+        self.apply_backup(&model, false);
+    }
+
+    fn apply_backup(&mut self, model: &Model, discard: bool) {
         let Some(kb) = self.ready() else {
             return self.notify(Tone::Bad, "Connect a keyboard first.");
         };
-        if self.loading || kb.scalars.len() != Model::scalar_count() {
+        if self.saving || self.discarding || !model.fits_scalar_count(kb.scalars.len()) {
             return self.notify(Tone::Bad, "This keyboard cannot take that backup.");
         }
-        let layers = kb.layer_names.len();
+        let changes: Vec<_> = kb
+            .scalars
+            .iter()
+            .enumerate()
+            .filter_map(|(index, scalar)| {
+                let value = model.scalar(index)?;
+                (value != scalar.value).then_some((index, value))
+            })
+            .collect();
+        let keyscan = kb.keyscan;
+        let lighting = kb.layout.is_none_or(|b| b.features.lighting);
+        let mode = kb.mode;
+        let default_layer = kb.default_layer;
+        let names = kb.layer_names.clone();
         let positions = kb.keys.len();
         let sizes = kb.device.tables;
         let bytes = |w: &[u16]| -> Vec<u8> { w.iter().flat_map(|v| v.to_le_bytes()).collect() };
         let keys: Vec<u16> = (0..positions).map(|i| model.key(i).unwrap_or(0)).collect();
+        self.discarding = discard;
         for table in TABLES {
+            if !lighting && matches!(table, Table::Palette | Table::Colors) {
+                continue;
+            }
             let mut data = match table {
                 Table::MultiActions => bytes(model.multi_actions()),
                 Table::Keys => bytes(&keys),
@@ -96,46 +117,100 @@ impl State {
                 Table::Colors => model.colors().to_vec(),
             };
             data.truncate(sizes[table as usize].into());
-            self.write_table(table, data);
+            if discard {
+                for (index, chunk) in data.chunks(MAX_CHUNK).enumerate() {
+                    self.write_bytes(table, index * MAX_CHUNK, chunk);
+                }
+            } else {
+                self.write_table(table, data);
+            }
         }
-        for index in 0..Model::scalar_count() {
-            self.write(&Request::WriteScalar {
-                index: index as u16,
-                value: model.scalar(index).unwrap_or(0),
-            });
+        for (index, value) in changes {
+            self.set_scalar(index, value);
         }
-        self.write(&Request::WriteMode { mode: model.mode() });
-        for layer in 0..layers {
-            self.write(&Request::WriteLayerName {
-                layer: layer as u8,
-                name: model.layer_name(layer).unwrap_or(""),
-            });
+        if lighting && mode != model.mode() {
+            self.set_mode(model.mode());
         }
-        self.write(&Request::WriteDefaultLayer {
-            layer: model.default_layer().min(u16::from(u8::MAX)) as u8,
-        });
-        self.write(&Request::WriteKeyscan {
-            interval: model.keyscan(),
-        });
-        self.reload();
-        self.notify(
-            Tone::Good,
-            "Backup restored and live. Save changes to keep it.",
-        );
+        for (layer, current) in names.iter().enumerate() {
+            let name = model.layer_name(layer).unwrap_or("");
+            if current != name {
+                if let Some(kb) = &mut self.kb {
+                    kb.layer_names[layer] = name.into();
+                }
+                self.write(&Request::WriteLayerName {
+                    layer: layer as u8,
+                    name,
+                });
+            }
+        }
+        if u16::from(default_layer) != model.default_layer() {
+            self.set_default_layer(model.default_layer().min(u16::from(u8::MAX)) as u8);
+        }
+        if keyscan != model.keyscan() {
+            self.set_keyscan(model.keyscan());
+        }
+        if discard {
+            self.finish_discard();
+        } else {
+            self.reload();
+            self.notify(
+                Tone::Good,
+                "Backup restored and live. Save changes to keep it.",
+            );
+        }
     }
 
-    /// Writes back the settings as they were last read clean or saved, as live edits.
     pub fn discard(&mut self) {
-        let Some(record) = self.baseline.clone() else {
-            return;
+        let Some(record) = &self.baseline else { return };
+        let Ok(model) = Model::decode_record(record) else {
+            return self.notify(Tone::Bad, "Could not read the saved settings.");
         };
-        self.discarding = true;
-        self.restore(&record);
-        if !self.loading && self.ready().is_none_or(|kb| kb.dirty) {
-            self.discarding = false;
-        } else {
-            self.notify(Tone::Good, "Changes discarded.");
+        self.apply_backup(&model, true);
+    }
+
+    pub(super) fn cancel_discard(&mut self) {
+        if std::mem::take(&mut self.discarding) {
+            self.reload();
         }
+    }
+
+    fn finish_discard(&mut self) {
+        if !self.discarding {
+            return;
+        }
+        let Some(kb) = &mut self.kb else { return };
+        kb.decode();
+        self.ui.chord_result = None;
+        self.ui.chord = self.ui.chord.min(kb.chords.len().saturating_sub(1));
+        self.ui.macro_recording = false;
+        self.ui.macro_index = self.ui.macro_index.min(kb.macros.len().saturating_sub(1));
+        self.ui.macro_step = None;
+        self.choose_color(self.ui.color);
+
+        // Replies arrive in order, so this also waits for every write acknowledgement.
+        self.send(&Request::SaveStatus, |s, response| {
+            if !s.discarding {
+                return;
+            }
+            let Response::Save(status) = response else {
+                s.cancel_discard();
+                return s.notify(Tone::Bad, "Could not confirm the discarded changes.");
+            };
+            s.discarding = false;
+            let changed = s.record().ok() != s.baseline;
+            if let Some(kb) = &mut s.kb {
+                kb.save = Some(status);
+                kb.dirty = changed;
+            }
+            s.notify(
+                Tone::Good,
+                if changed {
+                    "Changes discarded. Newer edits still need saving."
+                } else {
+                    "Changes discarded."
+                },
+            );
+        });
     }
 
     fn wrote(&mut self, result: std::io::Result<()>) {
@@ -147,7 +222,13 @@ impl State {
 
     fn read(&mut self, result: std::io::Result<Vec<u8>>) {
         match result {
-            Ok(bytes) => self.restore(&bytes),
+            Ok(bytes) => {
+                let Some(kb) = self.ready() else { return };
+                match file::decode(kb, &bytes) {
+                    Ok(model) => self.apply_backup(&model, false),
+                    Err(why) => self.notify(Tone::Bad, why),
+                }
+            }
             Err(e) => self.notify(Tone::Bad, format!("The backup was not read: {e}")),
         }
     }
@@ -188,18 +269,18 @@ impl State {
 
     /// Asks where to write a backup of the loaded settings.
     pub fn save_backup(&mut self, tx: &mut Tx) {
-        let record = match self.record() {
+        let Some(kb) = self.ready() else { return };
+        let record = match file::encode(kb) {
             Ok(record) => record,
             Err(why) => return self.notify(Tone::Bad, why),
         };
-        tx.pick_save_file(
-            options("Save a settings backup"),
-            move |s: &mut State, file, _| match file {
-                Ok(Some(file)) => s.write_backup(file, record),
-                Ok(None) => {}
-                Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
-            },
-        );
+        let mut dialog = options("Save a settings backup");
+        dialog.file_name = Some(file::name(kb));
+        tx.pick_save_file(dialog, move |s: &mut State, file, _| match file {
+            Ok(Some(file)) => s.write_backup(file, record),
+            Ok(None) => {}
+            Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+        });
     }
 
     /// Asks for a backup to restore.

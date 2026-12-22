@@ -76,6 +76,7 @@ impl State {
             self.connect_failed(failure.clone());
         }
         self.saving = false;
+        self.cancel_discard();
         if self.flash == super::Flash::Key {
             return self.fail_flash(&failure);
         }
@@ -89,6 +90,7 @@ impl State {
         }
         self.send(request, |s, response| {
             if response != Response::Done {
+                s.cancel_discard();
                 s.notify(
                     Tone::Bad,
                     "The keyboard gave an unexpected reply to a change.",
@@ -109,6 +111,7 @@ impl State {
         self.port = Port::Closed;
         self.kb = None;
         self.baseline = None;
+        self.discarding = false;
         self.loading = false;
         self.saving = false;
         self.ui = Ui::default();
@@ -275,7 +278,9 @@ impl State {
     fn load(&mut self, name: String, unsaved: bool) {
         self.loading = true;
         self.kb = None;
-        self.baseline = None;
+        if !unsaved {
+            self.baseline = None;
+        }
         self.send(&Request::Describe, move |s, response| {
             let Response::Description(d) = response else {
                 return s.connect_failed("The keyboard did not describe itself.".into());
@@ -392,7 +397,6 @@ impl State {
         } else {
             self.ui.layer
         };
-        let unsaved = unsaved && !std::mem::take(&mut self.discarding);
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
             || format!("{} {}", kb.device.vendor, kb.device.model),
@@ -403,6 +407,7 @@ impl State {
             self.baseline = self.record().ok();
         }
         self.ui = Ui {
+            prefs: self.ui.prefs,
             follow: self.ui.follow,
             layer,
             ..Ui::default()

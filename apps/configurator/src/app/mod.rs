@@ -109,6 +109,7 @@ pub struct Ui {
     pub virtual_brand: Option<&'static str>,
     pub virtual_search: TextEdit,
     pub layer: u8,
+    pub drag_layer: Option<u8>,
     pub selected: Option<usize>,
     pub picker: PickerTab,
     pub dialog: Option<(Dialog, u8)>,
@@ -118,7 +119,7 @@ pub struct Ui {
     pub custom_open: bool,
     pub fn_menu: bool,
     pub layout_menu: bool,
-    /// Whether the Layout Editor paints LED colors instead of mapping keys.
+    pub theme_menu: bool,
     /// The palette entry the color tools paint with.
     pub color: u8,
     pub color_hex: TextEdit,
@@ -150,6 +151,7 @@ impl Default for Ui {
             virtual_brand: None,
             virtual_search: TextEdit::new(""),
             layer: 0,
+            drag_layer: None,
             selected: None,
             picker: PickerTab::default(),
             dialog: None,
@@ -158,6 +160,7 @@ impl Default for Ui {
             custom_open: false,
             fn_menu: false,
             layout_menu: false,
+            theme_menu: false,
             color: 0,
             color_hex: TextEdit::new(""),
             hsv: rune_kit::Hsv::new(0.0, 0.0, 0.0),
@@ -244,6 +247,7 @@ impl State {
         self.ui.menu = false;
         self.ui.fn_menu = false;
         self.ui.layout_menu = false;
+        self.ui.theme_menu = false;
     }
 
     pub fn go(&mut self, page: Page) {

@@ -4,7 +4,7 @@ use crate::app::State;
 use crate::ui::theme::{self, Palette};
 use rune::{Align, El, Shape, Side, col, el, row, text};
 
-fn chevrons(p: &Palette) -> El {
+pub(super) fn chevrons(p: &Palette) -> El {
     el().size(12.0, 16.0).shape(Shape::new().stroke_svg(
         "M3 6 6 3 9 6M3 10 6 13 9 10",
         1.2,
@@ -84,11 +84,11 @@ fn list(
                 .items_center()
                 .radius(3.0)
                 .fill(if current {
-                    p.accent
+                    p.selected
                 } else {
                     p.accent.alpha(0.0)
                 })
-                .hover_fill(if current { p.accent } else { p.chip_hover })
+                .hover_fill(if current { p.selected } else { p.chip_hover })
                 .on_press(move |s: &mut State| {
                     s.ui.menu = false;
                     choose(s, i);
@@ -113,6 +113,14 @@ fn list(
     items
 }
 
+const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("menus");
+
+pub fn overlays() -> El {
+    el().key("menus")
+        .pin(Some(0.), Some(0.), Some(0.), Some(0.))
+        .overlay_target(MENUS)
+}
+
 pub fn dropdown(trigger: El, items: Option<El>, dismiss: fn(&mut State)) -> El {
     let root = el().child(trigger);
     let Some(items) = items else { return root };
@@ -122,11 +130,7 @@ pub fn dropdown(trigger: El, items: Option<El>, dismiss: fn(&mut State)) -> El {
         }
     })
     .on_escape(move |s: &mut State, _| dismiss(s))
-    .child(
-        el().raise()
-            .pin(Some(0.0), Some(0.0), None, None)
-            .child(items),
-    )
+    .portal(MENUS, items)
 }
 
 /// The box with its tools inside and, while open, its list.

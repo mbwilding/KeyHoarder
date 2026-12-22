@@ -272,7 +272,7 @@ mod tests {
         model.set_colors(0, &[1; KEYS]).unwrap();
         model.set_colors(KEYS, &[2; KEYS]).unwrap();
         model.apply_lighting(&mut display);
-        display.set_mode(0, false);
+        display.set_mode(0, Default::default());
         let mut lights = Lights::default();
         let wires = Wires::default();
         let mut now = 0;
@@ -390,7 +390,7 @@ mod tests {
         assert_eq!(frames[1][channels(KEYS - 2)[0]], 88);
         state.mode = 0;
         state.layer = 1;
-        state.fade = true;
+        state.timing.fade_ms = 200;
         state.palette[0] = 255;
         render(&mut anim, &state, rows, 1700, &mut frames);
         assert_eq!(frames[0][channels(0)[0]], 35);

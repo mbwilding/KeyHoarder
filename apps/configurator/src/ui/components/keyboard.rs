@@ -71,14 +71,19 @@ fn cap(
     } else if let Some([r, g, b]) = led {
         let lit = rune::Color::srgb_u8(r, g, b).mix(p.key_base, 0.1);
         let dark = p.shadow;
-        (lit, lit.mix(dark, 0.45), lit.mix(dark, 0.25), 1.5)
+        let edge = if p.dark {
+            lit.mix(dark, 0.25)
+        } else {
+            lit.mix(p.key_base, 0.78)
+        };
+        (lit, lit.mix(dark, 0.45), edge, 1.5)
     } else {
         (p.key, p.key_base, p.key_line, 1.5)
     };
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, outline::BASE_RADIUS * unit);
     let rounded_top = outline::rounded(&top, 4.0 * px);
-    // A selected key keeps its face and gets a white ring.
+    // A selected key keeps its face and gets an accent ring.
     let mark = p.selection;
     let (line, width) = if face.selected {
         (mark, 3.0)
@@ -206,8 +211,11 @@ fn key_button(key: El, face: &Face, index: usize) -> El {
     }
 }
 
-/// A key being dragged onto another, by matrix position.
-struct Dragged(usize);
+struct Dragged {
+    session: usize,
+    layer: u8,
+    index: usize,
+}
 
 const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
@@ -364,10 +372,37 @@ fn board(
             .rotate(key.r.to_radians())
             .on_press(move |s: &mut State| press(s, index));
         if swaps {
+            let dark = p.dark;
             cap = cap
-                .draggable(move |_: &State| Some(rune::DragPayload::new(Dragged(index))))
+                .on_pressing_change(|s: &mut State, pressing, _| {
+                    s.ui.drag_layer = pressing.then_some(s.ui.layer);
+                })
+                .draggable(move |s: &State| {
+                    Some(rune::DragPayload::new(Dragged {
+                        session: s.id,
+                        layer: s.ui.drag_layer.unwrap_or(s.ui.layer),
+                        index,
+                    }))
+                })
+                .on_payload_drag_start(|s: &mut State, payload, _| {
+                    s.ui.drag_layer = payload.downcast_ref::<Dragged>().map(|key| key.layer);
+                })
+                .on_payload_drag_end(|s: &mut State, _, _| s.ui.drag_layer = None)
+                .drag_preview(move |s: &State| {
+                    let Some(kb) = s.ready() else { return el() };
+                    let layer = s.ui.drag_layer.unwrap_or(s.ui.layer);
+                    let face = Face {
+                        legend: kb.legend(kb.key(layer, index)),
+                        led: kb.led_color(layer, index),
+                        ..Face::default()
+                    };
+                    keycap(&s.manager.appearance.palette(dark), key, &face, unit)
+                        .rotate(key.r.to_radians())
+                })
                 .on_payload_drop_as(move |s: &mut State, from: &Dragged, _, _| {
-                    s.swap_keys(from.0, index);
+                    if from.session == s.id {
+                        s.swap_keys(from.layer, from.index, index);
+                    }
                 });
         }
         board = board.child(cap);
@@ -514,7 +549,7 @@ mod tests {
     #[test]
     fn adding_a_hold_or_switching_to_a_symbol_leaves_the_other_line_in_place() {
         use crate::model::keycode::{describe, tap_hold_modifier};
-        let p = crate::ui::theme::current();
+        let p = crate::ui::theme::Theme::default().palette(true);
         for key in keyboards::DYGMA_DEFY.keys {
             for unit in [22., 66., 130.] {
                 let draw = |code| {
@@ -547,7 +582,7 @@ mod tests {
 
     #[test]
     fn key_labels_have_the_same_white_fill_and_dark_outline_on_every_face() {
-        let p = crate::ui::theme::current();
+        let p = crate::ui::theme::Theme::default().palette(true);
         for led in [None, Some([0, 0, 255]), Some([0, 255, 0]), Some([255; 3])] {
             let face = Face {
                 legend: crate::model::keycode::describe(17451),
@@ -602,7 +637,7 @@ mod tests {
 
     #[test]
     fn only_interactive_keys_brighten_on_hover() {
-        let p = crate::ui::theme::current();
+        let p = crate::ui::theme::Theme::default().palette(true);
         for layout in keyboards::ALL {
             let preview = thumbnail(&p, layout, [148., 72.], None);
             assert_eq!(preview.children.len(), layout.keys.len());

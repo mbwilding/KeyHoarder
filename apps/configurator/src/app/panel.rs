@@ -1,4 +1,5 @@
 use super::{State, Tone};
+use crate::ui::theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PickerLayout {
@@ -82,7 +83,29 @@ fn store(name: &str, value: &str) -> Option<()> {
     }
 }
 
+const APPEARANCE: &str = "keyhoarder.appearance";
+
+pub fn load_appearance() -> Theme {
+    let name = load(APPEARANCE);
+    Theme::ALL
+        .into_iter()
+        .find(|t| Some(t.name()) == name.as_deref().map(str::trim))
+        .unwrap_or_default()
+}
+
 impl State {
+    pub fn set_appearance(&mut self, choice: Theme, tx: &mut rune::Tx) {
+        self.ui.theme_menu = false;
+        self.manager.appearance = choice;
+        tx.set_color_scheme(choice.scheme());
+        if self.handle.is_some() && store(APPEARANCE, choice.name()).is_none() {
+            self.notify(
+                Tone::Info,
+                "Appearance will only be remembered for this session.",
+            );
+        }
+    }
+
     pub fn set_picker_layout(&mut self, layout: PickerLayout) {
         self.ui.layout_menu = false;
         self.manager.picker_layout = layout;

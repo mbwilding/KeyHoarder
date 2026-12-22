@@ -5,6 +5,7 @@ use crate::model::{
     keycode as kc,
     macros::{self, Macro, Step},
 };
+use crate::ui::components::controls::Scroll;
 use crate::ui::components::{
     controls,
     picker::{self, Scope},
@@ -160,7 +161,6 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let mut steps = row()
         .key("timeline")
         .gap(4.0)
-        .scroll_x()
         .scroll_x_wheel(true)
         .grow(1.0)
         .flex_basis(0.0)
@@ -254,7 +254,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             "M15 5 8 12l7 7",
             chosen.filter(|&i| i > 0).map(|i| (i, false)),
         ))
-        .child(steps)
+        .child(steps.horizontal(p))
         .child(mover(
             p,
             "step-right",
@@ -309,42 +309,32 @@ fn actions(s: &State, p: &Palette) -> El {
         (MacroAction::Delay, "Delay"),
     ] {
         let on = s.ui.macro_action == action;
-        list = list.child(
-            (if narrow {
-                row().grow(1.).flex_basis(0.).center().help(title)
-            } else {
-                row().w_full().pl(10.)
-            })
-            .key(format!("macro-action/{action:?}"))
-            .role("tab")
-            .label(title)
-            .focusable(true)
-            .h(40.0)
-            .gap(10.0)
-            .items_center()
-            .radius(4.0)
-            .fill(if on { p.well } else { p.well.alpha(0.0) })
-            .hover_fill(p.well)
-            .on_press(move |s: &mut State| {
-                if action != MacroAction::Record {
-                    s.ui.macro_recording = false;
-                }
-                s.ui.macro_action = action;
-            })
-            .child(icon(p, action, on))
-            .children((!narrow).then(|| {
-                text(title)
-                    .font(theme::STRONG)
-                    .color(if on { p.text } else { p.soft })
-            }))
-            .children((!narrow).then(|| el().grow(1.0)))
-            .children((!narrow).then(|| {
-                el().w(3.0).h(24.0).radius(2.0).gradient(
-                    if on { p.pink } else { p.pink.alpha(0.0) },
-                    if on { p.violet } else { p.violet.alpha(0.0) },
-                )
-            })),
-        );
+        let key = format!("macro-action/{action:?}");
+        let icon = icon(p, action, on);
+        let tab = if narrow {
+            row()
+                .key(key)
+                .role("tab")
+                .label(title)
+                .focusable(true)
+                .checked(on)
+                .grow(1.)
+                .flex_basis(0.)
+                .center()
+                .help(title)
+                .radius(theme::RADIUS)
+                .fill(if on { p.selected } else { p.card })
+                .hover_fill(p.chip)
+                .child(icon)
+        } else {
+            controls::tab(p, key, title, on, icon).w_full()
+        };
+        list = list.child(tab.h(40.).on_press(move |s: &mut State| {
+            if action != MacroAction::Record {
+                s.ui.macro_recording = false;
+            }
+            s.ui.macro_action = action;
+        }));
     }
     list
 }
@@ -369,7 +359,7 @@ fn configure(s: &State, p: &Palette) -> El {
                     })
                     .key("record-state")
                     .font(theme::HEADING)
-                    .color(if s.ui.macro_recording { p.pink } else { p.soft }),
+                    .color(if s.ui.macro_recording { p.bad } else { p.soft }),
                 )
                 .child(
                     row().w_full().justify_end().child(
@@ -524,6 +514,6 @@ pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .w_full()
         .grow(1.)
         .min_h(0.)
-        .scroll(rune::ScrollSpec::default())
         .child(content)
+        .vertical(p)
 }

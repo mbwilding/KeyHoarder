@@ -6,12 +6,19 @@ use crate::model::{
     keycode::{self as kc, Action},
     multi_actions::ACTION_NAMES,
 };
+use crate::ui::components::controls::Scroll;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
-pub const HEIGHT: f32 = 76.0;
+pub const HEIGHT: f32 = 62.0;
 
-const TITLES: [&str; 5] = ["TAP", "HOLD", "TAP & HOLD", "2TAP", "2TAP & HOLD"];
+const TITLES: [&str; 5] = [
+    "Tap",
+    "Hold",
+    "Tap then hold",
+    "Double tap",
+    "Double tap hold",
+];
 
 /// Arrows onto a key: one per tap, with a bar under the key while it is held.
 const ICONS: [&str; 5] = [
@@ -35,9 +42,7 @@ const HINTS: [&str; 5] = [
 pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared: usize) -> El {
     let narrow = crate::ui::narrow();
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
-    if narrow {
-        cards = cards.scroll_x();
-    }
+
     for i in 0..TITLES.len() {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
         let on = slots.is_some() && chosen == Some(i);
@@ -83,10 +88,10 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .min_w(if narrow { 150.0 } else { 0.0 })
             .h_full()
             .px(14.0)
-            .py(10.0)
-            .gap(8.0)
+            .py(7.0)
+            .gap(5.0)
             .radius(theme::RADIUS)
-            .fill(p.faint.alpha(if on { 0.22 } else { 0.12 }))
+            .fill(if on { p.selected } else { p.card })
             .child(
                 row()
                     .gap(8.0)
@@ -103,13 +108,13 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .child(value);
         if slots.is_some() {
             card = card
-                .hover_fill(p.faint.alpha(0.22))
+                .hover_fill(if on { p.selected } else { p.chip })
                 .on_press(move |s: &mut State| s.select_slot(i));
         }
         cards = cards.child(if on {
-            card.border_gradient(2.0, p.pink, p.violet)
+            card.border(2.0, p.accent)
         } else {
-            card
+            card.border(1., p.line)
         });
     }
     if shared > 0 {
@@ -125,5 +130,9 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             ),
         );
     }
-    cards
+    if narrow {
+        cards.h(HEIGHT + 12.).horizontal(p)
+    } else {
+        cards
+    }
 }

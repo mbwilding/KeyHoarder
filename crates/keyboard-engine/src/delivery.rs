@@ -1,4 +1,4 @@
-use crate::lighting::{Direction, Lighting, Update};
+use crate::lighting::{Direction, Lighting, Timing, Update};
 
 const PALETTE: u32 = 0b111;
 const KEYS: u32 = 0x3ff << 3;
@@ -108,9 +108,9 @@ impl Display {
         self.dirty |= BRIGHTNESS;
     }
 
-    pub fn set_mode(&mut self, mode: u8, fade: bool) {
+    pub fn set_mode(&mut self, mode: u8, timing: Timing) {
         self.state.mode = mode;
-        self.state.fade = fade;
+        self.state.timing = timing;
         self.mark(MODE);
     }
 }
@@ -234,7 +234,7 @@ mod tests {
         let mut display = Display::default();
         display.layer_changed();
         assert_eq!(display.dirty, MODE);
-        display.set_mode(1, false);
+        display.set_mode(1, Timing::default());
         display.dirty = 0;
         display.layer_changed();
         assert_eq!(display.dirty, 0);

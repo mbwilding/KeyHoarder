@@ -7,8 +7,9 @@ use rune::{El, col, el, row, text};
 pub fn card(p: &Palette, title: &str, body: El) -> El {
     let mut c = col()
         .w_full()
-        .padding(20.0)
-        .gap(14.0)
+        .padding(14.)
+        .border(1., p.line)
+        .gap(12.0)
         .radius(theme::CARD_RADIUS)
         .fill(p.card);
     if !title.is_empty() {
@@ -17,7 +18,7 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
             head = head.child(
                 el().size(22.0, 22.0).shape(
                     rune::Shape::new()
-                        .stroke_svg(path, 1.5, rune::LineCap::Round, p.soft)
+                        .stroke_svg(path, 1.5, rune::LineCap::Round, p.detail)
                         .view_box(24.0, 24.0),
                 ),
             );
@@ -36,15 +37,17 @@ fn icon(title: &str) -> Option<&'static str> {
         "Chords" => "M3 4h9v9H3zM12 11h9v9h-9z",
         "Caps Word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
         "Mouse keys" => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
-        "Lighting" | "Effect" => {
+        "Lighting effect" => {
             "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"
         }
         "Battery" | "Battery level" => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
-        "Radio" => "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0M12 20v.1",
-        "Key scanning" | "Other settings" => {
-            "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"
+        "Wired" => "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
+        "Restore a backup" => "M12 15V5M8 9l4-4 4 4M4 15v4h16v-4",
+        "Radio" | "Wireless" => {
+            "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0M12 20v.1"
         }
-        "Backups" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",
+        "Other settings" => "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
+        "Save a backup" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",
         _ => return None,
     })
 }
@@ -137,8 +140,6 @@ pub fn dialog(p: &Palette, title: &str, body: El, dismiss: fn(&mut State)) -> El
         )
 }
 
-/// A row with a label and hint on the left and a control on the right.
-/// A slider setting as Bazecor lays it out: name and value above a slider between its ends.
 pub fn slider_row(
     p: &Palette,
     label: &str,
@@ -164,24 +165,26 @@ pub fn slider_row(
     // Fixed widths, so every track in a card starts and ends at the same place.
     let end = |t: &str, right: bool| {
         let label = text(t.to_owned()).font(theme::SMALL).color(p.muted);
-        let slot = row().w(62.0).child(label);
+        let slot = row()
+            .w(if crate::ui::narrow() { 48. } else { 62. })
+            .child(label);
         if right { slot.justify_end() } else { slot }
     };
     col()
         .w_full()
-        .gap(10.0)
+        .gap(4.0)
         .child(
             row()
                 .w_full()
                 .justify_between()
                 .items_center()
                 .child(name)
-                .child(text(value).font(theme::SMALL).color(p.soft)),
+                .child(text(value).font(theme::TOOL).color(p.accent_soft)),
         )
         .child(
             row()
                 .w_full()
-                .gap(16.0)
+                .gap(10.0)
                 .items_center()
                 .child(end(ends.0, false))
                 .child(control)
@@ -195,7 +198,7 @@ pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: E
         .w(if crate::ui::narrow() {
             crate::ui::room() - 44.0
         } else {
-            260.0
+            216.0
         })
         .child(text(label).font(theme::STRONG).color(p.text));
     if !hint.is_empty() {

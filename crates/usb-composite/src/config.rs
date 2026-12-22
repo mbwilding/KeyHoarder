@@ -168,20 +168,9 @@ fn write_table(
     result.map_err(|_| Reason::OutOfRange)
 }
 
-fn word_table(table: Table) -> bool {
-    matches!(table, Table::Keys | Table::MultiActions | Table::Chords)
-}
-
 fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
     let offset = usize::from(offset);
-    // Palette entries are whole four byte colors and color map edits come in pairs, as the
-    // stock firmware applies them.
-    let unit = match table {
-        Table::Palette => 4,
-        Table::Colors => 2,
-        t if word_table(t) => 2,
-        _ => 1,
-    };
+    let unit = table.unit();
     let aligned = offset.is_multiple_of(unit) && len.is_multiple_of(unit);
     if len > MAX_CHUNK || !aligned || offset + len > table_len(table) {
         return Err(Reason::OutOfRange);

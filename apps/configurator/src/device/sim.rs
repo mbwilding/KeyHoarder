@@ -103,14 +103,6 @@ impl Sim {
     }
 }
 
-fn unit(table: Table) -> usize {
-    match table {
-        Table::Palette => 4,
-        Table::Macros | Table::Colors => 1,
-        _ => 2,
-    }
-}
-
 impl Sim {
     /// Presses a key that is up, or releases one that is down. Layer keys change the layer
     /// immediately, treating a simulated press as a hold for dual function keys.
@@ -216,8 +208,8 @@ impl Sim {
     fn bounds(&self, table: Table, offset: u16, len: usize) -> bool {
         let offset = usize::from(offset);
         len <= MAX_CHUNK
-            && offset.is_multiple_of(unit(table))
-            && len.is_multiple_of(unit(table))
+            && offset.is_multiple_of(table.unit())
+            && len.is_multiple_of(table.unit())
             && offset + len <= tables(self.board)[table as usize]
     }
 

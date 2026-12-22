@@ -67,7 +67,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 } else {
                     "Discard changes"
                 },
-                kb.dirty && s.baseline.is_some() && !s.saving && !s.loading,
+                kb.dirty && s.baseline.is_some() && !s.saving && !s.discarding,
                 State::discard,
             ))
             .child(
@@ -79,7 +79,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                         (false, true) => "Save",
                         (false, false) => "Save changes",
                     },
-                    kb.dirty && !s.saving && !s.pending_chord_result(),
+                    kb.dirty && !s.saving && !s.discarding && !s.pending_chord_result(),
                     State::save,
                 )
                 .help(if s.pending_chord_result() {
@@ -94,11 +94,12 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .min_h(HEADER)
         .px(inset)
         .py(10.0)
-        .gap(if narrow() { 10.0 } else { 18.0 })
+        .gap(10.)
         .flex_wrap()
         .items_center()
         .radius(theme::RADIUS)
-        .fill(p.faint.alpha(0.15))
+        .fill(p.card)
+        .border(1., p.line)
         .child(nav::bar(s, p))
         .child(
             row()
@@ -118,7 +119,7 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
     if s.ready().is_some() {
         pages::layout::view(s, p, space)
     } else {
-        pages::devices::view(s, p)
+        pages::devices::view(s, p, space.height)
     }
 }
 
@@ -141,7 +142,13 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
         Page::Preferences => return None,
         Page::Firmware => (800., 620.),
     };
-    let padding = if narrow() { 10. } else { 20. };
+    let padding = if narrow() {
+        10.
+    } else if space.height < 700. {
+        14.
+    } else {
+        20.
+    };
     let width = space.width.min(max_w);
     let height = space.height.min(max_h);
     let dialog = if s.page == Page::Preferences {
@@ -151,8 +158,8 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     };
     let old = ROOM.replace((width - 2. * padding).max(1.));
     let body = match s.page {
-        Page::Devices => pages::devices::view(s, p),
-        Page::Preferences => pages::preferences::view(s, p),
+        Page::Devices => pages::devices::view(s, p, height),
+        Page::Preferences => pages::preferences::view(s, p, height),
         Page::Firmware => pages::firmware::view(s, p),
         Page::Layout => unreachable!(),
     };
@@ -210,7 +217,9 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let p = theme::current();
+    #[cfg(target_arch = "wasm32")]
+    s.manager.appearance.update_browser(cx.system_dark());
+    let p = s.manager.appearance.palette(cx.system_dark());
     let side = if s.ui.expanded || cx.window_width() < NARROW {
         12.0
     } else {
@@ -234,11 +243,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .h_full()
         .fill(p.page)
         .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), None)
-                .h(620.0)
-                .gradient(p.glow, p.page),
-        )
-        .child(
             col()
                 .grow(1.0)
                 .shrink()
@@ -256,4 +260,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         root = root.child(dialog);
     }
     root.child(components::notice::view(s, &p, space.width))
+        .child(components::select::overlays())
 }

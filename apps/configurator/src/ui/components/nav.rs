@@ -1,6 +1,7 @@
 //! Keyboard selection and editor commands.
 
 use crate::app::{Link, Page, State};
+use crate::ui::components::controls::Scroll;
 use crate::ui::theme::{self, Palette};
 use rune::{Color, El, Shape, col, el, row, text};
 
@@ -30,10 +31,12 @@ fn item(p: &Palette, page: Page) -> El {
         .label(page.title())
         .help(page.title())
         .focusable(true)
-        .size(36., 36.)
+        .size(40., 40.)
         .center()
         .radius(theme::RADIUS)
-        .hover_fill(p.raised)
+        .border(1., p.line)
+        .fill(p.well)
+        .hover_fill(p.chip_hover)
         .child(icon(page, p.soft))
         .on_press(move |s: &mut State| s.go(page))
 }
@@ -52,7 +55,8 @@ fn selector(s: &State, p: &Palette) -> El {
         .items_center()
         .gap(8.)
         .radius(theme::RADIUS)
-        .fill(p.sidebar.alpha(0.25))
+        .fill(p.well)
+        .border(1., p.line)
         .hover_fill(p.raised)
         .child(
             text(s.session_name())
@@ -81,7 +85,6 @@ fn selector(s: &State, p: &Palette) -> El {
             .key("keyboard-list")
             .w(246.)
             .max_h(330.)
-            .scroll(rune::ScrollSpec::default())
             .padding(5.)
             .gap(3.)
             .fill(p.raised)
@@ -110,11 +113,11 @@ fn selector(s: &State, p: &Palette) -> El {
                     .py(8.)
                     .gap(3.)
                     .radius(theme::RADIUS)
-                    .fill(if s.id == id { p.accent } else { p.raised })
+                    .fill(if s.id == id { p.selected } else { p.raised })
                     .hover_brightness(1.2)
                     .child(text(name).font(theme::STRONG).color(p.text))
                     .child(text(sub).font(theme::SMALL).color(if s.id == id {
-                        p.on_dark
+                        p.accent_soft
                     } else {
                         p.muted
                     }))
@@ -128,6 +131,7 @@ fn selector(s: &State, p: &Palette) -> El {
             true,
             |s| s.go(Page::Devices),
         ))
+        .vertical(p)
     });
     select::dropdown(trigger, menu, |s| s.manager.menu = false)
 }
@@ -176,43 +180,26 @@ pub fn status(s: &State, p: &Palette) -> El {
     pills
 }
 
-/// The application mark: a keycap carrying two sliders. Matches `assets/icon.svg`.
-pub fn logo(p: &Palette, size: f32) -> El {
-    let u = size / 52.0;
+pub fn logo(size: f32) -> El {
+    thread_local! {
+        static LOGO: rune::Pixels = rune::Pixels::from_rgba(
+            112,
+            112,
+            include_bytes!(concat!(env!("OUT_DIR"), "/mark.rgba")).to_vec(),
+        );
+    }
+    let edge = size * 64. / 56.;
     el().size(size, size)
-        .radius(13.0 * u)
-        .gradient(p.pink, p.violet)
-        .child(
-            el().pin(Some(6.0 * u), Some(3.0 * u), Some(6.0 * u), Some(9.0 * u))
-                .radius(9.0 * u)
-                .fill(p.logo_ink.alpha(0.18)),
-        )
-        .child(
-            el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).shape(
-                rune::Shape::new()
-                    .stroke_svg(
-                        "M15 17h22M15 29h22",
-                        3.5,
-                        rune::LineCap::Round,
-                        p.logo_ink.alpha(0.75),
-                    )
-                    .stroke_svg(
-                        "M31 17h.01M21 29h.01",
-                        10.5,
-                        rune::LineCap::Round,
-                        p.logo_ink,
-                    )
-                    .view_box(52.0, 52.0),
-            ),
-        )
+        .center()
+        .child(LOGO.with(|pixels| el().size(edge, edge).pixels(pixels)))
 }
 
 pub fn bar(s: &State, p: &Palette) -> El {
     row()
         .items_center()
-        .gap(6.)
+        .gap(if crate::ui::room() < 360. { 6. } else { 10. })
         .child(
-            logo(p, 36.)
+            logo(40.)
                 .key("nav/Devices")
                 .role("button")
                 .label("Keyboard Manager")

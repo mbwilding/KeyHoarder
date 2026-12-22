@@ -1059,7 +1059,7 @@ fn chord_settings_are_editable_on_all_keyboards() {
 fn all_settings_are_reachable_from_their_device_menus() {
     let mut rt = sized(connected(), (1360., 2600.));
     click(&mut rt, "nav/Preferences");
-    assert!(rt.find("keyscan").is_some());
+    assert!(rt.find("keyscan").is_none());
     let (x, y) = rt.find("prefs/Keys").unwrap();
     rt.wheel(x, y, -600.);
     settle(&mut rt);
@@ -1089,7 +1089,7 @@ fn all_settings_are_reachable_from_their_device_menus() {
         assert!(rt.find(&format!("setting/mouse.{name}")).is_some());
     }
     click(&mut rt, "prefs-tab/Radio");
-    assert!(rt.find("setting/wireless.rf.channelHop").is_some());
+    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
     click(&mut rt, "prefs-tab/Backups");
     assert!(rt.find("backup-restore").is_some());
     assert!(rt.find("setting/wireless.rf.channelHop").is_none());
@@ -1324,8 +1324,18 @@ fn discard_changes_writes_the_loaded_settings_back() {
     });
     assert_ne!(rt.state.record().unwrap(), before);
     assert!(rt.state.ready().unwrap().dirty);
+    let Port::Sim(sim) = &rt.state.port else {
+        unreachable!()
+    };
+    let before_requests = sim.served;
+    let selected = rt.state.ui.selected;
     click(&mut rt, "discard");
     settle(&mut rt);
+    let Port::Sim(sim) = &rt.state.port else {
+        unreachable!()
+    };
+    assert_eq!(sim.served - before_requests, 4);
+    assert_eq!(rt.state.ui.selected, selected);
     let kb = rt.state.ready().unwrap();
     assert!(!kb.dirty);
     assert_ne!(kb.key(0, 17), 4);
@@ -1488,6 +1498,59 @@ fn dragging_a_key_onto_another_swaps_mapping_and_color() {
     assert_eq!(rt.state.ui.selected, None);
     let keys = device_words(&mut rt.state, Table::Keys, 80 + 19);
     assert_eq!((keys[80 + 18], keys[80 + 2]), (b, a));
+}
+
+#[test]
+fn follow_swaps_keys_and_colours_from_the_pressed_layer_to_the_drop_layer() {
+    for (start_drag_first, follow, target) in [
+        (true, true, 2),
+        (false, true, 2),
+        (true, true, 18),
+        (true, false, 2),
+    ] {
+        let mut rt = runtime(connected());
+        if !follow {
+            click(&mut rt, "follow");
+        }
+        let source = 18;
+        let layer = usize::from(follow);
+        change(&mut rt, |s| {
+            s.set_key(0, 16, kc::LAYER_SHIFT + 1);
+            s.set_key(0, source, 4);
+            s.set_key(layer as u8, target, 5);
+            s.choose_color(4);
+            s.paint_key(source);
+        });
+        let kb = rt.state.ready().unwrap();
+        let mut keys = kb.keys.clone();
+        let mut colours = kb.tables[Table::Colors as usize].clone();
+        let a = usize::from(kb.key_led(source).unwrap());
+        let b = layer * kb.leds() + usize::from(kb.key_led(target).unwrap());
+        assert_ne!(colours[a], colours[b]);
+        keys.swap(source, layer * kb.positions() + target);
+        colours.swap(a, b);
+
+        let (x0, y0) = rt.find("key/18").unwrap();
+        rt.pointer_down(x0, y0);
+        if start_drag_first {
+            rt.pointer_move(x0 + 24.0, y0);
+        }
+        settle(&mut rt);
+        change(&mut rt, |s| s.simulate_key(16));
+        assert_eq!(rt.state.ui.layer, layer as u8);
+        assert_eq!(rt.state.ui.drag_layer, Some(0));
+        let (x1, y1) = rt.find(&format!("key/{target}")).unwrap();
+        rt.pointer_move(x1, y1);
+        rt.pointer_up(x1, y1);
+        settle(&mut rt);
+        assert_eq!(rt.state.ui.drag_layer, None);
+        change(&mut rt, |s| s.simulate_key(16));
+        assert_eq!(rt.state.ui.layer, 0);
+        change(&mut rt, State::reload);
+        let kb = rt.state.ready().unwrap();
+        assert_eq!(kb.keys, keys);
+        assert_eq!(kb.tables[Table::Colors as usize], colours);
+    }
 }
 
 #[test]
@@ -2270,11 +2333,11 @@ fn the_editor_sizes_itself_and_stays_centred_after_reload() {
 
 #[test]
 fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
-    for size in [(1903., 714.), (1024., 700.), (412., 760.)] {
+    for size in [(1888., 654.), (1903., 714.), (1024., 700.), (412., 760.)] {
         let mut rt = sized(connected(), size);
         let board = rt.presented("keyboard").unwrap().0;
         let [x, y, w, h] = rt.presented("picker").unwrap().0;
-        if size.0 == 1903. {
+        if size.0 >= 1024. {
             assert!(y + h <= size.1 - 19., "{y} + {h}");
         }
         for delta in [120., -120.] {
@@ -2528,4 +2591,249 @@ fn macro_keys_leave_the_bottom_row_visible_on_a_phone() {
         rt.state.ready().unwrap().macros[0],
         [macros::Step::Tap(224)]
     );
+}
+
+#[test]
+fn theme_picker_defaults_to_night_and_only_system_follows_the_desktop() {
+    use crate::ui::theme::Theme;
+    let mut rt = runtime(connected());
+    let original = rt.state.record().unwrap();
+    click(&mut rt, "nav/Preferences");
+    assert_eq!(rt.state.manager.appearance, Theme::Night);
+    let dark = rt.clear_color();
+    rt.set_system_dark(false);
+    settle(&mut rt);
+    assert_eq!(rt.clear_color(), dark);
+    for choice in Theme::ALL {
+        click(&mut rt, "appearance");
+        click(&mut rt, &format!("appearance/{choice:?}"));
+        assert_eq!(rt.state.manager.appearance, choice);
+        assert_eq!(rt.clear_color(), choice.palette(false).page.premul_srgb(1.));
+        assert!(rt.find("theme-list").is_none());
+    }
+    click(&mut rt, "appearance");
+    click(&mut rt, "appearance/System");
+    assert_eq!(
+        rt.clear_color(),
+        Theme::Day.palette(false).page.premul_srgb(1.)
+    );
+    rt.set_system_dark(true);
+    settle(&mut rt);
+    assert_eq!(rt.clear_color(), dark);
+    assert_eq!(rt.state.record().unwrap(), original);
+    assert!(!rt.state.ready().unwrap().dirty);
+}
+
+#[test]
+fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
+    for size in [(1888., 654.), (1024., 700.), (412., 760.), (320., 640.)] {
+        let mut rt = sized(connected(), size);
+        click(&mut rt, "nav/Preferences");
+        click(&mut rt, "appearance");
+        let ([x, y, w, h], _) = rt.presented("theme-list").unwrap();
+        assert!(x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1);
+        click(&mut rt, "appearance/System");
+        assert_eq!(rt.state.manager.appearance, crate::ui::theme::Theme::System);
+        click(&mut rt, "appearance");
+        click(&mut rt, "appearance/GitHubLight");
+        assert_eq!(
+            rt.state.manager.appearance,
+            crate::ui::theme::Theme::GitHubLight
+        );
+    }
+}
+
+#[test]
+fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "follow");
+    change(&mut rt, |s| {
+        s.show_layer(1);
+        s.simulate_key(17);
+        s.open_colors();
+        s.choose_color(6);
+    });
+    let saved = rt.state.record().unwrap();
+    let white = rt.state.ui.white;
+    change(&mut rt, |s| {
+        s.set_white(123);
+        s.paint_key(2);
+        s.set_mode(1);
+        s.set_default_layer(2);
+    });
+    click(&mut rt, "discard");
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(rt.state.record().unwrap(), saved);
+    assert!(rt.state.coloring() && kb.is_held(17));
+    assert_eq!(rt.state.ui.layer, 1);
+    assert_eq!((rt.state.ui.color, rt.state.ui.white), (6, white));
+    assert!(!rt.state.ui.follow && !kb.dirty);
+    change(&mut rt, State::reload);
+    assert_eq!(rt.state.record().unwrap(), saved);
+}
+
+#[test]
+fn backup_buttons_request_files_and_preserve_the_hidden_radio_value() {
+    use rune::FileDialogKind;
+    let mut rt = runtime(connected());
+    let (index, _) = rt
+        .state
+        .ready()
+        .unwrap()
+        .scalar("wireless.rf.channelHop")
+        .unwrap();
+    rt.state.set_scalar(index, 4242);
+    let record = rt.state.record().unwrap();
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
+    click(&mut rt, "prefs-tab/Backups");
+    let dir =
+        std::env::temp_dir().join(format!("keyhoarder-{}-{}", std::process::id(), rt.state.id));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("dygma-defy.toml");
+    click(&mut rt, "backup-save");
+    let (kind, dialog) = rt.file_dialog().unwrap();
+    assert_eq!(kind, FileDialogKind::Save);
+    let name = dialog.file_name.as_deref().unwrap();
+    let stamp = name
+        .strip_prefix("dygma-defy-")
+        .unwrap()
+        .strip_suffix(".toml")
+        .unwrap();
+    chrono::NaiveDateTime::parse_from_str(stamp, "%Y-%m-%d-%H-%M-%S").unwrap();
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    settle(&mut rt);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let file: toml::Table = toml::from_str(&text).unwrap();
+    assert_eq!(
+        file["settings"]["wireless.rf.channelHop"].as_integer(),
+        Some(4242)
+    );
+    assert!(!file.contains_key("keyscan"));
+    assert_eq!(file["layers"].as_array().unwrap().len(), 10);
+    rt.state.set_scalar(index, 0);
+    click(&mut rt, "backup-restore");
+    assert_eq!(rt.file_dialog().unwrap().0, FileDialogKind::Open);
+    rt.resolve_file_dialog(None).unwrap();
+    settle(&mut rt);
+    assert_ne!(rt.state.record().unwrap(), record);
+    click(&mut rt, "backup-restore");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    settle(&mut rt);
+    std::fs::remove_file(path).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+    assert_eq!(rt.state.record().unwrap(), record);
+}
+
+#[test]
+fn lighting_groups_are_responsive_and_every_effect_selects_its_firmware_mode() {
+    for size in [(412., 760.), (1280., 800.)] {
+        let mut rt = sized(connected(), size);
+        click(&mut rt, "nav/Preferences");
+        click(&mut rt, "prefs-tab/Lighting");
+        let (x, y) = rt.find("section/Wired").unwrap();
+        let (other_x, other_y) = rt.find("section/Wireless").unwrap();
+        if size.0 < 760. {
+            assert!(other_y > y && x == other_x);
+        } else {
+            assert!(other_x > x && y == other_y);
+        }
+        for mode in 0..keyboard_lighting::EFFECTS.len() {
+            click(&mut rt, &format!("led-mode/{mode}"));
+            assert_eq!(usize::from(rt.state.ready().unwrap().mode), mode);
+        }
+    }
+}
+
+#[test]
+fn lighting_sliders_change_timing_and_zero_is_instant() {
+    let mut rt = sized(connected(), (1888., 654.));
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Lighting");
+    let [_, y, _, h] = rt.presented("page-body").unwrap().0;
+    let [_, top, _, height] = rt.presented("section/Wireless").unwrap().0;
+    assert!(top + height <= y + h + 1.);
+    for (name, position, expected) in [
+        ("led.fade", 0.5, 1000),
+        ("led.speed", 0.999, 200),
+        ("led.fade", 0.001, 0),
+    ] {
+        let [x, y, w, h] = rt.presented(&format!("setting/{name}")).unwrap().0;
+        let (px, py) = (x + w * position, y + h / 2.);
+        rt.pointer_down(px, py);
+        rt.pointer_up(px, py);
+        settle(&mut rt);
+        rt.state.reload();
+        assert_eq!(
+            rt.state.ready().unwrap().scalar(name).unwrap().1.value,
+            expected
+        );
+    }
+    let fade = &crate::model::settings::find("led.fade").unwrap().control;
+    assert_eq!(crate::model::settings::display(fade, 0), "Instant");
+}
+
+#[test]
+fn colour_and_key_controls_fit_short_desktop_windows() {
+    for size in [(1888., 654.), (1024., 700.), (1280., 720.)] {
+        let mut rt = sized(connected(), size);
+        let [x, y, w, h] = rt.presented("picker-content").unwrap().0;
+        let [right, _, width, _] = rt.presented("pick/88").unwrap().0;
+        assert!(right + width <= x + w, "{size:?}");
+        assert!(y + h <= size.1, "{size:?}");
+        click(&mut rt, "picker-tab/Colors");
+        change(&mut rt, |s| s.set_white(255));
+        let [left, top, width, height] = rt.presented("color-white").unwrap().0;
+        assert!(
+            left >= x && left + width + 8. <= x + w && top + height + 8. <= y + h,
+            "{size:?}"
+        );
+    }
+}
+
+#[test]
+fn overflowing_manager_keeps_the_scrollbar_outside_cards() {
+    for size in [(412., 760.), (1024., 620.)] {
+        let mut s = connected();
+        s.add_virtual(&keyboards::ZSA_VOYAGER);
+        s.add_virtual(&keyboards::ZSA_MOONLANDER);
+        s.go(Page::Devices);
+        let mut rt = sized(s, size);
+        let [x, y, w, h] = rt.presented("page-body").unwrap().0;
+        for session in rt.state.sessions() {
+            let key = if session.id == rt.state.id {
+                "session".into()
+            } else {
+                format!("session/{}", session.id)
+            };
+            let [left, _, width, _] = rt.presented(&key).unwrap().0;
+            assert!(
+                left + width <= x + w + 1.,
+                "{size:?}: {left} + {width} > {x} + {w}"
+            );
+        }
+        rt.wheel(x + w / 2., y + h / 2., -2600.);
+        settle(&mut rt);
+        let [_, bottom, _, height] = rt.presented("reload").unwrap().0;
+        assert!(bottom >= y && bottom + height <= y + h + 1., "{size:?}");
+        let [_, top, _, height] = rt.presented("keyboard-manager").unwrap().0;
+        assert!(top + height <= y + h + 1., "{size:?}");
+    }
+}
+
+#[test]
+fn earlier_firmware_keeps_the_fade_switch_and_has_no_speed_control() {
+    let mut s = connected();
+    let kb = s.kb.as_mut().unwrap();
+    let i = kb.scalar("led.fade").unwrap().0;
+    kb.scalars[i].max = 255;
+    assert_eq!(kb.scalars.pop().unwrap().name, "led.speed");
+    kb.device.scalars -= 1;
+    let mut rt = runtime(s);
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Lighting");
+    assert!(rt.find("setting/led.speed").is_none());
+    click(&mut rt, "setting/led.fade");
+    assert_eq!(rt.state.ready().unwrap().scalars[i].value, 1);
+    assert!(rt.state.record().is_ok());
 }

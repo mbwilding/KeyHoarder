@@ -74,19 +74,30 @@ impl State {
     }
 
     /// Writes part of a table from `at` and mirrors it in the raw copy.
-    fn write_bytes(&mut self, table: Table, at: usize, data: &[u8]) {
+    pub(super) fn write_bytes(&mut self, table: Table, at: usize, data: &[u8]) {
         let Some(kb) = &mut self.kb else { return };
-        let Some(slot) = kb.tables[table as usize].get_mut(at..at + data.len()) else {
+        let map = &mut kb.tables[table as usize];
+        let Some(slot) = map.get_mut(at..at + data.len()) else {
             return;
         };
-        if slot == data {
+        let mut differences = slot
+            .iter()
+            .zip(data)
+            .enumerate()
+            .filter_map(|(i, (a, b))| (a != b).then_some(i));
+        let Some(first) = differences.next() else {
             return;
-        }
+        };
+        let last = differences.next_back().unwrap_or(first);
+        let unit = table.unit();
+        let start = (at + first) / unit * unit;
+        let end = (at + last + 1).next_multiple_of(unit);
         slot.copy_from_slice(data);
-        for (i, chunk) in data.chunks(MAX_CHUNK).enumerate() {
+        let bytes = map[start..end].to_vec();
+        for (i, chunk) in bytes.chunks(MAX_CHUNK).enumerate() {
             self.write(&Request::WriteTable {
                 table,
-                offset: (at + i * MAX_CHUNK) as u16,
+                offset: (start + i * MAX_CHUNK) as u16,
                 data: chunk,
             });
         }
@@ -145,24 +156,29 @@ impl State {
         self.open_colors();
     }
 
-    /// Exchanges two keys of the shown layer: what they send and the color of their LEDs.
-    pub fn swap_keys(&mut self, a: usize, b: usize) {
-        let layer = self.ui.layer;
+    pub fn swap_keys(&mut self, source: u8, a: usize, b: usize) {
+        let target = self.ui.layer;
         let Some(kb) = &self.kb else { return };
-        if a == b {
+        if (source == target && a == b)
+            || source.max(target) >= kb.layers()
+            || a.max(b) >= kb.positions()
+        {
             return;
         }
-        let codes = (kb.key(layer, a), kb.key(layer, b));
-        let leds = kb.key_led(a).zip(kb.key_led(b));
-        let entries = leds.and_then(|(x, y)| kb.led_entry(layer, x).zip(kb.led_entry(layer, y)));
-        let from = usize::from(layer) * kb.leds();
-        self.set_key(layer, a, codes.1);
-        self.set_key(layer, b, codes.0);
-        if let (Some((x, y)), Some((ex, ey))) = (leds, entries)
+        let codes = (kb.key(source, a), kb.key(target, b));
+        let colour = |layer, index| {
+            let led = kb.key_led(index)?;
+            let offset = usize::from(layer) * kb.leds() + usize::from(led);
+            Some((offset, kb.led_entry(layer, led)?))
+        };
+        let entries = colour(source, a).zip(colour(target, b));
+        self.set_key(source, a, codes.1);
+        self.set_key(target, b, codes.0);
+        if let Some(((x, ex), (y, ey))) = entries
             && ex != ey
         {
-            self.write_bytes(Table::Colors, from + usize::from(x), &[ey]);
-            self.write_bytes(Table::Colors, from + usize::from(y), &[ex]);
+            self.write_bytes(Table::Colors, x, &[ey]);
+            self.write_bytes(Table::Colors, y, &[ex]);
         }
         self.ui.selected = None;
     }
@@ -1007,7 +1023,7 @@ impl State {
 
     /// Writes the live settings to flash. The keyboard answers once it has verified them.
     pub fn save(&mut self) {
-        if self.saving || self.ready().is_none() || self.pending_chord_result() {
+        if self.saving || self.discarding || self.ready().is_none() || self.pending_chord_result() {
             return;
         }
         self.saving = true;

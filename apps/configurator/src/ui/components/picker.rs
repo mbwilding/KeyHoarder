@@ -6,8 +6,9 @@ use super::surface::heading;
 use crate::app::{ChordDraft, Keyboard, State, panel::PickerLayout};
 use crate::model::keycode::{self as kc, Action, Special};
 use crate::platform::Modifier;
+use crate::ui::components::controls::Scroll;
 use crate::ui::theme::{self, Palette};
-use rune::{El, ScrollSpec, col, el, row, text};
+use rune::{El, col, el, row, text};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PickerTab {
@@ -32,7 +33,7 @@ impl PickerTab {
             Self::Mouse => "Mouse",
             Self::Wireless => "Wireless",
             Self::Chords => "Chords",
-            Self::Colors => "Colors",
+            Self::Colors => "Colours",
         }
     }
 }
@@ -43,8 +44,9 @@ const KEY_H: f32 = 28.0;
 const KEY_GAP: f32 = 4.0;
 
 const COLUMNS: f32 = 22.;
-const FIXED_WIDTH: f32 = 192. + 8. + 40. + 2. * 12. + (COLUMNS - 3.) * KEY_GAP;
-const MIN_KEY_WIDTH: f32 = 27.;
+const FIXED_WIDTH: f32 =
+    super::controls::GUTTER + 192. + 8. + 40. + 2. * 12. + (COLUMNS - 3.) * KEY_GAP;
+const MIN_KEY_WIDTH: f32 = 25.;
 const MIN_WIDTH: f32 = FIXED_WIDTH + COLUMNS * MIN_KEY_WIDTH;
 
 fn key_width() -> f32 {
@@ -227,7 +229,9 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
         .size(w, h)
         .center()
         .radius(5.0)
-        .fill(if selected { p.accent } else { p.chip })
+        .checked(selected)
+        .border(1., if selected { p.accent } else { p.chip })
+        .fill(if selected { p.selected } else { p.chip })
         .child(face(
             p,
             usage,
@@ -236,7 +240,7 @@ fn key(p: &Palette, usage: u8, width: f32, rows: f32, current: Option<u8>, enabl
             if enabled { p.text } else { p.faint },
         ));
     if enabled {
-        b.hover_fill(if selected { p.accent } else { p.chip_hover })
+        b.hover_fill(if selected { p.selected } else { p.chip_hover })
             .on_press(move |s: &mut State| {
                 s.ui.fn_menu = false;
                 let mods = s.ui.chord_result.map_or(0, |d| d.mods);
@@ -359,7 +363,7 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
         .center()
         .gap(6.0)
         .radius(5.0)
-        .fill(if held.is_some() { p.accent } else { p.chip })
+        .fill(if held.is_some() { p.selected } else { p.chip })
         .child(
             text(label)
                 .font(rune::TextStyle::new(11.0, 600.0))
@@ -380,7 +384,7 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
     let toggle = if enabled {
         toggle
             .hover_fill(if held.is_some() {
-                p.accent
+                p.selected
             } else {
                 p.chip_hover
             })
@@ -538,7 +542,7 @@ fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool, height: 
 pub fn macro_keys(s: &State, p: &Palette) -> El {
     let grid = key_grid(s, p, None, true, COMPACT);
     if crate::ui::room() < MIN_WIDTH {
-        row().w_full().scroll_x().child(grid)
+        row().w_full().child(grid).horizontal(p)
     } else {
         grid
     }
@@ -617,22 +621,30 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
     let basics = row()
         .gap(6.0)
         .items_center()
-        .child(solid(
-            p,
-            "pick/none",
-            "No Key",
-            p.accent,
-            enabled,
-            |s: &mut State| s.pick(kc::NO_KEY),
-        ))
-        .child(solid(
-            p,
-            "pick/transparent",
-            "Transparent",
-            p.chip,
-            enabled,
-            |s: &mut State| s.pick(kc::TRANSPARENT),
-        ))
+        .child(
+            chip(
+                p,
+                "pick/none",
+                "No key",
+                code == Some(kc::NO_KEY),
+                enabled,
+                |s| s.pick(kc::NO_KEY),
+            )
+            .h(36.)
+            .center(),
+        )
+        .child(
+            chip(
+                p,
+                "pick/transparent",
+                "Transparent",
+                code == Some(kc::TRANSPARENT),
+                enabled,
+                |s| s.pick(kc::TRANSPARENT),
+            )
+            .h(36.)
+            .center(),
+        )
         .child(el().w(1.0).h(28.0).mx(6.0).fill(p.line));
     let open = s.ui.custom_open;
     let basics = if open {
@@ -665,7 +677,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
             .size(36.0, 36.0)
             .center()
             .radius(theme::RADIUS)
-            .fill(if open { p.accent } else { p.chip })
+            .fill(if open { p.selected } else { p.chip })
             .hover_brightness(1.15)
             .on_press(|s: &mut State| s.ui.custom_open = !s.ui.custom_open)
             .child(
@@ -691,38 +703,6 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
             .child(shortcut)
             .child(basics),
     )
-}
-
-/// A filled button of the picker's bottom row.
-fn solid(
-    p: &Palette,
-    key: &str,
-    label: &str,
-    fill: rune::Color,
-    enabled: bool,
-    action: impl Fn(&mut State) + 'static,
-) -> El {
-    let b = el()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(enabled)
-        .disabled(!enabled)
-        .h(36.0)
-        .px(28.0)
-        .center()
-        .radius(theme::RADIUS)
-        .fill(if enabled { fill } else { fill.alpha(0.45) })
-        .child(
-            text(label)
-                .font(theme::STRONG)
-                .color(if enabled { p.text } else { p.soft }),
-        );
-    if enabled {
-        b.hover_brightness(1.15).on_press(action)
-    } else {
-        b
-    }
 }
 
 fn group(p: &Palette, title: &str, chips: El) -> El {
@@ -913,18 +893,90 @@ fn numbered_tab(
     group(p, title, list)
 }
 
+fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
+    let path = match (special.top, special.label) {
+        ("Media", "Play") => "M4 5v14l9-7zM16 6v12M20 6v12",
+        ("Media", "Stop") => "M6 6h12v12H6z",
+        ("Media", "Prev") => "M6 5v14M18 5 8 12l10 7z",
+        ("Media", "Next") => "M18 5v14M6 5l10 7-10 7z",
+        ("Media", "Shuf") => {
+            "M3 6h3c6 0 6 12 12 12h3l-3-3M21 18l-3 3M3 18h3q2 0 4-3M14 9q2-3 4-3h3l-3-3M21 6l-3 3"
+        }
+        ("Media", "Mute") => "M3 9h4l5-4v14l-5-4H3zM16 10l5 5M21 10l-5 5",
+        ("Media", "Vol-") => "M3 9h4l5-4v14l-5-4H3zM16 12h6",
+        ("Media", "Vol+") => "M3 9h4l5-4v14l-5-4H3zM16 12h6M19 9v6",
+        ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
+        ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
+        ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
+        (_, "Flash") => "M14 2 4 14h7l-1 8 10-13h-7z",
+        ("Browser", "Back") => "M10 6l-6 6 6 6M5 12h15",
+        ("Media", "Eject") => "M4 14l8-10 8 10zM4 18h16",
+        ("App", "Calc") => "M5 3h14v18H5zM8 7h8M9 12h.1M15 12h.1M9 16h.1M15 16h.1",
+        ("App", "Camera") => "M2 7h6l2-3h4l2 3h6v13H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+        ("Screen", "Dim") => "M3 5h18v12H3zM8 21h8M9 11h6",
+        ("Screen", "Bright") => "M3 5h18v12H3zM8 21h8M9 11h6M12 8v6",
+        ("System", "Sleep") => "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11",
+        ("System", "Power") => "M12 2v10M7 5a9 9 0 1 0 10 0",
+        ("Mouse", _) => "M5 10a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0zM12 3v7M5 10h14",
+        ("Move", "Up") | ("Wheel", "Up") => "M6 10l6-6 6 6M12 4v16",
+        ("Move", "Down") | ("Wheel", "Down") => "M6 14l6 6 6-6M12 20V4",
+        ("Move", "Left") | ("Wheel", "Left") => "M10 6l-6 6 6 6M5 12h15",
+        ("Move", "Right") | ("Wheel", "Right") => "M14 6l6 6-6 6M19 12H4",
+        ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
+        ("BT", "Pair") => "M5 6l14 12-7 4V2l7 4L5 18",
+        _ => return el(),
+    };
+    super::controls::line_icon(p, path, selected)
+}
+
 fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16>) -> El {
-    let mut line = row().gap(6.0).flex_wrap();
-    for s in list {
-        line = line.child(code_chip(
+    let room = crate::ui::room();
+    let inline = room >= 920.;
+    let available = room
+        - if inline {
+            330.
+        } else if crate::ui::narrow() {
+            48.
+        } else {
+            250.
+        };
+    let max = (available / 148.).floor().max(1.) as usize;
+    let columns = match list.len() {
+        8 if max >= 4 => 4,
+        9 if max >= 3 => 3,
+        n => n.min(max),
+    };
+    let grid = super::controls::grid(list.len(), columns, |i| {
+        let special = &list[i];
+        let target = special.code;
+        let selected = code == Some(target);
+        let label = match special.label {
+            "Flash" => "Flash",
+            "Dim" => "Dim screen",
+            "Bright" => "Brighten screen",
+            _ => special.name,
+        };
+        super::controls::tile(
             p,
-            s.name,
-            format!("{} {}", s.top, s.label),
-            s.code,
-            code,
-        ));
+            format!("pick/code/{target}"),
+            label,
+            special_icon(p, special, selected),
+            selected,
+            code.is_some(),
+            move |s| s.pick(target),
+        )
+        .label(special.name)
+        .help(special.name)
+    });
+    if inline {
+        row()
+            .w_full()
+            .gap(10.)
+            .child(heading(p, title).w(70.).pt(10.))
+            .child(grid.shrink())
+    } else {
+        group(p, title, grid)
     }
-    group(p, title, line)
 }
 
 /// A short description of what a list of key codes does, for chips and previews.
@@ -1089,7 +1141,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     };
     let narrow = crate::ui::narrow();
     let mut tabs = if narrow {
-        row().w_full().gap(2.0).scroll_x()
+        row().w_full().gap(2.0)
     } else {
         col().w(192.0).gap(2.0)
     };
@@ -1117,31 +1169,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             _ => tab.title(),
         };
         let active = shown == tab;
-        tabs = tabs.child(
-            row()
-                .key(format!("picker-tab/{tab:?}"))
-                .role("tab")
-                .label(title)
-                .focusable(true)
-                .min_w(if narrow { 0.0 } else { 192.0 })
-                .gap(8.0)
-                .items_center()
-                .px(10.0)
-                .h(if narrow { 40.0 } else { tab_height.min(38.0) })
-                .radius(4.0)
-                .fill(if active { p.well } else { p.well.alpha(0.0) })
-                .hover_fill(p.well)
-                .on_press(move |s: &mut State| {
-                    s.stop_capture();
-                    if tab == PickerTab::Colors {
-                        s.open_colors();
-                    } else if tab == PickerTab::Chords {
-                        s.open_chords();
-                    } else {
-                        s.ui.picker = tab;
-                    }
-                })
-                .child(el().size(20.0, 20.0).shape(
+        let icon = el().size(20.0, 20.0).shape(
                     rune::Shape::new()
                         .stroke_svg(
                             match tab {
@@ -1169,21 +1197,21 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                             if active { p.text } else { p.soft },
                         )
                         .view_box(24.0, 24.0),
-                ))
-                .child(text(title).font(theme::STRONG).color(if active {
-                    p.text
-                } else {
-                    p.soft
-                }))
-                .child(el().grow(1.0))
-                .child(el().w(3.0).h(20.0).radius(2.0).gradient(
-                    if active { p.pink } else { p.pink.alpha(0.0) },
-                    if active {
-                        p.violet
+                );
+        tabs = tabs.child(
+            super::controls::tab(p, format!("picker-tab/{tab:?}"), title, active, icon)
+                .min_w(if narrow { 0.0 } else { 192.0 })
+                .h(if narrow { 40.0 } else { tab_height.min(38.0) })
+                .on_press(move |s: &mut State| {
+                    s.stop_capture();
+                    if tab == PickerTab::Colors {
+                        s.open_colors();
+                    } else if tab == PickerTab::Chords {
+                        s.open_chords();
                     } else {
-                        p.violet.alpha(0.0)
-                    },
-                )),
+                        s.ui.picker = tab;
+                    }
+                }),
         );
     }
     let system = if layout && !picking && !s.ui.macro_open {
@@ -1191,13 +1219,20 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     } else {
         &kc::SYSTEM[1..]
     };
+    if narrow {
+        tabs = tabs.horizontal(p);
+    }
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code, if narrow { COMPACT } else { height }),
         PickerTab::Layers => layers_tab(kb, p, code, !layout && features.multi),
         PickerTab::Macros => {
             let list = numbered_tab(
                 p,
-                if layout { "Assign a macro" } else { "Run a macro" },
+                if layout {
+                    "Assign a macro"
+                } else {
+                    "Run a macro"
+                },
                 "No macros yet.",
                 kc::MACRO,
                 kb.macros
@@ -1211,22 +1246,34 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 .gap(16.0)
                 .child(list)
                 .children((layout && !s.picking_result()).then(|| {
-                    row().flex_wrap().gap(8.)
+                    row()
+                        .flex_wrap()
+                        .gap(8.)
                         .child(tool(p, "macro-create", "New macro", true, State::new_macro))
                         .child(if runs {
                             tool(p, "macro-edit", "Edit macro", true, State::edit_macro_here)
                         } else {
-                            tool(p, "macro-manage", "Manage macros", !kb.macros.is_empty(), State::open_macros)
+                            tool(
+                                p,
+                                "macro-manage",
+                                "Manage macros",
+                                !kb.macros.is_empty(),
+                                State::open_macros,
+                            )
                         })
                 }))
         }
         PickerTab::Media => col()
-            .gap(16.0)
+            .gap(12.0)
             .child(specials(p, "Media", &kc::MEDIA[..8], code))
-            .children(features.lighting.then(|| specials(p, "Lighting", kc::LED, code)))
+            .children(
+                features
+                    .lighting
+                    .then(|| specials(p, "Lighting", kc::LED, code)),
+            )
             .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()
-            .gap(16.0)
+            .gap(12.0)
             .child(specials(p, "Buttons", kc::MOUSE_BUTTONS, code))
             .child(specials(p, "Movement", kc::MOUSE_MOVE, code))
             .child(specials(p, "Wheel", kc::MOUSE_WHEEL, code)),
@@ -1240,14 +1287,17 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 kb.has_radio()
                     .then(|| specials(p, "Wireless", kc::WIRELESS, code)),
             )
-            .child(text("You can save these mappings. The current firmware does not run these actions yet.").font(theme::BODY).color(p.soft)),
+            .child(super::surface::note(
+                p,
+                "These assignments can be saved. The current firmware cannot run them yet.",
+            )),
         PickerTab::Colors => col().children(colors),
         PickerTab::Chords => col().children(chords),
     };
     // The drawn keyboard does not wrap, so on a narrow screen it scrolls sideways.
     let content = content.key(format!("picker-tab-content/{shown:?}"));
     let content = if crate::ui::room() < MIN_WIDTH && shown == PickerTab::Keys {
-        row().w_full().scroll_x().child(content)
+        row().w_full().child(content).horizontal(p)
     } else {
         content
     };
@@ -1270,22 +1320,15 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .on_key_preview(|s: &mut State, event, _| s.capturing_chord() && s.record_key(event))
             .on_escape(|s: &mut State, _| s.escape_chord_result());
     }
-    shell.child(tabs).child(
-        col()
-            .grow(1.0)
+    let body = col().key("picker-content").px(10.).py(14.).child(content);
+    let card = col().radius(theme::RADIUS).fill(p.card);
+    let card = if narrow {
+        card.child(body)
+    } else {
+        card.grow(1.)
             .shrink()
             .h_full()
-            .radius(theme::RADIUS)
-            .fill(p.card)
-            .child(
-                col()
-                    .key("picker-content")
-                    .grow(1.0)
-                    .min_h(0.0)
-                    .px(10.0)
-                    .py(14.0)
-                    .scroll(ScrollSpec::default())
-                    .child(content),
-            ),
-    )
+            .child(body.grow(1.).min_h(0.).vertical(p))
+    };
+    shell.child(tabs).child(card)
 }

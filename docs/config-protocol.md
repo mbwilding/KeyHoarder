@@ -19,7 +19,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadMode`, `WriteMode` | LED mode, 0 to 10 |
 | `Layers`, `MoveToLayer` | Displayed layer and active mask, or a move |
 | `ReadDefaultLayer`, `WriteDefaultLayer` | The layer the keyboard starts on |
-| `ReadKeyscan`, `WriteKeyscan` | Half scan interval |
+| `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |

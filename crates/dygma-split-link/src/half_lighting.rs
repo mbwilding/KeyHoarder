@@ -101,7 +101,12 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
         0
     };
     let (id, brightness, delay, extra): (u32, u8, u8, &[u8]) = match lighting.mode {
-        0 => (0x244792f5, 0, 0, &[layer, lighting.fade as u8]),
+        0 => (
+            0x244792f5,
+            0,
+            0,
+            &[layer, u8::from(lighting.timing.fade_ms != 0)],
+        ),
         1 => (0xe50aa21e, 255, 40, &[]),
         2 => (0x863116bf, 255, 40, &[]),
         // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
@@ -113,7 +118,13 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
         _ => return None,
     };
     buf[..4].copy_from_slice(&id.to_le_bytes());
-    buf[4..8].copy_from_slice(&[0, 0, brightness, delay]);
+    let step = match lighting.mode {
+        0 if lighting.timing.fade_ms != 200 => lighting.timing.fade_ms,
+        1..=3 if lighting.timing.speed_percent != 100 => u16::from(lighting.timing.speed_percent),
+        _ => 0,
+    };
+    buf[4..6].copy_from_slice(&step.to_le_bytes());
+    buf[6..8].copy_from_slice(&[brightness, delay]);
     buf[8..][..extra.len()].copy_from_slice(extra);
     Some(8 + extra.len())
 }
@@ -220,7 +231,10 @@ mod tests {
     fn mode_headers_and_fields_match_effect_order() {
         let mut lights = Lighting {
             layer: 9,
-            fade: true,
+            timing: keyboard_engine::lighting::Timing {
+                fade_ms: 200,
+                ..Default::default()
+            },
             ..Lighting::default()
         };
         let mut buf = [0xff; MAX_PAYLOAD];

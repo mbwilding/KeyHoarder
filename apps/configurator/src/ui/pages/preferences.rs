@@ -4,6 +4,7 @@ use super::devices::battery_cards;
 use super::layout::layer_chips;
 use crate::app::{Keyboard, PrefsTab, State};
 use crate::model::settings::{self, Control, Section, Setting};
+use crate::ui::components::controls::Scroll;
 use crate::ui::components::{controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
@@ -23,9 +24,10 @@ fn control(
     let shown = *shown;
 
     Some(match shown {
+        Control::Stored => return None,
         Control::Toggle => (
             String::new(),
-            row().grow(1.0).child(controls::switch(
+            row().justify_end().child(controls::switch(
                 p,
                 format!("setting/{name}"),
                 label,
@@ -81,12 +83,7 @@ fn control(
 }
 
 fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
-    if setting.name.starts_with("led.brightnessUG")
-        && kb.layout.is_some_and(|layout| layout.strips.is_empty())
-    {
-        return None;
-    }
-    if setting.name.ends_with(".wireless") && !kb.has_radio() {
+    if !kb.supports_setting(setting.name) {
         return None;
     }
     if setting.name == "idleleds.true_sleep_time"
@@ -109,19 +106,26 @@ fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
             ),
             control,
         ),
+        (Control::Toggle, _) => row()
+            .w_full()
+            .items_center()
+            .gap(12.)
+            .child(
+                col()
+                    .grow(1.)
+                    .shrink()
+                    .gap(4.)
+                    .child(text(setting.label).font(theme::STRONG).color(p.text))
+                    .child(surface::note(p, setting.hint)),
+            )
+            .child(control),
         _ => surface::setting_row(p, setting.label, setting.hint, &value, control),
     })
 }
 
 fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
     let features = kb.features();
-    match section {
-        Section::TapHold if !features.multi => return None,
-        Section::Mouse if !features.mouse => return None,
-        Section::Chords if !features.chords => return None,
-        _ => {}
-    }
-    let mut rows = col().gap(22.0);
+    let mut rows = col().gap(10.);
     let mut any = false;
     for setting in settings::SETTINGS.iter().filter(|s| s.section == section) {
         if let Some(line) = setting_row(p, kb, setting) {
@@ -146,10 +150,7 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
         };
         rows = rows.child(surface::note(p, note).key("sleep-summary"));
     }
-    if section == Section::Radio && kb.scalar("wireless.rf.channelHop").is_some() {
-        rows = rows.child(surface::note(p, "Channel hopping is stored for compatibility. It has no effect on the current connection."));
-    }
-    any.then(|| surface::card(p, section.title(), rows))
+    any.then(|| surface::card(p, section.title(), rows).key(format!("section/{section:?}")))
 }
 
 fn sections(p: &Palette, kb: &Keyboard, list: &[Section]) -> El {
@@ -186,25 +187,63 @@ fn layers(p: &Palette, kb: &Keyboard) -> El {
 }
 
 fn lighting(p: &Palette, kb: &Keyboard) -> El {
-    let mut chips = row().gap(6.0).flex_wrap().grow(1.0).shrink();
-    for (i, name) in EFFECTS.iter().enumerate() {
-        chips = chips.child(controls::chip(
+    use keyboard_lighting::Effect;
+    use rune::Color;
+    let columns = if crate::ui::room() < 316. { 2 } else { 3 };
+    let effects = controls::grid(EFFECTS.len(), columns, |i| {
+        let mode = i as u8;
+        let selected = kb.mode == mode;
+        let stroke = |path: &str| controls::line_icon(p, path, selected);
+        let (name, icon) = match Effect::standard(mode, 0) {
+            Effect::Layer(_) => (
+                "Layer colours",
+                stroke("M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"),
+            ),
+            Effect::Rainbow { wave: true } => (
+                EFFECTS[i],
+                stroke("M2 11Q7 2 12 11T22 11M2 17Q7 8 12 17T22 17"),
+            ),
+            Effect::Rainbow { wave: false } => (
+                EFFECTS[i],
+                stroke("M2 17a10 10 0 0 1 20 0M6 17a6 6 0 0 1 12 0M10 17a2 2 0 0 1 4 0"),
+            ),
+            Effect::Stalker(_) => ("Key trail", stroke("M2 12h4l3-8 5 16 3-8h5")),
+            Effect::Solid([r, g, b, w]) => (
+                EFFECTS[i],
+                el().size(18., 18.).center().child(
+                    el().size(13., 13.)
+                        .radius(7.)
+                        .border(1., p.faint)
+                        .fill(Color::srgb_u8(r.max(w), g.max(w), b.max(w))),
+                ),
+            ),
+            Effect::Off => (EFFECTS[i], stroke("M12 2v10M7 5a9 9 0 1 0 10 0")),
+        };
+        controls::tile(
             p,
             format!("led-mode/{i}"),
             name,
-            usize::from(kb.mode) == i,
+            icon,
+            selected,
             true,
-            move |s: &mut State| s.set_mode(i as u8),
-        ));
+            move |s| s.set_mode(mode),
+        )
+    });
+    let mut body = col().gap(10.).child(effects);
+    for mut setting in settings::SETTINGS
+        .iter()
+        .copied()
+        .filter(|s| s.section == Section::Lighting)
+    {
+        if setting.name == "led.fade" && kb.scalar("led.speed").is_none() {
+            setting.control = Control::Toggle;
+            setting.hint = "Fade in the new layer when switching layers.";
+        }
+        if let Some(line) = setting_row(p, kb, &setting) {
+            body = body.child(line);
+        }
     }
-    surface::card(
-        p,
-        "Effect",
-        col().gap(12.0).child(chips).child(surface::note(
-            p,
-            "Edit individual key colours in the layout editor.",
-        )),
-    )
+    surface::card(p, "Lighting effect", body)
 }
 
 fn battery(p: &Palette, kb: &Keyboard) -> El {
@@ -213,26 +252,6 @@ fn battery(p: &Palette, kb: &Keyboard) -> El {
         None => surface::note(p, "No reading yet."),
     };
     surface::card(p, "Battery level", status)
-}
-
-fn scanning(p: &Palette, kb: &Keyboard) -> El {
-    let mut rows = col().gap(16.0);
-    let interval = kb.keyscan;
-    rows = rows.child(surface::setting_row(
-        p,
-        "Key scan interval",
-        "The scan interval requested from the keyboard. The default is 15.",
-        &format!("{interval}"),
-        controls::slider(
-            p,
-            "keyscan",
-            "Key scan interval",
-            (f32::from(interval) - 1.0) / 49.0,
-            |s: &mut State, f| s.set_keyscan((1.0 + f * 49.0).round() as u8),
-            move |s: &mut State, by| s.set_keyscan((i32::from(interval) + by).clamp(1, 50) as u8),
-        ),
-    ));
-    surface::card(p, "Key scanning", rows)
 }
 
 fn other(p: &Palette, kb: &Keyboard) -> Option<El> {
@@ -271,35 +290,26 @@ fn other(p: &Palette, kb: &Keyboard) -> Option<El> {
 }
 
 fn backups(p: &Palette) -> El {
-    let button = |key: &str, label: &str, action: fn(&mut State, &mut rune::Tx)| {
-        el().key(key.to_string())
-            .role("button")
-            .label(label)
-            .focusable(true)
-            .px(16.0)
-            .py(8.0)
-            .radius(theme::RADIUS)
-            .border(1.0, p.faint)
-            .hover_fill(p.chip)
-            .on_press(action)
-            .child(text(label).font(theme::STRONG).color(p.soft))
-    };
-    let backup = col()
-        .gap(12.0)
-        .child(surface::note(
+    let save = controls::button(p, "backup-save", "Save a backup", true, true)
+        .on_press(State::save_backup);
+    let restore = controls::button(p, "backup-restore", "Restore a backup", true, false)
+        .on_press(State::open_backup);
+    let card = |title: &str, description: &str, action: El| {
+        surface::card(
             p,
-            "Back up your layout, macros, colours and settings. Restoring applies changes immediately. Select Save to keep them.",
-        ))
-        .child(
-            row()
-                .gap(10.0).flex_wrap()
-                .child(button("backup-save", "Save a backup", State::save_backup))
-                .child(button("backup-restore", "Restore a backup", State::open_backup)),
-        );
-    surface::card(p, "Backups", backup)
+            title,
+            col()
+                .gap(14.)
+                .child(surface::note(p, description))
+                .child(row().child(action)),
+        )
+    };
+    col().gap(14.)
+        .child(card("Save a backup", "Export the layout, macros, colours and settings to a TOML file. This includes unsaved edits.", save))
+        .child(card("Restore a backup", "Choose a TOML backup for this model. Restoring replaces your current edits immediately. Select Save changes to keep them after a restart.", restore))
 }
 
-pub fn view(s: &State, p: &Palette) -> El {
+pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let Some(kb) = s.ready() else { return el() };
     let features = kb.features();
     let options = [
@@ -327,22 +337,25 @@ pub fn view(s: &State, p: &Palette) -> El {
         row().w_full().gap(6.).flex_wrap()
     } else {
         col()
-            .w(256.)
+            .w_full()
             .gap(4.)
-            .padding(20.)
+            .padding(14.)
             .radius(theme::CARD_RADIUS)
-            .linear_gradient(200.0, [(0.0, p.glow), (0.55, p.card)])
+            .fill(p.card)
+            .border(1., p.line)
     };
     if !narrow {
-        if let Some(layout) = kb.layout {
+        if let Some(layout) = kb.layout
+            && height >= 660.
+        {
             tabs = tabs
                 .child(el().w_full().center().pb(10.).child(keyboard::thumbnail(
                     p,
                     layout,
-                    [216., 100.],
+                    [190., 72.],
                     Some(kb),
                 )))
-                .child(text(layout.name).font(theme::BIG).color(p.text))
+                .child(text(layout.name).font(theme::HEADING).color(p.text))
                 .child(
                     text(format!(
                         "{} keys · {} layers",
@@ -353,7 +366,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                     .color(p.soft),
                 );
         }
-        tabs = tabs.child(caption("DEVICE SETTINGS"));
+        tabs = tabs.child(caption("Keyboard settings"));
     }
     for (tab, title, offered) in options {
         if !offered {
@@ -376,61 +389,49 @@ pub fn view(s: &State, p: &Palette) -> El {
             );
             continue;
         }
-        if tab == PrefsTab::Backups {
-            tabs = tabs.child(caption("DATA"));
-        }
-        tabs = tabs.child(
-            row()
-                .key(format!("prefs-tab/{tab:?}"))
-                .role("tab")
-                .label(title)
-                .focusable(true)
-                .w_full()
-                .h(44.0)
-                .pl(12.0)
-                .items_center()
-                .radius(4.0)
-                .fill(if active { p.well } else { p.well.alpha(0.0) })
-                .hover_fill(p.well)
-                .on_press(move |s: &mut State| s.ui.prefs = tab)
-                .gap(10.0)
-                .child(el().size(22.0, 22.0).shape(
-                    rune::Shape::new()
-                        .stroke_svg(
-                            match tab {
-                                PrefsTab::Keys => {
-                                    "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
-                                }
-                                PrefsTab::Lighting => {
-                                    "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3"
-                                }
-                                PrefsTab::Radio => "M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1",
-                                PrefsTab::Battery => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
-                                PrefsTab::Mouse => "M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0zM12 6v4",
-                                PrefsTab::Backups => "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
-                            },
-                            1.5,
-                            rune::LineCap::Round,
-                            if active { p.text } else { p.soft },
-                        )
-                        .view_box(24.0, 24.0),
-                ))
-                .child(
-                    text(title)
-                        .font(theme::STRONG)
-                        .color(if active { p.text } else { p.soft }),
-                )
-                .child(el().grow(1.0))
-                .child(el().w(3.0).h(24.0).radius(2.0).gradient(
-                    if active { p.pink } else { p.pink.alpha(0.0) },
-                    if active {
-                        p.violet
-                    } else {
-                        p.violet.alpha(0.0)
+        let icon = el().size(22.0, 22.0).shape(
+            rune::Shape::new()
+                .stroke_svg(
+                    match tab {
+                        PrefsTab::Keys => {
+                            "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
+                        }
+                        PrefsTab::Lighting => {
+                            "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3"
+                        }
+                        PrefsTab::Radio => {
+                            "M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1"
+                        }
+                        PrefsTab::Battery => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
+                        PrefsTab::Mouse => "M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0zM12 6v4",
+                        PrefsTab::Backups => "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
                     },
-                )),
+                    1.5,
+                    rune::LineCap::Round,
+                    if active { p.accent_soft } else { p.soft },
+                )
+                .view_box(24.0, 24.0),
+        );
+        tabs = tabs.child(
+            controls::tab(p, format!("prefs-tab/{tab:?}"), title, active, icon)
+                .w_full()
+                .h(40.)
+                .on_press(move |s: &mut State| s.ui.prefs = tab)
+                .gap(10.0),
         );
     }
+    tabs = if narrow {
+        col().gap(8.).child(tabs).child(
+            row()
+                .items_center()
+                .justify_between()
+                .child(surface::heading(p, "Theme"))
+                .child(controls::appearance(s, p)),
+        )
+    } else {
+        tabs.child(caption("Theme"))
+            .child(controls::appearance(s, p))
+    };
     let content = match selected {
         PrefsTab::Keys => col()
             .gap(16.0)
@@ -445,14 +446,25 @@ pub fn view(s: &State, p: &Palette) -> El {
                     Section::CapsWord,
                 ],
             ))
-            .child(scanning(p, kb))
             .children(other(p, kb)),
         PrefsTab::Mouse => sections(p, kb, &[Section::Mouse]),
         PrefsTab::Lighting => {
-            col()
-                .gap(16.0)
-                .child(lighting(p, kb))
-                .child(sections(p, kb, &[Section::Lighting]))
+            let mut list = col().gap(12.).child(lighting(p, kb));
+            let wired = section(p, kb, Section::Wired);
+            let wireless = section(p, kb, Section::Wireless);
+            match (wired, wireless) {
+                (Some(left), Some(right)) if crate::ui::room() >= 890. => {
+                    list = list.child(
+                        row()
+                            .w_full()
+                            .gap(14.)
+                            .child(left.flex_basis(0.).grow(1.))
+                            .child(right.flex_basis(0.).grow(1.)),
+                    );
+                }
+                (left, right) => list = list.children(left).children(right),
+            }
+            list
         }
         PrefsTab::Battery => {
             col()
@@ -460,21 +472,11 @@ pub fn view(s: &State, p: &Palette) -> El {
                 .child(battery(p, kb))
                 .children(section(p, kb, Section::Battery))
         }
-        PrefsTab::Radio => sections(p, kb, &[Section::Radio]),
+        PrefsTab::Radio => sections(p, kb, &[Section::Radio])
+            .child(surface::note(p, "The firmware stores transmit power and channel hopping for future RF support. These settings currently have no effect on the radio or Bluetooth.")),
         PrefsTab::Backups => backups(p),
     };
-    let card = col()
-        .key(format!("prefs/{selected:?}"))
-        .w_full()
-        .items_center()
-        .py(12.0)
-        .radius(theme::CARD_RADIUS)
-        .fill(p.card)
-        .child(if narrow {
-            col().w(crate::ui::room()).child(content)
-        } else {
-            el().max_w(680.0).w_full().child(content.w_full())
-        });
+    let card = content.key(format!("prefs/{selected:?}")).w_full();
     col().grow(1.0).min_h(0.0).gap(16.0).child(if narrow {
         col()
             .grow(1.)
@@ -487,13 +489,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             .grow(1.0)
             .min_h(0.0)
             .gap(16.0)
-            .child(
-                col()
-                    .w(256.)
-                    .min_h(0.)
-                    .scroll(rune::ScrollSpec::default())
-                    .child(tabs),
-            )
+            .child(col().w(256.).min_h(0.).child(tabs).vertical(p))
             .child(body(p, card).shrink())
     })
 }

@@ -407,14 +407,22 @@ fn wired_effects_and_idle_recover_across_wrap() {
         for t in 0..780 {
             let now = (u32::MAX - 200).wrapping_add(t);
             match t {
-                50 => n.display.set_mode(1, false),
-                90 => n.display.set_mode(2, false),
-                130 => n.display.set_mode(3, false),
-                420..=460 if t % 10 == 0 => n.display.set_mode((t / 10 - 38) as u8, false),
-                470 => n.display.set_mode(4, false),
+                50 => n.display.set_mode(1, Default::default()),
+                90 => n.display.set_mode(2, Default::default()),
+                130 => n.display.set_mode(3, Default::default()),
+                420..=460 if t % 10 == 0 => {
+                    n.display.set_mode((t / 10 - 38) as u8, Default::default())
+                }
+                470 => n.display.set_mode(4, Default::default()),
                 480 => n.display.set_enabled(false),
                 490 => n.display.set_enabled(true),
-                500 => n.display.set_mode(0, true),
+                500 => n.display.set_mode(
+                    0,
+                    keyboard_lighting::Timing {
+                        fade_ms: 200,
+                        ..Default::default()
+                    },
+                ),
                 _ => {}
             }
             let mut rows = [0; 5];
@@ -464,11 +472,11 @@ fn firmware_status_overrides_wire_status_and_restores_the_latest_effect() {
         let mut h = Half::new(side);
         for now in 0..130 {
             match now {
-                50 => n.display.set_mode(9, false),
+                50 => n.display.set_mode(9, Default::default()),
                 60 => h.set_battery(Some(Battery::Level(41))),
-                70 => n.display.set_mode(10, false),
+                70 => n.display.set_mode(10, Default::default()),
                 80 => h.set_status(Some(Status::Battery)),
-                90 => n.display.set_mode(6, false),
+                90 => n.display.set_mode(6, Default::default()),
                 100 => h.set_status(None),
                 110 => h.set_status(Some(Status::Battery)),
                 120 => h.set_status(None),

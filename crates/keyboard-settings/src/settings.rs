@@ -37,7 +37,7 @@ const FIELDS: &[Scalar] = &[
     byte("led.brightnessUG", 255),
     byte("led.brightness.wireless", 125),
     byte("led.brightnessUG.wireless", 125),
-    byte("led.fade", 0),
+    scalar("led.fade", 0, 0, 2000),
     scalar("idleleds.true_sleep", 0, 0, 1),
     scalar("idleleds.true_sleep_time", SLEEP_SECONDS, 0, 65535),
     scalar("idleleds.time_limit", WIRED_SECONDS, 0, 65535),
@@ -52,6 +52,7 @@ const FIELDS: &[Scalar] = &[
     byte("wireless.battery.savingMode", 0),
     byte("wireless.rf.power", 0),
     scalar("wireless.rf.channelHop", 0, 0, u16::MAX),
+    scalar("led.speed", 100, 25, 200),
 ];
 
 #[repr(C, align(4))]

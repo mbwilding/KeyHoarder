@@ -81,6 +81,27 @@ impl Keyboard {
             .unwrap_or_default()
     }
 
+    pub fn supports_setting(&self, name: &str) -> bool {
+        use crate::model::settings::{Section::*, find};
+        let (Some(layout), Some(setting)) = (self.layout, find(name)) else {
+            return true;
+        };
+        let f = layout.features;
+        if name.starts_with("led.brightnessUG") && layout.strips.is_empty() {
+            return false;
+        }
+        match setting.section {
+            TapHold => f.multi,
+            Mouse => f.mouse,
+            Chords => f.chords,
+            Wired | Lighting => f.lighting,
+            Wireless => f.lighting && f.wireless,
+            Radio => f.wireless,
+            Battery => f.battery,
+            CapsWord | AutoShift => true,
+        }
+    }
+
     pub fn has_battery(&self) -> bool {
         self.features().battery
     }

@@ -105,7 +105,13 @@ impl Model {
         w.section(CHORDS, |b| b.words(self.settings.chords.iter().copied()));
         w.section(MODE, |b| b.bytes(&[self.settings.mode]));
         w.section(SCALARS, |b| {
-            b.words((0..Settings::COUNT).map(|i| self.settings.scalar_at(i)))
+            const SPEED: usize = Settings::scalar_index("led.speed");
+            let count = if self.settings.scalar_at(SPEED) == 100 {
+                SPEED
+            } else {
+                Settings::COUNT
+            };
+            b.words((0..count).map(|i| self.settings.scalar_at(i)))
         });
         w.section(LAYOUT, |b| {
             // The first byte once hid two fixed layers and is kept so saved records still match.

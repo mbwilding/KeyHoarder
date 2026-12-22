@@ -1,4 +1,4 @@
-pub use keyboard_lighting::{Animation, Effect, OFF as EFFECT_BOUNDARY, SOLIDS, rgb_pwm};
+pub use keyboard_lighting::{Animation, Effect, OFF as EFFECT_BOUNDARY, SOLIDS, Timing, rgb_pwm};
 pub const RETRY_LAYERS: u8 = 28;
 pub const SLEEP: u8 = 4;
 pub const BRIGHTNESS: u8 = 20;
@@ -39,7 +39,7 @@ pub struct Lighting {
     pub wireless: [u8; 2],
     pub mode: u8,
     pub layer: u8,
-    pub fade: bool,
+    pub timing: Timing,
     pub disabled: bool,
 }
 
@@ -52,7 +52,7 @@ impl Default for Lighting {
             wireless: DEFAULT_LEVELS[1],
             mode: 0,
             layer: 0,
-            fade: false,
+            timing: Timing::default(),
             disabled: false,
         }
     }
@@ -93,7 +93,7 @@ impl Lighting {
         leds: &KeyLeds<N>,
         mut write: impl FnMut(usize, [u8; 4], u8),
     ) {
-        animation.select(Effect::standard(self.mode, self.layer), self.fade, now);
+        animation.select(Effect::standard(self.mode, self.layer), self.timing, now);
         animation.tick(now, |i| {
             let (row, col) = leds.position(i);
             rows[usize::from(row)] & (1 << col) != 0

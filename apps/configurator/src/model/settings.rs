@@ -8,6 +8,8 @@ pub enum Section {
     Chords,
     CapsWord,
     Mouse,
+    Wired,
+    Wireless,
     Lighting,
     Battery,
     Radio,
@@ -21,6 +23,8 @@ impl Section {
             Self::Chords => "Chords",
             Self::CapsWord => "Caps Word",
             Self::Mouse => "Mouse keys",
+            Self::Wired => "Wired",
+            Self::Wireless => "Wireless",
             Self::Lighting => "Lighting",
             Self::Battery => "Battery",
             Self::Radio => "Radio",
@@ -40,6 +44,7 @@ pub enum Control {
         /// What zero means, when it is special.
         zero: Option<&'static str>,
     },
+    Stored,
     Toggle,
     Flags(&'static [(u16, &'static str)]),
     Choice(&'static [&'static str]),
@@ -240,52 +245,59 @@ pub const SETTINGS: &[Setting] = &[
     ),
     setting(
         "led.brightness",
-        Lighting,
-        "Key brightness, wired",
+        Wired,
+        "Key brightness",
         "",
         scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightnessUG",
-        Lighting,
-        "Underglow brightness, wired",
+        Wired,
+        "Underglow brightness",
         "",
         scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightness.wireless",
-        Lighting,
-        "Key brightness, wireless",
+        Wireless,
+        "Key brightness",
         "",
         scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "led.brightnessUG.wireless",
-        Lighting,
-        "Underglow brightness, wireless",
+        Wireless,
+        "Underglow brightness",
         "",
         scaled(0, 255, 1, PERCENT, "%", None),
     ),
     setting(
         "idleleds.time_limit",
-        Lighting,
-        "Lights off when idle, wired",
+        Wired,
+        "Lights off when idle",
         "",
         scaled(0, 3600, 60, MINUTES, "min", Some("Never")),
     ),
     setting(
         "idleleds.wireless",
-        Lighting,
-        "Lights off when idle, wireless",
+        Wireless,
+        "Lights off when idle",
         "",
         scaled(0, 3600, 60, MINUTES, "min", Some("Never")),
     ),
     setting(
         "led.fade",
         Lighting,
-        "Highlight layer changes",
-        "Fade the lighting when the layer changes.",
-        Control::Toggle,
+        "Fade between layers",
+        "Time for the new layer to reach full brightness.",
+        scaled(0, 2000, 50, 1.0, "ms", Some("Instant")),
+    ),
+    setting(
+        "led.speed",
+        Lighting,
+        "Animation speed",
+        "Applies to Rainbow wave, Rainbow and Key trail.",
+        slider(25, 200, 5, "%"),
     ),
     setting(
         "wireless.battery.savingMode",
@@ -312,7 +324,7 @@ pub const SETTINGS: &[Setting] = &[
         "wireless.rf.power",
         Radio,
         "Transmit power",
-        "Higher power reaches further and uses more battery.",
+        "Saved preference for the RF receiver.",
         Control::Choice(&["Low", "Medium", "High"]),
     ),
     setting(
@@ -320,7 +332,7 @@ pub const SETTINGS: &[Setting] = &[
         Radio,
         "Channel hopping",
         "",
-        slider(0, u16::MAX, 1, ""),
+        Control::Stored,
     ),
 ];
 
@@ -331,6 +343,7 @@ pub fn find(name: &str) -> Option<&'static Setting> {
 /// The value as shown to the user.
 pub fn display(control: &Control, value: u16) -> String {
     match *control {
+        Control::Stored => String::new(),
         Control::Toggle => if value != 0 { "On" } else { "Off" }.into(),
         Control::Flags(flags) => flags
             .iter()
@@ -352,7 +365,9 @@ pub fn display(control: &Control, value: u16) -> String {
             } else {
                 format!("{shown:.1}")
             };
-            if unit.is_empty() {
+            if unit == "%" {
+                format!("{number}%")
+            } else if unit.is_empty() {
                 number
             } else {
                 format!("{number} {unit}")
@@ -456,7 +471,7 @@ mod tests {
         assert_eq!(display(&seconds, 5000), "5 s");
         assert_eq!(display(&seconds, 2500), "2.5 s");
         let percent = find("led.brightness").unwrap().control;
-        assert_eq!(display(&percent, 255), "100 %");
+        assert_eq!(display(&percent, 255), "100%");
         assert_eq!(
             display(&find("wireless.rf.power").unwrap().control, 2),
             "High"

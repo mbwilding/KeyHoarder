@@ -222,14 +222,19 @@ fn swatch(p: &Palette, [r, g, b]: [u8; 3], size: f32, selected: bool) -> El {
 
 /// The palette and paint tools shown in place of the key picker.
 fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
+    let width = if crate::ui::narrow() {
+        (crate::ui::room() - 48.).min(250.)
+    } else {
+        250.
+    };
     let chosen = s.ui.color;
-    let mut palette = row().gap(8.0).flex_wrap();
+    let mut palette = row().gap(6.0).flex_wrap();
     for entry in 0..kb.palette_len() as u8 {
         palette = palette.child(
-            swatch(p, kb.shown(entry), 36.0, entry == chosen)
+            swatch(p, kb.shown(entry), 32.0, entry == chosen)
                 .key(format!("color/{entry}"))
                 .role("button")
-                .label(format!("Color {}", entry + 1))
+                .label(format!("Colour {}", entry + 1))
                 .focusable(true)
                 .hover_brightness(1.15)
                 .on_press(move |s: &mut State| s.choose_color(entry)),
@@ -237,7 +242,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
     }
     let mut fills = row().gap(8.0).items_center().flex_wrap().child(
         controls::outline(p, "paint/keys", "All keys", true, State::paint_keys)
-            .help("Give every key of this layer the selected color"),
+            .help("Give every key of this layer the selected colour"),
     );
     for (i, strip) in kb.layout.map_or(&[][..], |l| l.strips).iter().enumerate() {
         let now = kb.led_entry(s.ui.layer, strip.first).unwrap_or(0);
@@ -260,10 +265,11 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .font(crate::ui::theme::STRONG)
             .color(p.text)
     };
-    let kit = rune_kit::Kit::neutral(true);
-    let mut picker = col().gap(12.0).child(
+    let kit = p.kit();
+    let field_height = if kb.white() { 124. } else { 150. };
+    let mut picker = col().gap(8.).child(
         rune_kit::ColorPicker::new(s.ui.hsv)
-            .size(250.0, 150.0)
+            .size(width, field_height)
             .on_change(|s: &mut State, hsv, _| s.ui.hsv = hsv)
             .on_commit(|s: &mut State, hsv, _| {
                 s.ui.hsv = hsv;
@@ -277,7 +283,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
         let white = i32::from(s.ui.white);
         picker = picker.child(
             row()
-                .w(250.0)
+                .w(width)
                 .child(text("White"))
                 .child(el().grow(1.0))
                 .child(
@@ -286,7 +292,7 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
                         .color(p.soft),
                 ),
         );
-        picker = picker.child(el().w(250.0).child(controls::slider(
+        picker = picker.child(el().w(width).child(controls::slider(
             p,
             "color-white",
             "White",
@@ -297,21 +303,21 @@ fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
     }
     stack()
         .key("colors")
-        .gap(28.0)
+        .gap(20.)
         .px(10.0)
         .child(picker)
         .child(
             col()
                 .grow(1.0)
                 .min_w(0.0)
-                .gap(16.0)
+                .gap(8.)
                 .child(text("Palette"))
                 .child(palette)
                 .child(text("Paint"))
                 .child(fills)
                 .child(
                     rune::text(
-                        "Pick a color, then click keys or underglow LEDs to paint them. Changing a palette color changes every LED that uses it, on every layer.",
+                        "Pick a colour, then click keys or LEDs to paint them. Editing a palette colour updates every layer that uses it.",
                     )
                     .font(crate::ui::theme::SMALL)
                     .color(p.soft)
@@ -507,7 +513,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let bar = if wide { 0.0 } else { 44.0 + MARGIN };
     let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
     let action_height = if kb.features().multi {
-        actions::HEIGHT + MARGIN
+        actions::HEIGHT + MARGIN + if crate::ui::narrow() { 12. } else { 0. }
     } else {
         0.
     };
@@ -522,14 +528,12 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
         .min(limit);
     let low = (available - limit).max(48.).min(available - minimum);
     let high = available - minimum;
-    let fraction = if macros {
-        1.
-    } else if crate::ui::narrow() {
-        0.6
+    let preferred = if !macros && crate::ui::narrow() {
+        preferred.min(available * 0.6)
     } else {
-        0.69
+        preferred
     };
-    let panel_height = preferred.min(available * fraction).clamp(low, high);
+    let panel_height = preferred.clamp(low, high);
     let unit = ((available - panel_height) / height).max(1.);
     let board = lit_board(s, p, kb, unit);
     let board = if s.picking_result() {
@@ -537,6 +541,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         board
     };
+    let old = crate::ui::ROOM.replace((space.width - 2. * controls::GUTTER).max(1.));
     let (width, panel) = if macros {
         (1400., super::macros::panel(s, p, kb))
     } else {
@@ -546,10 +551,15 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
             kb,
             (panel_height - action_height).max(picker::COMPACT),
         );
-        (picker::WIDTH, super::body(p, panel))
+        (
+            picker::WIDTH,
+            super::scrolling(p, "layout-body", panel).grow(1.),
+        )
     };
+    crate::ui::ROOM.set(old);
     let lower = col()
-        .w(space.width.min(width))
+        .w(space.width.min(width + 2. * controls::GUTTER))
+        .pl(controls::GUTTER)
         .self_center()
         .grow(1.)
         .min_h(0.)

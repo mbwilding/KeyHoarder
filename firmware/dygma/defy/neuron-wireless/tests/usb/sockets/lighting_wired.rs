@@ -276,7 +276,7 @@ fn effect_steps_send_only_the_selected_mode_to_both_hands() {
     with_halves(|io, _, halves, _, poll| {
         startup_both(halves, poll);
         request(io, poll, "layer.moveTo 3\n");
-        request(io, poll, "led.fade 1\n");
+        request(io, poll, "led.fade 200\n");
         for (argument, index, payload) in [
             ("previous", 8, black),
             ("p", 7, white),
@@ -396,7 +396,7 @@ fn live_map_edits_and_host_requests_refresh_both_stock_receivers() {
             assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
         request(io, poll, &format!("colormap.map {}\n", "9 ".repeat(1780)));
-        request(io, poll, "led.fade 1\n");
+        request(io, poll, "led.fade 200\n");
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);

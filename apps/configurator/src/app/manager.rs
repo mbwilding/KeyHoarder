@@ -12,6 +12,7 @@ pub struct Manager {
     pub others: Vec<State>,
     pub found: Vec<Found>,
     pub picker_layout: super::panel::PickerLayout,
+    pub appearance: crate::ui::theme::Theme,
     pub menu: bool,
 }
 

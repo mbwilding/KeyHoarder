@@ -76,18 +76,7 @@ fn update(s: &State, p: &Palette) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(
-                    el().key("firmware-choose")
-                        .role("button")
-                        .label("Choose image")
-                        .focusable(!busy)
-                        .disabled(busy)
-                        .px(16.0)
-                        .py(8.0)
-                        .radius(theme::RADIUS)
-                        .border(1.0, p.faint)
-                        .hover_fill(p.chip)
-                        .on_press(State::open_firmware)
-                        .child(text("Choose image").font(theme::STRONG).color(p.soft)),
+                    controls::button(p,"firmware-choose","Choose image",!busy,false).on_press(State::open_firmware),
                 )
                 .child(controls::primary(
                     p,
@@ -202,6 +191,8 @@ pub fn view(s: &State, p: &Palette) -> El {
         None => surface::note(p, "Connect a keyboard to see its firmware."),
     };
     super::scrolling(
+        p,
+        "page-body",
         col()
             .gap(16.0)
             .max_w(760.0)

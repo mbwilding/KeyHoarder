@@ -96,7 +96,14 @@ impl Model {
         }
         if edits.mode {
             const FADE: usize = Settings::scalar_index("led.fade");
-            display.set_mode(self.settings.mode, self.settings.scalar_at(FADE) != 0);
+            const SPEED: usize = Settings::scalar_index("led.speed");
+            display.set_mode(
+                self.settings.mode,
+                lighting::Timing {
+                    fade_ms: self.settings.scalar_at(FADE),
+                    speed_percent: self.settings.scalar_at(SPEED) as u8,
+                },
+            );
         }
     }
 
@@ -223,7 +230,7 @@ impl Model {
     pub(crate) fn scalar_changed(&mut self, name: &str) {
         self.idle_dirty |= name.starts_with("idleleds.");
         self.lighting.brightness |= name.starts_with("led.brightness");
-        self.lighting.mode |= matches!(name, "led.mode" | "led.fade");
+        self.lighting.mode |= matches!(name, "led.mode" | "led.fade" | "led.speed");
         if name == "multiactions.map" {
             self.entry_map_dirty = true;
             self.remap_remaining = Some(Remap::Keys(self.entry_end));
@@ -232,6 +239,17 @@ impl Model {
         self.pointer_dirty |= name.starts_with("mouse.");
         self.chord_dirty |= name.starts_with("chords.");
         self.shift_dirty |= name.starts_with("capsword.") || name.starts_with("autoshift.");
+    }
+
+    pub fn supports_scalar_count(count: usize) -> bool {
+        count == Settings::COUNT || count == Settings::scalar_index("led.speed")
+    }
+
+    pub fn fits_scalar_count(&self, count: usize) -> bool {
+        count == Settings::COUNT
+            || (count == Settings::scalar_index("led.speed")
+                && self.settings.scalar_at(Settings::scalar_index("led.speed")) == 100
+                && self.settings.scalar_at(Settings::scalar_index("led.fade")) <= 255)
     }
 
     pub fn scalar_count() -> usize {

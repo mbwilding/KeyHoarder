@@ -32,7 +32,13 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, tool_c
         .items_center()
         .radius(theme::RADIUS)
         .hover_fill(p.surface_hover())
-        .on_press(|s: &mut State| s.ui.menu = !s.ui.menu)
+        .on_press(|s: &mut State| {
+            if s.ui.menu {
+                s.close_selector();
+            } else {
+                s.ui.menu = true;
+            }
+        })
         .child(
             el().w(if crate::ui::room() < 360. { 24. } else { 30. })
                 .child(
@@ -63,55 +69,72 @@ fn list(
     entries: Vec<(String, String, bool)>,
     choose: impl Fn(&mut State, usize) + Clone + 'static,
 ) -> El {
-    let mut items = col()
+    let mut items = menu(p, anchor, 280.);
+    for (i, (key, label, current)) in entries.into_iter().enumerate() {
+        let choose = choose.clone();
+        items = items.child(
+            option(p, i, key, label, current, move |s| choose(s, i))
+                .w_full()
+                .h(33.0),
+        );
+    }
+    items
+}
+
+pub fn menu(p: &Palette, anchor: &str, width: f32) -> El {
+    col()
         .key("menu")
-        .w(crate::ui::room().min(280.0))
+        .w(crate::ui::room().min(width))
         .padding(4.0)
         .radius(theme::RADIUS)
         .fill(p.raised)
         .border(1.0, p.line)
-        .anchored(anchor, Side::Bottom, Align::Start, 6.0);
-    for (i, (key, label, current)) in entries.into_iter().enumerate() {
-        let choose = choose.clone();
-        items = items.child(
-            row()
-                .key(key)
-                .role("option")
-                .label(label.clone())
-                .focusable(true)
-                .w_full()
-                .h(33.0)
-                .px(14.0)
-                .items_center()
-                .radius(3.0)
-                .fill(if current {
-                    p.selected
-                } else {
-                    p.accent.alpha(0.0)
-                })
-                .hover_fill(p.option_hover(current))
-                .on_press(move |s: &mut State| {
-                    s.ui.menu = false;
-                    choose(s, i);
-                })
-                .child(
-                    el().grow(1.0).shrink().child(
-                        text(format!("#{}. {label}", i + 1))
-                            .font(theme::STRONG)
-                            .color(if current { p.text } else { p.soft })
-                            .truncate(),
-                    ),
-                )
-                .child(el().size(16.0, 16.0).shape(if current {
-                    Shape::new()
-                        .stroke_svg("M3 8.5 6.5 12 13 4.5", 1.6, rune::LineCap::Round, p.text)
-                        .view_box(16.0, 16.0)
-                } else {
-                    Shape::new()
-                })),
-        );
-    }
-    items
+        .anchored(anchor, Side::Bottom, Align::Start, 6.0)
+}
+
+pub fn option(
+    p: &Palette,
+    i: usize,
+    key: String,
+    label: String,
+    current: bool,
+    choose: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("option")
+        .label(label.clone())
+        .focusable(true)
+        .grow(1.)
+        .shrink()
+        .px(14.0)
+        .items_center()
+        .radius(3.0)
+        .fill(if current {
+            p.selected
+        } else {
+            p.accent.alpha(0.0)
+        })
+        .hover_fill(p.option_hover(current))
+        .on_press(move |s: &mut State| {
+            s.close_selector();
+            choose(s);
+        })
+        .child(
+            el().grow(1.0).shrink().child(
+                text(format!("#{}. {label}", i + 1))
+                    .font(theme::STRONG)
+                    .color(if current { p.text } else { p.soft })
+                    .truncate(),
+            ),
+        )
+        .child(el().size(16.0, 16.0).shape(if current {
+            Shape::new()
+                .stroke_svg("M3 8.5 6.5 12 13 4.5", 1.6, rune::LineCap::Round, p.text)
+                .view_box(16.0, 16.0)
+        } else {
+            Shape::new()
+        }))
 }
 
 const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("menus");
@@ -151,6 +174,24 @@ pub fn boxed(
         .map_or("None", |e| e.1.as_str())
         .to_owned();
     let items = (s.ui.menu && !entries.is_empty()).then(|| list(p, key, entries, choose));
+    selector(
+        p,
+        key,
+        kind,
+        (current.map_or(0, |i| i + 1), &name),
+        items,
+        tools,
+    )
+}
+
+pub fn selector(
+    p: &Palette,
+    key: &str,
+    kind: &str,
+    (number, name): (usize, &str),
+    items: Option<El>,
+    tools: Vec<El>,
+) -> El {
     let mut out = row()
         .h(44.0)
         .pr(if tools.is_empty() { 0.0 } else { 4.0 })
@@ -158,18 +199,11 @@ pub fn boxed(
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.sidebar.alpha(0.2))
-        .border(1.0, if s.ui.menu { p.accent } else { p.line })
+        .border(1.0, if items.is_some() { p.accent } else { p.line })
         .child(dropdown(
-            trigger(
-                p,
-                key,
-                current.map_or(0, |i| i + 1),
-                kind,
-                &name,
-                tools.len(),
-            ),
+            trigger(p, key, number, kind, name, tools.len()),
             items,
-            |s| s.ui.menu = false,
+            State::close_selector,
         ));
     for tool in tools {
         out = out.child(tool);

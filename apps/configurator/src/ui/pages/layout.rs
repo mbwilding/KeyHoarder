@@ -2,6 +2,7 @@
 
 use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
+use crate::ui::components::controls::Scroll;
 use crate::ui::components::{
     actions, controls,
     keyboard::{self, ChordBadge, Face},
@@ -41,29 +42,121 @@ pub fn layer_chips(
     chips
 }
 
-fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let layer = s.ui.layer;
-    select::boxed(
-        s,
+fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
+    let limit = usize::from(kb.device.layer_name_bytes);
+    let field = controls::field(
+        p,
+        "layer-name",
+        &format!("Layer {number}"),
+        &s.ui.layer_name,
+        0.,
+        |s: &mut State| &mut s.ui.layer_name,
+        State::rename_layer,
+    )
+    .max_len(limit)
+    .on_input_change(move |s: &mut State, _| {
+        let edit = &mut s.ui.layer_name;
+        if edit.text.len() > limit {
+            let end = edit.focus;
+            let mut keep = end;
+            while keep > 0 && edit.text.len() - (end - keep) > limit {
+                keep = rune::edit::prev_char(&edit.text, keep);
+            }
+            edit.amend_text(format!("{}{}", &edit.text[..keep], &edit.text[end..]));
+        }
+    })
+    .h(34.)
+    .grow(1.)
+    .shrink()
+    .border(1., p.accent);
+    row()
+        .h(38.)
+        .gap(2.)
+        .items_center()
+        .pl(14.)
+        .child(
+            rune::text(format!("#{number}."))
+                .font(crate::ui::theme::STRONG)
+                .color(p.soft),
+        )
+        .child(field)
+        .child(controls::row_tool(
+            p,
+            "layer-name-apply",
+            "Apply name",
+            "Apply name",
+            State::rename_layer,
+        ))
+        .child(controls::row_tool(
+            p,
+            "layer-name-cancel",
+            "Cancel rename",
+            "Cancel rename",
+            State::close_selector,
+        ))
+}
+
+fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
+    let active = s.ui.layer;
+    let items = s.ui.menu.then(|| {
+        let mut rows = col()
+            .key("layer-list")
+            .max_h((height - 196.).max(82.))
+            .gap(2.);
+        for layer in 0..kb.layers() {
+            let title = kb.layer_title(layer);
+            let number = layer + 1;
+            let item = if s.ui.renaming == Some(layer) {
+                rename_row(s, p, kb, number)
+            } else {
+                row()
+                    .h(38.)
+                    .items_center()
+                    .gap(2.)
+                    .child(
+                        select::option(
+                            p,
+                            usize::from(layer),
+                            format!("layer/{layer}"),
+                            title,
+                            layer == active,
+                            move |s| s.select_layer(layer),
+                        )
+                        .h(36.),
+                    )
+                    .child(controls::row_tool(
+                        p,
+                        format!("layer-rename/{layer}"),
+                        "Rename",
+                        &format!("Rename layer {number}"),
+                        move |s| s.begin_rename(layer),
+                    ))
+                    .child(controls::row_tool(
+                        p,
+                        format!("layer-copy/{layer}"),
+                        "Copy from",
+                        &format!("Copy another layer into layer {number}"),
+                        move |s| s.open_dialog(Dialog::CopyLayer, layer),
+                    ))
+                    .child(controls::row_tool(
+                        p,
+                        format!("layer-clear/{layer}"),
+                        "Clear",
+                        &format!("Clear layer {number}"),
+                        move |s| s.open_dialog(Dialog::ClearLayer, layer),
+                    ))
+            };
+            rows = rows.child(item.key(format!("layer-row/{layer}")));
+        }
+        select::menu(p, "layer-select", 350.).child(rows.vertical(p))
+    });
+    select::selector(
         p,
         "layer-select",
         "Layers",
-        Some(usize::from(layer)),
-        (0..kb.layers())
-            .map(|l| (format!("layer/{l}"), kb.layer_title(l), l == layer))
-            .collect(),
-        |s: &mut State, i| s.select_layer(i as u8),
-        vec![
-            controls::tool(p, "layer-rename", "Rename", true, |s: &mut State| {
-                s.open_dialog(Dialog::RenameLayer)
-            }),
-            controls::tool(p, "layer-copy", "Copy from", true, |s: &mut State| {
-                s.open_dialog(Dialog::CopyLayer)
-            }),
-            controls::tool(p, "layer-clear", "Clear", true, |s: &mut State| {
-                s.open_dialog(Dialog::ClearLayer)
-            }),
-        ],
+        (usize::from(active) + 1, &kb.layer_title(active)),
+        items,
+        vec![],
     )
 }
 
@@ -499,7 +592,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let tools = if macros {
         super::macros::tools(s, p, kb)
     } else {
-        tools(s, p, kb)
+        tools(s, p, kb, space.height)
     };
     let wide = space.width >= TOOLS_INLINE;
     let mut page = col().grow(1.0).min_h(0.0).gap(16.0);
@@ -600,55 +693,8 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
     let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
     let (dialog, target) = s.ui.dialog?;
     let title = kb.layer_title(target);
-    let limit = usize::from(kb.device.layer_name_bytes);
+    let title = format!("#{}  {title}", target + 1);
     Some(match dialog {
-        Dialog::RenameLayer => surface::dialog(
-            p,
-            &format!("Rename {title}"),
-            col()
-                .gap(16.0)
-                .child(
-                    controls::field(
-                        p,
-                        "layer-name",
-                        "Layer name",
-                        &s.ui.layer_name,
-                        390.0,
-                        |s: &mut State| &mut s.ui.layer_name,
-                        State::rename_layer,
-                    )
-                    .max_len(limit)
-                    .on_input_change(move |s: &mut State, _| {
-                        let edit = &mut s.ui.layer_name;
-                        if edit.text.len() > limit {
-                            let end = edit.focus;
-                            let mut keep = end;
-                            while keep > 0 && edit.text.len() - (end - keep) > limit {
-                                keep = rune::edit::prev_char(&edit.text, keep);
-                            }
-                            edit.amend_text(format!("{}{}", &edit.text[..keep], &edit.text[end..]));
-                        }
-                    }),
-                )
-                .child(surface::note(
-                    p,
-                    format!("{} of {limit} bytes", s.ui.layer_name.text.len()),
-                ))
-                .child(
-                    row()
-                        .gap(10.0)
-                        .justify_end()
-                        .child(cancel)
-                        .child(controls::primary(
-                            p,
-                            "layer-name-apply",
-                            "Rename",
-                            true,
-                            State::rename_layer,
-                        )),
-                ),
-            close,
-        ),
         Dialog::CopyLayer => {
             let mut list = col().gap(6.0);
             for layer in (0..kb.layers()).filter(|&l| l != target) {

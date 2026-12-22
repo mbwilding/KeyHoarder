@@ -98,7 +98,7 @@ fn demo_wireless(s: &mut State) {
 
 fn demo_rename(s: &mut State) {
     demo(s);
-    s.open_dialog(app::Dialog::RenameLayer);
+    s.begin_rename(2);
 }
 
 fn demo_macros(s: &mut State) {

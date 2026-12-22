@@ -83,7 +83,6 @@ pub enum PrefsTab {
 pub enum Dialog {
     ClearLayer,
     CopyLayer,
-    RenameLayer,
 }
 
 /// What the Macro Editor's Configure pane adds.
@@ -115,6 +114,7 @@ pub struct Ui {
     pub selected: Option<usize>,
     pub picker: PickerTab,
     pub dialog: Option<(Dialog, u8)>,
+    pub renaming: Option<u8>,
     pub layer_name: TextEdit,
     pub custom_code: TextEdit,
     /// Whether the picker shows its raw key code field.
@@ -156,6 +156,7 @@ impl Default for Ui {
             selected: None,
             picker: PickerTab::default(),
             dialog: None,
+            renaming: None,
             layer_name: TextEdit::new(""),
             custom_code: TextEdit::new(""),
             custom_open: false,
@@ -245,9 +246,14 @@ impl State {
         }
     }
 
+    pub fn close_selector(&mut self) {
+        self.ui.menu = false;
+        self.ui.renaming = None;
+    }
+
     pub fn close_menus(&mut self) {
         self.manager.menu = false;
-        self.ui.menu = false;
+        self.close_selector();
         self.ui.fn_menu = false;
         self.ui.layout_menu = false;
         self.ui.theme_menu = false;

@@ -320,9 +320,28 @@ impl State {
         self.ui.dialog = None;
     }
 
+    pub fn begin_rename(&mut self, layer: u8) {
+        let Some(name) = self
+            .ready()
+            .and_then(|kb| kb.layer_names.get(usize::from(layer)))
+        else {
+            return;
+        };
+        let mut edit = rune::TextEdit::new(name.clone());
+        edit.focused = true;
+        edit.anchor = 0;
+        edit.focus = name.len();
+        self.stop_capture();
+        self.ui.layer_name = edit;
+        self.ui.renaming = Some(layer);
+        self.ui.menu = true;
+    }
+
     pub fn rename_layer(&mut self) {
+        let Some(layer) = self.ui.renaming else {
+            return;
+        };
         let name = self.ui.layer_name.text.trim().to_owned();
-        let layer = self.edit_layer();
         let Some(kb) = &mut self.kb else { return };
         let limit = usize::from(kb.device.layer_name_bytes);
         if name.len() > limit {
@@ -331,22 +350,17 @@ impl State {
         let Some(slot) = kb.layer_names.get_mut(usize::from(layer)) else {
             return;
         };
-        *slot = name.clone();
-        self.write(&Request::WriteLayerName { layer, name: &name });
-        self.ui.dialog = None;
+        if *slot != name {
+            *slot = name.clone();
+            self.write(&Request::WriteLayerName { layer, name: &name });
+        }
+        self.close_selector();
     }
 
-    pub fn open_dialog(&mut self, dialog: Dialog) {
+    pub fn open_dialog(&mut self, dialog: Dialog, layer: u8) {
         self.stop_capture();
-        if dialog == Dialog::RenameLayer {
-            let name = self
-                .kb
-                .as_ref()
-                .and_then(|kb| kb.layer_names.get(usize::from(self.ui.layer)).cloned())
-                .unwrap_or_default();
-            self.ui.layer_name = rune::TextEdit::new(name);
-        }
-        self.ui.dialog = Some((dialog, self.ui.layer));
+        self.close_selector();
+        self.ui.dialog = Some((dialog, layer));
     }
 
     /// Changes only the editor, without sending a layer command.

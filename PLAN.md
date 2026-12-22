@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Layer dropdown, 23 December 2026.** Moved rename, copy and clear into each [layer row](apps/configurator/README.md#workspace). Verified editing inactive layers during Follow events and scrolling to the last layer on narrow and short windows. Passed 148 Configurator tests. Physical typing during rename remains to be checked.
+
 **Neuron status light, 23 December 2026.** Added [steady green](docs/startup.md#clock-power-and-pin-configuration) with a read only NFC guard. Verified the compiled branch with four simulated UICR values and checked all four firmware packages. The hosted Neuron gained 24 bytes. Passed 252 tests and the updated standard comparison. Next, verify brightness and suspend current on a physical unit.
 
 **Firmware sources, 23 December 2026.** Added local image selection and hosted downloads to the [desktop and browser installer](docs/hosted-firmware.md). Checked all four published images, the Voyager loader descriptors, local file validation, eight simulated browser flows and 165 focused tests. Native stock Defy serial access was busy. Next, test the desktop install and restore with the owner.

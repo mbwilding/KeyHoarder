@@ -591,7 +591,8 @@ fn a_layer_change_while_clearing_keeps_the_original_target() {
     click(&mut rt, "layer-select");
     click(&mut rt, "layer/2");
     let before = rt.state.ready().unwrap().keys.clone();
-    click(&mut rt, "layer-clear");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-clear/2");
     change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
     assert_eq!(rt.state.ui.layer, 1);
     click(&mut rt, "clear/transparent");
@@ -663,60 +664,66 @@ fn expanded_keyboard_fits_all_boards_and_leaves_the_exit_clear() {
 }
 
 #[test]
-fn layers_switch_rename_copy_and_clear() {
+fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     let mut rt = runtime(connected());
+    let before = rt.state.ready().unwrap().active_layer;
+    click(&mut rt, "key/17");
     click(&mut rt, "layer-select");
-    click(&mut rt, "layer/2");
-    assert_eq!(rt.state.ui.layer, 2);
-    click(&mut rt, "layer-copy");
+    click(&mut rt, "layer-copy/2");
     click(&mut rt, "copy-from/0");
     assert!(rt.state.ui.dialog.is_none());
     let words = device_words(&mut rt.state, Table::Keys, 800);
     assert_eq!(words[160..240], words[..80]);
 
-    click(&mut rt, "layer-clear");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-clear/2");
     click(&mut rt, "clear/transparent");
     let words = device_words(&mut rt.state, Table::Keys, 800);
     assert!(words[160..240].iter().all(|&k| k == kc::TRANSPARENT));
     assert_eq!(words[159], 0x51);
 
     // Layer 3 has no factory layer in the manifest; layer 2 does.
-    click(&mut rt, "layer-clear");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-clear/2");
     assert!(rt.find("clear/factory").is_none());
     click(&mut rt, "dialog-cancel");
     click(&mut rt, "layer-select");
-    click(&mut rt, "layer/1");
-    click(&mut rt, "layer-clear");
+    click(&mut rt, "layer-clear/1");
     click(&mut rt, "clear/none");
     assert!(
         device_words(&mut rt.state, Table::Keys, 800)[80..160]
             .iter()
             .all(|&k| k == 0)
     );
-    click(&mut rt, "layer-clear");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-clear/1");
     click(&mut rt, "clear/factory");
     let words = device_words(&mut rt.state, Table::Keys, 800);
     assert_eq!(words[80..160], *keyboards::DYGMA_DEFY.layers[1].keys);
     click(&mut rt, "layer-select");
-    click(&mut rt, "layer/2");
 
-    click(&mut rt, "layer-rename");
-    change(&mut rt, |s| {
-        s.ui.layer_name = rune::TextEdit::new("Symbols")
-    });
+    click(&mut rt, "layer-rename/2");
+    rt.paste("Symbols");
+    settle(&mut rt);
     click(&mut rt, "layer-name-apply");
     assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename/2");
     change(&mut rt, |s| {
-        s.open_dialog(crate::app::Dialog::RenameLayer);
-        s.ui.layer_name = rune::TextEdit::new("A name that is too long");
+        s.ui.layer_name.text = "A name that is too long".into();
         s.rename_layer();
     });
     assert_eq!(rt.state.notice.as_ref().unwrap().0, Tone::Bad);
     assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
 
-    click(&mut rt, "dialog-cancel");
+    click(&mut rt, "layer-name-cancel");
     assert!(rt.find("layer-show").is_none());
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
+    assert_eq!(rt.state.ready().unwrap().active_layer, before);
+    assert_eq!(rt.state.ui.layer, 0);
+    assert_eq!(rt.state.ui.selected, Some(17));
+    change(&mut rt, State::reload);
+    assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
+    assert_eq!(rt.state.ui.layer, 0);
 }
 
 #[test]
@@ -1141,6 +1148,7 @@ fn a_backup_restores_every_setting() {
     s.pick(5);
     s.ui.selected = None;
     s.ui.layer = 3;
+    s.begin_rename(3);
     s.ui.layer_name = rune::TextEdit::new("Games");
     s.rename_layer();
     s.set_mode(3);
@@ -1281,6 +1289,7 @@ fn discard_changes_writes_the_loaded_settings_back() {
     click(&mut rt, "pick/4");
     change(&mut rt, |s| {
         s.set_setting(Field::ChordWindow, 40);
+        s.begin_rename(0);
         s.ui.layer_name = rune::TextEdit::new("Scratch");
         s.rename_layer();
     });
@@ -2099,11 +2108,11 @@ fn saving_ends_in_a_timed_notice_in_the_corner() {
 #[test]
 fn opening_the_layer_list_does_not_move_the_tools_beside_it() {
     let mut rt = runtime(connected());
-    let before = (rt.find("expand").unwrap(), rt.find("layer-rename").unwrap());
+    let before = (rt.find("expand").unwrap(), rt.find("layer-select").unwrap());
     click(&mut rt, "layer-select");
     assert!(rt.find("menu").is_some());
     assert_eq!(rt.find("expand").unwrap(), before.0);
-    assert_eq!(rt.find("layer-rename").unwrap(), before.1);
+    assert_eq!(rt.find("layer-select").unwrap(), before.1);
 }
 
 #[test]
@@ -2287,17 +2296,68 @@ fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
 #[test]
 fn dismissing_a_notice_above_a_modal_keeps_the_dialog_open() {
     let mut rt = runtime(connected());
-    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-clear/1");
     change(&mut rt, |s| s.notify(Tone::Bad, "Try again"));
     click(&mut rt, "notice-dismiss");
     assert!(rt.state.notice.is_none());
-    assert!(rt.find("layer-name").is_some());
+    assert!(rt.find("clear/none").is_some());
+}
+
+#[test]
+fn layer_menu_scrolls_to_the_last_row_in_small_windows() {
+    for size in [(320., 540.), (880., 470.), (1360., 480.)] {
+        let mut rt = sized(connected(), size);
+        click(&mut rt, "layer-select");
+        let [x, y, w, h] = rt.presented("menu").unwrap().0;
+        assert!(x >= 0. && x + w <= size.0 && y + h <= size.1);
+        rt.wheel(x + w / 2., y + h / 2., -600.);
+        settle(&mut rt);
+        let [left, top, width, height] = rt.presented("layer-clear/9").unwrap().0;
+        assert!(left + width <= x + w && top + height <= y + h);
+        click(&mut rt, "layer-rename/9");
+        rt.paste("Last");
+        settle(&mut rt);
+        click(&mut rt, "layer-name-apply");
+        assert_eq!(rt.state.ready().unwrap().layer_title(9), "Last");
+        assert_eq!(rt.state.ui.layer, 0);
+    }
+}
+
+#[test]
+fn inline_rename_keeps_its_target_across_follow_events() {
+    let mut rt = runtime(connected());
+    let original = rt.state.ready().unwrap().layer_title(1);
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename/2");
+    assert!(rt.find("menu").is_some());
+    assert_eq!(rt.state.ui.layer, 0);
+    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
+    assert!(rt.state.ui.layer_name.focused);
+    rt.paste("Symbols");
+    settle(&mut rt);
+    press(&mut rt, rune::Key::Enter, Default::default());
+    assert!(rt.find("menu").is_none());
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.layer_title(2), "Symbols");
+    assert_eq!(kb.layer_title(1), original);
+    assert_eq!(kb.active_layer, Some(1));
+    assert_eq!(rt.state.ui.layer, 1);
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename/2");
+    rt.paste("discard");
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.layer_name.text, "discard");
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
+    assert!(rt.state.ui.renaming.is_none());
 }
 
 #[test]
 fn layer_name_limits_paste_and_typing_by_utf8_bytes() {
     let mut rt = runtime(connected());
-    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename/0");
     click(&mut rt, "layer-name");
     change(&mut rt, |s| {
         s.ui.layer_name.anchor = 0;
@@ -2319,7 +2379,8 @@ fn layer_name_limits_paste_and_typing_by_utf8_bytes() {
 #[test]
 fn inserting_into_a_layer_name_keeps_the_suffix() {
     let mut rt = runtime(connected());
-    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-rename/0");
     click(&mut rt, "layer-name");
     change(&mut rt, |s| {
         s.ui.layer_name.text = "Base".into();
@@ -2338,9 +2399,9 @@ fn inserting_into_a_layer_name_keeps_the_suffix() {
 fn dropdowns_dismiss_without_consuming_an_outside_click() {
     let mut rt = runtime(connected());
     click(&mut rt, "layer-select");
-    click(&mut rt, "layer-rename");
+    click(&mut rt, "layer-copy/1");
     assert!(rt.find("menu").is_none());
-    assert!(rt.find("layer-name").is_some());
+    assert!(rt.find("copy-from/0").is_some());
     click(&mut rt, "dialog-cancel");
     click(&mut rt, "layer-select");
     rt.pointer_down(3.0, 3.0);
@@ -2459,7 +2520,7 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
             let margin = if width < 760. { 12. } else { 42. };
             let available = width - 2. * margin;
             let ([_, top, _, ph], _) = rt.presented("picker").unwrap();
-            let ([clear, _, cw, _], _) = rt.presented("layer-clear").unwrap();
+            let ([selector, _, cw, _], _) = rt.presented("layer-select").unwrap();
             let ([expand, ey, ew, eh], _) = rt.presented("expand").unwrap();
             let ([firmware, fy, fw, fh], _) = rt.presented("nav/Firmware").unwrap();
             assert_eq!((ey, eh), (fy, fh));
@@ -2482,7 +2543,7 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
             assert!(x >= margin - 1. && x + bw <= width - margin + 1., "{info}");
             assert!((bw / w - bh / h).abs() < 0.25, "{info}");
             assert!(bh + y <= top && y + bh <= height, "{info}");
-            assert!(clear + cw <= width - margin + 1., "{info}");
+            assert!(selector + cw <= width - margin + 1., "{info}");
             if height >= 900. && width >= 1344. {
                 assert!(top + ph <= height - 19., "{info}");
                 assert!(

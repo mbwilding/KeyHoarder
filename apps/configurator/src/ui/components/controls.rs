@@ -207,6 +207,8 @@ fn tool_icon(label: &str) -> Option<&'static str> {
         "Exit keyboard view" => "M4 9h5V4M15 4v5h5M4 15h5v5M20 15h-5v5",
         "Back to keyboard" => "M19 12H5l6-6M5 12l6 6",
         "Rename" => PENCIL,
+        "Apply name" => "M5 12l5 5L20 6",
+        "Cancel rename" => "M6 6l12 12M6 18L18 6",
         "Copy from" | "Clone" => "M9 9h10v10H9zM5 15V5h10",
         "Clear" | "Delete" => "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
         "New" => "M12 5v14M5 12h14",
@@ -270,6 +272,20 @@ pub fn tool(
     } else {
         b
     }
+}
+
+pub fn row_tool(
+    p: &Palette,
+    key: impl Into<String>,
+    icon: &str,
+    label: &str,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    tool(p, key, icon, true, action)
+        .size(32., 32.)
+        .label(label)
+        .help(label)
+        .fill(p.tool.alpha(0.))
 }
 
 /// A label with a tick box, as in the shortcut row of the key picker.

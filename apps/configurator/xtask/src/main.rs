@@ -1,4 +1,4 @@
-//! `cargo config-web build` compiles the Configurator for wasm32 and runs wasm-bindgen as a library.
+//! `cargo config-web build` compiles KeyHoarder for wasm32 and runs wasm-bindgen as a library.
 //! `cargo config-web serve [port]` also serves the page on localhost, a secure context for WebHID.
 
 use std::{
@@ -18,7 +18,8 @@ const PAGE: &str = r#"<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Configurator</title>
+<title>KeyHoarder</title>
+<meta name="description" content="Configure your keyboard with KeyHoarder. Remap keys, edit layers, create macros and customise lighting.">
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <style>html, body { margin: 0; height: 100%; background: #171425; overflow: hidden; }</style>
 </head>

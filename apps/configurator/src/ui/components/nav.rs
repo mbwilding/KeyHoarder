@@ -216,7 +216,7 @@ pub fn bar(s: &State, p: &Palette) -> El {
                 .key("nav/Devices")
                 .role("button")
                 .label("Keyboard Manager")
-                .help("Manage keyboards")
+                .help("KeyHoarder · Manage keyboards")
                 .focusable(true)
                 .on_press(|s: &mut State| s.go(Page::Devices)),
         )

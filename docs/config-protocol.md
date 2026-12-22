@@ -38,15 +38,15 @@ Events are frames with the event flag and ID 0. The firmware queues up to eight 
 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 
-A change marks the bitmap pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. The Configurator subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
+A change marks the bitmap pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. KeyHoarder subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
 
 ### Battery events
 
 Set `battery = true` in the manifest’s `[features]` section for a board with battery readings. It defaults to false independently of `wireless`. The USB build includes the publisher and subscription state only for such boards. Other builds reject `WatchBattery` and `RefreshBattery` as unsupported. The shared protocol keeps the same numeric tags on both builds.
 
-Battery models must acknowledge `WatchBattery` and return the initial `Telemetry` snapshot before the Configurator finishes connecting. A rejected subscription fails the connection. A change in either half’s reported percentage, status or connection sends the latest values for both halves without another request. Repeated samples stay silent and pending changes share one snapshot. USB reconfiguration clears the subscription. This does not sample a battery or make a half report more frequently.
+Battery models must acknowledge `WatchBattery` and return the initial `Telemetry` snapshot before KeyHoarder finishes connecting. A rejected subscription fails the connection. A change in either half’s reported percentage, status or connection sends the latest values for both halves without another request. Repeated samples stay silent and pending changes share one snapshot. USB reconfiguration clears the subscription. This does not sample a battery or make a half report more frequently.
 
-For a split keyboard the two readings are left and right. A single keyboard reports its battery in the first slot. The Configurator ignores the second slot for that model in both the initial snapshot and later events.
+For a split keyboard the two readings are left and right. A single keyboard reports its battery in the first slot. KeyHoarder ignores the second slot for that model in both the initial snapshot and later events.
 
 ## Firmware
 

@@ -4,9 +4,9 @@ Choose **Keyboard Manager → Add virtual → ZSA Moonlander**. Export a backup 
 
 ## Oryx defaults
 
-The source is [ZSA’s Moonlander Default Layout](https://configure.zsa.io/moonlander/layouts/default/latest/0), layout `xbJpL`, revision `x9m4dK`. The Configurator counts layers from one. The saved names retain Oryx’s numbering.
+The source is [ZSA’s Moonlander Default Layout](https://configure.zsa.io/moonlander/layouts/default/latest/0), layout `xbJpL`, revision `x9m4dK`. KeyHoarder counts layers from one. The saved names retain Oryx’s numbering.
 
-| Oryx name | Configurator | Defaults |
+| Oryx name | KeyHoarder | Defaults |
 | --- | --- | --- |
 | Layer 0 | L1 | QWERTY, Caps Word, Hyper, Meh and dual function keys. The two inner toggles select Layer 1. Hold grave or the outer bottom right key for Layer 1. Hold semicolon for Layer 2. |
 | Layer 1 | L2 | Symbols, function keys, number pad and lighting. The right inner toggle passes through to Layer 0. |
@@ -44,7 +44,7 @@ KEYBOARD=zsa/moonlander cargo test --locked -p keyboard-engine the_factory_layer
 
 ## Revision A firmware
 
-The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware/tree/677f1bb/keyboards/zsa/moonlander). The left matrix uses PB10 through PB15 with PA0 through PA3, PA6, PA7 and PB0. The right matrix uses an MCP23018 on PB6 and PB7. Each IS31FL3731 has 36 RGB keys. The Configurator controls our lighting effects. The Oryx colour and audio actions remain placeholders.
+The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware/tree/677f1bb/keyboards/zsa/moonlander). The left matrix uses PB10 through PB15 with PA0 through PA3, PA6, PA7 and PB0. The right matrix uses an MCP23018 on PB6 and PB7. Each IS31FL3731 has 36 RGB keys. KeyHoarder controls our lighting effects. The Oryx colour and audio actions remain placeholders.
 
 The [linker script](../firmware/stm32f303/rom-dfu.x) places the application at `0x08000000`. The [settings store](../firmware/stm32f303/src/store.rs) uses two 8 KiB slots starting at `0x0801C000`. A physical Flash action sets a marker in retained RAM. Startup consumes it once and enters the ROM vector at `0x1FFFD800`. Revision B uses a different loader and is unsupported.
 

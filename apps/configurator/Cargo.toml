@@ -3,7 +3,7 @@ name = "configurator"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Configurator for the Rust keyboard firmware, built with Rune for desktop and the browser."
+description = "KeyHoarder configurator for desktop and browser."
 
 [lib]
 crate-type = ["cdylib", "rlib"]

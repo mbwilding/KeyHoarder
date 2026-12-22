@@ -1,6 +1,6 @@
-# Configurator
+# KeyHoarder
 
-The Rune configurator for the Rust keyboard firmware, for the desktop and the browser. It follows the Bazecor screens and workflows. The Configurator reuses Bazecor’s palette values. It includes no Bazecor code or assets.
+[KeyHoarder](https://keyhoarder.com/) runs on desktop and in the browser. The app uses Rune and follows Bazecor’s screens, workflows and palette. It includes no Bazecor code or assets.
 
 Settings use the [HID configuration protocol](../../docs/config-protocol.md). Serial access is reserved for the Neuron bootloader. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** writes back the settings as the app last read them clean or saved, as live edits; it cannot know about unsaved edits made before it connected.
 
@@ -12,7 +12,7 @@ The build discovers [keyboard manifests](../../docs/keyboards.md#add-a-keyboard)
 
 Choose **Keyboard Manager → Add virtual → Foostan → Corne Mini Choc** for the 36 key [Corne layout](../../keyboards/foostan/corne-mini/keyboard.toml). The five layers follow [the ZMK keymap](https://github.com/mbwilding/zmk-config/blob/HEAD/config/corne.keymap). Hold Enter and Delete together for Sys. Bluetooth profile numbers 1 to 4 correspond to ZMK slots 0 to 3. Select Mouse manually. The simulator previews the assignments without reproducing ZMK timing or sending device commands.
 
-The physical Corne uses [separate ZMK builds](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) for its two nice!nano v2 controllers and e-paper displays. Virtual edits stay in the Configurator. Live configuration and firmware installation are unavailable for this board.
+The physical Corne uses [separate ZMK builds](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) for its two nice!nano v2 controllers and e-paper displays. Virtual edits stay in KeyHoarder. Live configuration and firmware installation are unavailable for this board.
 
 The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual → ZSA** with all three Oryx default layers. Use [STM32 DFU](../../README.md#zsa-moonlander) to install revision A firmware.
 
@@ -44,7 +44,7 @@ Macros are shared by all layers on one keyboard. Creating a macro leaves your ke
 
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, and tap-hold where a key's actions are not shown), macros, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 
-The same modifier appears as **Super** on Linux, **Win** on Windows and **Cmd** on macOS. Keycaps, the picker and the shortcut bar follow the system running the Configurator. Tooltips use the full names. Switching systems leaves the saved key assignments unchanged.
+The same modifier appears as **Super** on Linux, **Win** on Windows and **Cmd** on macOS. Keycaps, the picker and the shortcut bar follow the system running KeyHoarder. Tooltips use the full names. Switching systems leaves the saved key assignments unchanged.
 
 An **R** marks a modifier on the right, as in **R Ctrl**, **R Shift**, **R Alt** and **R Super**. Some host layouts use **R Alt** for AltGr. Shifted numbers and punctuation show their US symbols, so **Shift+1** appears as **!**. Select the key to see the underlying assignment in the picker. A different system input layout can produce different characters.
 
@@ -54,7 +54,7 @@ The action strip keeps the selected key and gesture visible in **Colors** and **
 
 Click the result of a chord to edit it. Pick the main key and modifiers in any order, or use **Type shortcut** and press them together. Check the preview and choose **Apply** once. **Cancel** discards the draft. **Save changes** persists the applied result.
 
-Before saving, the Configurator reads back the key assignments and multi-action entries. A mismatch stops the save. Changes made while saving stay pending.
+Before saving, KeyHoarder reads back the key assignments and multi-action entries. A mismatch stops the save. Changes made while saving stay pending.
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
@@ -84,13 +84,13 @@ Desktop scans at startup. One keyboard opens directly in the Layout Editor. If s
 
 ### Browser
 
-Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, the Configurator checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
+Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, KeyHoarder checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
 
 ```sh
 cargo config-web serve
 ```
 
-Open <http://localhost:8000/>. `cargo config-web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to GitHub Pages at `https://mbwilding.github.io/keyboard/`; it can also be started by hand. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
+Open <http://localhost:8000/>. `cargo config-web build` writes the page to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
 ## Checks
 
@@ -127,4 +127,4 @@ The application icon is drawn by `build.rs` into a PNG and a multi size `.ico`. 
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 
 
-Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). The Configurator subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show left and right percentages. A single keyboard shows one percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.
+Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). KeyHoarder subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show left and right percentages. A single keyboard shows one percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.

@@ -36,7 +36,7 @@ For example, `palette 255 0 0 0` replaces the first color and preserves colors 1
 
 The pinned loops in `LED-Palette-Theme-Defy.cpp:115..143`, `Colormap-Defy.cpp:109..148` and `LEDControlDefy.cpp:459..489` check for LF before each group. The tagged `FocusSerial.h:67..84` uses Arduino `parseInt`, which can skip line boundaries while searching for a missing field. The Rust port validates the entire line first. Incomplete groups, excess fields and out of range values leave the tables and pending lighting unchanged. An interrupted line is discarded on session reset. This deliberately avoids stream timeouts, truncation and accidental reads from the next command.
 
-The [legacy buffer](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colors and a separate Neuron color. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
+The [legacy buffer](https://github.com/mbwilding/KeyHoarder/blob/0bbc045/crates/focus-protocol/src/settings/legacy.rs) exposes 178 logical RGB entries backed by 141 distinct readable colors and a separate Neuron color. The same mapping applies to `led.at`, `led.setAll` and `led.theme`. Later writes win when two logical indices share a pixel.
 
 | Legacy index | Read and write behaviour |
 | --- | --- |
@@ -292,6 +292,6 @@ The [QEMU brightness comparison](../qemu/connection-guest/src/brightness.rs) cal
 
 ### Numeric mode narrowing
 
-The [release serial comparison](https://github.com/mbwilding/keyboard/blob/0bbc045/qemu/connection-guest/src/tables/serial.rs) first disagreed on `led.mode 256`. The release loads the parsed low byte at `0x4951e` and checks that byte against the mode count at `0x490e8`. Rust now narrows before checking the range. Values 256, 257 and 266 select modes 0, 1 and 10. Values 267 and 65,535 leave the current mode and pending refresh alone.
+The [release serial comparison](https://github.com/mbwilding/KeyHoarder/blob/0bbc045/qemu/connection-guest/src/tables/serial.rs) first disagreed on `led.mode 256`. The release loads the parsed low byte at `0x4951e` and checks that byte against the mode count at `0x490e8`. Rust now narrows before checking the range. Values 256, 257 and 266 select modes 0, 1 and 10. Values 267 and 65,535 leave the current mode and pending refresh alone.
 
 The guest seeds 11 modes and three reserved effects. It substitutes the effect factory and physical refresh, preserving the parser, range check, mode index and next and previous handlers. All 514 numeric writes and 22 directional changes matched their readbacks with zero commit requests. Sending Bazecor's final `led.mode 0` also left the save deadline unchanged after each [profile](history/focus-storage.md#complete-serial-profiles). Standard replay now checks 9,060 queued pairs, or 9,296 with the public template. The host test covers all 65,536 decimal inputs. The dual socket test checks command 21 on both simulated halves.

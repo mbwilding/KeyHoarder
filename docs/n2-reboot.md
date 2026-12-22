@@ -16,7 +16,7 @@ The [Rust flasher entry mode](neuron-flash.md#software-bootloader-entry) checks 
 
 Only the exact line `bootloader.reboot confirm` with LF or CRLF requests a reset. **Confirmation can erase and rewrite the final flash page.** This Rust extension is separate from the Bazecor update sequence. The key checks physical input and provides no host authentication.
 
-After a complete command, the [CDC task](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/usb-composite/src/cdc.rs) submits the Focus reply and waits 100 ms. A failed reply stops the request. Reset, suspend, deconfiguration and detected USB power loss cancel the session, including a queued delay. A new session clears the partial line and request. The response confirms parsing only. USB delivery, entry into update mode and rollback still require hardware verification.
+After a complete command, the [CDC task](https://github.com/mbwilding/KeyHoarder/blob/0bbc045/crates/usb-composite/src/cdc.rs) submits the Focus reply and waits 100 ms. A failed reply stops the request. Reset, suspend, deconfiguration and detected USB power loss cancel the session, including a queued delay. A new session clears the partial line and request. The response confirms parsing only. USB delivery, entry into update mode and rollback still require hardware verification.
 
 ## Opt-in checks
 

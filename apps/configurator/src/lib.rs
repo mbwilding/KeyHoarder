@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! The Configurator. `model` decodes settings, `device` moves bytes, `app` holds the state and
+//! KeyHoarder. `model` decodes settings, `device` moves bytes, `app` holds the state and
 //! the edits, and `ui` draws it.
 
 pub mod app;
@@ -207,7 +207,7 @@ pub fn start() {
         families: ("Libre Franklin", "ui-monospace"),
         poll: Some(poll),
         on_key: Some(|s, event, _| s.record_key(event)),
-        ..rune::AppSpec::new("Configurator", (1360.0, 900.0), State::new, ui::view)
+        ..rune::AppSpec::new("KeyHoarder", (1360.0, 900.0), State::new, ui::view)
     };
     let app = rune::App::new(spec);
     let handle = app.handle();

@@ -1,5 +1,5 @@
 {
-  description = "Dygma Defy firmware development";
+  description = "KeyHoarder firmware and configurator development";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

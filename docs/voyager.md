@@ -51,7 +51,7 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
 
 ## In this repository
 
-[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. The Configurator's Keyboard Manager offers a virtual Voyager built from the manifest.
+[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. KeyHoarder's Keyboard Manager offers a virtual Voyager built from the manifest.
 
 Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain color mode, and the layer color toggle. The palette and layer colors in the manifest are placeholders; the vendor's default lighting is an animation.
 
@@ -100,7 +100,7 @@ The two references disagree in three places. The community port drives PB8 high 
 
 ## Live key highlights
 
-The Voyager keymap has 12 columns. Each [live HID row](config-protocol.md) occupies 16 bits, including four unused high bits. Reading the report as a continuous sequence of keymap positions moved the highlights by four more positions per row. The Configurator and simulator now use the board dimensions and the existing row format. This needs no firmware update.
+The Voyager keymap has 12 columns. Each [live HID row](config-protocol.md) occupies 16 bits, including four unused high bits. Reading the report as a continuous sequence of keymap positions moved the highlights by four more positions per row. KeyHoarder and simulator now use the board dimensions and the existing row format. This needs no firmware update.
 
 The [USB tests](../crates/usb-composite/src/config.rs) exercise the firmware event for each switch with `KEYBOARD=zsa/voyager cargo test -p usb-composite --lib`. The [Configurator tests](../apps/configurator/src/tests.rs) independently build the row bytes for each press and release and check the simulator against the same bytes. Another report sets the padding bits alongside two finger keys and all four thumbs.
 

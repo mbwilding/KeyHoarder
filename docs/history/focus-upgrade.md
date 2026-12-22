@@ -31,7 +31,7 @@ The [start handler][start] can enable flashing automatically if the left program
 
 ## Rust replies
 
-The [Rust updater handlers](https://github.com/mbwilding/keyboard/blob/0bbc045/crates/focus-protocol/src/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../../crates/keyboard-settings/src/tests.rs) cover the following cases.
+The [Rust updater handlers](https://github.com/mbwilding/KeyHoarder/blob/0bbc045/crates/focus-protocol/src/upgrade.rs) leave the stock update path disabled. Only `upgrade.keyscanner.isConnected` appears in help among these twelve names. [Parser tests](../../crates/keyboard-settings/src/tests.rs) cover the following cases.
 
 * For either valid side, `upgrade.keyscanner.isConnected` returns false even when both SPI peers are typing. No upgrade handshake has succeeded. `upgrade.keyscanner.isBootloader` returns an empty frame for unknown status. This deliberately avoids reporting the stock default true for an unprobed side.
 * `upgrade.isReady` returns false. `upgrade.keyscanner.isReady`, `getInfo` and the extra `getWriteSize` probe return empty frames.

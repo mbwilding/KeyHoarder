@@ -282,7 +282,7 @@ impl State {
             };
             if d.protocol != protocol::VERSION {
                 return s.connect_failed(format!(
-                    "The keyboard speaks protocol {} and this Configurator speaks {}.",
+                    "The keyboard uses protocol {} and KeyHoarder uses {}.",
                     d.protocol,
                     protocol::VERSION
                 ));

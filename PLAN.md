@@ -1,4 +1,6 @@
-# Defy Wireless Neuron Rust port
+# KeyHoarder development plan
+
+## Defy Wireless Neuron Rust port
 
 Build an Embassy application for the nRF52833 that replaces the Neuron application and works with both stock Defy halves. Use the [2.6.0 baseline](docs/defy-2.6.0.md) reported by the connected keyboard. Leave the wired Neuron and both half firmwares for later.
 

@@ -527,7 +527,7 @@ fn details(s: &State, p: &Palette) -> El {
     if kb.layout.is_none() {
         facts = facts.child(surface::note(
             p,
-            "This Configurator has no manifest for the model, so the keys are drawn as a plain matrix.",
+            "KeyHoarder has no manifest for this model, so it shows the keys as a plain matrix.",
         ));
     }
     if let Some(sides) = kb.battery_sides() {

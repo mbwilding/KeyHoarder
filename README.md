@@ -1,4 +1,10 @@
-# Build and flash keyboard firmware
+# KeyHoarder
+
+KeyHoarder combines keyboard firmware with a live configurator for desktop and browser. Remap keys, edit layers, create macros and customise lighting. Try a virtual keyboard without connecting a device.
+
+[Open KeyHoarder](https://keyhoarder.com/) · [Desktop and browser guide](apps/configurator/README.md) · [Add a keyboard](docs/keyboards.md#add-a-keyboard)
+
+## Build and flash keyboard firmware
 
 Run these commands in Bash from the repository root on Linux. Use `nix develop` for Rust and Cargo, or install stable Rust and run `rustup target add thumbv7em-none-eabihf`. Run `cargo xtask keyboards` to list the boards.
 
@@ -8,11 +14,11 @@ Run these commands in Bash from the repository root on Linux. Use `nix develop` 
 | [ZSA Voyager](#zsa-voyager) | Physical reset button and `dfu-util` 0.11 for the STM32 model |
 | [Dygma Defy](#dygma-defy) | Wireless Neuron running this project's HID firmware, with both halves cabled |
 
-Before flashing, save any edits and export a settings backup from **Settings** in the [Configurator](apps/configurator/README.md) using a version compatible with the installed firmware. Keep the backup outside the repository. Have another keyboard available and keep USB connected throughout the write and verification.
+Before flashing, save any edits and export a settings backup from **Settings** in [KeyHoarder](apps/configurator/README.md) using a version compatible with the installed firmware. Keep the backup outside the repository. Have another keyboard available and keep USB connected throughout the write and verification.
 
 ## ZSA Moonlander
 
-Use the [revision A firmware](docs/moonlander.md) only for the Moonlander Mark I with application ID `3297:1969`. Leave revision B and the Voyager on their own loaders. Install Python 3 and `dfu-util` 0.11. Close the Configurator, press the recessed button on the left half and check `dfu-util -l`. Continue only with one `0483:df11` device showing `@Internal Flash  /0x08000000/128*0002Kg`.
+Use the [revision A firmware](docs/moonlander.md) only for the Moonlander Mark I with application ID `3297:1969`. Leave revision B and the Voyager on their own loaders. Install Python 3 and `dfu-util` 0.11. Close KeyHoarder, press the recessed button on the left half and check `dfu-util -l`. Continue only with one `0483:df11` device showing `@Internal Flash  /0x08000000/128*0002Kg`.
 
 Build the image and back up the full internal flash. Keep the Oryx layout separately. The external EEPROM is outside the backup.
 
@@ -40,7 +46,7 @@ cargo xtask firmware zsa/voyager &&
   cargo xtask image bin target/thumbv7em-none-eabihf/release/zsa-voyager target/voyager.bin
 ```
 
-Install `dfu-util` separately if needed (`nix shell nixpkgs#dfu-util`). Close the Configurator, press the Voyager's reset button once and run `dfu-util -l`.
+Install `dfu-util` separately if needed (`nix shell nixpkgs#dfu-util`). Close KeyHoarder, press the Voyager's reset button once and run `dfu-util -l`.
 
 **Stop unless you see exactly one Voyager loader with ID `3297:0791` and memory map `@Internal Flash   /0x08002000/124*0002Kg`.** The GD32 model uses a different loader. If access is denied, check USB permissions before continuing.
 
@@ -64,7 +70,7 @@ Run the following block after a successful build. It limits the image to the 104
 
 A raw binary can trigger a DFU suffix warning in 0.11. Check that the transfer succeeds and `cmp` reports no differences. If verification fails, stay in the loader, check the file and USB connection and repeat the block with a known good build. The reset button can re-enter the loader.
 
-The keyboard should return as **ZSA Voyager** (`3297:1977`). Check the saved layout in the Configurator or run the [attached keyboard test](#verify-the-install). The [Voyager firmware](docs/voyager.md#firmware-crate) drives the LEDs. Flashing still requires an external tool.
+The keyboard should return as **ZSA Voyager** (`3297:1977`). Check the saved layout in KeyHoarder or run the [attached keyboard test](#verify-the-install). The [Voyager firmware](docs/voyager.md#firmware-crate) drives the LEDs. Flashing still requires an external tool.
 
 ## Dygma Defy
 
@@ -90,7 +96,7 @@ The [Neuron radio trial](docs/neuron-flash.md#neuron-radio-trial) checks RF star
 
 **Verified upgrade, 20 December 2026.** The [guarded installer](tools/neuron-inspect/src/guarded.rs) pinned CRC32 `0019b822` to `d54abd9a`. For the later recovery builds use the [matching source and target](docs/neuron-flash.md#guarded-scanner-recovery) and rehearse again before entering the loader.
 
-1. Close Bazecor and the Configurator. Check access to the Neuron's internal recovery button. Use the matching client to [identify the device and back up settings](docs/neuron-flash.md#settings-backup-and-restore).
+1. Close Bazecor and KeyHoarder. Check access to the Neuron's internal recovery button. Use the matching client to [identify the device and back up settings](docs/neuron-flash.md#settings-backup-and-restore).
 2. Prepare the [offline harness](docs/harness.md) with `qemu-system-arm`, cached Cargo dependencies, the pinned local `official/` inputs and the installed ELF archived as `target/trial-candidate/<installed-application-sha256>/neuron-wireless.elf`. The [trial code](tools/xtask/src/trial.rs) checks the application digest. Set `DYGMA_BACKUP` to the private Bazecor JSON export, separate from the HID settings record.
 3. Once the pins match the intended upgrade, build and rehearse it offline.
 
@@ -106,14 +112,14 @@ Stop on any failed check. Use the candidate directory printed by the successful 
 
 For a change in settings protocol, follow the [guarded HID upgrade](docs/neuron-flash.md#guarded-hid-upgrade) using the updated pins and candidate ELF. Confirm loader entry with the top left key when prompted. Identify the new loader port in `/dev/serial/by-id` before the write. Require a successful CRC32 check and restart, then identify the keyboard with the new client.
 
-For compatible HID builds that the Configurator can already load, [Firmware Update](docs/neuron-flash.md#installing-from-the-configurator) accepts an application binary. Set `candidate` to the directory printed above.
+For compatible HID builds that KeyHoarder can already load, [Firmware Update](docs/neuron-flash.md#installing-from-the-configurator) accepts an application binary. Set `candidate` to the directory printed above.
 
 ```sh
 cargo xtask image bin "${candidate:?Set candidate to the reviewed directory}/neuron-wireless.elf" target/defy.bin
 sha256sum target/defy.bin
 ```
 
-Check the SHA256 against the reviewed application digest. Open the [browser Configurator](https://mbwilding.github.io/keyboard/) in Chrome or Edge, or run ``cargo config-desktop``. Connect to the Defy, open **Firmware Update**, choose `target/defy.bin` and confirm installation. Press the top left key when prompted. In the browser, select the Neuron loader in the serial chooser. Wait for CRC32 verification, restart and the settings comparison.
+Check the SHA256 against the reviewed application digest. Open [KeyHoarder](https://keyhoarder.com/) in Chrome or Edge, or run ``cargo config-desktop``. Connect to the Defy, open **Firmware Update**, choose `target/defy.bin` and confirm installation. Press the top left key when prompted. In the browser, select the Neuron loader in the serial chooser. Wait for CRC32 verification, restart and the settings comparison.
 
 ## Verify the install
 
@@ -132,9 +138,9 @@ For previously saved settings, expect `Loaded`. Check the layout against the bac
 Start with a [keyboard manifest](keyboards/zsa/voyager/keyboard.toml) for the matrix, key positions, LED indices, factory layers, USB identity and features. A compatible keyboard needs only this file. See [STM32F303 wiring and loader selection](docs/keyboards.md#stm32f303-wiring). The controller under `firmware/` owns pin assignments, electrical scanning, buses, startup, flash layout and loader entry.
 
 * Feed the logical rows through [matrix debounce](crates/split-matrix/src/debounce.rs). Use `Whole` for one timer across a stable scan or `PerKey` for independent timers on eight bit rows. Both accept a debounce interval in milliseconds.
-* To align a label with an angled key face, set its shape name in `[legend_angles]` to the clockwise rotation in degrees relative to the key. The Configurator centres the label on the face and reverses the angle for flipped shapes. This leaves key positions and hit areas unchanged.
+* To align a label with an angled key face, set its shape name in `[legend_angles]` to the clockwise rotation in degrees relative to the key. KeyHoarder centres the label on the face and reverses the angle for flipped shapes. This leaves key positions and hit areas unchanged.
 * For a controller driving its own LEDs, build [KeyLeds](crates/keyboard-engine/src/lighting.rs) from the manifest and a wave step per column. Number key LEDs consecutively from zero, followed by any strips. The Voyager uses this table for both [switch positions](firmware/stm32f303/src/wiring.rs) and lighting. Call `Lighting::render_keys` with the current rows and a callback that writes each colour to the driver buffer. The board sets the PWM limit and handles shutdown and bus retries.
-* To draw a closed strip in the Configurator, list each LED centre in wiring order as an `[x, y]` pair in `leds.strips.outline`, in key units. For a mirrored strip, give it its own LED range and set `mirror = { first = 70, axis = 8.105 }` as in the [Defy manifest](keyboards/dygma/defy/keyboard.toml). Here `70` identifies the source strip by its first LED and `8.105` is the horizontal coordinate of the vertical mirror line. Optional `bends` entries use `[preceding LED offset, x, y]` in path order to shape the line between LEDs. Repeat an offset for more guide points along the same curve. Only the geometry is mirrored.
+* To draw a closed strip in KeyHoarder, list each LED centre in wiring order as an `[x, y]` pair in `leds.strips.outline`, in key units. For a mirrored strip, give it its own LED range and set `mirror = { first = 70, axis = 8.105 }` as in the [Defy manifest](keyboards/dygma/defy/keyboard.toml). Here `70` identifies the source strip by its first LED and `8.105` is the horizontal coordinate of the vertical mirror line. Optional `bends` entries use `[preceding LED offset, x, y]` in path order to shape the line between LEDs. Repeat an offset for more guide points along the same curve. Only the geometry is mirrored.
 * For a separate LED processor, use [keyboard-lighting](crates/keyboard-lighting/src/lib.rs) directly. It needs no USB or board dependencies. Pass the effect, time, pressed keys, wave offsets and palette lookup. The [Defy halves](firmware/dygma/defy/rp2040/src/lights.rs) unpack their own packets and apply temporary status displays locally.
 
-The Configurator reads the nine effect names from the same crate. Battery and pairing displays remain specific to the Defy. A new transport still needs its own integration and recovery tests.
+KeyHoarder reads the nine effect names from the same crate. Battery and pairing displays remain specific to the Defy. A new transport still needs its own integration and recovery tests.

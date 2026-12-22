@@ -1,10 +1,10 @@
 # Keyboards
 
-Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manifest is the single description that the firmware build, the tools and the [Configurator](../apps/configurator/README.md) share.
+Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manifest is the single description that the firmware build, the tools and [KeyHoarder](../apps/configurator/README.md) share.
 
 ## Manifest
 
-Set `keyboard.flash_instructions` to one short sentence explaining how to enter the loader. The Configurator shows it on Firmware Update. The instruction does not enable installation support.
+Set `keyboard.flash_instructions` to one short sentence explaining how to enter the loader. KeyHoarder shows it on Firmware Update. The instruction does not enable installation support.
 
 ```toml
 schema = 1
@@ -45,10 +45,10 @@ keys = [
 ]
 ```
 
-* `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. The Configurator uses them to find the drawing.
+* `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. KeyHoarder uses them to find the drawing.
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
-* `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
+* `[features]` says which editors and picker tabs KeyHoarder offers. A feature left out is off. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
@@ -56,7 +56,7 @@ keys = [
 
 Set `mirror = true` in `[layout]` and list only the left keys. Use an even number of matrix columns. Each key at column `c` gets a partner at `columns - 1 - c` in the same row. Specify both `led` and `right_led` for lit keys so the wiring order can differ between halves. Factory layers still describe the full matrix.
 
-The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as the Configurator. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander, Voyager and Corne Mini. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
+The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as KeyHoarder. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander, Voyager and Corne Mini. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
 
 ```toml
 [shapes]
@@ -73,11 +73,11 @@ For asymmetric layouts, list both sides and use `flip = true` to reflect individ
 
 ### Lighting
 
-Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Omitting the flag or setting it to `false` disables both. Rebuild the Configurator and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
+Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Omitting the flag or setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
 
 You can keep LED wiring and factory colours when disabling lighting. This preserves the settings layout and lets the controller turn off existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 
-`[leds]` describes what a layer's color map addresses. The map has `count` entries, one per LED, and each entry picks a palette color. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it the Configurator offers red, green and blue only and writes the white level as zero.
+`[leds]` describes what a layer's color map addresses. The map has `count` entries, one per LED, and each entry picks a palette color. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it KeyHoarder offers red, green and blue only and writes the white level as zero.
 
 ```toml
 [layout]
@@ -122,7 +122,7 @@ The build isolates shared package outputs in `target/controllers/<artifact>` and
 
 ### Flash key
 
-Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. The Configurator calls it **Flash (enter bootloader)**. The factory Voyager and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.
+Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyHoarder calls it **Flash (enter bootloader)**. The factory Voyager and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.
 
 Save edits before pressing Flash. The USB runtime accepts a fresh wired press and keeps its origin while a gesture resolves. A held key cannot repeat entry. USB session changes clear pending requests. The key requests the controller loader only. It does not install an image or select a half for recovery.
 
@@ -155,7 +155,7 @@ A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `
 
 `[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
 
-The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog.
+The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. KeyHoarder offers the same layer in the Clear layer dialog.
 
 The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. 
 
@@ -168,7 +168,7 @@ Use `[preview]` for an external firmware action that has no native implementatio
 Bt1 = { code = 0xf00d, top = "BT", label = "1", description = "Bluetooth profile 1" }
 ```
 
-Use the name `Bt1` in a layer. The Configurator shows the legend and marks its description as preview only. Choose a stable code from `0xf000..=0xfeff` except `0xf00c`, which enters the bootloader. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
+Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its description as preview only. Choose a stable code from `0xf000..=0xfeff` except `0xf00c`, which enters the bootloader. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
 
 ## Registry
 
@@ -190,7 +190,7 @@ cargo xtask firmware dygma/defy/neuron-wireless
 3. Give each controller image a unique `artifact` name. It defaults to the package name. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
 4. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
-Rebuild the Configurator to refresh **Keyboard Manager → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
+Rebuild KeyHoarder to refresh **Keyboard Manager → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 
 ## Building for a board
 

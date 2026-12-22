@@ -13,6 +13,17 @@ use crate::ui::components::{
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
+const TIMELINE: f32 = 78.;
+
+pub fn preferred_height() -> f32 {
+    let base = TIMELINE + 16. + 1. + 240.;
+    if crate::ui::narrow() {
+        base + 52. + 48.
+    } else {
+        base
+    }
+}
+
 fn step_text(step: &Step) -> (&'static str, String) {
     let key = |code: u16| kc::describe(code).compact();
     match step {
@@ -120,8 +131,8 @@ fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(us
         .help(label)
         .focusable(to.is_some())
         .disabled(to.is_none())
-        .w(48.0)
-        .h(148.0)
+        .w(if crate::ui::narrow() { 26. } else { 48. })
+        .h(TIMELINE)
         .center()
         .radius(theme::RADIUS)
         .fill(p.raised)
@@ -155,7 +166,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         .flex_basis(0.0)
         .min_w(0.0)
         .padding(8.0)
-        .h(148.0)
+        .h(TIMELINE)
         .radius(theme::RADIUS)
         .fill(p.page);
     for (i, step) in program.iter().enumerate() {
@@ -224,12 +235,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
                     Some(i)
                 };
             });
-        let tile = if held {
-            tile.child(label).child(tools)
-        } else {
-            tile.child(tools).child(label)
-        };
-        steps = steps.child(el().pt(if held { 70.0 } else { 0.0 }).child(tile));
+        steps = steps.child(tile.child(tools).child(label));
     }
     if program.is_empty() {
         steps = steps.child(surface::note(
@@ -416,7 +422,9 @@ fn configure(s: &State, p: &Palette) -> El {
         ),
         MacroAction::Keys => (
             "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
-            picker::macro_keys(s, p),
+            picker::macro_keys(s, p).help(
+                "Pick a key to add a tap. Use the step menu to change it to a press or release.",
+            ),
         ),
         MacroAction::Special => (
             "Choose an action to add it to the timeline.",
@@ -432,9 +440,8 @@ fn configure(s: &State, p: &Palette) -> El {
     .padding(12.0)
     .gap(12.0)
     .children(
-        (!crate::ui::narrow()
-            || !matches!(s.ui.macro_action, MacroAction::Keys | MacroAction::Special))
-        .then(|| surface::callout(p, hint)),
+        (!matches!(s.ui.macro_action, MacroAction::Keys | MacroAction::Special))
+            .then(|| surface::callout(p, hint)),
     )
     .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
@@ -442,47 +449,54 @@ fn configure(s: &State, p: &Palette) -> El {
 fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
     let stack = || if crate::ui::narrow() { col() } else { row() };
     let narrow = crate::ui::narrow();
-    let side = (if narrow {
-        row().w_full().items_center().flex_wrap().padding(6.)
-    } else {
-        col().w(sidebar_width()).padding(20.)
-    })
-    .gap(8.0)
-    .child(controls::meter(
-        p,
-        "Memory",
-        macros::used(&kb.macros),
-        kb.macro_capacity(),
-    ))
-    .child(controls::tool(
-        p,
-        "macro-clear",
-        if narrow { "Clear" } else { "Clear macro" },
-        !program.is_empty(),
-        State::clear_macro,
-    ))
-    .child(controls::tool(
-        p,
-        "macro-play",
-        if narrow { "Run" } else { "Run on keyboard" },
-        !program.is_empty(),
-        State::play_macro,
-    ));
+    let side = col()
+        .w(if narrow { 116. } else { sidebar_width() })
+        .px(if narrow { 4. } else { 12. })
+        .py(6.)
+        .gap(4.)
+        .child(controls::meter(
+            p,
+            "Memory",
+            macros::used(&kb.macros),
+            kb.macro_capacity(),
+        ))
+        .child(
+            row()
+                .gap(6.)
+                .child(
+                    controls::tool(
+                        p,
+                        "macro-clear",
+                        "Clear",
+                        !program.is_empty(),
+                        State::clear_macro,
+                    )
+                    .help("Clear macro"),
+                )
+                .child(
+                    controls::tool(
+                        p,
+                        "macro-play",
+                        "Run",
+                        !program.is_empty(),
+                        State::play_macro,
+                    )
+                    .help("Run on keyboard"),
+                ),
+        );
     col()
         .key("editor")
         .w_full()
         .radius(theme::CARD_RADIUS)
         .fill(p.card)
         .child(
-            stack().w_full().child(side).child(
-                (if narrow {
-                    col().w_full()
-                } else {
-                    col().grow(1.).flex_basis(0.)
-                })
-                .min_w(0.0)
-                .padding(8.0)
-                .child(timeline(s, p, program)),
+            row().w_full().items_center().child(side).child(
+                col()
+                    .grow(1.)
+                    .flex_basis(0.)
+                    .min_w(0.0)
+                    .padding(8.0)
+                    .child(timeline(s, p, program)),
             ),
         )
         .child(el().w_full().h(1.0).fill(p.line))

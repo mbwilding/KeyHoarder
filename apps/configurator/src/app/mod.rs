@@ -126,7 +126,7 @@ pub struct Ui {
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
     pub macro_recording: bool,
-    /// Whether the macro editor occupies the workspace.
+    /// Whether the macro editor is open below the keyboard.
     pub macro_open: bool,
     pub macro_text: TextEdit,
     pub macro_delay: TextEdit,

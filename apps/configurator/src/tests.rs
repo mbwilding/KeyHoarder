@@ -254,7 +254,7 @@ fn editor_pages_need_a_keyboard() {
     click(&mut rt, "picker-tab/Macros");
     click(&mut rt, "macro-create");
     assert!(rt.state.ui.macro_open && rt.find("macro-panel").is_some());
-    assert!(rt.find("keyboard").is_none());
+    assert!(rt.find("key/17").is_some());
     assert_eq!(rt.state.ready().unwrap().keys, original);
     click(&mut rt, "macro-back");
     assert!(!rt.state.ui.macro_open && rt.find("macro-panel").is_none());
@@ -2442,7 +2442,9 @@ fn macro_controls_fit_the_desktop_workspace() {
         let mut s = connected();
         s.new_macro();
         let mut rt = sized(s, size);
+        let board = rt.presented("keyboard").unwrap().0;
         let ([x, y, w, h], _) = rt.presented("macro-panel").unwrap();
+        assert!(board[1] + board[3] <= y && board[3] > 0.);
         for (tab, id) in [
             ("Record", "macro-record"),
             ("Text", "macro-text-add"),
@@ -2452,6 +2454,7 @@ fn macro_controls_fit_the_desktop_workspace() {
             ("Keys", "pick/88"),
         ] {
             click(&mut rt, &format!("macro-action/{tab}"));
+            assert_eq!(rt.presented("keyboard").unwrap().0, board);
             let ([a, b, c, d], _) = rt.presented(id).unwrap_or_else(|| panic!("{size:?} {id}"));
             assert!(
                 a >= x && b >= y && a + c <= x + w + 1. && b + d <= y + h + 1.,

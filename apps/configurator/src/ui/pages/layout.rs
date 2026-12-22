@@ -504,13 +504,6 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
             .child(header(s, p, el()))
             .child(row().key("tools").min_h(44.0).items_center().child(tools));
     }
-    if macros {
-        return page.child(
-            super::macros::panel(s, p, kb)
-                .w(space.width.min(1400.))
-                .self_center(),
-        );
-    }
     let bar = if wide { 0.0 } else { 44.0 + MARGIN };
     let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
     let action_height = if kb.features().multi {
@@ -518,12 +511,24 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         0.
     };
-    let preferred = action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. };
+    let preferred = if macros {
+        super::macros::preferred_height()
+    } else {
+        action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. }
+    };
     let limit = space.width / width * height;
-    let minimum = (available * 0.25).min(height * 16.).min(limit);
+    let minimum = (available * 0.25)
+        .min(height * if macros { 12. } else { 16. })
+        .min(limit);
     let low = (available - limit).max(48.).min(available - minimum);
     let high = available - minimum;
-    let fraction = if crate::ui::narrow() { 0.6 } else { 0.69 };
+    let fraction = if macros {
+        1.
+    } else if crate::ui::narrow() {
+        0.6
+    } else {
+        0.69
+    };
     let panel_height = preferred.min(available * fraction).clamp(low, high);
     let unit = ((available - panel_height) / height).max(1.);
     let board = lit_board(s, p, kb, unit);
@@ -532,20 +537,24 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         board
     };
-    let panel = lower(
-        s,
-        p,
-        kb,
-        (panel_height - action_height).max(picker::COMPACT),
-    );
-    let width = space.width.min(picker::WIDTH);
+    let (width, panel) = if macros {
+        (1400., super::macros::panel(s, p, kb))
+    } else {
+        let panel = lower(
+            s,
+            p,
+            kb,
+            (panel_height - action_height).max(picker::COMPACT),
+        );
+        (picker::WIDTH, super::body(p, panel))
+    };
     let lower = col()
-        .w(width)
+        .w(space.width.min(width))
         .self_center()
         .grow(1.)
         .min_h(0.)
         .pt(MARGIN)
-        .child(super::body(p, panel));
+        .child(panel);
     page.child(col().grow(1.).min_h(0.).child(board).child(lower))
 }
 

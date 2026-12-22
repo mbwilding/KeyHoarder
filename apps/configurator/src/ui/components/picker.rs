@@ -1065,7 +1065,7 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
 
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
-    let height = extras.as_ref().map_or(COMPACT, |e| e.height);
+    let height = extras.as_ref().map_or(216., |e| e.height);
     let (colors, chords) = extras.map_or((None, None), |e| (e.colors, e.chords));
     let Some(kb) = s.ready() else { return el() };
     let power = kb.has_battery() || kb.has_radio();

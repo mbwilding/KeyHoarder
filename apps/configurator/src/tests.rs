@@ -149,11 +149,11 @@ fn manifest_features_control_the_layout_editor() {
         let rt = runtime(state);
         let features = board.features;
         for (id, enabled) in [
-            ("action/1", features.multi_actions),
+            ("action/1", features.multi),
             ("picker-tab/Colors", features.lighting),
             ("picker-tab/Chords", features.chords),
             ("picker-tab/Macros", features.macros),
-            ("picker-tab/Mouse", features.mouse_keys),
+            ("picker-tab/Mouse", features.mouse),
             ("picker-tab/Wireless", features.battery || features.wireless),
         ] {
             assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);

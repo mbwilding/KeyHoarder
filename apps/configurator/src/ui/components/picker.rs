@@ -1100,7 +1100,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         let offered = match tab {
             PickerTab::Keys => scope != Scope::Special,
             PickerTab::Macros => features.is_none_or(|f| f.macros),
-            PickerTab::Mouse => features.is_none_or(|f| f.mouse_keys),
+            PickerTab::Mouse => features.is_none_or(|f| f.mouse),
             PickerTab::Wireless => power,
             PickerTab::Colors => colors.is_some() && !picking,
             PickerTab::Chords => chords.is_some() && !picking,

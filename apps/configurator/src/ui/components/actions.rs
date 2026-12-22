@@ -37,14 +37,14 @@ pub fn strip(
     slots: Option<[u16; 5]>,
     chosen: Option<usize>,
     shared: usize,
-    multi_actions: bool,
+    multi: bool,
 ) -> El {
     let narrow = crate::ui::narrow();
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
     if narrow {
         cards = cards.scroll_x();
     }
-    let count = if multi_actions { 5 } else { 1 };
+    let count = if multi { 5 } else { 1 };
     for i in 0..count {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
         let on = slots.is_some() && chosen == Some(i);

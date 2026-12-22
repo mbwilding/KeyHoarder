@@ -607,7 +607,7 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
         code.map(|c| kb.slots(c)),
         chosen,
         shared,
-        kb.layout.is_none_or(|l| l.features.multi_actions),
+        kb.layout.is_none_or(|l| l.features.multi),
     ));
     panel.child(picker::with_extras(
         s,

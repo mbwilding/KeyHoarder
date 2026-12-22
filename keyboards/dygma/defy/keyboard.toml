@@ -22,9 +22,9 @@ columns = 16
 # What the Configurator offers for this keyboard.
 [features]
 macros = true
-multi_actions = true
+multi = true
 chords = true
-mouse_keys = true
+mouse = true
 lighting = true
 battery = true
 wireless = true

@@ -43,9 +43,9 @@ pub struct Key {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Features {
     pub macros: bool,
-    pub multi_actions: bool,
+    pub multi: bool,
     pub chords: bool,
-    pub mouse_keys: bool,
+    pub mouse: bool,
     pub lighting: bool,
     pub battery: bool,
     pub wireless: bool,

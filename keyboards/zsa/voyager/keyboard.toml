@@ -22,9 +22,9 @@ columns = 12
 
 [features]
 macros = true
-multi_actions = true
+multi = true
 chords = true
-mouse_keys = true
+mouse = true
 lighting = true
 
 # One entry per controller. `cargo xtask firmware zsa/voyager` builds them.

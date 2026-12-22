@@ -131,9 +131,9 @@ impl Default for KeyColors {
 #[serde(deny_unknown_fields, default)]
 pub struct Features {
     pub macros: bool,
-    pub multi_actions: bool,
+    pub multi: bool,
     pub chords: bool,
-    pub mouse_keys: bool,
+    pub mouse: bool,
     pub lighting: bool,
     pub battery: bool,
     /// Radio and Bluetooth settings.

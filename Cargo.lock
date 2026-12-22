@@ -441,6 +441,7 @@ dependencies = [
  "keyboard-engine",
  "keyboard-lighting",
  "keyboard-settings",
+ "keyboards",
  "split-matrix",
  "usb-sim",
 ]

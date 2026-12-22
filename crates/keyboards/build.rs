@@ -22,6 +22,7 @@ fn main() {
     let mut out = String::new();
     let mut names = Vec::new();
     let mut wired = Vec::new();
+    let mut preview = std::collections::BTreeMap::new();
     let mut artifacts = std::collections::BTreeSet::new();
     for vendor in directories(&root) {
         for model in directories(&vendor) {
@@ -46,16 +47,28 @@ fn main() {
                     f.target
                 );
             }
+            for action in m.preview.values() {
+                if let Some(prior) = preview.insert(action.code, action.clone()) {
+                    assert_eq!(
+                        prior,
+                        *action,
+                        "conflicting preview code {:#x} in {}",
+                        action.code,
+                        path.display()
+                    );
+                }
+            }
             let (width, height) = m.extent();
             let name = format!("{}_{}", m.keyboard.vendor, m.keyboard.model)
                 .to_uppercase()
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, chords: {}, mouse_keys: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ macros: {}, multi_actions: {}, chords: {}, mouse_keys: {}, lighting: {}, battery: {}, wireless: {}, split: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
                 m.keyboard.vendor,
+                m.brand(),
                 m.keyboard.model,
-                m.keyboard.name,
+                m.name(),
                 m.keyboard.flash_instructions,
                 m.usb.vendor_id,
                 m.usb.product_id,
@@ -63,6 +76,7 @@ fn main() {
                 m.matrix.rows,
                 m.matrix.columns,
                 width,
+                m.layout.mirror,
                 height,
                 m.features.macros,
                 m.features.multi_actions,
@@ -94,7 +108,8 @@ fn main() {
                     .join(", "),
                 (0..m.layers.len())
                     .map(|i| format!(
-                        "Layer {{ name: {:?}, keys: &{:?}, colors: &{:?} }}",
+                        "Layer {{ while_held: {:?}, name: {:?}, keys: &{:?}, colors: &{:?} }}",
+                        m.layers[i].while_held.map(|pair| pair.map(|n| n - 1)),
                         m.layers[i].name,
                         m.layer_keys(i).unwrap(),
                         m.layer_colors(i).unwrap()
@@ -124,14 +139,13 @@ fn main() {
             if m.layout.keys[0].switch.is_some() {
                 wired.push(name.clone());
                 let mut keys = m.layout.keys.iter().collect::<Vec<_>>();
-                keys.sort_by_key(|k| k.led);
-                let wiring = keys
-                    .into_iter()
-                    .map(|k| (k.switch.unwrap(), k.rgb.unwrap()))
-                    .collect::<Vec<_>>();
+                keys.sort_by_key(|k| (k.led, k.at[1] >= m.matrix.columns / 2, k.at));
+                let positions = keys.iter().map(|k| (k.at[0], k.at[1])).collect::<Vec<_>>();
+                let switches = keys.iter().map(|k| k.switch.unwrap()).collect::<Vec<_>>();
+                let rgb = keys.iter().map(|k| k.rgb).collect::<Option<Vec<_>>>();
                 writeln!(
                     out,
-                    "pub const {name}_WIRING: [([u8; 2], [u8; 3]); {name}.keys.len()] = {wiring:?};"
+                    "pub const {name}_WIRING: Wiring<{{ {name}.keys.len() }}> = Wiring {{ positions: {positions:?}, switches: {switches:?}, rgb: {rgb:?} }};"
                 )
                 .unwrap();
             }
@@ -157,6 +171,19 @@ fn main() {
         names.join(", ")
     )
     .unwrap();
+    out.push_str("pub static PREVIEW: &[Special] = &[");
+    for action in preview.values() {
+        writeln!(
+            out,
+            "Special {{ code: {}, top: {:?}, label: {:?}, name: {:?} }},",
+            action.code,
+            action.top,
+            action.label,
+            format!("{} (preview only)", action.description)
+        )
+        .unwrap();
+    }
+    out.push_str("];\n");
     if wired.contains(&board) {
         writeln!(out, "pub use {board}_WIRING as BOARD_WIRING;").unwrap();
     }

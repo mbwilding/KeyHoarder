@@ -228,14 +228,18 @@ fn preview_face(kb: &crate::app::Keyboard, index: usize) -> Face {
     }
 }
 
+fn thumbnail_unit(layout: &keyboards::Keyboard, bounds: [f32; 2]) -> f32 {
+    (bounds[0] / layout.width).min(bounds[1] / layout.height)
+}
+
 pub fn thumbnail(
     p: &Palette,
     layout: &keyboards::Keyboard,
-    width: f32,
+    bounds: [f32; 2],
     source: Option<&crate::app::Keyboard>,
 ) -> El {
-    let unit = width / layout.width;
-    let mut board = el().size(width, layout.height * unit);
+    let unit = thumbnail_unit(layout, bounds);
+    let mut board = el().size(layout.width * unit, layout.height * unit);
     for key in layout.keys {
         let face = source.map_or_else(Face::default, |kb| preview_face(kb, layout.index(key)));
         board = board.child(
@@ -261,6 +265,9 @@ pub fn keyboard(
 /// The layout's extent as x, y, width and height in key units, with its drawn LED strips.
 pub fn lit_bounds(layout: &keyboards::Keyboard) -> [f32; 4] {
     let mut b = [0.0, 0.0, layout.width, layout.height];
+    if !layout.features.lighting {
+        return b;
+    }
     for [x0, y0, x1, y1] in layout.strips.iter().flat_map(|s| s.segments) {
         b[0] = b[0].min(x0.min(*x1) - 0.1);
         b[1] = b[1].min(y0.min(*y1) - 0.1);
@@ -293,6 +300,9 @@ pub fn lit(
 ) -> El {
     let bounds = lit_bounds(layout);
     let mut drawn = board(p, layout, unit, bounds, face, press, true);
+    if !layout.features.lighting {
+        return drawn;
+    }
     let thick = 0.13 * unit;
     for strip in layout.strips {
         if !strip.outline.is_empty() {
@@ -396,15 +406,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thumb_clusters_are_one_key_unit_apart() {
-        for board in [
-            &keyboards::DYGMA_DEFY,
-            &keyboards::ZSA_MOONLANDER,
-            &keyboards::ZSA_VOYAGER,
-        ] {
+    fn corne_matches_the_left_half_of_the_base_drawing() {
+        let board = &keyboards::FOOSTAN_CORNE_MINI;
+        for key in board.keys.iter().filter(|k| k.column < board.columns / 2) {
+            let (x, y, angle) = match key.row {
+                3 => [(168., 205., 0.), (230., 213., 15.), (295., 224., 30.)]
+                    [usize::from(key.column - 3)],
+                row => {
+                    let col = usize::from(key.column - 1);
+                    (
+                        28. + 56. * col as f32,
+                        [49., 35., 28., 35., 42.][col] + 56. * f32::from(row),
+                        0.,
+                    )
+                }
+            };
+            assert!(((key.x + key.w / 2.) * 56. - x).abs() < 0.001);
+            assert!(((key.y + key.h / 2.) * 56. - y).abs() < 0.001);
+            assert_eq!(key.r, angle);
+            let other = board
+                .keys
+                .iter()
+                .find(|k| k.row == key.row && k.column == board.columns - 1 - key.column)
+                .unwrap();
+            assert_eq!((other.y, other.h, other.r), (key.y, key.h, -angle));
+        }
+    }
+
+    #[test]
+    fn mirrored_halves_are_one_key_unit_apart() {
+        for board in keyboards::ALL.iter().filter(|b| b.mirrored) {
             let mut left = f32::NEG_INFINITY;
             let mut right = f32::INFINITY;
-            for key in board.keys.iter().filter(|key| key.row == 4) {
+            for key in board.keys {
                 let boxed = SQUARE.map(|[x, y]| [x * key.w, y * key.h]);
                 let points = if key.shape.is_empty() {
                     &boxed[..]
@@ -553,10 +587,24 @@ mod tests {
     }
 
     #[test]
+    fn thumbnails_fit_both_axes() {
+        for (width, height) in [(2., 2.), (1., 5.), (16., 5.)] {
+            let layout = keyboards::Keyboard {
+                width,
+                height,
+                ..keyboards::BOARD
+            };
+            let unit = thumbnail_unit(&layout, [148., 72.]);
+            assert!(width * unit <= 148. && height * unit <= 72.);
+            assert!(width * unit == 148. || height * unit == 72.);
+        }
+    }
+
+    #[test]
     fn only_interactive_keys_brighten_on_hover() {
         let p = crate::ui::theme::current();
         for layout in keyboards::ALL {
-            let preview = thumbnail(&p, layout, 180., None);
+            let preview = thumbnail(&p, layout, [148., 72.], None);
             assert_eq!(preview.children.len(), layout.keys.len());
             assert!(
                 preview

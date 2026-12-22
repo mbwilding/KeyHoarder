@@ -23,7 +23,7 @@ const NEURON: u8 = 21;
 const LED: u8 = 19;
 const RADIO_CS: u8 = 18;
 const ENABLE: u8 = 15;
-const KEYS_ONLY: bool = cfg!(all(feature = "keys-only", target_os = "none"));
+const KEYS_ONLY: bool = !crate::LIGHTING || cfg!(all(feature = "keys-only", target_os = "none"));
 const REARM_US: u32 = 131;
 
 trait Registers {

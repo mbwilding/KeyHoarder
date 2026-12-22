@@ -542,9 +542,11 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
     } else {
         config.apply_keyboard_with(&mut keyboard, |out| events.output(out));
     }
-    let mut display = events.change_display();
-    config.apply_lighting(&mut display);
-    display.set_layer(keyboard.top_layer());
+    if keyboard_engine::geometry::LIGHTING {
+        let mut display = events.change_display();
+        config.apply_lighting(&mut display);
+        display.set_layer(keyboard.top_layer());
+    }
 }
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
@@ -604,7 +606,9 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
             return Ok(());
         };
         config.set_telemetry(events.telemetry.get());
-        config.sync_display(&events.change_display());
+        if keyboard_engine::geometry::LIGHTING {
+            config.sync_display(&events.change_display());
+        }
         config.update_keyboard(&events.keyboard.borrow());
         let mut scratch = [0u8; MAX_CHUNK];
         let (response, after) = match protocol::decode::<Request<'_>>(&input[..len]) {

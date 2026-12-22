@@ -128,10 +128,36 @@ fn ico(images: &[(u32, Vec<u8>)]) -> Vec<u8> {
     head
 }
 
+fn scenes(out: &Path) {
+    use std::fmt::Write;
+    let mut source = String::from("macro_rules! scenes { ($($scene:expr,)*) => { &[$($scene,)*");
+    for (i, board) in keyboards::ALL.iter().enumerate() {
+        let mut add = |name: &str| {
+            writeln!(
+                source,
+                "({name:?}, |s| s.connect_virtual(&keyboards::ALL[{i}])),"
+            )
+            .unwrap();
+        };
+        add(&format!("{}/{}", board.vendor, board.model));
+        if keyboards::ALL
+            .iter()
+            .filter(|k| k.model == board.model)
+            .count()
+            == 1
+        {
+            add(board.model);
+        }
+    }
+    source.push_str("] }; }");
+    std::fs::write(out.join("scenes.rs"), source).unwrap();
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out = std::env::var("OUT_DIR").unwrap();
     let out = Path::new(&out);
+    scenes(out);
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(out.join("icon.png"), png(256, &images.last().unwrap().1)).unwrap();
     let entries: Vec<(u32, Vec<u8>)> = images

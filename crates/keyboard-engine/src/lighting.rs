@@ -64,7 +64,7 @@ impl Lighting {
         both_wired: bool,
         enabled: bool,
     ) -> [u8; 4] {
-        let [keys, glow] = if !enabled {
+        let [keys, glow] = if !crate::geometry::LIGHTING || !enabled {
             [0, 0]
         } else if both_wired {
             wired

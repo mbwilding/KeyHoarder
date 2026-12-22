@@ -41,7 +41,7 @@ impl Scanner {
     pub fn begin(&mut self, bus: &mut impl Bus, now_ms: u32) {
         self.electrical = [0; ELECTRICAL_ROWS];
         let was_up = self.expander.up();
-        if self.expander.service(bus, now_ms) && !was_up {
+        if self.expander.service(bus, now_ms) && !was_up && crate::MODEL.leds != 0 {
             lighting::shut_down(bus, lighting::RIGHT);
         }
     }

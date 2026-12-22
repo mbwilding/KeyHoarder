@@ -79,6 +79,9 @@ impl Lights {
     }
 
     pub(super) fn tick(&mut self, now: u32, side: Side, keys: [u8; 5]) -> bool {
+        if !crate::LIGHTING {
+            return false;
+        }
         self.now = now;
         self.right = side == Side::Right;
         if self.brightness == [0; 2] {
@@ -105,7 +108,8 @@ impl Lights {
     }
 
     fn pixel(&self, index: usize, limit: u8) -> ([u8; 4], u8) {
-        if index >= 88
+        if !crate::LIGHTING
+            || index >= 88
             || (index >= 35 && self.saving_on_battery())
             || (!self.host && self.status().is_none())
         {
@@ -184,6 +188,9 @@ impl Lights {
 
     #[cfg_attr(feature = "layout", inline(never))]
     pub(super) fn accept(&mut self, p: Packet<'_>) -> Result<bool, Error> {
+        if !crate::LIGHTING && matches!(p.command, 21 | 23..=25) {
+            return Ok(false);
+        }
         match (p.command, p.payload) {
             (52, [online, _, _, _]) => self.host = *online != 0,
             (20, [keys, glow, _, _]) => {

@@ -42,6 +42,21 @@ fn click(rt: &mut Runtime<State>, key: &str) {
     settle(rt);
 }
 
+fn choose_virtual(rt: &mut Runtime<State>, board: &keyboards::Keyboard) {
+    click_visible(rt, &format!("brand/{}", board.vendor));
+    click_visible(rt, &format!("virtual/{}/{}", board.vendor, board.model));
+}
+
+fn click_visible(rt: &mut Runtime<State>, id: &str) {
+    let ([x, y, w, h], _) = rt.presented("page-body").unwrap();
+    let (_, centre) = rt.find(id).unwrap();
+    if centre >= y + h {
+        rt.wheel(x + w / 2., y + h / 2., y + h / 2. - centre);
+        settle(rt);
+    }
+    click(rt, id);
+}
+
 /// Changes the state as a handler would, so the view is rebuilt.
 fn change(rt: &mut Runtime<State>, f: impl FnOnce(&mut State)) {
     rt.update(|s, _| f(s));
@@ -88,12 +103,71 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.scalars.len(), keyboard_settings::Model::scalar_count());
     assert_eq!(kb.scalar("taphold.hold").unwrap().1.value, 236);
     assert_eq!(kb.scalar("chords.window").unwrap().1.value, 30);
-    assert_eq!(kb.layer_names[..2], ["Base", "Numpad"]);
+    assert_eq!(kb.layer_names[..2], ["Qwerty", "Numpad"]);
     assert_eq!(kb.layer_title(2), "Layer 3");
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
     assert!(kb.macros.is_empty() && kb.multi_actions.is_empty() && kb.chords.is_empty());
+}
+
+#[test]
+fn every_manifest_opens_a_scene_with_its_factory_tables() {
+    for board in keyboards::ALL {
+        let path = format!("{}/{}", board.vendor, board.model);
+        let (_, open) = crate::SCENES.iter().find(|(id, _)| *id == path).unwrap();
+        let mut state = State::new();
+        open(&mut state);
+        assert_eq!(state.page, Page::Layout);
+        let kb = state.ready().unwrap();
+        assert_eq!(kb.layout, Some(board));
+        for (i, layer) in board.layers.iter().enumerate() {
+            assert_eq!(kb.layer_names[i], layer.name);
+            for (pos, &code) in layer.keys.iter().enumerate() {
+                assert_eq!(
+                    kb.key(i as u8, pos),
+                    code,
+                    "{path} layer {i} position {pos}"
+                );
+            }
+            for (led, &entry) in layer.colors.iter().enumerate() {
+                assert_eq!(
+                    kb.led_entry(i as u8, led as u16),
+                    Some(entry),
+                    "{path} LED {led}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn manifest_features_control_the_layout_editor() {
+    for board in keyboards::ALL {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let rt = runtime(state);
+        let features = board.features;
+        for (id, enabled) in [
+            ("action/1", features.multi_actions),
+            ("picker-tab/Colors", features.lighting),
+            ("picker-tab/Chords", features.chords),
+            ("picker-tab/Macros", features.macros),
+            ("picker-tab/Mouse", features.mouse_keys),
+            ("picker-tab/Wireless", features.battery || features.wireless),
+        ] {
+            assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
+        }
+    }
+}
+
+#[test]
+fn manifest_previews_have_keycap_labels() {
+    for action in keyboards::PREVIEW {
+        let legend = kc::describe(action.code);
+        assert_eq!(legend.top, action.top);
+        assert_eq!(legend.label, action.label);
+    }
 }
 
 #[test]
@@ -107,11 +181,16 @@ fn editor_pages_need_a_keyboard() {
     click(&mut rt, "nav/Devices");
     assert!(rt.find("virtual/dygma/defy").is_none());
     click(&mut rt, "add-virtual");
+    assert!(rt.find("virtual/zsa/voyager").is_none());
+    click_visible(&mut rt, "brand/zsa");
+    assert!(rt.find("virtual/dygma/defy").is_none());
     assert!(rt.find("virtual/zsa/voyager").is_some());
     assert!(rt.find("virtual/zsa/moonlander").is_some());
     click(&mut rt, "virtual-back");
+    assert!(rt.find("brand/zsa").is_some());
+    click(&mut rt, "virtual-back");
     click(&mut rt, "add-virtual");
-    click(&mut rt, "virtual/dygma/defy");
+    choose_virtual(&mut rt, &keyboards::DYGMA_DEFY);
     assert_eq!(rt.state.page, Page::Layout);
     assert!(rt.find("nav/Macros").is_none());
     click(&mut rt, "key/17");
@@ -507,7 +586,7 @@ fn expanded_keyboard_tracks_events_and_returns_to_the_same_editor() {
 
 #[test]
 fn expanded_keyboard_fits_all_boards_and_leaves_the_exit_clear() {
-    for demo in [crate::demo, crate::demo_voyager, crate::demo_moonlander] {
+    for board in keyboards::ALL {
         for size in [
             (320., 700.),
             (1240., 780.),
@@ -516,7 +595,8 @@ fn expanded_keyboard_fits_all_boards_and_leaves_the_exit_clear() {
             (3840., 2160.),
         ] {
             let mut s = State::new();
-            demo(&mut s);
+            s.connect_virtual(board);
+            s.go(Page::Layout);
             let mut rt = sized(s, size);
             click(&mut rt, "expand");
             let [x, y, w, h] = rt.presented("keyboard").unwrap().0;
@@ -893,7 +973,7 @@ fn multi_actions_and_chords_survive_a_reload() {
 
 #[test]
 fn chord_settings_are_editable_on_all_keyboards() {
-    for board in keyboards::ALL {
+    for board in keyboards::ALL.iter().filter(|b| b.features.chords) {
         let mut state = State::new();
         state.connect_virtual(board);
         let mut rt = sized(state, (1360., 1800.));
@@ -1448,15 +1528,16 @@ fn flash_is_a_key_assignment_on_each_keyboard() {
         let mut state = State::new();
         state.connect_virtual(board);
         let mut rt = sized(state, (1500., 1100.));
-        click(&mut rt, "key/1");
+        let pos = board.index(&board.keys[0]);
+        click(&mut rt, &format!("key/{pos}"));
         click(&mut rt, "picker-tab/Media");
         click(&mut rt, &format!("pick/code/{BOOTLOADER}"));
-        assert_eq!(rt.state.ready().unwrap().key(0, 1), BOOTLOADER);
+        assert_eq!(rt.state.ready().unwrap().key(0, pos), BOOTLOADER);
         assert_eq!(kc::describe(BOOTLOADER).label, "Flash");
         assert_eq!(rt.state.flash, crate::app::Flash::Idle);
         rt.state.reload();
-        assert_eq!(rt.state.ready().unwrap().key(0, 1), BOOTLOADER);
-        if board.vendor == "zsa" {
+        assert_eq!(rt.state.ready().unwrap().key(0, pos), BOOTLOADER);
+        if board.vendor == "zsa" && matches!(board.model, "voyager" | "moonlander") {
             assert_eq!(
                 board.layers[2].keys[usize::from(board.columns) - 1],
                 BOOTLOADER
@@ -1478,9 +1559,62 @@ fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
 }
 
 #[test]
+fn corne_mini_shows_only_fitted_switches_across_five_layers() {
+    let mut rt = runtime(State::new());
+    click(&mut rt, "add-virtual");
+    choose_virtual(&mut rt, &keyboards::FOOSTAN_CORNE_MINI);
+    let kb = rt.state.ready().unwrap();
+    let board = kb.layout.unwrap();
+    assert_eq!((board.keys.len(), board.leds), (36, 0));
+    assert_eq!(&kb.layer_names[..5], ["Base", "Sym", "Num", "Sys", "Mouse"]);
+    for (layer, factory) in board.layers.iter().enumerate() {
+        for (pos, &code) in factory.keys.iter().enumerate() {
+            assert_eq!(kb.key(layer as u8, pos), code);
+            assert!(!matches!(kc::decode(code), kc::Action::Unknown(_)));
+        }
+    }
+    assert_eq!(kb.key(0, 1), hid_reports::names::code("Quote").unwrap());
+    assert_eq!(kb.key(0, 10), hid_reports::names::code("L").unwrap());
+    assert_eq!(kb.key(0, 39), hid_reports::names::code("Tab").unwrap());
+    assert_eq!(kb.key(3, 17), hid_reports::names::BOOTLOADER);
+    assert_eq!(kb.key(3, 18), hid_reports::names::BOOTLOADER);
+    for pos in 0..48 {
+        let visible = if pos < 36 {
+            (1..=10).contains(&(pos % 12))
+        } else {
+            (39..=44).contains(&pos)
+        };
+        assert_eq!(
+            rt.find(&format!("key/{pos}")).is_some(),
+            visible,
+            "key {pos}"
+        );
+    }
+}
+
+#[test]
+fn corne_sys_follows_both_thumb_holds() {
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI);
+    for (key, layer) in [
+        (43, 1),
+        (44, 3),
+        (43, 2),
+        (44, 0),
+        (44, 2),
+        (43, 3),
+        (44, 1),
+        (43, 0),
+    ] {
+        state.simulate_key(key);
+        assert_eq!(state.ui.layer, layer);
+    }
+}
+
+#[test]
 fn moonlander_preserves_oryx_keys_and_switches_layers() {
     let mut state = State::new();
-    crate::demo_moonlander(&mut state);
+    state.connect_virtual(&keyboards::ZSA_MOONLANDER);
     let board = &keyboards::ZSA_MOONLANDER;
     let kb = state.ready().unwrap();
     assert_eq!((board.keys.len(), board.leds), (72, 72));
@@ -1602,18 +1736,43 @@ fn manager_centres_the_list_and_switches_to_the_virtual_chooser() {
         click(&mut rt, "add-virtual");
         assert!(rt.find("connect-found/0").is_none());
         for board in keyboards::ALL {
-            assert!(
-                rt.find(&format!("virtual/{}/{}", board.vendor, board.model))
-                    .is_some()
-            );
+            assert!(rt.find(&format!("brand/{}", board.vendor)).is_some());
         }
-        click(&mut rt, "virtual/zsa/voyager");
+        let last = keyboards::ALL.last().unwrap();
+        choose_virtual(&mut rt, last);
         assert_eq!(rt.state.page, Page::Layout);
-        assert_eq!(
-            rt.state.ready().unwrap().layout.unwrap().name,
-            "ZSA Voyager"
-        );
+        assert_eq!(rt.state.ready().unwrap().layout, Some(last));
     }
+}
+
+#[test]
+fn virtual_search_matches_brand_and_model_and_resets() {
+    let mut rt = runtime(State::new());
+    click(&mut rt, "add-virtual");
+    click(&mut rt, "virtual-search");
+    rt.paste("zSa");
+    settle(&mut rt);
+    assert!(rt.find("virtual/zsa/voyager").is_some());
+    assert!(rt.find("virtual/zsa/moonlander").is_some());
+    assert!(rt.find("virtual/dygma/defy").is_none());
+    rt.paste(" moon");
+    settle(&mut rt);
+    assert!(rt.find("virtual/zsa/voyager").is_none());
+    assert!(rt.find("virtual/zsa/moonlander").is_some());
+    rt.paste("xyz");
+    settle(&mut rt);
+    assert!(rt.find("virtual-empty").is_some());
+    click(&mut rt, "virtual-back");
+    click(&mut rt, "add-virtual");
+    assert!(rt.find("brand/foostan").is_some());
+    click(&mut rt, "virtual-search");
+    rt.paste("corne");
+    settle(&mut rt);
+    click(&mut rt, "virtual/foostan/corne-mini");
+    assert_eq!(
+        rt.state.ready().unwrap().layout,
+        Some(&keyboards::FOOSTAN_CORNE_MINI)
+    );
 }
 
 #[test]
@@ -1626,7 +1785,7 @@ fn hotplug_keeps_virtual_selection_and_open_sessions_intact() {
     };
     click(&mut rt, "add-virtual");
     change(&mut rt, |s| s.discovery_changed(vec![found.clone()], true));
-    assert!(rt.find("virtual/dygma/defy").is_some());
+    assert!(rt.find("brand/dygma").is_some());
     click(&mut rt, "virtual-back");
     assert!(rt.find("connect-found/0").is_some());
     change(&mut rt, |s| s.discovery_changed(vec![], false));
@@ -1932,6 +2091,7 @@ fn inserting_into_a_layer_name_keeps_the_suffix() {
     click(&mut rt, "layer-rename");
     click(&mut rt, "layer-name");
     change(&mut rt, |s| {
+        s.ui.layer_name.text = "Base".into();
         s.ui.layer_name.anchor = 2;
         s.ui.layer_name.focus = 2;
     });
@@ -2035,7 +2195,7 @@ fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
 
 #[test]
 fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
-    for demo in [crate::demo, crate::demo_voyager, crate::demo_moonlander] {
+    for board in keyboards::ALL {
         for (width, height) in [
             (320., 700.),
             (412., 1100.),
@@ -2047,7 +2207,8 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
             (1920., 2400.),
         ] {
             let mut s = State::new();
-            demo(&mut s);
+            s.connect_virtual(board);
+            s.go(Page::Layout);
             let layout = s.ready().unwrap().layout.unwrap();
             let [_, _, w, h] = crate::ui::components::keyboard::lit_bounds(layout);
             let rt = sized(s, (width, height));
@@ -2080,7 +2241,11 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
                     "{info}"
                 );
             } else if width < 760. {
-                assert!((bw - available).abs() < 2., "{info}");
+                let height_limit = (height - 196.) * 0.4;
+                assert!(
+                    (bw - available).abs() < 2. || bh >= height_limit - 1.,
+                    "{info}"
+                );
             }
         }
     }
@@ -2198,5 +2363,28 @@ fn choose_a_picker_layout_before_selecting_any_key() {
         assert_eq!(rt.state.manager.picker_layout.name, "Dvorak");
         assert!(rt.state.ui.selected.is_none());
         assert!(!rt.state.ready().unwrap().dirty);
+    }
+}
+
+#[test]
+fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
+    let mut rt = runtime(connected());
+    for (button, target) in [
+        ("nav/Devices", "add-virtual"),
+        ("add-virtual", "brand/zsa"),
+        ("brand/zsa", "virtual/zsa/voyager"),
+        ("virtual-back", "brand/zsa"),
+        ("virtual-back", "add-virtual"),
+        ("nav/Layout", "keyboard"),
+    ] {
+        let (x, y) = rt.find(button).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
+        let first = rt
+            .presented(target)
+            .unwrap_or_else(|| panic!("{target} missing after {button}"));
+        settle(&mut rt);
+        assert_eq!(first, rt.presented(target).unwrap(), "{button}");
     }
 }

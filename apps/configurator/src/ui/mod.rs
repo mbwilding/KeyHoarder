@@ -223,6 +223,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     };
     ROOM.set(space.width);
     let mut root = row()
+        .instant_changes()
         .on_window_focus(|s: &mut State, focused, _| {
             if !focused {
                 s.stop_capture();

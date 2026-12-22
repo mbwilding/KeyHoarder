@@ -57,7 +57,11 @@ fn demo_notice(s: &mut State) {
 fn demo_paint(s: &mut State) {
     demo_colors(s);
     s.open_colors();
-    for strip in keyboards::DYGMA_DEFY
+    for strip in s
+        .ready()
+        .unwrap()
+        .layout
+        .unwrap()
         .strips
         .iter()
         .filter(|s| !s.outline.is_empty())
@@ -146,53 +150,51 @@ fn demo_keyboards(s: &mut State) {
 
 fn demo_sessions(s: &mut State) {
     demo_keyboards(s);
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    if let Some(board) = keyboards::ALL
+        .iter()
+        .find(|b| b.vendor != keyboards::BOARD.vendor)
+    {
+        s.add_virtual(board);
+    }
     s.go(Page::Devices);
 }
 
-fn demo_moonlander(s: &mut State) {
-    s.connect_virtual(&keyboards::ZSA_MOONLANDER);
-    s.go(Page::Layout);
-}
+include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
 
-fn demo_voyager(s: &mut State) {
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
-    s.go(Page::Layout);
-}
+type Scene = (&'static str, fn(&mut State));
+const SCENES: &[Scene] = scenes!(
+    ("layout", demo),
+    ("live", demo_live),
+    ("expanded", demo_expanded),
+    ("colors", demo_colors),
+    ("notice", demo_notice),
+    ("paint", demo_paint),
+    ("layers", demo_layers),
+    ("media", demo_media),
+    ("mouse", demo_mouse),
+    ("wireless", demo_wireless),
+    ("rename", demo_rename),
+    ("macros", demo_macros),
+    ("multi_actions", demo_multi_actions),
+    ("chords", demo_chords),
+    ("chord-result", |s| {
+        demo_chords(s);
+        s.pick_chord_result();
+        s.pick(crate::model::keycode::GUI | 18);
+    }),
+    ("settings", demo_settings),
+    ("power", demo_power),
+    ("firmware", demo_firmware),
+    ("keyboards", demo_keyboards),
+    ("sessions", demo_sessions),
+    ("manager", |_| {}),
+    ("virtual", |s| s.ui.choosing_virtual = true),
+);
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
     let spec = rune::AppSpec::<State> {
-        scenes: &[
-            ("layout", demo),
-            ("live", demo_live),
-            ("expanded", demo_expanded),
-            ("colors", demo_colors),
-            ("notice", demo_notice),
-            ("paint", demo_paint),
-            ("layers", demo_layers),
-            ("media", demo_media),
-            ("mouse", demo_mouse),
-            ("wireless", demo_wireless),
-            ("rename", demo_rename),
-            ("macros", demo_macros),
-            ("multi_actions", demo_multi_actions),
-            ("chords", demo_chords),
-            ("chord-result", |s| {
-                demo_chords(s);
-                s.pick_chord_result();
-                s.pick(crate::model::keycode::GUI | 18);
-            }),
-            ("settings", demo_settings),
-            ("power", demo_power),
-            ("firmware", demo_firmware),
-            ("keyboards", demo_keyboards),
-            ("sessions", demo_sessions),
-            ("manager", |_| {}),
-            ("virtual", |s| s.ui.choosing_virtual = true),
-            ("voyager", demo_voyager),
-            ("moonlander", demo_moonlander),
-        ],
+        scenes: SCENES,
         fonts: &[
             include_bytes!("../assets/fonts/LibreFranklin-Medium.ttf"),
             include_bytes!("../assets/fonts/LibreFranklin-SemiBold.ttf"),

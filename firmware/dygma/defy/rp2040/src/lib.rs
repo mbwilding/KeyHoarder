@@ -5,6 +5,7 @@ use dygma_protocol::{Error, HAS_KEYS, Packet, ROWS, SLOT_SIZE, Side, rf};
 
 #[cfg(any(test, all(target_arch = "arm", target_os = "none")))]
 mod board;
+const LIGHTING: bool = keyboards::DYGMA_DEFY.features.lighting;
 mod lights;
 mod status;
 pub use status::{Battery, Status};

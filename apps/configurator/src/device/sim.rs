@@ -7,6 +7,28 @@ use config_protocol::{
 };
 use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
 
+const _: () = {
+    let mut i = 0;
+    while i < keyboards::ALL.len() {
+        let board = &keyboards::ALL[i];
+        assert!(board.layers.len() <= LAYER_NAMES_COUNT);
+        assert!(board.palette.len() <= 16);
+        assert!(board.leds as usize * LAYER_NAMES_COUNT <= u16::MAX as usize);
+        let mut layer = 0;
+        while layer < board.layers.len() {
+            let name = board.layers[layer].name;
+            assert!(name.len() <= LAYER_NAME_BYTES);
+            let mut n = 0;
+            while n < name.len() {
+                assert!(name.as_bytes()[n] != 0);
+                n += 1;
+            }
+            layer += 1;
+        }
+        i += 1;
+    }
+};
+
 /// Table sizes in bytes as firmware built for this board has them.
 fn tables(board: &keyboards::Keyboard) -> [usize; 6] {
     [
@@ -22,13 +44,15 @@ fn tables(board: &keyboards::Keyboard) -> [usize; 6] {
 pub struct Sim {
     board: &'static keyboards::Keyboard,
     model: Model,
+    keys: Vec<u16>,
+    colors: Vec<u8>,
     top: u8,
     save: SaveState,
     pub events: Vec<Event>,
     watching: bool,
     held: [u8; protocol::KEY_BYTES],
-    /// The layer to return to when a held layer key is released.
-    below: Option<(usize, u8)>,
+    base: u8,
+    held_layers: Vec<(usize, u8)>,
     /// Requests answered, for tests.
     pub served: usize,
     pub saves: usize,
@@ -46,32 +70,32 @@ impl Sim {
     /// A keyboard of this model with its factory layers.
     pub fn new(board: &'static keyboards::Keyboard) -> Self {
         let mut model = Model::default();
-        if board == &keyboards::DYGMA_DEFY {
-            for (layer, name) in ["Base", "Numpad"].into_iter().enumerate() {
-                let _ = model.set_layer_name(layer, name);
-            }
-        } else {
-            let positions = board.positions();
-            let leds = usize::from(board.leds);
-            let _ = model.set_keys(0, &[0; 800]);
-            let _ = model.set_colors(0, &[0; 1780]);
-            let palette: Vec<u8> = board.palette.iter().flatten().copied().collect();
-            let _ = model.set_palette(0, &palette[..palette.len().min(64)]);
-            for (at, layer) in board.layers.iter().enumerate() {
-                let _ = model.set_keys(at * positions, layer.keys);
-                let _ = model.set_colors(at * leds, layer.colors);
-                let _ = model.set_layer_name(at, layer.name);
-            }
+        let mut keys = vec![0; LAYER_NAMES_COUNT * board.positions()];
+        let mut colors = vec![0; LAYER_NAMES_COUNT * usize::from(board.leds)];
+        let mut palette = [0; 64];
+        for (dest, src) in palette.iter_mut().zip(board.palette.iter().flatten()) {
+            *dest = *src;
+        }
+        model.set_palette(0, &palette).unwrap();
+        for (at, layer) in board.layers.iter().enumerate() {
+            let start = at * board.positions();
+            keys[start..start + layer.keys.len()].copy_from_slice(layer.keys);
+            let start = at * usize::from(board.leds);
+            colors[start..start + layer.colors.len()].copy_from_slice(layer.colors);
+            model.set_layer_name(at, layer.name).unwrap();
         }
         Self {
             board,
             model,
+            keys,
+            colors,
             top: 0,
             save: SaveState::Ready,
             events: Vec::new(),
             watching: false,
             held: [0; protocol::KEY_BYTES],
-            below: None,
+            base: 0,
+            held_layers: Vec::new(),
             served: 0,
             saves: 0,
             loader: LoaderState::KeyRequired,
@@ -82,7 +106,7 @@ impl Sim {
 fn unit(table: Table) -> usize {
     match table {
         Table::Palette => 4,
-        Table::Macros => 1,
+        Table::Macros | Table::Colors => 1,
         _ => 2,
     }
 }
@@ -99,33 +123,55 @@ impl Sim {
         self.held[byte] ^= mask;
         let down = self.held[byte] & mask != 0;
         let key = |layer: u8| {
-            self.model
-                .key(usize::from(layer) * self.board.positions() + index)
+            self.keys
+                .get(usize::from(layer) * self.board.positions() + index)
+                .copied()
         };
         let code = key(self.top)
             .filter(|&code| code != TRANSPARENT)
             .or_else(|| key(0));
         let action = decode(code.unwrap_or_default());
-        let top = match (down, self.below, action) {
-            (true, _, Action::LayerLock(layer)) => Some(layer),
-            (true, None, Action::LayerToggle(layer)) => {
-                Some(if self.top == layer { 0 } else { layer })
+        if !down {
+            self.held_layers.retain(|&(key, _)| key != index);
+        } else {
+            match action {
+                Action::LayerLock(layer) if usize::from(layer) < LAYER_NAMES_COUNT => {
+                    self.held_layers.clear();
+                    self.base = layer;
+                }
+                Action::LayerToggle(layer)
+                    if self.held_layers.is_empty() && usize::from(layer) < LAYER_NAMES_COUNT =>
+                {
+                    self.base = if self.top == layer { 0 } else { layer };
+                }
+                Action::LayerShift(layer) | Action::TapHoldLayer { layer, .. }
+                    if usize::from(layer) < LAYER_NAMES_COUNT =>
+                {
+                    self.held_layers.push((index, layer));
+                }
+                _ => {}
             }
-            (true, None, Action::LayerShift(layer) | Action::TapHoldLayer { layer, .. })
-                if usize::from(layer) < LAYER_NAMES_COUNT =>
-            {
-                self.below = Some((index, self.top));
-                Some(layer)
-            }
-            (false, Some((key, below)), _) if key == index => {
-                self.below = None;
-                Some(below)
-            }
-            _ => None,
-        };
-        if let Some(top) =
-            top.filter(|&top| top != self.top && usize::from(top) < LAYER_NAMES_COUNT)
-        {
+        }
+        let top = self
+            .board
+            .layers
+            .iter()
+            .take(LAYER_NAMES_COUNT)
+            .rposition(|layer| {
+                layer.while_held.is_some_and(|pair| {
+                    pair.iter()
+                        .all(|n| self.held_layers.iter().any(|(_, held)| held == n))
+                })
+            })
+            .map_or_else(
+                || {
+                    self.held_layers
+                        .last()
+                        .map_or(self.base, |&(_, layer)| layer)
+                },
+                |i| i as u8,
+            );
+        if top != self.top {
             self.top = top;
             self.events.push(Event::Layer(top));
         }
@@ -137,24 +183,31 @@ impl Sim {
     fn table(&self, table: Table) -> Vec<u8> {
         let words = |w: &mut dyn Iterator<Item = u16>| w.flat_map(u16::to_le_bytes).collect();
         match table {
-            Table::Keys => words(&mut (0..800).map(|i| self.model.key(i).unwrap_or(0))),
+            Table::Keys => words(&mut self.keys.iter().copied()),
             Table::MultiActions => words(&mut self.model.multi_actions().iter().copied()),
             Table::Chords => words(&mut self.model.chords().iter().copied()),
             Table::Macros => self.model.macros().to_vec(),
             Table::Palette => self.model.palette().to_vec(),
-            Table::Colors => self.model.colors().to_vec(),
+            Table::Colors => self.colors.clone(),
         }
     }
 
     fn write(&mut self, table: Table, offset: usize, data: &[u8]) -> bool {
         let words = crate::model::words(data);
         let result = match table {
-            Table::Keys => self.model.set_keys(offset / 2, &words),
+            Table::Keys => {
+                let start = offset / 2;
+                self.keys[start..start + words.len()].copy_from_slice(&words);
+                return true;
+            }
             Table::MultiActions => self.model.set_multi_actions(offset / 2, &words),
             Table::Chords => self.model.set_chord_words(offset / 2, &words),
             Table::Macros => self.model.set_macros(offset, data),
             Table::Palette => self.model.set_palette(offset, data),
-            Table::Colors => self.model.set_colors(offset, data),
+            Table::Colors => {
+                self.colors[offset..offset + data.len()].copy_from_slice(data);
+                return true;
+            }
         };
         while self.model.remap_step() {}
         result.is_ok()
@@ -249,6 +302,8 @@ impl Sim {
             },
             Request::MoveToLayer { layer } | Request::ActivateLayer { layer } => {
                 if layer_ok(layer) {
+                    self.held_layers.clear();
+                    self.base = layer;
                     self.top = layer;
                     self.events.push(Event::Layer(layer));
                 }

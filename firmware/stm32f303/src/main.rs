@@ -246,8 +246,10 @@ async fn run(settings: &'static mut Configuration) {
     i2c.frequency = Hertz::khz(400);
     i2c.timeout = I2C_TIMEOUT;
     let mut bus = Wire(I2c::new_blocking(p.I2C1, p.PB6, p.PB7, i2c));
-    lighting::shut_down(&mut bus, lighting::LEFT);
-    lighting::shut_down(&mut bus, lighting::RIGHT);
+    if MODEL.leds != 0 {
+        lighting::shut_down(&mut bus, lighting::LEFT);
+        lighting::shut_down(&mut bus, lighting::RIGHT);
+    }
 
     Timer::after(DETACH).await;
     drop(detach);
@@ -298,16 +300,18 @@ async fn run(settings: &'static mut Configuration) {
                     .borrow_mut()
                     .tick_idle(now, true, |out| events.output(out));
             }
-            let layer = lights.update(
-                &mut bus,
-                now,
-                scanner.right_present(),
-                events.online().then_some(&events.display.borrow().state),
-                rows,
-            );
-            scanner.status(&mut bus, now, layer);
-            for (bit, pin) in status.iter_mut().enumerate() {
-                pin.set_level((layer & (1 << bit) != 0).into());
+            if MODEL.features.lighting {
+                let layer = lights.update(
+                    &mut bus,
+                    now,
+                    scanner.right_present(),
+                    events.online().then_some(&events.display.borrow().state),
+                    rows,
+                );
+                scanner.status(&mut bus, now, layer);
+                for (bit, pin) in status.iter_mut().enumerate() {
+                    pin.set_level((layer & (1 << bit) != 0).into());
+                }
             }
             Timer::after(SCAN_PAUSE).await;
         }

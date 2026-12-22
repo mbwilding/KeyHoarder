@@ -8,7 +8,13 @@ On the Defy, connect the Neuron to the computer by USB to configure it. The [Blu
 
 ## Workspace
 
-The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual** with all three Oryx default layers. Use [STM32 DFU](../../README.md#zsa-moonlander) to install revision A firmware.
+The build discovers [keyboard manifests](../../docs/keyboards.md#add-a-keyboard) automatically. Rebuild after adding a manifest. In **Keyboard Manager → Add virtual**, choose a brand and then a model, or search across brands. Each board has a preview scene such as `foostan/corne-mini`.
+
+Choose **Keyboard Manager → Add virtual → Foostan → Corne Mini Choc** for the 36 key [Corne layout](../../keyboards/foostan/corne-mini/keyboard.toml). The five layers follow [the ZMK keymap](https://github.com/mbwilding/zmk-config/blob/HEAD/config/corne.keymap). Hold Enter and Delete together for Sys. Bluetooth profile numbers 1 to 4 correspond to ZMK slots 0 to 3. Select Mouse manually. The simulator previews the assignments without reproducing ZMK timing or sending device commands.
+
+The physical Corne uses [separate ZMK builds](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) for its two nice!nano v2 controllers and e-paper displays. Virtual edits stay in the Configurator. Live configuration and firmware installation are unavailable for this board.
+
+The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual → ZSA** with all three Oryx default layers. Use [STM32 DFU](../../README.md#zsa-moonlander) to install revision A firmware.
 
 To assign the [Flash key](../../docs/keyboards.md#flash-key), select a physical key and choose **Media & LED → System → Flash (enter bootloader)**. Save your changes before pressing it. Entering the loader pauses typing. Installing an image is a separate step.
 
@@ -62,7 +68,7 @@ src/
   ui/       theme, components (controls, surface, nav, keyboard, picker) and one module per page
 ```
 
-The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID and the inline simulated keyboard. The simulated keyboard runs the firmware's own `keyboard_settings::Model`, so every request goes through the real protocol handler.
+The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID and the inline simulated keyboard. The simulator sizes key and colour tables from the selected manifest and uses the firmware’s `keyboard_settings::Model` for the other settings.
 
 The keyboard drawing comes from the [`keyboards`](../../docs/keyboards.md) registry, matched on the vendor and model the device reports. An unknown keyboard falls back to a plain matrix grid.
 

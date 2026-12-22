@@ -209,10 +209,17 @@ impl Events {
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
             Output::Layer(layer) => {
-                self.change_display().layer_changed();
+                if keyboard_engine::geometry::LIGHTING {
+                    self.change_display().layer_changed();
+                }
                 return self.notify_layer(layer);
             }
             Output::Sleep(requested) => return self.change_display().set_sleep(requested),
+            Output::LightingEnabled(_) | Output::Effect(_)
+                if !keyboard_engine::geometry::LIGHTING =>
+            {
+                return;
+            }
             Output::LightingEnabled(enabled) => {
                 return self.change_display().set_enabled(enabled);
             }

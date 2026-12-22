@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+keyboards.workspace = true
 heapless = "0.9"
 split-matrix.workspace = true
 keyboard-lighting.workspace = true

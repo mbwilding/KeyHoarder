@@ -12,7 +12,6 @@ schema = 1
 [keyboard]
 vendor = "dygma"
 model = "defy"
-name = "Dygma Defy"
 flash_instructions = "Tap the top left key on the left half."
 
 [usb]
@@ -47,6 +46,7 @@ keys = [
 ```
 
 * `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. The Configurator uses them to find the drawing.
+* The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
@@ -56,7 +56,7 @@ keys = [
 
 Set `mirror = true` in `[layout]` and list only the left keys. Use an even number of matrix columns. Each key at column `c` gets a partner at `columns - 1 - c` in the same row. Specify both `led` and `right_led` for lit keys so the wiring order can differ between halves. Factory layers still describe the full matrix.
 
-The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as the Configurator. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander and Voyager. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
+The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as the Configurator. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander, Voyager and Corne Mini. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
 
 ```toml
 [shapes]
@@ -72,6 +72,10 @@ keys = [
 For asymmetric layouts, list both sides and use `flip = true` to reflect individual shapes. Outline points start at the top left of the key box and include half the space to neighbouring keys. The Defy positions and thumb outlines were measured from Bazecor 1.14.0 at 66 px per key unit.
 
 ### Lighting
+
+Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Omitting the flag or setting it to `false` disables both. Rebuild the Configurator and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
+
+You can keep LED wiring and factory colours when disabling lighting. This preserves the settings layout and lets the controller turn off existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 
 `[leds]` describes what a layer's color map addresses. The map has `count` entries, one per LED, and each entry picks a palette color. A key names its LED with `led` in its layout entry. `strips` are the LEDs under no key. `palette` is the factory palette as `#rrggbb`, or `#rrggbbww` to drive a white LED too. Set `white = true` for RGBW LEDs; without it the Configurator offers red, green and blue only and writes the white level as zero.
 
@@ -130,7 +134,9 @@ For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to 
 
 ### Factory layers
 
-Each `[[layers]]` entry is one factory layer, first layer first. `keys` is a block of text with one name per matrix position and a matrix row per line, so it reads like the keyboard: the left half, the right half, and the thumb keys on the last row.
+Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows with `__` in the gaps remain valid.
+
+The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Its five layers each contain 36 entries. In the virtual keyboard, `while_held = [2, 3]` on Sys activates it while Sym and Num are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
 ```toml
 [[layers]]
@@ -145,13 +151,24 @@ keys = 0
 strips = [7, 7, 7]
 ```
 
-A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them. A position with no key in `[layout]` must be `__`.
+A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them.
 
 `[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
 
-The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog. The engine still reads the Defy constant directly and sizes its tables for the Defy matrix, so a second board needs that choice moved to the board crate.
+The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. The Configurator offers the same layer in the Clear layer dialog.
 
 The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. 
+
+### Preview actions
+
+Use `[preview]` for an external firmware action that has no native implementation. The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) defines its Bluetooth profile keys this way.
+
+```toml
+[preview]
+Bt1 = { code = 0xf00d, top = "BT", label = "1", description = "Bluetooth profile 1" }
+```
+
+Use the name `Bt1` in a layer. The Configurator shows the legend and marks its description as preview only. Choose a stable code from `0xf000..=0xfeff` except `0xf00c`, which enters the bootloader. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
 
 ## Registry
 
@@ -171,9 +188,9 @@ cargo xtask firmware dygma/defy/neuron-wireless
 1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
 2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
 3. Give each controller image a unique `artifact` name. It defaults to the package name. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
-4. Run `cargo test -p keyboards`, `cargo xtask keyboards` and `cargo xtask firmware <vendor>/<model>`.
+4. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
-The Configurator needs no change: it draws the new layout and offers the editors the manifest enables.
+Rebuild the Configurator to refresh **Keyboard Manager → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 
 ## Building for a board
 

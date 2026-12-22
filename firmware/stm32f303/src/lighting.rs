@@ -1,9 +1,6 @@
 //! IS31FL3731 picture mode. Each scan services at most one driver.
 
-use crate::{
-    Bus,
-    wiring::{KEYS, LEDS, ROWS},
-};
+use crate::{Bus, MODEL, wiring::ROWS};
 use keyboard_engine::lighting::{Animation, Lighting, rgb_pwm};
 
 pub const LEFT: u8 = 0x74;
@@ -17,13 +14,16 @@ pub fn shut_down(bus: &mut impl Bus, address: u8) -> bool {
     bus.write(address, &[COMMAND, FUNCTION_PAGE]) && bus.write(address, &[SHUTDOWN, 0])
 }
 
+const KEYS: usize = MODEL.leds as usize;
+const LEDS: keyboard_engine::lighting::KeyLeds<KEYS> =
+    keyboard_engine::lighting::KeyLeds::new(&MODEL, 20);
 const MAX_PWM: u8 = 175;
 const CHANNELS: usize = 144;
 const BLOCK: usize = 16;
 type Frame = [u8; CHANNELS];
 
 pub(crate) const fn channels(key: usize) -> [usize; 3] {
-    let [r, g, b] = crate::WIRING[key].1;
+    let [r, g, b] = crate::WIRING.rgb.as_ref().unwrap()[key];
     [r as usize, g as usize, b as usize]
 }
 
@@ -59,7 +59,7 @@ fn render(
             .into_iter()
             .zip(rgb_pwm(colour, level, MAX_PWM))
         {
-            frames[key / HALF][channel] = value;
+            frames[usize::from(key >= HALF)][channel] = value;
         }
     });
 }

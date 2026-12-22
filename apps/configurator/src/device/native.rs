@@ -30,9 +30,7 @@ pub fn scan() -> Result<Vec<Found>, String> {
         .into_iter()
         .map(|path| {
             let id = hidraw::usb_id(&path);
-            let board = keyboards::ALL
-                .iter()
-                .find(|b| id == Some((b.usb_vendor, b.usb_product)));
+            let board = id.and_then(keyboards::find_usb);
             Found {
                 name: board.map_or("Keyboard", |b| b.name).into(),
                 path,

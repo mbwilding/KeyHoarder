@@ -123,7 +123,7 @@ impl Keyboard {
     /// The color a layer lights the key at a matrix position with, as red, green and blue.
     /// `None` when the key has no LED or the layer leaves it dark.
     pub fn led_color(&self, layer: u8, index: usize) -> Option<[u8; 3]> {
-        let layout = self.layout?;
+        let layout = self.layout.filter(|l| l.features.lighting)?;
         let key = layout.keys.iter().find(|k| layout.index(k) == index)?;
         let lit = self.shown(self.led_entry(layer, key.led?)?);
         (lit != [0; 3]).then_some(lit)

@@ -5,12 +5,12 @@ pub const ROWS: usize = MODEL.rows as usize;
 
 pub const ELECTRICAL: [(u8, u8); KEYS] = {
     assert!(KEYS.is_multiple_of(2) && MODEL.columns.is_multiple_of(2));
-    assert!(KEYS == MODEL.leds as usize);
+    assert!(MODEL.leds == 0 || KEYS == MODEL.leds as usize);
     let mut switches = [(0, 0); KEYS];
     let mut used = [0u8; ELECTRICAL_ROWS];
     let mut i = 0;
     while i < KEYS {
-        let [mut row, mut col] = WIRING[i].0;
+        let [mut row, mut col] = WIRING.switches[i];
         assert!((row as usize) < HALF_ROWS && (col as usize) < ELECTRICAL_COLUMNS);
         let right = logical(i).1 >= MODEL.columns / 2;
         assert!(right == (i >= KEYS / 2));
@@ -31,11 +31,8 @@ pub const ELECTRICAL_COLUMNS: usize = 7;
 /// Electrical rows 0 to 5 are the left half's, 6 to 11 the right half's.
 pub const HALF_ROWS: usize = ELECTRICAL_ROWS / 2;
 
-pub const LEDS: keyboard_engine::lighting::KeyLeds<KEYS> =
-    keyboard_engine::lighting::KeyLeds::new(&MODEL, 20);
-
 pub const fn logical(key: usize) -> (u8, u8) {
-    LEDS.position(key)
+    WIRING.positions[key]
 }
 
 /// Columns that have a switch on each electrical row.
@@ -102,7 +99,7 @@ mod tests {
                 .iter()
                 .find(|k| (k.row, k.column) == (row, column))
                 .unwrap_or_else(|| panic!("key {key} is not in the manifest"));
-            assert_eq!(listed.led, Some(key as u16));
+            assert_eq!(listed.led, (MODEL.leds != 0).then_some(key as u16));
         }
         assert_eq!(rows(&electrical), seen);
         assert_eq!(

@@ -45,10 +45,7 @@ fn identify(d: &HidDevice) -> Found {
         devices.len() - 1
     });
     let id = (d.vendor_id(), d.product_id());
-    let name = keyboards::ALL
-        .iter()
-        .find(|b| (b.usb_vendor, b.usb_product) == id)
-        .map_or_else(|| d.product_name(), |b| b.name.into());
+    let name = keyboards::find_usb(id).map_or_else(|| d.product_name(), |b| b.name.into());
     Found {
         slot,
         id: Some(id),

@@ -42,6 +42,11 @@ impl HalfLighting for Lighting {
         more: bool,
         buf: &'a mut [u8; MAX_PAYLOAD],
     ) -> Option<Packet<'a>> {
+        if !keyboard_engine::geometry::LIGHTING
+            && !matches!(update, Update::Brightness | Update::Sleep)
+        {
+            return None;
+        }
         let (command, len) = match update {
             Update::Brightness => {
                 buf[..4].copy_from_slice(&Lighting::brightness_payload(

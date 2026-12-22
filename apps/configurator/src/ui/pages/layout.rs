@@ -602,17 +602,23 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
         _ => 0,
     });
     let chosen = (!s.picking_result()).then_some(s.ui.slot);
-    let panel =
-        col()
-            .gap(MARGIN)
-            .child(actions::strip(p, code.map(|c| kb.slots(c)), chosen, shared));
+    let panel = col().gap(MARGIN).child(actions::strip(
+        p,
+        code.map(|c| kb.slots(c)),
+        chosen,
+        shared,
+        kb.layout.is_none_or(|l| l.features.multi_actions),
+    ));
     panel.child(picker::with_extras(
         s,
         p,
         s.picked(),
         picker::Extras {
             height: picker_height,
-            colors: colors(s, p, kb),
+            colors: kb
+                .layout
+                .is_none_or(|l| l.features.lighting)
+                .then(|| colors(s, p, kb)),
             chords: kb
                 .layout
                 .is_none_or(|l| l.features.chords)

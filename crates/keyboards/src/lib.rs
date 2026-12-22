@@ -4,6 +4,21 @@
 //! Every keyboard described by a `keyboard.toml` under `keyboards/<vendor>/<model>/`, validated
 //! and turned into constants at build time. Adding a directory with a manifest adds a keyboard.
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct Special {
+    pub code: u16,
+    pub top: &'static str,
+    pub label: &'static str,
+    pub name: &'static str,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Wiring<const N: usize> {
+    pub positions: [(u8, u8); N],
+    pub switches: [[u8; 2]; N],
+    pub rgb: Option<[[u8; 3]; N]>,
+}
+
 /// One physical key, in key units from the top left of the layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Key {
@@ -64,6 +79,7 @@ pub struct Strip {
 /// A factory layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layer {
+    pub while_held: Option<[u8; 2]>,
     pub name: &'static str,
     /// One key code per matrix position.
     pub keys: &'static [u16],
@@ -75,6 +91,7 @@ pub struct Layer {
 pub struct Keyboard {
     /// Directory names under `keyboards/`, as the firmware reports them.
     pub vendor: &'static str,
+    pub brand: &'static str,
     pub model: &'static str,
     pub name: &'static str,
     pub flash_instructions: &'static str,
@@ -86,6 +103,7 @@ pub struct Keyboard {
     pub columns: u8,
     /// Extent of the layout in key units, rotated corners included.
     pub width: f32,
+    pub mirrored: bool,
     pub height: f32,
     pub features: Features,
     pub firmware: &'static [Firmware],
@@ -135,6 +153,12 @@ impl Keyboard {
 }
 
 include!(concat!(env!("OUT_DIR"), "/keyboards.rs"));
+
+/// Layouts without a firmware target may use a USB identity shared by unrelated devices.
+pub fn find_usb(id: (u16, u16)) -> Option<&'static Keyboard> {
+    ALL.iter()
+        .find(|b| !b.firmware.is_empty() && (b.usb_vendor, b.usb_product) == id)
+}
 
 pub fn find(vendor: &str, model: &str) -> Option<&'static Keyboard> {
     ALL.iter().find(|k| k.vendor == vendor && k.model == model)

@@ -30,12 +30,23 @@ pub struct Manifest {
     #[serde(default)]
     pub legend_angles: BTreeMap<String, f32>,
     pub layout: Layout,
+    #[serde(default)]
+    pub preview: BTreeMap<String, Preview>,
     /// The LEDs a layer's color map addresses and the factory palette.
     #[serde(default)]
     pub leds: Leds,
     /// Factory layers, first layer first.
     #[serde(default)]
     pub layers: Vec<Layer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preview {
+    pub code: u16,
+    pub top: String,
+    pub label: String,
+    pub description: String,
 }
 
 /// A keyboard's LEDs. A layer's color map has `count` entries and each picks a palette color.
@@ -83,7 +94,9 @@ pub struct Mirror {
 #[serde(deny_unknown_fields)]
 pub struct Layer {
     pub name: String,
-    /// One key name per matrix position, a matrix row per line, separated by spaces. See
+    #[serde(default)]
+    pub while_held: Option<[u8; 2]>,
+    /// One key name per switch or per matrix column, one row per line. See
     /// `hid_reports::names::code` for the names.
     pub keys: String,
     #[serde(default)]
@@ -104,7 +117,7 @@ pub struct Colors {
 pub enum KeyColors {
     /// Every key takes this palette entry.
     All(u8),
-    /// One hexadecimal palette entry per matrix position, laid out like the layer's keys.
+    /// Hexadecimal palette entries laid out like the layer's keys.
     Each(String),
 }
 
@@ -148,7 +161,7 @@ pub struct Identity {
     /// Directory names under `keyboards/`, as the firmware reports them.
     pub vendor: String,
     pub model: String,
-    pub name: String,
+    pub name: Option<String>,
     pub flash_instructions: String,
 }
 
@@ -226,6 +239,8 @@ pub enum Error {
     Led(u16),
     Palette(String),
     Strip(String),
+    Preview(String),
+    LayerPair(String),
     Grid { layer: String, what: &'static str },
     Cell { layer: String, cell: String },
     NoKey { layer: String, at: [u8; 2] },
@@ -244,7 +259,7 @@ impl fmt::Display for Error {
             ),
             Self::Wiring(at) => write!(
                 f,
-                "key {at:?} needs a unique switch, RGB channels and a consecutive LED index"
+                "key {at:?} needs a unique switch and, for RGB wiring, unique channels and a consecutive LED index"
             ),
             Self::Artifact(name) => write!(f, "invalid firmware artifact {name:?}"),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
@@ -259,9 +274,14 @@ impl fmt::Display for Error {
                 f,
                 "strip {name:?} has an invalid LED range, drawing or mirror"
             ),
+            Self::Preview(name) => write!(f, "invalid or conflicting preview action {name:?}"),
+            Self::LayerPair(name) => write!(
+                f,
+                "layer {name:?} needs two distinct earlier layers in while_held"
+            ),
             Self::Grid { layer, what } => write!(
                 f,
-                "layer {layer:?}: {what} need one entry per matrix position, a matrix row per line"
+                "layer {layer:?}: {what} need one entry per physical key or per matrix column on each row"
             ),
             Self::Cell { layer, cell } => write!(f, "layer {layer:?}: {cell:?} is not a key name"),
             Self::NoKey { layer, at } => write!(
@@ -280,7 +300,38 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+fn title(id: &str) -> String {
+    id.split(['-', '_'])
+        .filter_map(|word| {
+            let mut chars = word.chars();
+            Some(format!(
+                "{}{}",
+                chars.next()?.to_uppercase(),
+                chars.as_str()
+            ))
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 impl Manifest {
+    pub fn brand(&self) -> String {
+        let vendor = &self.keyboard.vendor;
+        self.usb
+            .manufacturer
+            .split_whitespace()
+            .next()
+            .filter(|word| word.eq_ignore_ascii_case(vendor) && *word == word.to_ascii_uppercase())
+            .map_or_else(|| title(vendor), str::to_owned)
+    }
+
+    pub fn name(&self) -> String {
+        self.keyboard
+            .name
+            .clone()
+            .unwrap_or_else(|| format!("{} {}", self.brand(), title(&self.keyboard.model)))
+    }
+
     pub fn parse(text: &str) -> Result<Self, Error> {
         let mut manifest: Self = toml::from_str(text).map_err(Error::Parse)?;
         manifest.resolve_mirrors()?;
@@ -405,20 +456,27 @@ impl Manifest {
         let wired = keys
             .iter()
             .any(|key| key.switch.is_some() || key.rgb.is_some());
+        let rgb_wiring =
+            self.features.lighting || keys.iter().any(|k| k.led.is_some() || k.rgb.is_some());
         let mut switches = std::collections::BTreeSet::new();
         let mut channels = std::collections::BTreeSet::new();
         let mut seen = vec![false; self.positions()];
         for key in keys {
             if wired {
                 let half = self.layout.mirror && key.at[1] >= self.matrix.columns / 2;
-                let (Some(switch), Some(rgb), Some(led)) = (key.switch, key.rgb, key.led) else {
+                let switch = key.switch.ok_or(Error::Wiring(key.at))?;
+                if !switches.insert((half, switch)) {
                     return Err(Error::Wiring(key.at));
-                };
-                if usize::from(led) >= keys.len()
-                    || !switches.insert((half, switch))
-                    || rgb.iter().any(|c| !channels.insert((half, *c)))
-                {
-                    return Err(Error::Wiring(key.at));
+                }
+                if rgb_wiring {
+                    let (Some(rgb), Some(led)) = (key.rgb, key.led) else {
+                        return Err(Error::Wiring(key.at));
+                    };
+                    if usize::from(led) >= keys.len()
+                        || rgb.iter().any(|c| !channels.insert((half, *c)))
+                    {
+                        return Err(Error::Wiring(key.at));
+                    }
                 }
             }
             let [row, column] = key.at;
@@ -495,8 +553,25 @@ impl Manifest {
                 light(led)?;
             }
         }
+        let mut codes = std::collections::BTreeSet::new();
+        for (name, action) in &self.preview {
+            if name.is_empty()
+                || name.contains(char::is_whitespace)
+                || hid_reports::names::code(name).is_some()
+                || !(0xf000..=0xfeff).contains(&action.code)
+                || action.code == hid_reports::names::BOOTLOADER
+                || !codes.insert(action.code)
+            {
+                return Err(Error::Preview(name.clone()));
+            }
+        }
         self.palette()?;
         for layer in 0..self.layers.len() {
+            if let Some([a, b]) = self.layers[layer].while_held
+                && (a == b || a.min(b) == 0 || usize::from(a.max(b)) > layer)
+            {
+                return Err(Error::LayerPair(self.layers[layer].name.clone()));
+            }
             self.layer_keys(layer)?;
             self.layer_colors(layer)?;
         }
@@ -529,19 +604,35 @@ impl Manifest {
         text: &'a str,
         what: &'static str,
     ) -> Result<Vec<&'a str>, Error> {
-        let rows: Vec<Vec<&str>> = text
-            .lines()
-            .map(|line| line.split_whitespace().collect::<Vec<_>>())
-            .filter(|row| !row.is_empty())
-            .collect();
         let columns = usize::from(self.matrix.columns);
-        if rows.len() != usize::from(self.matrix.rows) || rows.iter().any(|r| r.len() != columns) {
-            return Err(Error::Grid {
-                layer: layer.name.clone(),
-                what,
-            });
+        let mut rows = text.lines().filter(|line| !line.trim().is_empty());
+        let mut grid = vec!["__"; self.positions()];
+        let invalid = || Error::Grid {
+            layer: layer.name.clone(),
+            what,
+        };
+        for (row, cells) in grid.chunks_mut(columns).enumerate() {
+            let mut values = rows.next().ok_or_else(invalid)?.split_whitespace();
+            let full = values.clone().count() == columns;
+            for (col, cell) in cells.iter_mut().enumerate() {
+                if full
+                    || self
+                        .layout
+                        .keys
+                        .iter()
+                        .any(|key| key.at == [row as u8, col as u8])
+                {
+                    *cell = values.next().ok_or_else(invalid)?;
+                }
+            }
+            if values.next().is_some() {
+                return Err(invalid());
+            }
         }
-        Ok(rows.into_iter().flatten().collect())
+        if rows.next().is_some() {
+            return Err(invalid());
+        }
+        Ok(grid)
     }
 
     /// A factory layer as one key code per matrix position.
@@ -556,10 +647,12 @@ impl Manifest {
             .into_iter()
             .enumerate()
             .map(|(i, cell)| {
-                let code = hid_reports::names::code(cell).ok_or_else(|| Error::Cell {
-                    layer: layer.name.clone(),
-                    cell: cell.into(),
-                })?;
+                let code = hid_reports::names::code(cell)
+                    .or_else(|| self.preview.get(cell).map(|a| a.code))
+                    .ok_or_else(|| Error::Cell {
+                        layer: layer.name.clone(),
+                        cell: cell.into(),
+                    })?;
                 if code != hid_reports::names::NONE && !keyed[i] {
                     return Err(Error::NoKey {
                         layer: layer.name.clone(),
@@ -696,8 +789,16 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nname = \"n\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[layout]\nkeys = [{keys}]\n"
         )
+    }
+
+    #[test]
+    fn switches_can_be_wired_without_lighting() {
+        let text = small("{ at = [0, 1], x = 0, y = 0, switch = [0, 1] }");
+        assert_eq!(Manifest::parse(&text).unwrap().leds.count, 0);
+        let lit = format!("{text}[features]\nlighting = true\n");
+        assert!(matches!(Manifest::parse(&lit), Err(Error::Wiring(_))));
     }
 
     #[test]
@@ -819,6 +920,25 @@ mod tests {
     }
 
     #[test]
+    fn names_come_from_the_ids() {
+        let mut m = Manifest::parse(DEFY).unwrap();
+        m.keyboard.vendor = "foostan".into();
+        m.keyboard.model = "corne-mini".into();
+        m.usb.manufacturer = "ZMK Project".into();
+        assert_eq!(m.name(), "Foostan Corne Mini");
+        m.keyboard.vendor = "zsa".into();
+        m.keyboard.model = "moonlander".into();
+        m.usb.manufacturer = "ZSA Technology Labs".into();
+        assert_eq!(m.name(), "ZSA Moonlander");
+        let mini = Manifest::parse(include_str!(
+            "../../../keyboards/foostan/corne-mini/keyboard.toml"
+        ))
+        .unwrap();
+        assert_eq!(mini.brand(), "Foostan");
+        assert_eq!(mini.name(), "Corne Mini Choc");
+    }
+
+    #[test]
     fn the_defy_manifest_is_valid() {
         let m = Manifest::parse(DEFY).unwrap();
         assert_eq!(
@@ -827,7 +947,7 @@ mod tests {
         );
         assert_eq!((m.usb.vendor_id, m.usb.product_id), (0x35ef, 0x0012));
         assert_eq!(
-            (m.usb.manufacturer.as_str(), m.keyboard.name.as_str()),
+            (m.usb.manufacturer.as_str(), m.name().as_str()),
             ("Dygma", "Dygma Defy")
         );
         assert_eq!(m.positions(), 80);
@@ -875,6 +995,68 @@ mod tests {
         Manifest::parse(&format!(
             "{text}[leds]\ncount = 4\npalette = [\"#102030\", \"#10203040\"]\nstrips = [{{ name = \"glow\", first = 2, count = 2 }}]\n{extra}"
         ))
+    }
+
+    #[test]
+    fn preview_actions_are_named_locally_and_cannot_override_keys() {
+        let base = small("{ at = [0, 0], x = 0, y = 0 }");
+        let source = format!(
+            r#"{base}
+[preview]
+Custom = {{ code = 0xf123, top = "Test", label = "Action", description = "Example" }}
+[[layers]]
+name = "Base"
+keys = "Custom __\n__ __"
+"#
+        );
+        assert_eq!(
+            Manifest::parse(&source).unwrap().layer_keys(0).unwrap(),
+            [0xf123, 0, 0, 0]
+        );
+        for invalid in ["0xf00c", "0xffff", "0x04"] {
+            assert!(matches!(
+                Manifest::parse(&source.replace("0xf123", invalid)),
+                Err(Error::Preview(_))
+            ));
+        }
+        assert!(matches!(
+            Manifest::parse(&source.replace("Custom", "Esc")),
+            Err(Error::Preview(_))
+        ));
+    }
+
+    #[test]
+    fn compact_rows_follow_matrix_order_for_keys_and_colours() {
+        let base =
+            small("{ at = [1, 0], x = 0, y = 1, led = 1 }, { at = [0, 1], x = 1, y = 0, led = 0 }");
+        let parse = |keys: &str| {
+            Manifest::parse(&format!(
+                r##"{base}
+[leds]
+palette = ["#000000", "#ffffff"]
+[[layers]]
+name = "test"
+keys = """
+{keys}
+"""
+[layers.colors]
+keys = """
+1
+0
+"""
+"##
+            ))
+        };
+        let m = parse("A\nB").unwrap();
+        assert_eq!(m.layer_keys(0).unwrap(), [0, 4, 5, 0]);
+        assert_eq!(m.layer_colors(0).unwrap(), [1, 0]);
+        assert_eq!(
+            parse("__ A\nB").unwrap().layer_keys(0).unwrap(),
+            [0, 4, 5, 0]
+        );
+        for bad in ["A", "A B C\nB", "A\nB\nC"] {
+            assert!(matches!(parse(bad), Err(Error::Grid { .. })));
+        }
     }
 
     #[test]

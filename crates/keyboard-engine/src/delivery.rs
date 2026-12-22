@@ -155,7 +155,9 @@ impl Delivery {
     }
 
     pub fn available(&self, allow_mode: bool) -> u32 {
-        if allow_mode {
+        if !crate::geometry::LIGHTING {
+            self.pending & (BRIGHTNESS | SLEEP)
+        } else if allow_mode {
             self.pending
         } else {
             self.pending & !MODE
@@ -167,7 +169,7 @@ impl Delivery {
     }
 
     pub fn next_status(&self) -> Option<(Update, bool)> {
-        self.select(self.pending & (BRIGHTNESS | MODE | SLEEP))
+        self.select(self.available(true) & (BRIGHTNESS | MODE | SLEEP))
     }
 
     fn select(&self, pending: u32) -> Option<(Update, bool)> {

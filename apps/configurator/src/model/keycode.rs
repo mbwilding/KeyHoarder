@@ -81,13 +81,7 @@ pub enum Action {
     Unknown(u16),
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub struct Special {
-    pub code: u16,
-    pub top: &'static str,
-    pub label: &'static str,
-    pub name: &'static str,
-}
+pub use keyboards::Special;
 
 const fn special(code: u16, top: &'static str, label: &'static str, name: &'static str) -> Special {
     Special {
@@ -162,48 +156,8 @@ pub const WIRELESS: &[Special] = &[special(54109, "BT", "Pair", "Bluetooth pairi
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 
-const ORYX: &[Special] = &[
-    special(
-        0xf000,
-        "Layer",
-        "Red",
-        "Set layer colour to #f50909 (preview only)",
-    ),
-    special(
-        0xf001,
-        "Layer",
-        "Green",
-        "Set layer colour to #37ce00 (preview only)",
-    ),
-    special(
-        0xf002,
-        "Layer",
-        "Blue",
-        "Set layer colour to #0075ff (preview only)",
-    ),
-    special(0xf003, "LED", "Dim", "Decrease brightness (preview only)"),
-    special(
-        0xf004,
-        "LED",
-        "Bright",
-        "Increase brightness (preview only)",
-    ),
-    special(
-        0xf005,
-        "Layer",
-        "Colours",
-        "Toggle layer colours (preview only)",
-    ),
-    special(0xf006, "LED", "Solid", "Solid colour mode (preview only)"),
-    special(0xf007, "LED", "Hue−", "Decrease hue (preview only)"),
-    special(0xf008, "LED", "Hue+", "Increase hue (preview only)"),
-    special(0xf009, "Audio", "Toggle", "Toggle audio (preview only)"),
-    special(0xf00a, "Music", "Toggle", "Toggle music (preview only)"),
-    special(0xf00b, "Music", "Mode", "Next music mode (preview only)"),
-];
-
 const GROUPS: [&[Special]; 10] = [
-    ORYX,
+    keyboards::PREVIEW,
     MEDIA,
     LED,
     SYSTEM,

@@ -104,6 +104,8 @@ pub struct Ui {
     pub expanded: bool,
     pub follow: bool,
     pub choosing_virtual: bool,
+    pub virtual_brand: Option<&'static str>,
+    pub virtual_search: TextEdit,
     pub layer: u8,
     pub selected: Option<usize>,
     pub picker: PickerTab,
@@ -143,6 +145,8 @@ impl Default for Ui {
             expanded: false,
             follow: true,
             choosing_virtual: false,
+            virtual_brand: None,
+            virtual_search: TextEdit::new(""),
             layer: 0,
             selected: None,
             picker: PickerTab::default(),
@@ -244,6 +248,8 @@ impl State {
         self.stop_capture();
         self.page = page;
         self.ui.choosing_virtual = false;
+        self.ui.virtual_brand = None;
+        self.ui.virtual_search = TextEdit::new("");
         self.ui.dialog = None;
         self.close_menus();
         self.close_macros();

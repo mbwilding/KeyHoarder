@@ -268,10 +268,10 @@ pub fn view(s: &State, p: &Palette) -> El {
         .linear_gradient(200.0, [(0.0, p.glow), (0.55, p.card)]);
     if let Some(layout) = kb.layout {
         tabs = tabs
-            .child(el().pb(10.0).child(keyboard::thumbnail(
+            .child(el().w_full().center().pb(10.0).child(keyboard::thumbnail(
                 p,
                 layout,
-                (tab_width - 40.0).max(1.0),
+                [(tab_width - 40.0).max(1.0), 120.],
                 Some(kb),
             )))
             .child(text(layout.name).font(theme::BIG).color(p.text));

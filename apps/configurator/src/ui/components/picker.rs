@@ -948,7 +948,7 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
 /// Panels the Layout Editor adds to the picker as tabs of their own.
 pub struct Extras {
     pub height: f32,
-    pub colors: El,
+    pub colors: Option<El>,
     pub chords: Option<El>,
 }
 
@@ -1054,7 +1054,7 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
     let height = extras.as_ref().map_or(HEIGHT, |e| e.height);
-    let (colors, chords) = extras.map_or((None, None), |e| (Some(e.colors), e.chords));
+    let (colors, chords) = extras.map_or((None, None), |e| (e.colors, e.chords));
     let Some(kb) = s.ready() else { return el() };
     let power = kb.has_battery() || kb.has_radio();
     let shown = match (scope, s.ui.picker) {
@@ -1074,6 +1074,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         (_, tab) => tab,
     };
     let features = kb.layout.map(|l| l.features);
+    let lighting = features.is_none_or(|f| f.lighting);
     let narrow = crate::ui::narrow();
     let mut tabs = if narrow {
         row().w_full().gap(2.0).scroll_x()
@@ -1108,10 +1109,10 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         if !offered {
             continue;
         }
-        let title = if tab == PickerTab::Wireless && !kb.has_radio() {
-            "Battery"
-        } else {
-            tab.title()
+        let title = match tab {
+            PickerTab::Wireless if !kb.has_radio() => "Battery",
+            PickerTab::Media if !lighting => "Media",
+            _ => tab.title(),
         };
         let active = shown == tab;
         tabs = tabs.child(
@@ -1230,7 +1231,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Media => col()
             .gap(16.0)
             .child(specials(p, "Media", &kc::MEDIA[..8], code))
-            .child(specials(p, "Lighting", kc::LED, code))
+            .children(lighting.then(|| specials(p, "Lighting", kc::LED, code)))
             .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()
             .gap(16.0)

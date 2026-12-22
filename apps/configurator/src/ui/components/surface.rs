@@ -31,7 +31,7 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
 fn icon(title: &str) -> Option<&'static str> {
     Some(match title {
         "Layers" => "M12 4 3 9l9 5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
-        "Tap-hold" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
+        "Tap and hold" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
         "Auto shift" => "M12 3 4 12h4v8h8v-8h4z",
         "Chords" => "M3 4h9v9H3zM12 11h9v9h-9z",
         "Caps Word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
@@ -41,8 +41,10 @@ fn icon(title: &str) -> Option<&'static str> {
         }
         "Battery" | "Battery level" => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
         "Radio" => "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0M12 20v.1",
-        "Advanced" => "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-        "Backup" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",
+        "Key scanning" | "Other settings" => {
+            "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4"
+        }
+        "Backups" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",
         _ => return None,
     })
 }

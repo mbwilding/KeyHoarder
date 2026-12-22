@@ -1,5 +1,5 @@
 //! How each scalar setting is presented. The firmware reports names and ranges; this table adds
-//! labels, units and grouping. Settings it does not list appear under Advanced.
+//! labels, units and grouping. Settings it does not list appear under Other settings.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
@@ -11,13 +11,12 @@ pub enum Section {
     Lighting,
     Battery,
     Radio,
-    Advanced,
 }
 
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
-            Self::TapHold => "Tap-hold",
+            Self::TapHold => "Tap and hold",
             Self::AutoShift => "Auto shift",
             Self::Chords => "Chords",
             Self::CapsWord => "Caps Word",
@@ -25,7 +24,6 @@ impl Section {
             Self::Lighting => "Lighting",
             Self::Battery => "Battery",
             Self::Radio => "Radio",
-            Self::Advanced => "Advanced",
         }
     }
 }
@@ -43,6 +41,7 @@ pub enum Control {
         zero: Option<&'static str>,
     },
     Toggle,
+    Flags(&'static [(u16, &'static str)]),
     Choice(&'static [&'static str]),
 }
 
@@ -110,7 +109,7 @@ pub const SETTINGS: &[Setting] = &[
         "taphold.hold",
         TapHold,
         "Hold time",
-        "How long a key is held before it acts as its hold action.",
+        "How long to press a key to trigger its hold action.",
         slider(50, 1000, 1, "ms"),
     ),
     setting(
@@ -123,7 +122,7 @@ pub const SETTINGS: &[Setting] = &[
     setting(
         "taphold.overlap",
         TapHold,
-        "Overlap",
+        "Key overlap",
         "How much of the next key's press must fall inside this one for the hold action to win.",
         slider(0, 100, 1, "%"),
     ),
@@ -131,14 +130,14 @@ pub const SETTINGS: &[Setting] = &[
         "taphold.minimumHold",
         TapHold,
         "Minimum hold",
-        "A key typed and released sooner than this after the press leaves it a tap.",
+        "A shorter press always counts as a tap.",
         slider(0, 255, 1, "ms"),
     ),
     setting(
         "taphold.priorInterval",
         TapHold,
-        "After typing",
-        "A key pressed this soon after typing another is always its tap action.",
+        "Typing protection",
+        "Treat a press within this time after another keystroke as a tap.",
         slider(0, 255, 1, "ms"),
     ),
     setting(
@@ -184,6 +183,13 @@ pub const SETTINGS: &[Setting] = &[
         scaled(0, 30000, 500, 0.001, "s", Some("Never")),
     ),
     setting(
+        "capsword.continuation",
+        CapsWord,
+        "Keep Caps Word active",
+        "Choose which keys let you continue typing in capitals.",
+        Control::Flags(&[(1, "Digits"), (4, "Backspace")]),
+    ),
+    setting(
         "mouse.speed",
         Mouse,
         "Pointer speed",
@@ -191,11 +197,25 @@ pub const SETTINGS: &[Setting] = &[
         slider(0, 127, 1, ""),
     ),
     setting(
+        "mouse.speedDelay",
+        Mouse,
+        "Pointer repeat delay",
+        "Time between pointer movements while you hold a direction.",
+        slider(0, 1000, 1, "ms"),
+    ),
+    setting(
         "mouse.accelSpeed",
         Mouse,
         "Acceleration",
         "",
         slider(0, 254, 1, ""),
+    ),
+    setting(
+        "mouse.accelDelay",
+        Mouse,
+        "Acceleration interval",
+        "How often the pointer speeds up while you hold a direction.",
+        slider(0, 1000, 1, "ms"),
     ),
     setting(
         "mouse.speedLimit",
@@ -207,9 +227,16 @@ pub const SETTINGS: &[Setting] = &[
     setting(
         "mouse.wheelSpeed",
         Mouse,
-        "Wheel speed",
+        "Scroll speed",
         "",
         slider(1, 15, 1, ""),
+    ),
+    setting(
+        "mouse.wheelDelay",
+        Mouse,
+        "Scroll repeat delay",
+        "Time between scroll steps while you hold a scroll key.",
+        slider(0, 1000, 1, "ms"),
     ),
     setting(
         "led.brightness",
@@ -284,9 +311,16 @@ pub const SETTINGS: &[Setting] = &[
     setting(
         "wireless.rf.power",
         Radio,
-        "Radio signal",
+        "Transmit power",
         "Higher power reaches further and uses more battery.",
         Control::Choice(&["Low", "Medium", "High"]),
+    ),
+    setting(
+        "wireless.rf.channelHop",
+        Radio,
+        "Channel hopping",
+        "",
+        slider(0, u16::MAX, 1, ""),
     ),
 ];
 
@@ -298,6 +332,11 @@ pub fn find(name: &str) -> Option<&'static Setting> {
 pub fn display(control: &Control, value: u16) -> String {
     match *control {
         Control::Toggle => if value != 0 { "On" } else { "Off" }.into(),
+        Control::Flags(flags) => flags
+            .iter()
+            .filter_map(|(bit, label)| (value & bit != 0).then_some(*label))
+            .collect::<Vec<_>>()
+            .join(", "),
         Control::Choice(names) => names
             .get(usize::from(value))
             .map_or_else(|| value.to_string(), |n| (*n).into()),
@@ -385,6 +424,13 @@ mod tests {
         let known: Vec<_> = (0..Model::scalar_count())
             .filter_map(Model::scalar_info)
             .collect();
+        for (name, _, _) in &known {
+            assert_eq!(
+                SETTINGS.iter().filter(|s| s.name == *name).count(),
+                1,
+                "{name}"
+            );
+        }
         for s in SETTINGS {
             let (_, min, max) = known
                 .iter()

@@ -69,9 +69,11 @@ pub enum Tone {
 pub enum PrefsTab {
     #[default]
     Keys,
+    Mouse,
     Lighting,
-    Wireless,
-    Advanced,
+    Battery,
+    Radio,
+    Backups,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -131,7 +131,7 @@ fn demo_settings(s: &mut State) {
 
 fn demo_power(s: &mut State) {
     demo_settings(s);
-    s.ui.prefs = app::PrefsTab::Wireless;
+    s.ui.prefs = app::PrefsTab::Battery;
     let (sleep, _) = s.ready().unwrap().scalar("idleleds.true_sleep").unwrap();
     s.set_scalar(sleep, 1);
 }
@@ -187,6 +187,22 @@ const SCENES: &[Scene] = scenes!(
         s.pick(crate::model::keycode::GUI | 18);
     }),
     ("settings", demo_settings),
+    ("settings-mouse", |s| {
+        demo_settings(s);
+        s.ui.prefs = app::PrefsTab::Mouse;
+    }),
+    ("settings-lighting", |s| {
+        demo_settings(s);
+        s.ui.prefs = app::PrefsTab::Lighting;
+    }),
+    ("settings-radio", |s| {
+        demo_settings(s);
+        s.ui.prefs = app::PrefsTab::Radio;
+    }),
+    ("settings-backups", |s| {
+        demo_settings(s);
+        s.ui.prefs = app::PrefsTab::Backups;
+    }),
     ("power", demo_power),
     ("firmware", demo_firmware),
     ("keyboards", demo_keyboards),

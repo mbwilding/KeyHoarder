@@ -164,9 +164,10 @@ fn manifest_features_control_the_layout_editor() {
         for (id, enabled) in [
             ("setting/taphold.hold", features.multi),
             ("setting/chords.window", features.chords),
-            ("setting/mouse.speed", features.mouse),
+            ("prefs-tab/Mouse", features.mouse),
             ("prefs-tab/Lighting", features.lighting),
-            ("prefs-tab/Wireless", features.battery || features.wireless),
+            ("prefs-tab/Battery", features.battery),
+            ("prefs-tab/Radio", features.wireless),
         ] {
             assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
         }
@@ -209,7 +210,9 @@ fn a_plain_keyboard_edits_the_whole_key_without_gesture_controls() {
     assert!(rt.find("setting/autoshift.enabled").is_some());
     for id in [
         "prefs-tab/Lighting",
-        "prefs-tab/Wireless",
+        "prefs-tab/Battery",
+        "prefs-tab/Radio",
+        "prefs-tab/Mouse",
         "setting/taphold.hold",
         "setting/mouse.speed",
         "setting/chords.window",
@@ -1053,6 +1056,46 @@ fn chord_settings_are_editable_on_all_keyboards() {
 }
 
 #[test]
+fn all_settings_are_reachable_from_their_device_menus() {
+    let mut rt = sized(connected(), (1360., 2600.));
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("keyscan").is_some());
+    let (x, y) = rt.find("prefs/Keys").unwrap();
+    rt.wheel(x, y, -600.);
+    settle(&mut rt);
+    for (bit, expected) in [(1, 6), (4, 2), (1, 3), (4, 7)] {
+        click(&mut rt, &format!("setting/capsword.continuation/{bit}"));
+        assert_eq!(
+            rt.state
+                .ready()
+                .unwrap()
+                .scalar("capsword.continuation")
+                .unwrap()
+                .1
+                .value,
+            expected
+        );
+    }
+    click(&mut rt, "prefs-tab/Mouse");
+    for name in [
+        "speed",
+        "speedDelay",
+        "accelSpeed",
+        "accelDelay",
+        "speedLimit",
+        "wheelSpeed",
+        "wheelDelay",
+    ] {
+        assert!(rt.find(&format!("setting/mouse.{name}")).is_some());
+    }
+    click(&mut rt, "prefs-tab/Radio");
+    assert!(rt.find("setting/wireless.rf.channelHop").is_some());
+    click(&mut rt, "prefs-tab/Backups");
+    assert!(rt.find("backup-restore").is_some());
+    assert!(rt.find("setting/wireless.rf.channelHop").is_none());
+}
+
+#[test]
 fn settings_write_scalars_layout_and_mode() {
     let mut rt = sized(connected(), (1360.0, 2600.0));
     click(&mut rt, "nav/Preferences");
@@ -1063,10 +1106,11 @@ fn settings_write_scalars_layout_and_mode() {
     rt.state.set_scalar(index, 300);
     click(&mut rt, "prefs-tab/Lighting");
     click(&mut rt, "led-mode/2");
-    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "prefs-tab/Radio");
     click(&mut rt, "setting/wireless.rf.power/2");
-    click(&mut rt, "prefs-tab/Advanced");
-    assert!(rt.find("keyscan").is_some());
+    click(&mut rt, "prefs-tab/Backups");
+    assert!(rt.find("backup-save").is_some());
+    assert!(rt.find("keyscan").is_none());
 
     rt.state.reload();
     let kb = rt.state.ready().unwrap();
@@ -1080,7 +1124,7 @@ fn settings_write_scalars_layout_and_mode() {
 fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
     let mut rt = sized(connected(), (1360., 1240.));
     click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "prefs-tab/Battery");
     let delay = "setting/idleleds.true_sleep_time";
     click(&mut rt, "setting/wireless.battery.savingMode");
     assert!(rt.find(delay).is_none());
@@ -1998,7 +2042,7 @@ fn battery_events_update_the_defy_without_reading_again() {
         assert!(rt.find(&format!("pick/code/{code}")).is_none());
     }
     click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "prefs-tab/Battery");
     assert!(rt.find("battery-refresh").is_none());
     assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_some());
     assert!(rt.find("side/Left half").is_some() && rt.find("side/Right half").is_some());
@@ -2020,10 +2064,11 @@ fn voyager_never_requests_or_displays_batteries() {
     assert!(rt.find("link-status").is_some());
     assert!(rt.find("picker-tab/Wireless").is_none());
     click(&mut rt, "nav/Preferences");
-    assert!(rt.find("prefs-tab/Wireless").is_none());
+    assert!(rt.find("prefs-tab/Battery").is_none());
     assert!(rt.find("battery-refresh").is_none());
     click(&mut rt, "prefs-tab/Lighting");
     assert!(rt.find("setting/led.brightness.wireless").is_none());
+    assert!(rt.find("setting/led.brightnessUG").is_none());
     assert!(rt.find("setting/led.brightness").is_some());
 }
 
@@ -2060,7 +2105,7 @@ fn a_radio_does_not_imply_a_battery() {
     assert!(rt.find("pick/code/54108").is_none());
     assert!(rt.find("pick/code/54109").is_some());
     click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "prefs-tab/Radio");
     assert!(rt.find("battery-refresh").is_none());
     assert!(rt.find("setting/wireless.battery.savingMode").is_none());
     assert!(rt.find("setting/wireless.rf.power/2").is_some());
@@ -2101,7 +2146,7 @@ fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
     );
     assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_none());
     click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Wireless");
+    click(&mut rt, "prefs-tab/Battery");
     let check_card = |rt: &Runtime<State>| {
         assert!(rt.find("side/Keyboard").is_some());
         assert!(rt.find("side/Left half").is_none() && rt.find("side/Right half").is_none());

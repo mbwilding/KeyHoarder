@@ -2,7 +2,7 @@
 //! `0x6F000..0x75000`, below the untouched stock pages, and is only used with the loader at
 //! `0x77000`. Without a record the defaults apply until the first save.
 
-use super::powered;
+use super::{power_check, powered};
 use crate::n2::N2;
 use dygma_device::diagnostic_wire::SettingsPages;
 use embassy_futures::{block_on, yield_now};
@@ -76,7 +76,7 @@ impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
         }
         for page in (from..to).step_by(PAGE as usize) {
             for _ in 0..SLICES {
-                if !powered() {
+                if power_check::<PEERS>().is_err() {
                     return Err(Error::Other);
                 }
                 pac::NVMC.config().write(|w| w.set_wen(Wen::Een));
@@ -111,7 +111,7 @@ impl<const PEERS: bool> NorFlash for Region<'_, '_, PEERS> {
             let at = offset + 4 * i as u32;
             let mut old = [0; 4];
             self.0.read(at, &mut old).map_err(|_| Error::Other)?;
-            if old != [0xff; 4] || !powered() {
+            if old != [0xff; 4] || power_check::<PEERS>().is_err() {
                 return Err(Error::Other);
             }
             self.0.write(at, word).map_err(|_| Error::Other)?;
@@ -180,12 +180,12 @@ pub struct BondFlash<'d>(N2<Nvmc<'d>>);
 
 #[cfg(feature = "radio-trial")]
 impl<'d> BondFlash<'d> {
-    pub fn open(flash: Nvmc<'d>) -> Option<Self> {
-        if !powered() {
-            return None;
-        }
+    pub fn open(flash: Nvmc<'d>) -> Result<Self, u32> {
+        power_check::<true>()?;
         let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
-        N2::probe(flash, uicr).map(Self)
+        N2::probe(flash, uicr)
+            .map(Self)
+            .ok_or(dygma_device::defy::trial::storage::LOADER)
     }
 
     pub fn pages(&mut self) -> impl NorFlash + '_ {

@@ -78,15 +78,15 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 ```sh
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
-prior=816b8a138481bfd269b07834f00ac23b2e772cc02b2101c9744e1c053324e7e5
-trial=3668c861dad996324555425e6bb6fe0e82b9a2ff19c515e20e2b6680db16e2d9
+prior=3668c861dad996324555425e6bb6fe0e82b9a2ff19c515e20e2b6680db16e2d9
+trial=bc4e99bdc8fcb5f4f9b123bcb28f6cc4d85d8184e4c4180b69dc9ecfd9650311
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The first trial replaced wired CRC32 `319d4fa5` with `5f469079` on 22 December. The revised trial installed 113,632 bytes with CRC32 `6c9ce380`. The first pairing trial installed 137,688 bytes with CRC32 `ce715a62`. The guard checks `c3b60360` and installs 137,736 bytes with CRC32 `0e7ec221`. Return restores `c3b60360`. Both directions end the erase at `0x50000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call.
+Both commands preview only. The guard checks `79340d3a` and installs 144,568 bytes with CRC32 `6b9d70c6`. Return restores `79340d3a`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
 **First trial requires the Neuron button.** CRC32 `5f469079` bypasses confirmation sampling in the mixed input path. The physical switches work but loader requests return `Unavailable`. This affects the Neuron and both scanner recovery requests. This historical image is outside the current pair. The revision samples the wired matrix before merging RF input. Only a cabled press can confirm a request.
 
@@ -134,6 +134,10 @@ The owner confirmed moving or unplugging USB before the four key test. Settings 
 **Extended trial installed, 22 December 2026.** After 18 simulated S140 cases and 6,844 recovery states per erase limit the owner confirmed the upgrade from `c3b60360` to `0e7ec221`. The Neuron verified 137,736 bytes. Both scanners stayed on `17bccf53…8605`. Wired typing and layer lighting passed. BlueZ paired temporarily and the owner confirmed typing, lighting and [deliberate USB return](connection.md#returning-from-the-bluetooth-trial). S140 accepted 728 HID reports in about 90 seconds with zero additional scanner connections on either side. The firmware reported the corner gesture. Both links, the attached Configurator load, three recovery request cancellations and all 7,852 settings bytes checked out on USB return. No pairing was retained. Private archive `~/Documents/Dygma/defy-2026-12-22-extended-ZrVL13`.
 
 **Device slot candidate, 22 December 2026.** The initial build exceeded the stock application erase boundary and the rehearsal refused it. Only the radio trial and its Cortex M4 radio guest now build the Neuron package with size optimisation `z`. CRC32 `79340d3a` covers 144,392 application bytes. The guard checks the exact candidate erase end at `0x52000` and the installed application's erase end at `0x50000`. Both fit inside stock's `0x53000` boundary. The return to the shorter application leaves two unused pages above its erase end. Neither return path clears the separate pairing pages. The [stack check](../tools/xtask/src/trial/stack.rs) counts the 10,176 byte main frame plus the larger of settings load (9,648) and the device trial (14,688), leaving 15,688 bytes for other calls and interrupts. This is a partial static check.
+
+**First slot attempt, 22 December 2026.** The owner confirmed installation of `79340d3a`. Both wired halves typed and changed layers. The first device trial returned stage settings, result 3 and detail 0 before opening the menu. No peer pages were read or written. USB returned with both links and all 7,852 settings bytes intact. The old error grouped power and loader checks. The [revised checks](connection.md#bluetooth-peer-storage) identify the cause on the next failure.
+
+**Cabled Bluetooth power check, 22 December 2026.** The guard verified `79340d3a` and installed `6b9d70c6` after 7,070 recovery states per erase limit. N2 acknowledged CRC and start but the Neuron did not enumerate until the owner reconnected USB. Both scanners then worked and the three loader requests armed and cancelled. Both attempts to select device 1 reached the menu and timed out with result 7. The owner saw blue animations on both sides. A separate wired switch check confirmed the intended press and release at row 0, column 1. Neither attempt reached pairing. All 7,852 settings bytes including the newly assigned Bluetooth key matched after each restart.
 
 Both Bluetooth trials require cabled halves. RF typing still needs scanner coprocessor and power checks.
 

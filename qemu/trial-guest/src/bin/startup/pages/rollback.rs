@@ -45,6 +45,7 @@ const ROUND_TRIP: bool = matches!(
         | 137_056
         | 137_344
         | 137_736
+        | 144_392
 );
 const OCCUPIED: bool = ROUND_TRIP || matches!(PRIOR.len(), 99_248 | 84_088);
 const RETURN: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.stream"));

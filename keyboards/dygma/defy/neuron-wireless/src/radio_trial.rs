@@ -222,9 +222,9 @@ async fn devices(
     use embassy_nrf::nvmc::Nvmc;
     use embassy_time::Duration;
 
+    let blocked = |reason| (Stage::SETTINGS, 3, reason);
     let mut store = {
-        let mut flash =
-            BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).ok_or((Stage::SETTINGS, 3, 0))?;
+        let mut flash = BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
         Bonds::load(&mut flash.pages())
             .await
             .map_err(|_| (Stage::SETTINGS, 4, 0))?
@@ -244,8 +244,7 @@ async fn devices(
         Choice::Exit => return Ok(0),
         Choice::Forget(slot) => {
             s140::require_disabled()?;
-            let mut flash =
-                BondFlash::open(Nvmc::new(resources.nvmc)).ok_or((Stage::SETTINGS, 3, 0))?;
+            let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).map_err(blocked)?;
             store
                 .clear(&mut flash.pages(), slot)
                 .await
@@ -258,7 +257,7 @@ async fn devices(
     let (complete, resources) =
         s140::peer::saved::run(resources, &core.NVIC, endpoint, keypad, &store, slot).await?;
     let detail = complete.detail;
-    let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).ok_or((Stage::SETTINGS, 3, 0))?;
+    let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).map_err(blocked)?;
     complete
         .save(&mut store, &mut flash.pages())
         .await

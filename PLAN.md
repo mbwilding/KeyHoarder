@@ -30,6 +30,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Bluetooth slot menu on hardware, 22 December 2026.** Installed [Neuron `79340d3a` and then `6b9d70c6`](docs/neuron-flash.md#neuron-radio-trial). The [Bluetooth power guard](docs/connection.md#bluetooth-peer-storage) now admits the menu with USB data disabled. Checked 128 power combinations, 720 host tests, 14 QEMU suites, 31 S140 cases and 7,070 recovery states per erase limit. The latter build needed one USB reconnect after the loader started it. Two menu attempts timed out despite a working switch on USB. No pairing was saved. Next, trace the slot gesture across scanner handshakes and verify slot 1 before testing a power cycle and reconnect.
+
 **Bluetooth return verified and device slots prepared, 22 December 2026.** Installed [Neuron `0e7ec221`](docs/neuron-flash.md#neuron-radio-trial). Both hands and lighting worked over Bluetooth. The two corner keys returned to USB after about 90 seconds. S140 accepted 728 reports with no scanner reconnections during typing. Both wired links, the desktop Configurator and all 7,852 settings bytes checked out after return.
 
 The [five slot trial](docs/connection.md#bluetooth-peer-storage) in `79340d3a` passed 31 S140 simulations, 6,960 recovery states per erase limit, 14 QEMU suites, 719 host tests and the focused radio checks. A first simulated stack overflow exposed unnecessary copies of the peer table. The final stack check leaves 15,688 bytes beyond the measured frames. The trial requires cabled halves. Real bond writes, reconnects after a power cycle, a second host and selective removal remain unverified. Next, with owner confirmation, test slot 1 on BlueZ.

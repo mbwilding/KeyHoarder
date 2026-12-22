@@ -34,6 +34,17 @@ pub mod typing {
     const _: () = assert!(DEADLINE + MENU_SECONDS < 512);
 }
 
+pub mod storage {
+    pub const NO_VBUS: u32 = 1;
+    pub const REMOVED: u32 = 2;
+    pub const POWER_WARNING: u32 = 3;
+    pub const USB_RESET: u32 = 4;
+    pub const WATCHDOG: u32 = 5;
+    pub const USB_ACTIVE: u32 = 6;
+    pub const USB_NOT_READY: u32 = 7;
+    pub const LOADER: u32 = 8;
+}
+
 pub mod entry {
     pub const REQUEST: u32 = 0x13;
     pub const INITIAL_RELEASE: u32 = 0x14;

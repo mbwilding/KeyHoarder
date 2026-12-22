@@ -512,7 +512,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         ) {
             match mode {
                 Mode::RadioTrial => assert_eq!(plan.erase_end, 0x52000),
-                Mode::RadioReturn => assert_eq!(plan.erase_end, 0x50000),
+                Mode::RadioReturn => assert_eq!(plan.erase_end, 0x52000),
                 _ => assert!(plan.erase_end <= 0x49000),
             }
         }
@@ -837,8 +837,8 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::ExitRescue, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::UpdateRescue, "C0002e000,00019550,4689216f#"),
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
-        (Mode::RadioTrial, "C0002e000,00021a08,0e7ec221#"),
-        (Mode::RadioReturn, "C0002e000,00023408,79340d3a#"),
+        (Mode::RadioTrial, "C0002e000,00023408,79340d3a#"),
+        (Mode::RadioReturn, "C0002e000,000234b8,6b9d70c6#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();
@@ -906,8 +906,8 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     assert_eq!(known[18].0, "C0002e000,000218f8,7a2c681e#");
     assert_eq!(known[19].0, "C0002e000,00021be0,969eb983#");
     assert_eq!(known[20].0, "C0002e000,00021d18,6c42a6a8#");
-    assert_eq!(known[21].0, "C0002e000,00021a08,0e7ec221#");
-    assert_eq!(known[22].0, "C0002e000,00023408,79340d3a#");
+    assert_eq!(known[21].0, "C0002e000,00023408,79340d3a#");
+    assert_eq!(known[22].0, "C0002e000,000234b8,6b9d70c6#");
     for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;

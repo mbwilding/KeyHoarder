@@ -495,13 +495,23 @@ fn timeout_shows_counts_and_input_issues_only_for_pairing() {
 }
 
 fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
-    use dygma_device::defy::trial::{Stage, entry};
+    use dygma_device::defy::trial::{Stage, entry, storage};
     if !report.mode.typing() {
         return "";
     }
     match (report.stage, report.result, report.detail) {
         (Stage::TIMEOUT, 7, 0) => " No slot selected before the menu closed.",
         (Stage::SETTINGS, 3, 0) => " Power or loader check failed. No storage access.",
+        (Stage::SETTINGS, 3, storage::NO_VBUS) => " USB cable power is absent.",
+        (Stage::SETTINGS, 3, storage::REMOVED) => " USB power was interrupted.",
+        (Stage::SETTINGS, 3, storage::POWER_WARNING) => " The Neuron reported a power warning.",
+        (Stage::SETTINGS, 3, storage::USB_RESET) => " A USB reset was pending.",
+        (Stage::SETTINGS, 3, storage::WATCHDOG) => " The watchdog was running.",
+        (Stage::SETTINGS, 3, storage::USB_ACTIVE) => " USB data was still enabled.",
+        (Stage::SETTINGS, 3, storage::USB_NOT_READY) => " The USB regulator was not ready.",
+        (Stage::SETTINGS, 3, storage::LOADER) => {
+            " The loader or its request page failed validation."
+        }
         (Stage::SETTINGS, 4, 0) => {
             " Bluetooth pages could not be read or recognised. No pages erased."
         }
@@ -548,6 +558,23 @@ fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
         (Stage::HID, 4, 0) => " Authentication succeeded but no notifications were accepted.",
         _ => "",
     }
+}
+
+#[test]
+fn device_storage_distinguishes_power_from_loader_failures() {
+    use dygma_device::defy::trial::{Mode, Report, Stage, storage};
+    let hint = |detail| {
+        trial_hint(Report {
+            mode: Mode::Devices,
+            stage: Stage::SETTINGS,
+            result: 3,
+            detail,
+        })
+    };
+    assert!(hint(storage::NO_VBUS).contains("cable"));
+    assert!(hint(storage::USB_ACTIVE).contains("USB data"));
+    assert!(hint(storage::LOADER).contains("loader"));
+    assert_eq!(hint(0xff), "");
 }
 
 #[test]

@@ -14,6 +14,8 @@ pub struct Display {
     radio_dirty: u32,
     #[cfg(any(feature = "host-model", feature = "wireless"))]
     radio_sleep: Option<bool>,
+    manual: u8,
+    hue: u8,
     pub state: Lighting,
     pub dirty: u32,
     pub sleep: Option<bool>,
@@ -76,6 +78,55 @@ impl Display {
 
     pub fn step_effect(&mut self, direction: Direction) {
         self.state.mode = direction.select(self.state.mode);
+        self.state.solid = crate::lighting::SOLIDS[0];
+        self.hue = 0;
+        self.mark(MODE);
+    }
+
+    pub fn control(&mut self, code: u16) {
+        use hid_reports::names::{
+            HUE_DOWN, HUE_UP, LAYER_BLUE, LAYER_COLORS, LAYER_RED, LED_BRIGHT, LED_DIM, SOLID_COLOR,
+        };
+        let state = &mut self.state;
+        match code {
+            LED_DIM | LED_BRIGHT => {
+                for level in state.brightness.iter_mut().chain(&mut state.wireless) {
+                    *level = if code == LED_DIM {
+                        level.saturating_sub(17)
+                    } else {
+                        level.saturating_add(17)
+                    };
+                }
+                self.mark(BRIGHTNESS);
+                return;
+            }
+            LAYER_COLORS if state.mode != 0 => {
+                self.manual = state.mode;
+                state.mode = 0;
+            }
+            LAYER_COLORS => {
+                state.mode = if self.manual == 0 || self.manual >= keyboard_lighting::OFF {
+                    Direction::Next.select(0)
+                } else {
+                    self.manual
+                };
+            }
+            LAYER_RED..=LAYER_BLUE => {
+                let i = usize::from(code - LAYER_RED);
+                const PRESETS: [[u8; 3]; 3] = keyboards::BOARD.presets;
+                let [r, g, b] = PRESETS[i];
+                self.hue = i as u8 * 85;
+                state.solid = [r, g, b, 0];
+                state.mode = 4;
+            }
+            SOLID_COLOR => state.mode = 4,
+            HUE_DOWN | HUE_UP => {
+                self.hue = self.hue.wrapping_add(if code == HUE_UP { 8 } else { 248 });
+                state.solid = keyboard_lighting::rainbow(self.hue);
+                state.mode = 4;
+            }
+            _ => return,
+        }
         self.mark(MODE);
     }
 
@@ -110,6 +161,8 @@ impl Display {
 
     pub fn set_mode(&mut self, mode: u8, timing: Timing) {
         self.state.mode = mode;
+        self.hue = 0;
+        self.state.solid = crate::lighting::SOLIDS[0];
         self.state.timing = timing;
         self.mark(MODE);
     }
@@ -209,6 +262,36 @@ impl Delivery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_controls_preserve_the_layer_palette_and_return_to_the_last_effect() {
+        use hid_reports::names::*;
+        let mut d = Display::default();
+        let palette = d.state.palette;
+        d.control(LAYER_COLORS);
+        assert_eq!(d.mode(), Direction::Next.select(0));
+        d.control(LED_DIM);
+        assert_eq!(d.state.brightness, [238; 2]);
+        assert_eq!(d.state.wireless, [111; 2]);
+        d.control(LED_BRIGHT);
+        assert_eq!(d.state.brightness, [255; 2]);
+        for (i, key) in [LAYER_RED, LAYER_GREEN, LAYER_BLUE].into_iter().enumerate() {
+            d.control(key);
+            assert_eq!(d.state.solid[..3], keyboards::BOARD.presets[i]);
+            d.control(LAYER_COLORS);
+            assert_eq!(d.mode(), 0);
+            d.control(LAYER_COLORS);
+            assert_eq!(d.mode(), 4);
+            assert_eq!(d.state.solid[..3], keyboards::BOARD.presets[i]);
+        }
+        d.control(HUE_UP);
+        let colour = d.state.solid;
+        d.control(HUE_DOWN);
+        assert_ne!(d.state.solid, colour);
+        d.control(SOLID_COLOR);
+        assert_eq!(d.mode(), 4);
+        assert_eq!(d.state.palette, palette);
+    }
 
     #[test]
     fn status_delivers_power_and_mode_without_consuming_layer_data() {

@@ -325,7 +325,7 @@ impl Auxiliary {
                 }
             }
             // The stock consumer handler only presses. Runtime clears it after playback.
-            0x4801..=0x4bff if pressed => {
+            _ if pressed && hid_reports::is_consumer(code) => {
                 if let Some(slot) = self.consumer.iter_mut().find(|v| **v == 0) {
                     *slot = code & 0x03ff;
                 }
@@ -469,6 +469,16 @@ impl Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn media_flags_do_not_change_the_usage_in_a_macro() {
+        let mut aux = Auxiliary::default();
+        for code in [22733, 19682, 23785, 0x48ea] {
+            aux.edge(code, true);
+            aux.edge(code, false);
+        }
+        assert_eq!(aux.consumer, [0xcd, 0xe2, 0xe9, 0xea]);
+    }
 
     fn key(code: u16, pressed: bool, report: bool) -> Option<Event> {
         Some(Event::Key {

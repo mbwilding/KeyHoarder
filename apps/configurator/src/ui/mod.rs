@@ -44,22 +44,22 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
         .gap(if compact { 6. } else { 12. })
         .items_center()
         .flex_wrap()
-        .max_w(room() - 2. * inset)
-        .child(nav::status(s, p));
-    // Always there, only hidden while idle, so a request in flight cannot make the header
-    // wrap and move the page under it.
-    right = right.child(
-        text(if compact { "…" } else { "Working" })
+        .max_w(room() - 2. * inset);
+    // Reserve space for the progress label while idle.
+    right = right.children((!compact).then(|| {
+        text(if narrow() { "…" } else { "Working" })
             .font(theme::SMALL)
             .color(if s.pending > 0 {
                 p.muted
             } else {
                 p.muted.alpha(0.0)
-            }),
-    );
+            })
+    }));
+    right = right.child(nav::status(s, p));
     if let Some(kb) = s.ready() {
+        let size = |button: El| if compact { button.px(6.) } else { button };
         right = right
-            .child(controls::outline(
+            .child(size(controls::outline(
                 p,
                 "discard",
                 if narrow() {
@@ -69,9 +69,9 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 },
                 kb.dirty && s.baseline.is_some() && !s.saving && !s.discarding,
                 State::discard,
-            ))
+            )))
             .child(
-                controls::primary(
+                size(controls::primary(
                     p,
                     "save",
                     match (s.saving, narrow()) {
@@ -81,7 +81,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                     },
                     kb.dirty && !s.saving && !s.discarding && !s.pending_chord_result(),
                     State::save,
-                )
+                ))
                 .help(if s.pending_chord_result() {
                     "Apply or cancel the chord result before saving."
                 } else {

@@ -316,7 +316,30 @@ async fn run(settings: &'static mut Configuration) {
             Timer::after(SCAN_PAUSE).await;
         }
     };
-    join3(tick, scan, usb.run_with(driver, settings)).await;
+    let controller = join3(tick, scan, usb.run_with(driver, settings));
+    #[cfg(not(has_audio))]
+    controller.await;
+    #[cfg(has_audio)]
+    {
+        use embassy_stm32::dac::{Dac, DualValue};
+        let mut dac = Dac::new_blocking(p.DAC1, p.PA4, p.PA5);
+        let speaker = async {
+            let mut high = false;
+            loop {
+                let delay = events.keyboard.borrow().audio.half_period_us();
+                let (amplitude, wait): (u8, u32) = match delay {
+                    Some(us) if events.online() => {
+                        high = !high;
+                        (if high { 152 } else { 104 }, us)
+                    }
+                    _ => (128, 2000),
+                };
+                dac.set(DualValue::Bit8(amplitude, amplitude.wrapping_neg()));
+                Timer::after_micros(u64::from(wait)).await;
+            }
+        };
+        embassy_futures::join::join(controller, speaker).await;
+    }
 }
 
 #[panic_handler]

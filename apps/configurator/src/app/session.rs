@@ -230,7 +230,7 @@ impl State {
                     return;
                 }
                 kb.active_layer = Some(layer);
-                if self.ui.follow && self.ui.layer != layer {
+                if self.ui.layer != layer {
                     self.show_layer(layer);
                 }
             }
@@ -415,11 +415,7 @@ impl State {
     fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
-        let layer = if self.ui.follow || self.ui.layer >= kb.layers() {
-            kb.active_layer.unwrap_or_default()
-        } else {
-            self.ui.layer
-        };
+        let layer = kb.active_layer.unwrap_or_default();
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
             || format!("{} {}", kb.device.vendor, kb.device.model),
@@ -431,7 +427,6 @@ impl State {
         }
         self.ui = Ui {
             prefs: self.ui.prefs,
-            follow: self.ui.follow,
             layer,
             ..Ui::default()
         };

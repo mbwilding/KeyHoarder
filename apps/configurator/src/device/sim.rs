@@ -82,6 +82,9 @@ impl Sim {
             *dest = *src;
         }
         model.set_palette(0, &palette).unwrap();
+        model
+            .set_multi_actions(0, &board.factory_multi_actions())
+            .unwrap();
         for (at, layer) in board.layers.iter().enumerate() {
             let start = at * board.positions();
             keys[start..start + layer.keys.len()].copy_from_slice(layer.keys);

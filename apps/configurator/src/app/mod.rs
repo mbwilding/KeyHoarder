@@ -104,7 +104,6 @@ pub struct ChordDraft {
 /// Selections and text fields of the editors.
 pub struct Ui {
     pub expanded: bool,
-    pub follow: bool,
     pub choosing_virtual: bool,
     pub virtual_brand: Option<&'static str>,
     pub virtual_search: TextEdit,
@@ -146,7 +145,6 @@ impl Default for Ui {
     fn default() -> Self {
         Self {
             expanded: false,
-            follow: true,
             choosing_virtual: false,
             virtual_brand: None,
             virtual_search: TextEdit::new(""),

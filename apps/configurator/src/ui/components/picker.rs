@@ -910,6 +910,15 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("Media", "Mute") => "M3 9h4l5-4v14l-5-4H3zM16 10l5 5M21 10l-5 5",
         ("Media", "Vol-") => "M3 9h4l5-4v14l-5-4H3zM16 12h6",
         ("Media", "Vol+") => "M3 9h4l5-4v14l-5-4H3zM16 12h6M19 9v6",
+        ("LED", "Dim" | "Hue−") => "M5 12h14",
+        ("LED", "Bright" | "Hue+") => "M5 12h14M12 5v14",
+        ("LED", "Layers") => "M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5",
+        ("LED", "Solid" | "Red" | "Green" | "Blue") => {
+            "M12 3C7 10 5 12 5 15a7 7 0 0 0 14 0c0-3-2-5-7-12Z"
+        }
+        ("Audio" | "Music", _) => {
+            "M9 18V5l10-2v13M3 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0M13 16a3 3 0 1 0 6 0 3 3 0 0 0-6 0"
+        }
         ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
         ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
         ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
@@ -956,11 +965,11 @@ fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16
     let grid = super::controls::grid(list.len(), columns, |i| {
         let special = &list[i];
         let target = special.code;
-        let selected = code == Some(target);
+        let selected = code.is_some_and(|key| kc::same_action(key, target));
         let label = match special.label {
             "Flash" => "Flash",
-            "Dim" => "Dim screen",
-            "Bright" => "Brighten screen",
+            "Dim" if special.top == "Screen" => "Dim screen",
+            "Bright" if special.top == "Screen" => "Brighten screen",
             _ => special.name,
         };
         super::controls::tile(
@@ -1277,11 +1286,16 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         }
         PickerTab::Media => col()
             .gap(12.0)
-            .child(specials(p, "Media", &kc::MEDIA[..8], code))
+            .child(specials(p, "Media", kc::MEDIA, code))
             .children(
                 features
                     .lighting
                     .then(|| specials(p, "Lighting", kc::LED, code)),
+            )
+            .children(
+                features
+                    .audio
+                    .then(|| specials(p, "Audio", kc::AUDIO, code)),
             )
             .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()

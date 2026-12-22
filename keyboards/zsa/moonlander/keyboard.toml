@@ -17,6 +17,7 @@ columns = 16
 
 [features]
 animations = true
+audio = true
 battery = false
 caps_word = true
 chords = true
@@ -79,24 +80,11 @@ keys = [
 ]
 
 [leds]
+presets = [[245, 9, 9], [55, 206, 0], [0, 117, 255]]
 palette = [
   "#000000", "#ffffff", "#f50909", "#37ce00", "#0075ff", "#ffaa00", "#00ffff", "#ff00ff",
   "#c90000", "#00ff00", "#0000ff", "#9013fe", "#ff7b00", "#ffff00", "#ffb500",
 ]
-
-[preview]
-LayerRed = { code = 0xf000, top = "Layer", label = "Red", description = "Set layer colour to #f50909" }
-LayerGreen = { code = 0xf001, top = "Layer", label = "Green", description = "Set layer colour to #37ce00" }
-LayerBlue = { code = 0xf002, top = "Layer", label = "Blue", description = "Set layer colour to #0075ff" }
-LedDim = { code = 0xf003, top = "LED", label = "Dim", description = "Decrease brightness" }
-LedBright = { code = 0xf004, top = "LED", label = "Bright", description = "Increase brightness" }
-LayerColors = { code = 0xf005, top = "Layer", label = "Colours", description = "Toggle layer colours" }
-SolidColor = { code = 0xf006, top = "LED", label = "Solid", description = "Solid colour mode" }
-HueDown = { code = 0xf007, top = "LED", label = "Hue−", description = "Decrease hue" }
-HueUp = { code = 0xf008, top = "LED", label = "Hue+", description = "Increase hue" }
-AudioToggle = { code = 0xf009, top = "Audio", label = "Toggle", description = "Toggle audio" }
-MusicToggle = { code = 0xf00a, top = "Music", label = "Toggle", description = "Toggle music" }
-MusicMode = { code = 0xf00b, top = "Music", label = "Mode", description = "Next music mode" }
 
 [[layers]]
 name = "Layer 0"

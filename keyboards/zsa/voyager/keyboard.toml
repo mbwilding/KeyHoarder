@@ -22,6 +22,7 @@ columns = 12
 
 [features]
 animations = true
+audio = false
 battery = false
 caps_word = true
 chords = true
@@ -72,12 +73,13 @@ keys = [
 ]
 
 [leds]
+presets = [[255, 0, 0], [66, 255, 0], [0, 14, 255]]
 palette = ["#000000", "#ffffff", "#ff0000", "#00ff00", "#0000ff", "#ffaa00", "#00ffff", "#ff00ff"]
 
 [[layers]]
 name = "Main"
 keys = """
-Esc               1       2   3   4                   5          6                 7                   8      9    0           Minus
+Equal/Esc         1       2   3   4                   5          6                 7                   8      9    0           Minus
 CapsWord          Q       W   E   R                   T          Y                 U                   I      O    P           Backslash
 Backspace/LShift  A       S   D   F                   G          H                 J                   K      L    Semicolon   Quote/RShift
 LGui              Z/LAlt  X   C   V                   B          N                 M                   Comma  Dot  Slash/RAlt  RCtrl
@@ -100,15 +102,13 @@ Trans  Trans    LBracket  RBracket  Shift+LBracket  Shift+RBracket  1      2   3
 [layers.colors]
 keys = 6
 
-# The vendor's layer also has lighting brightness, a plain color mode, a layer color
-# toggle, which this firmware has no keys for yet.
 [[layers]]
 name = "Brd+Sys"
 keys = """
-ToggleLeds  No             NextEffect  No         No         No     Trans     Trans           Trans     Trans  Trans  Bootloader
+ToggleLeds  LayerColors    NextEffect  SolidColor  LedDim     LedBright  Trans     Trans           Trans     Trans  Trans  Bootloader
 Trans       Trans          VolumeDown  VolumeUp   MediaMute  Trans  PageUp    Home            Up        End    Trans  Trans
 Trans       MediaPrevious  MediaNext   MediaStop  MediaPlay  Trans  PageDown  Left            Down      Right  Trans  Trans
-Trans       Trans          Trans       Trans      Trans      Trans  Trans     Ctrl+Shift+Tab  Ctrl+Tab  Trans  Trans  Trans
+Trans       Trans          Trans       LayerRed   LayerGreen LayerBlue  Trans     Ctrl+Shift+Tab  Ctrl+Tab  Trans  Trans  Trans
                                                   Trans      Trans  Trans     Trans
 """
 

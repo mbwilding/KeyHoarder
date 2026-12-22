@@ -57,6 +57,7 @@ pub struct Leds {
     pub white: bool,
     /// Factory colors as `#rrggbb` or `#rrggbbww`.
     pub palette: Vec<String>,
+    pub presets: Option<[[u8; 3]; 3]>,
     /// LEDs that sit under no key, such as underglow.
     pub strips: Vec<Strip>,
 }
@@ -130,6 +131,7 @@ impl Default for KeyColors {
 #[serde(deny_unknown_fields)]
 pub struct Features {
     pub animations: bool,
+    pub audio: bool,
     pub battery: bool,
     pub caps_word: bool,
     pub chords: bool,
@@ -311,6 +313,16 @@ fn title(id: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+fn unpacked_pair(cell: &str) -> Option<[u16; 2]> {
+    use hid_reports::names::code;
+    let (tap, hold) = cell.split_once('/')?;
+    if code(cell).is_some() {
+        return None;
+    }
+    let pair = [code(tap)?, code(hold)?];
+    pair.iter().all(|c| (4..=0xdd).contains(c)).then_some(pair)
 }
 
 impl Manifest {
@@ -558,7 +570,7 @@ impl Manifest {
                 || name.contains(char::is_whitespace)
                 || hid_reports::names::code(name).is_some()
                 || !(0xf000..=0xfeff).contains(&action.code)
-                || action.code == hid_reports::names::BOOTLOADER
+                || action.code <= hid_reports::names::BOOTLOADER
                 || !codes.insert(action.code)
             {
                 return Err(Error::Preview(name.clone()));
@@ -634,8 +646,23 @@ impl Manifest {
         Ok(grid)
     }
 
+    pub fn multi_actions(&self) -> Vec<[u16; 2]> {
+        let mut actions = Vec::new();
+        if self.features.multi {
+            for cell in self.layers.iter().flat_map(|l| l.keys.split_whitespace()) {
+                if let Some(pair) = unpacked_pair(cell)
+                    && !actions.contains(&pair)
+                {
+                    actions.push(pair);
+                }
+            }
+        }
+        actions
+    }
+
     /// A factory layer as one key code per matrix position.
     pub fn layer_keys(&self, layer: usize) -> Result<Vec<u16>, Error> {
+        let pairs = self.multi_actions();
         let layer = &self.layers[layer];
         let mut keyed = vec![false; self.positions()];
         for key in &self.layout.keys {
@@ -648,6 +675,11 @@ impl Manifest {
             .map(|(i, cell)| {
                 let code = hid_reports::names::code(cell)
                     .or_else(|| self.preview.get(cell).map(|a| a.code))
+                    .or_else(|| {
+                        let pair = unpacked_pair(cell)?;
+                        let at = pairs.iter().position(|p| *p == pair)?;
+                        (at < 70).then_some(hid_reports::names::MULTI_ACTION + at as u16)
+                    })
                     .ok_or_else(|| Error::Cell {
                         layer: layer.name.clone(),
                         cell: cell.into(),
@@ -788,7 +820,7 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[features]\nanimations = false\nbattery = false\ncaps_word = false\nchords = false\nlighting = false\nmacros = false\nmouse = false\nmulti = false\nsplit = false\nwireless = false\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[features]\nanimations = false\naudio = false\nbattery = false\ncaps_word = false\nchords = false\nlighting = false\nmacros = false\nmouse = false\nmulti = false\nsplit = false\nwireless = false\n[layout]\nkeys = [{keys}]\n"
         )
     }
 
@@ -1021,7 +1053,7 @@ keys = "Custom __\n__ __"
             Manifest::parse(&source).unwrap().layer_keys(0).unwrap(),
             [0xf123, 0, 0, 0]
         );
-        for invalid in ["0xf00c", "0xffff", "0x04"] {
+        for invalid in ["0xf000", "0xf00c", "0xffff", "0x04"] {
             assert!(matches!(
                 Manifest::parse(&source.replace("0xf123", invalid)),
                 Err(Error::Preview(_))

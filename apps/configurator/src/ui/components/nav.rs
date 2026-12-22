@@ -25,18 +25,34 @@ fn icon(page: Page, color: Color) -> El {
     )
 }
 
-fn item(p: &Palette, page: Page) -> El {
+fn command(
+    p: &Palette,
+    key: String,
+    title: &str,
+    image: El,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
     el().size(36., 36.)
         .hover_fill(p.surface_hover())
-        .key(format!("nav/{page:?}"))
+        .key(key)
         .role("button")
-        .label(page.title())
-        .help(page.title())
+        .label(title)
+        .help(title)
         .focusable(true)
         .center()
         .radius(theme::RADIUS)
-        .child(icon(page, p.soft))
-        .on_press(move |s: &mut State| s.go(page))
+        .child(image)
+        .on_press(action)
+}
+
+fn item(p: &Palette, page: Page) -> El {
+    command(
+        p,
+        format!("nav/{page:?}"),
+        page.title(),
+        icon(page, p.soft),
+        move |s| s.go(page),
+    )
 }
 
 fn selector(s: &State, p: &Palette) -> El {
@@ -48,7 +64,11 @@ fn selector(s: &State, p: &Palette) -> El {
         .role("button")
         .focusable(true)
         .label("Choose keyboard")
-        .w(if crate::ui::narrow() { 142. } else { 198. })
+        .w(if crate::ui::narrow() {
+            (crate::ui::room() - 184.).clamp(100., 142.)
+        } else {
+            198.
+        })
         .h(40.)
         .px(10.)
         .items_center()
@@ -147,40 +167,71 @@ pub fn status(s: &State, p: &Palette) -> El {
         Link::Connected(_) => (p.good, "Connected"),
         Link::Failed(_) => (p.bad, "Failed"),
     };
-    let link = row()
-        .key("link-status")
-        .gap(6.0)
+    let compact = crate::ui::room() < 360.;
+    let group = p
+        .frame(row(), p.line)
+        .h(p.button_height())
         .items_center()
-        .justify_center()
-        .child(el().size(8.0, 8.0).radius(4.0).fill(dot))
-        .child(text(line).font(theme::SMALL).color(p.muted));
+        .radius(theme::RADIUS)
+        .fill(p.sidebar.alpha(0.18));
+    let marker = |colour| el().size(7., 7.).radius(4.).fill(colour);
     let Some(sides) = s.ready().and_then(|kb| kb.battery_sides()) else {
-        return link;
+        return group
+            .key("link-status")
+            .gap(7.)
+            .px(10.)
+            .child(marker(dot))
+            .child(text(line).font(theme::SMALL).color(p.soft));
     };
-    let mut pills = row().gap(4.0);
+    let mut group = group.key("battery-status");
     for (index, side) in sides.iter().enumerate() {
-        let (level, ink) = match side.level {
-            Some(level) if level <= 15 => (format!("{level}%"), p.bad),
-            Some(level) => (format!("{level}%"), p.text),
-            None => ("?".into(), p.warn),
+        let name = if sides.len() == 1 {
+            "Keyboard"
+        } else {
+            ["Left", "Right"][index]
         };
-        pills = pills.child(
+        let status = if side.connected {
+            "Connected"
+        } else {
+            "Disconnected"
+        };
+        let (level, ink) = match side.level {
+            Some(value) if value <= 15 => (format!("{value}%"), p.bad),
+            Some(value) => (format!("{value}%"), p.text),
+            None => (String::new(), p.muted),
+        };
+        let hint = match side.level {
+            Some(_) => format!("{name} · {status} · {level}"),
+            None => format!("{name} · {status} · No battery reading"),
+        };
+        if index > 0 {
+            group = group.child(el().size(1., 18.).fill(p.line));
+        }
+        group = group.child(
             row()
                 .key(format!("battery/{index}"))
-                .w(46.0)
-                .h(22.0)
-                .gap(4.0)
+                .h(p.button_height() - 2.)
+                .px(if compact { 5. } else { 10. })
+                .gap(if compact { 3. } else { 5. })
                 .center()
-                .radius(3.0)
-                .fill(p.faint.alpha(0.25))
+                .label(hint.clone())
+                .help(hint)
+                .child(marker(if side.connected { p.good } else { p.faint }))
                 .children(
                     (sides.len() == 2)
-                        .then(|| text(["L", "R"][index]).font(theme::TINY).color(p.muted)),
+                        .then(|| text(["L", "R"][index]).font(theme::SMALL).color(p.soft)),
                 )
-                .child(text(level).font(theme::TINY).color(ink)),
+                .children(
+                    (sides.len() == 1 && side.level.is_none())
+                        .then(|| text(status).font(theme::SMALL).color(p.soft)),
+                )
+                .children(
+                    side.level
+                        .map(|_| text(level).font(theme::SMALL).color(ink)),
+                ),
         );
     }
-    pills
+    group
 }
 
 pub fn logo(p: &Palette, size: f32) -> El {
@@ -230,4 +281,12 @@ pub fn bar(s: &State, p: &Palette) -> El {
         .child(selector(s, p))
         .child(item(p, Page::Preferences))
         .child(item(p, Page::Firmware))
+        .child(command(
+            p,
+            "expand".into(),
+            "Expand keyboard",
+            super::controls::line_icon(p, "M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5", false)
+                .size(24., 24.),
+            State::toggle_expanded,
+        ))
 }

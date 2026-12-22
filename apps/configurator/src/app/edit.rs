@@ -276,10 +276,31 @@ impl State {
         else {
             return;
         };
+        let Some(kb) = self.ready() else { return };
+        let Some(board) = kb.layout else { return };
+        let mut keys = factory.keys.to_vec();
+        let mut actions = kb.multi_actions.clone();
+        for key in &mut keys {
+            let keycode::Action::MultiAction(index) = keycode::decode(*key) else {
+                continue;
+            };
+            let Some(&[tap, hold]) = board.multi_actions.get(usize::from(index)) else {
+                continue;
+            };
+            let entry = [tap, hold, 1, 1, 1];
+            let slot = actions.iter().position(|a| *a == entry).unwrap_or_else(|| {
+                actions.push(entry);
+                actions.len() - 1
+            });
+            *key = keycode::MULTI_ACTION + slot as u16;
+        }
+        if actions != kb.multi_actions && !self.edit_multi_actions(|current| *current = actions) {
+            return;
+        }
         if let Some(kb) = &mut self.kb
-            && factory.keys.len() == to - from
+            && keys.len() == to - from
         {
-            kb.keys[from..to].copy_from_slice(factory.keys);
+            kb.keys[from..to].copy_from_slice(&keys);
         }
         self.write_keys(from, to);
         self.ui.dialog = None;
@@ -335,12 +356,8 @@ impl State {
     }
 
     pub fn select_layer(&mut self, layer: u8) {
-        if !self.ui.follow {
-            self.show_layer(layer);
-            return;
-        }
         self.send(&Request::MoveToLayer { layer }, move |s, _| {
-            if s.ui.follow && s.ui.layer != layer {
+            if s.ui.layer != layer {
                 s.show_layer(layer);
             }
         });
@@ -350,16 +367,6 @@ impl State {
         self.stop_capture();
         self.close_menus();
         self.ui.expanded = !self.ui.expanded;
-    }
-
-    pub fn toggle_follow(&mut self) {
-        self.ui.follow = !self.ui.follow;
-        if self.ui.follow
-            && let Some(layer) = self.ready().and_then(|kb| kb.active_layer)
-            && layer != self.ui.layer
-        {
-            self.show_layer(layer);
-        }
     }
 
     /// Applies a picked key code to whatever the current page has selected.

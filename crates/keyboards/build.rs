@@ -77,7 +77,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, battery: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, strips: &[{}], layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], multi_actions: &{:?}, layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.keyboard.model,
@@ -92,6 +92,7 @@ fn main() {
                 m.layout.mirror,
                 height,
                 m.features.lighting && m.features.animations,
+                m.features.audio,
                 m.features.battery,
                 m.features.caps_word,
                 m.features.chords,
@@ -112,6 +113,7 @@ fn main() {
                 m.leds.count,
                 m.leds.white,
                 m.palette().unwrap(),
+                m.leds.presets.unwrap_or([[255,0,0],[0,255,0],[0,0,255]]),
                 m.leds
                     .strips
                     .iter()
@@ -121,6 +123,7 @@ fn main() {
                     ))
                     .collect::<Vec<_>>()
                     .join(", "),
+                m.multi_actions(),
                 (0..m.layers.len())
                     .map(|i| format!(
                         "Layer {{ while_held: {:?}, name: {:?}, keys: &{:?}, colors: &{:?} }}",

@@ -72,8 +72,7 @@ pub fn rgb_pwm([r, g, b, w]: Rgbw, level: u8, max: u8) -> [u8; 3] {
     [r, g, b].map(|c| ((u32::from(c.saturating_add(w)) * gain + 32512) / 65025) as u8)
 }
 
-#[cfg(has_animations)]
-fn rainbow(phase: u8) -> Rgbw {
+pub fn rainbow(phase: u8) -> Rgbw {
     let rising = (phase % 85) * 3;
     let falling = 255 - rising;
     match phase / 85 {

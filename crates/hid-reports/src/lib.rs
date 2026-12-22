@@ -4,6 +4,11 @@
 pub mod bluetooth;
 mod key;
 pub mod names;
+
+pub const fn is_consumer(code: u16) -> bool {
+    code & 0xe800 == 0x4800 && code & 0x03ff != 0
+}
+
 pub use key::Key;
 
 /// Keyboard, mouse, consumer and system reports without vendor report 5.

@@ -25,6 +25,7 @@ columns = 16
 
 [features]
 animations = true
+audio = false
 battery = true
 caps_word = true
 chords = true
@@ -54,6 +55,7 @@ keys = [
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
+* Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
@@ -81,6 +83,8 @@ For asymmetric layouts, list both sides and use `flip = true` to reflect individ
 Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
 
 Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail and the speed slider. Layer changes always take effect immediately. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The virtual Corne Mini has battery and wireless support with lighting off.
+
+`LayerColors` switches between layer colours and the last manual effect. The first switch selects Rainbow Wave when available or a solid colour otherwise. `SolidColor`, `HueDown`, `HueUp`, `LayerRed`, `LayerGreen` and `LayerBlue` change the current light output without editing the layer palette. Under `[leds]`, `presets` takes three RGB triples in red, green and blue order. See the [Voyager manifest](../keyboards/zsa/voyager/keyboard.toml). `LedDim` and `LedBright` change each brightness level by 17 on the 0 to 255 scale. These keys do not save to flash.
 
 Under [settings](settings-store.md#record), separate brightness controls for underglow require strips. The wireless profile requires wireless lighting. Turning lighting off removes the palette, colour and mode sections and all lighting settings. You can retain the wiring and factory colours so the controller can shut down existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 
@@ -160,6 +164,8 @@ strips = [7, 7, 7]
 
 A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them.
 
+With `multi = true`, a pair of ordinary keyboard keys such as `Equal/Esc` generates a shared entry for the tap and hold. Identical pairs reuse one of the 70 slots. With `audio = true`, use `AudioToggle`, `MusicToggle` and `MusicMode` for the onboard speaker.
+
 `[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
 
 The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. KeyHoarder offers the same layer in the Clear layer dialog.
@@ -175,7 +181,7 @@ Use `[preview]` for an external firmware action that has no native implementatio
 Bt1 = { code = 0xf00d, top = "BT", label = "1", description = "Bluetooth profile 1" }
 ```
 
-Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its description as preview only. Choose a stable code from `0xf000..=0xfeff` except `0xf00c`, which enters the bootloader. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
+Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its description as preview only. Choose a stable code from `0xf00d..=0xfeff`. Lighting, audio and the bootloader use `0xf000..=0xf00c`. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
 
 ## Registry
 

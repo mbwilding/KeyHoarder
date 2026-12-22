@@ -39,8 +39,8 @@ const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b2
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
 const PRIOR_RADIO: &str = "6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1";
 const PRIOR_RADIO_CRC: &str = "C0002e000,00023ce0,5332c0bb#";
-const RADIO_TRIAL: &str = "c51d9f78dbeeb01a43477a13358a126a2edfd70545b0a46be37ed4fccf62c8c7";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023e28,0d611c4f#";
+const RADIO_TRIAL: &str = "0ed2bee2a74f20fb59bf3a326058fa46ee5c838210f02d1e369de3669eb41d12";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00023d40,8f331cc9#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

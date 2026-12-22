@@ -12,7 +12,7 @@ The source is [ZSA’s Moonlander Default Layout](https://configure.zsa.io/moonl
 | Layer 1 | L2 | Symbols, function keys, number pad and lighting. The right inner toggle passes through to Layer 0. |
 | Layer 2 | L3 | Mouse, media, browser back, audio, music and reset. |
 
-An empty action stays unassigned. Only explicit transparent actions pass through. Oryx assigns no static layer or key lighting colours. Our firmware uses the category colours from the saved Voyager layout described below. The three Oryx colour actions select `#f50909`, `#37ce00` and `#0075ff`. The virtual editor retains these actions, brightness, layer colour toggle, solid mode, hue, audio and music as preview codes `0xf000..=0xf00b`. Oryx Reset maps to the shared [Flash key](keyboards.md#flash-key) at the top right of Layer 2. On our revision A firmware hold semicolon and tap the top right key to request STM32 DFU. A simulated press of a dual function layer key selects its hold action immediately.
+An empty action stays unassigned. Only explicit transparent actions pass through. Oryx assigns no static layer or key lighting colours. Our firmware uses the category colours from the saved Voyager layout described below. The three Oryx colour actions select `#f50909`, `#37ce00` and `#0075ff`. All 216 assignments matched [revision x9m4dK](https://configure.zsa.io/moonlander/layouts/xbJpL/x9m4dK/0) in the December 2026 comparison. Lighting and audio use native actions. Oryx Reset maps to the shared [Flash key](keyboards.md#flash-key) at the top right of Layer 2. On our revision A firmware hold semicolon and tap the top right key to request STM32 DFU. A simulated press of a dual function layer key selects its hold action immediately.
 
 ## Key colours
 
@@ -44,7 +44,9 @@ KEYBOARD=zsa/moonlander cargo test --locked -p keyboard-engine the_factory_layer
 
 ## Revision A firmware
 
-The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware/tree/677f1bb/keyboards/zsa/moonlander). The left matrix uses PB10 through PB15 with PA0 through PA3, PA6, PA7 and PB0. The right matrix uses an MCP23018 on PB6 and PB7. Each IS31FL3731 has 36 RGB keys. KeyHoarder controls our lighting effects. The Oryx colour and audio actions remain placeholders.
+The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware/tree/677f1bb/keyboards/zsa/moonlander). The left matrix uses PB10 through PB15 with PA0 through PA3, PA6, PA7 and PB0. The right matrix uses an MCP23018 on PB6 and PB7. Each IS31FL3731 has 36 RGB keys. The keyboard starts with layer colours. The layer colour key switches to KeyHoarder’s [lighting effects](keyboards.md#lighting).
+
+The onboard speaker uses PA4 and PA5. Music mode plays one note at a time. The mode key cycles through major, chromatic, guitar and violin intervals. Muting audio stops music. Host media volume works independently. The audio driver and new lighting keys still need a physical check.
 
 The [linker script](../firmware/stm32f303/rom-dfu.x) places the application at `0x08000000`. The [settings store](../firmware/stm32f303/src/store.rs) uses two 8 KiB slots starting at `0x0801C000`. A physical Flash action sets a marker in retained RAM. Startup consumes it once and enters the ROM vector at `0x1FFFD800`. Revision B uses a different loader and is unsupported.
 

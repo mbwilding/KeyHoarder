@@ -39,6 +39,7 @@ pub struct Lighting {
     pub colors: ColorMap,
     pub brightness: [u8; 2],
     pub wireless: [u8; 2],
+    pub solid: [u8; 4],
     pub mode: u8,
     pub layer: u8,
     pub timing: Timing,
@@ -52,6 +53,7 @@ impl Default for Lighting {
             colors: ColorMap::default(),
             brightness: DEFAULT_LEVELS[0],
             wireless: DEFAULT_LEVELS[1],
+            solid: SOLIDS[0],
             mode: 0,
             layer: 0,
             timing: Timing::default(),
@@ -95,7 +97,12 @@ impl Lighting {
         leds: &KeyLeds<N>,
         mut write: impl FnMut(usize, [u8; 4], u8),
     ) {
-        animation.select(Effect::standard(self.mode, self.layer), self.timing, now);
+        let effect = if self.mode == 4 {
+            Effect::Solid(self.solid)
+        } else {
+            Effect::standard(self.mode, self.layer)
+        };
+        animation.select(effect, self.timing, now);
         animation.tick(now, |i| {
             let (row, col) = leds.position(i);
             rows[usize::from(row)] & (1 << col) != 0

@@ -21,7 +21,7 @@ impl Tables {
         Self {
             mode: 0,
             chords,
-            multi_actions: [0; 774],
+            multi_actions: keyboards::BOARD.factory_multi_actions(),
             macros: [0; 2048],
             palette: keyboard_engine::layout::default_palette(),
             colors: ColorMap::factory(),

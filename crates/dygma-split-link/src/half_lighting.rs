@@ -108,7 +108,8 @@ fn mode_bytes(lighting: &Lighting, buf: &mut [u8; MAX_PAYLOAD]) -> Option<usize>
         2 => (0x863116bf, 255, 40, &[]),
         // Released halves read Stalker RGBW at payload offsets 10, 12, 14 and 16.
         3 => (0x6c702ae3, 0, 50, &[0, 0, 100, 0, 0, 0, 0, 0, 100]),
-        4..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(lighting.mode - 4)]),
+        4 => (0x8c245e46, 0, 100, &lighting.solid),
+        5..=8 => (0x8c245e46, 0, 100, &SOLIDS[usize::from(lighting.mode - 4)]),
         9 => (0xe7b65707, 0, 255, &[0]),
         // Display only, with no connected or advertising channel.
         10 => (PAIRING, 0, 20, &[0, 5, 6, 0, 0]),

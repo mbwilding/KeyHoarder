@@ -612,10 +612,9 @@ mod tests {
     }
 
     #[test]
-    fn preview_colours_track_the_active_layer_even_with_follow_off() {
+    fn preview_colours_track_the_active_layer() {
         let mut s = State::new();
         s.connect_demo();
-        s.toggle_follow();
         s.set_default_layer(2);
         s.show_layer(0);
         s.device_event(config_protocol::Event::Layer(1));
@@ -623,7 +622,7 @@ mod tests {
         let kb = s.ready().unwrap();
         assert_eq!(
             (kb.default_layer, s.ui.layer, kb.active_layer),
-            (2, 0, Some(1))
+            (2, 1, Some(1))
         );
         assert!(kb.is_held(18));
         let face = preview_face(kb, 18);

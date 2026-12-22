@@ -22,6 +22,7 @@ columns = 16
 # What the Configurator offers for this keyboard.
 [features]
 animations = true
+audio = false
 battery = true
 caps_word = true
 chords = true

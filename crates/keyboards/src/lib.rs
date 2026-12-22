@@ -43,6 +43,7 @@ pub struct Key {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Features {
     pub animations: bool,
+    pub audio: bool,
     pub battery: bool,
     pub caps_word: bool,
     pub chords: bool,
@@ -126,15 +127,32 @@ pub struct Keyboard {
     pub leds: u16,
     /// Whether the LEDs have a white channel beside red, green and blue.
     pub white: bool,
-    /// Factory colors as red, green, blue and white.
+    pub presets: [[u8; 3]; 3],
+    /// Factory colours as red, green, blue and white.
     pub palette: &'static [[u8; 4]],
     pub strips: &'static [Strip],
-    /// Factory layers, first layer first.
+    pub multi_actions: &'static [[u16; 2]],
     pub layers: &'static [Layer],
     pub keys: &'static [Key],
 }
 
 impl Keyboard {
+    pub const fn factory_multi_actions(&self) -> [u16; 774] {
+        let mut table = [0; 774];
+        let mut i = 0;
+        while i < self.multi_actions.len() {
+            let [tap, hold] = self.multi_actions[i];
+            let slot = i * 6;
+            table[slot] = tap;
+            table[slot + 1] = hold;
+            table[slot + 2] = 1;
+            table[slot + 3] = 1;
+            table[slot + 4] = 1;
+            i += 1;
+        }
+        table
+    }
+
     /// Matrix positions per layer.
     pub const fn positions(&self) -> usize {
         self.rows as usize * self.columns as usize

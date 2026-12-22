@@ -1,6 +1,7 @@
 //! Key codes as the firmware stores them, decoded for labels and editing.
 
 use crate::platform;
+use hid_reports::names as keys;
 
 pub const NO_KEY: u16 = 0;
 pub const TRANSPARENT: u16 = 0xffff;
@@ -101,14 +102,27 @@ pub const MEDIA: &[Special] = &[
     special(19682, "Media", "Mute", "Mute"),
     special(23786, "Media", "Vol-", "Volume down"),
     special(23785, "Media", "Vol+", "Volume up"),
-    special(0x48ea, "Media", "Vol-", "Volume down (factory)"),
-    special(0x48e9, "Media", "Vol+", "Volume up (factory)"),
 ];
 
 pub const LED: &[Special] = &[
     special(17154, "LED", "Toggle", "Toggle lighting"),
     special(17153, "LED", "Prev", "Previous effect"),
     special(17152, "LED", "Next", "Next effect"),
+    special(keys::LAYER_COLORS, "LED", "Layers", "Layer colours"),
+    special(keys::LED_DIM, "LED", "Dim", "Dim LEDs"),
+    special(keys::LED_BRIGHT, "LED", "Bright", "Brighten LEDs"),
+    special(keys::SOLID_COLOR, "LED", "Solid", "Solid colour"),
+    special(keys::HUE_DOWN, "LED", "Hue−", "Hue down"),
+    special(keys::HUE_UP, "LED", "Hue+", "Hue up"),
+    special(keys::LAYER_RED, "LED", "Red", "Red preset"),
+    special(keys::LAYER_GREEN, "LED", "Green", "Green preset"),
+    special(keys::LAYER_BLUE, "LED", "Blue", "Blue preset"),
+];
+
+pub const AUDIO: &[Special] = &[
+    special(keys::AUDIO_TOGGLE, "Audio", "Toggle", "Toggle audio"),
+    special(keys::MUSIC_TOGGLE, "Music", "Toggle", "Toggle music"),
+    special(keys::MUSIC_MODE, "Music", "Mode", "Music mode"),
 ];
 
 pub const SYSTEM: &[Special] = &[
@@ -156,7 +170,8 @@ pub const WIRELESS: &[Special] = &[special(54109, "BT", "Pair", "Bluetooth pairi
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 
-const GROUPS: [&[Special]; 10] = [
+const GROUPS: [&[Special]; 11] = [
+    AUDIO,
     keyboards::PREVIEW,
     MEDIA,
     LED,
@@ -168,6 +183,10 @@ const GROUPS: [&[Special]; 10] = [
     WIRELESS,
     OTHER,
 ];
+
+pub fn same_action(a: u16, b: u16) -> bool {
+    a == b || (hid_reports::is_consumer(a) && hid_reports::is_consumer(b) && (a ^ b) & 0x03ff == 0)
+}
 
 pub fn decode(code: u16) -> Action {
     let low = code as u8;
@@ -207,7 +226,7 @@ pub fn decode(code: u16) -> Action {
         _ => GROUPS
             .iter()
             .flat_map(|g| g.iter())
-            .find(|s| s.code == code)
+            .find(|s| same_action(s.code, code))
             .map_or(Action::Unknown(code), Action::Special),
     }
 }

@@ -17,6 +17,7 @@ columns = 12
 
 [features]
 animations = false
+audio = false
 battery = true
 caps_word = true
 chords = true

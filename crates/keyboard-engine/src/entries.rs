@@ -5,7 +5,7 @@ pub mod aliases;
 pub mod conversion;
 use aliases::Aliases;
 
-pub const MULTI_ACTION: u16 = 53980;
+pub use hid_reports::names::MULTI_ACTION;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
 const ACTIVE: usize = 70;
@@ -25,8 +25,12 @@ pub struct Entries {
 
 impl Default for Entries {
     fn default() -> Self {
+        let mut map = [[1; 5]; ACTIVE];
+        for (entry, [tap, hold]) in map.iter_mut().zip(keyboards::BOARD.multi_actions) {
+            *entry = [*tap, *hold, 1, 1, 1];
+        }
         Self {
-            map: [[1; 5]; ACTIVE],
+            map,
             aliases: Aliases::default(),
             timing: crate::gestures::TapHold::default(),
         }

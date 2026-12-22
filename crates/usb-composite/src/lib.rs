@@ -209,6 +209,7 @@ impl Events {
                 self.reports.try_keyboard(data)
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
+            Output::System(control) => self.reports.try_send(Report::new(&control.report())),
             Output::Layer(layer) => {
                 if keyboard_engine::geometry::LIGHTING {
                     self.change_display().layer_changed();
@@ -225,6 +226,7 @@ impl Events {
                 return self.change_display().set_enabled(enabled);
             }
             Output::Effect(direction) => return self.change_display().step_effect(direction),
+            Output::LightControl(code) => return self.change_display().control(code),
         };
         if sent.is_err() {
             self.overflow.set(true);
@@ -421,7 +423,7 @@ impl Events {
         if !changed && !self.rescan.get() {
             return;
         }
-        // Reserve three modifier transitions and one consumer report per scan.
+        // Reserve three modifier transitions, one consumer report and a system tap.
         if !self.reports.scan_space() {
             self.release();
         }

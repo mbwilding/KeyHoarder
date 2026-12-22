@@ -59,14 +59,18 @@ impl Palette {
         }
     }
 
+    pub fn button_height(&self) -> f32 {
+        if self.dark { 42. } else { 36. }
+    }
+
     pub fn button_label(&self, base: El, label: &str, ink: Color) -> El {
-        let (padding, height, font) = if self.dark {
-            (16., 42., STRONG)
+        let (padding, font) = if self.dark {
+            (16., STRONG)
         } else {
-            (14., 36., TOOL)
+            (14., TOOL)
         };
         base.px(padding)
-            .h(height)
+            .h(self.button_height())
             .child(text(label).font(font).color(ink))
     }
 

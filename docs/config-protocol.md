@@ -38,7 +38,7 @@ The colour table uses one byte per LED over HID. Offsets and lengths must be eve
 
 The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed control and rejects those effects.
 
-Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for Follow and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 

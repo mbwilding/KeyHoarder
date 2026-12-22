@@ -16,6 +16,19 @@ pub const TAP_HOLD_MODIFIER: u16 = 49169;
 pub const TAP_HOLD_LAYER: u16 = 51218;
 /// Layers a tap-hold key can hold.
 pub const TAP_HOLD_LAYERS: u16 = 8;
+pub const LAYER_RED: u16 = 0xf000;
+pub const LAYER_GREEN: u16 = 0xf001;
+pub const LAYER_BLUE: u16 = 0xf002;
+pub const LED_DIM: u16 = 0xf003;
+pub const LED_BRIGHT: u16 = 0xf004;
+pub const LAYER_COLORS: u16 = 0xf005;
+pub const SOLID_COLOR: u16 = 0xf006;
+pub const HUE_DOWN: u16 = 0xf007;
+pub const HUE_UP: u16 = 0xf008;
+pub const AUDIO_TOGGLE: u16 = 0xf009;
+pub const MUSIC_TOGGLE: u16 = 0xf00a;
+pub const MUSIC_MODE: u16 = 0xf00b;
+pub const MULTI_ACTION: u16 = 53980;
 pub const BOOTLOADER: u16 = 0xf00c;
 pub const CAPS_WORD: u16 = 54371;
 const FIRST_MODIFIER: u16 = 0xe0;
@@ -50,8 +63,28 @@ const SHORT: &[(&str, u16)] = &[
     ("LeftClick", 0x5041),
     ("RightClick", 0x5042),
     ("BrowserBack", 0x4a24),
+    ("LayerRed", LAYER_RED),
+    ("LayerGreen", LAYER_GREEN),
+    ("LayerBlue", LAYER_BLUE),
+    ("LedDim", LED_DIM),
+    ("LedBright", LED_BRIGHT),
+    ("LayerColors", LAYER_COLORS),
+    ("SolidColor", SOLID_COLOR),
+    ("HueDown", HUE_DOWN),
+    ("HueUp", HUE_UP),
+    ("AudioToggle", AUDIO_TOGGLE),
+    ("MusicToggle", MUSIC_TOGGLE),
+    ("MusicMode", MUSIC_MODE),
     ("Bootloader", BOOTLOADER),
     ("MediaPlay", 22733),
+    ("MediaShuffle", 22713),
+    ("MediaEject", 22712),
+    ("ScreenDim", 23664),
+    ("ScreenBright", 23663),
+    ("Camera", 18552),
+    ("Calculator", 18834),
+    ("SystemSleep", 20866),
+    ("SystemPower", 20865),
     ("MediaStop", 22711),
     ("MediaPrevious", 22710),
     ("MediaNext", 22709),

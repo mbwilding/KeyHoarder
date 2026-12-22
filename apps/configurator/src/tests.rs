@@ -536,7 +536,7 @@ fn the_keyboard_view_shows_held_keys_and_follows_layers() {
     change(&mut rt, |s| s.simulate_key(0));
     assert_eq!(rt.state.ready().unwrap().held, [0; 16]);
 
-    assert!(rt.find("follow").is_some() && rt.state.ui.follow);
+    assert!(rt.find("follow").is_none());
     change(&mut rt, |s| s.simulate_key(16));
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
     assert_eq!((rt.state.ui.layer, rt.state.ui.selected), (1, None));
@@ -558,62 +558,38 @@ fn the_keyboard_view_shows_held_keys_and_follows_layers() {
 }
 
 #[test]
-fn follow_defaults_on_and_can_be_paused_for_independent_editing() {
+fn layer_selection_and_events_stay_in_sync_through_reload_and_dialogs() {
     let mut rt = runtime(connected());
-    assert!(rt.state.ui.follow);
-    assert!(rt.find("layer-live").is_none());
+    assert!(rt.find("follow").is_none());
     click(&mut rt, "layer-select");
-    click(&mut rt, "layer/1");
+    click(&mut rt, "layer/2");
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
+    change(&mut rt, State::reload);
+    assert_eq!(rt.state.ui.layer, 2);
+    click(&mut rt, "nav/Devices");
+    assert!(rt.find("home-preview").is_some());
+    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
+    assert_eq!(rt.state.ui.layer, 1);
+    click(&mut rt, "nav/Layout");
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
     click(&mut rt, "layer-select");
     click(&mut rt, "layer/0");
-    click(&mut rt, "follow");
-    assert!(!rt.state.ui.follow);
-    change(&mut rt, |s| s.set_key(0, 16, kc::LAYER_LOCK + 1));
+    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
+}
+
+#[test]
+fn a_layer_change_while_clearing_keeps_the_original_target() {
+    let mut rt = runtime(connected());
     click(&mut rt, "layer-select");
     click(&mut rt, "layer/2");
-    change(&mut rt, |s| s.device_event(protocol::Event::Layer(0)));
-    assert_eq!(rt.state.ui.layer, 2);
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
     let before = rt.state.ready().unwrap().keys.clone();
     click(&mut rt, "layer-clear");
-    change(&mut rt, |s| s.simulate_key(16));
-    assert_eq!(rt.state.ui.layer, 2);
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
-    assert!(rt.find("clear/factory").is_none());
+    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
+    assert_eq!(rt.state.ui.layer, 1);
     click(&mut rt, "clear/transparent");
     let kb = rt.state.ready().unwrap();
     assert_eq!(&kb.keys[..160], &before[..160]);
     assert!(kb.keys[160..240].iter().all(|&k| k == kc::TRANSPARENT));
-    assert_eq!(kb.active_layer, Some(1));
-    click(&mut rt, "follow");
-    assert_eq!(rt.state.ui.layer, 1);
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
-}
-
-#[test]
-fn pausing_follow_keeps_the_editor_independent_during_events_and_reload() {
-    let mut rt = runtime(connected());
-    click(&mut rt, "follow");
-    click(&mut rt, "layer-select");
-    click(&mut rt, "layer/2");
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
-    change(&mut rt, State::reload);
-    assert!(!rt.state.ui.follow);
-    assert_eq!(rt.state.ui.layer, 2);
-    click(&mut rt, "nav/Devices");
-    assert!(rt.find("home-preview").is_some());
-    assert!(rt.find("workspace-dialog").is_some());
-    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
-    assert_eq!(rt.state.ui.layer, 2);
-    click(&mut rt, "nav/Layout");
-    click(&mut rt, "follow");
-    assert!(rt.state.ui.follow);
-    assert_eq!(rt.state.ui.layer, 1);
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
-    click(&mut rt, "layer-select");
-    click(&mut rt, "layer/0");
-    assert_eq!(rt.state.ready().unwrap().active_layer, Some(0));
 }
 
 #[test]
@@ -1480,18 +1456,10 @@ fn dragging_a_key_onto_another_swaps_mapping_and_color() {
 
 #[test]
 fn follow_swaps_keys_and_colours_from_the_pressed_layer_to_the_drop_layer() {
-    for (start_drag_first, follow, target) in [
-        (true, true, 2),
-        (false, true, 2),
-        (true, true, 18),
-        (true, false, 2),
-    ] {
+    for (start_drag_first, target) in [(true, 2), (false, 2), (true, 18)] {
         let mut rt = runtime(connected());
-        if !follow {
-            click(&mut rt, "follow");
-        }
         let source = 18;
-        let layer = usize::from(follow);
+        let layer = 1usize;
         change(&mut rt, |s| {
             s.set_key(0, 16, kc::LAYER_SHIFT + 1);
             s.set_key(0, source, 4);
@@ -1667,13 +1635,37 @@ fn the_simulated_loader_reports_progress_through_every_stage() {
 }
 
 #[test]
+fn shared_actions_match_the_hardware_and_media_aliases_have_one_tile() {
+    for board in keyboards::ALL {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let mut rt = sized(state, (1500., 1800.));
+        click(&mut rt, "picker-tab/Media");
+        assert!(rt.find("pick/code/23785").is_some());
+        assert!(rt.find("pick/code/18665").is_none());
+        assert_eq!(kc::decode(0x48e9), kc::decode(23785));
+        for special in kc::LED.iter().chain(kc::AUDIO) {
+            let available = if kc::AUDIO.contains(special) {
+                board.features.audio
+            } else {
+                board.features.lighting
+            };
+            assert_eq!(
+                rt.find(&format!("pick/code/{}", special.code)).is_some(),
+                available
+            );
+        }
+    }
+}
+
+#[test]
 fn flash_is_a_key_assignment_on_each_keyboard() {
     use hid_reports::names::BOOTLOADER;
     for board in keyboards::ALL {
         let mut state = State::new();
         state.connect_virtual(board);
         let mut rt = sized(state, (1500., 1100.));
-        let pos = board.index(&board.keys[0]);
+        let pos = board.index(&board.keys[1]);
         click(&mut rt, &format!("key/{pos}"));
         click(&mut rt, "picker-tab/Media");
         click(&mut rt, &format!("pick/code/{BOOTLOADER}"));
@@ -1814,6 +1806,24 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
 }
 
 #[test]
+fn restoring_voyager_preserves_another_keys_custom_multi_action() {
+    let mut s = State::new();
+    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.set_key(1, 1, kc::MULTI_ACTION);
+    s.ui.selected = Some(0);
+    s.select_slot(1);
+    s.set_slot(5);
+    s.restore_factory_layer();
+    let kb = s.ready().unwrap();
+    assert_eq!(kb.key(1, 1), kc::MULTI_ACTION);
+    assert_eq!(kb.multi_actions[0], [0x2e, 5, 1, 1, 1]);
+    assert_eq!(kb.key(0, 0), kc::MULTI_ACTION + 1);
+    assert_eq!(kb.multi_actions[1], [0x2e, 0x29, 1, 1, 1]);
+    s.restore_factory_layer();
+    assert_eq!(s.ready().unwrap().multi_actions.len(), 2);
+}
+
+#[test]
 fn a_virtual_voyager_loads_its_factory_layers() {
     let mut s = State::new();
     s.connect_virtual(&keyboards::ZSA_VOYAGER);
@@ -1822,6 +1832,13 @@ fn a_virtual_voyager_loads_its_factory_layers() {
     assert_eq!(kb.layout.unwrap().name, "ZSA Voyager");
     assert_eq!(kb.positions(), 60);
     assert_eq!(kb.keys[..60], *keyboards::ZSA_VOYAGER.layers[0].keys);
+    assert_eq!(kb.key(0, 0), kc::MULTI_ACTION);
+    assert_eq!(kb.multi_actions, [[0x2e, 0x29, 1, 1, 1]]);
+    assert_eq!(
+        kb.keys[120..126],
+        [0x4302, 0xf005, 0x4300, 0xf006, 0xf003, 0xf004]
+    );
+    assert_eq!(kb.keys[159..162], [0xf000, 0xf001, 0xf002]);
     assert_eq!(kb.keys[60..120], *keyboards::ZSA_VOYAGER.layers[1].keys);
     assert_eq!(kb.keys[52], 51218 + 0x100 + 0x28);
     rt.state.go(Page::Layout);
@@ -2333,6 +2350,31 @@ fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
 }
 
 #[test]
+fn both_full_battery_readings_fit_beside_save_while_saving() {
+    let reading = protocol::Battery {
+        connected: true,
+        level: Some(100),
+        status: Some(1),
+    };
+    for theme in [
+        crate::ui::theme::Theme::Dark,
+        crate::ui::theme::Theme::Light,
+    ] {
+        let mut s = connected();
+        s.manager.appearance = theme;
+        s.device_event(protocol::Event::Battery([reading; 2]));
+        s.saving = true;
+        let rt = sized(s, (320., 700.));
+        let ([x, y, w, h], _) = rt.presented("battery-status").unwrap();
+        let ([dx, dy, dw, dh], _) = rt.presented("discard").unwrap();
+        let ([sx, sy, sw, sh], _) = rt.presented("save").unwrap();
+        assert_eq!((y, h), (dy, dh));
+        assert_eq!((y, h), (sy, sh));
+        assert!(x >= 12. && x + w <= dx && dx + dw <= sx && sx + sw <= 308.);
+    }
+}
+
+#[test]
 fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
     for board in keyboards::ALL {
         for (width, height) in [
@@ -2355,16 +2397,22 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
             let margin = if width < 760. { 12. } else { 42. };
             let available = width - 2. * margin;
             let ([_, top, _, ph], _) = rt.presented("picker").unwrap();
-            let ([clear, cy, cw, _], _) = rt.presented("layer-clear").unwrap();
-            let ([expand, ey, ew, _], _) = rt.presented("expand").unwrap();
-            let ([follow, fy, fw, _], _) = rt.presented("follow").unwrap();
-            assert!(
-                follow >= clear + cw
-                    && fy == cy
-                    && expand >= follow + fw
-                    && ey == fy
-                    && expand + ew <= width - margin + 1.
-            );
+            let ([clear, _, cw, _], _) = rt.presented("layer-clear").unwrap();
+            let ([expand, ey, ew, eh], _) = rt.presented("expand").unwrap();
+            let ([firmware, fy, fw, fh], _) = rt.presented("nav/Firmware").unwrap();
+            assert_eq!((ey, eh), (fy, fh));
+            assert!(expand >= firmware + fw && expand + ew <= width - margin + 1.);
+            assert!(rt.find("follow").is_none());
+            let ([_, sy, _, sh], _) = rt.presented("save").unwrap();
+            let ([_, dy, _, dh], _) = rt.presented("discard").unwrap();
+            assert_eq!((sy, sh), (dy, dh), "{width} {}", board.name);
+            let status = if board.features.battery {
+                "battery-status"
+            } else {
+                "link-status"
+            };
+            let ([_, y_status, _, h_status], _) = rt.presented(status).unwrap();
+            assert_eq!((sy, sh), (y_status, h_status), "{width} {}", board.name);
             let info = format!(
                 "{} {width}x{height} at {x},{y} size {bw}x{bh}, picker at {top}",
                 layout.name
@@ -2687,9 +2735,8 @@ fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
 #[test]
 fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
     let mut rt = runtime(connected());
-    click(&mut rt, "follow");
     change(&mut rt, |s| {
-        s.show_layer(1);
+        s.select_layer(1);
         s.simulate_key(17);
         s.open_colors();
         s.choose_color(6);
@@ -2708,7 +2755,7 @@ fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
     assert!(rt.state.coloring() && kb.is_held(17));
     assert_eq!(rt.state.ui.layer, 1);
     assert_eq!((rt.state.ui.color, rt.state.ui.white), (6, white));
-    assert!(!rt.state.ui.follow && !kb.dirty);
+    assert!(!kb.dirty);
     change(&mut rt, State::reload);
     assert_eq!(rt.state.record().unwrap(), saved);
 }

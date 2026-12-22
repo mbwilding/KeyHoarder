@@ -204,7 +204,6 @@ const PENCIL: &str = "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3";
 /// The icon a header tool shows in place of its label.
 fn tool_icon(label: &str) -> Option<&'static str> {
     Some(match label {
-        "Expand keyboard" => "M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5",
         "Exit keyboard view" => "M4 9h5V4M15 4v5h5M4 15h5v5M20 15h-5v5",
         "Back to keyboard" => "M19 12H5l6-6M5 12l6 6",
         "Rename" => PENCIL,
@@ -394,32 +393,6 @@ pub fn switch(
         .on_press(action)
         .child(el().grow(if on { 1.0 } else { 0.0 }))
         .child(knob)
-}
-
-pub fn follow(p: &Palette, on: bool) -> El {
-    let ink = if on { p.text } else { p.muted };
-    let eye = rune::Shape::new()
-        .stroke_svg(
-            "M2 12Q12 -2 22 12Q12 26 2 12Z M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
-            1.7,
-            rune::LineCap::Round,
-            ink,
-        )
-        .view_box(24., 24.);
-    pressable(el(), "follow".into(), "Follow", true)
-        .checked(on)
-        .size(36., 36.)
-        .center()
-        .radius(theme::RADIUS)
-        .fill(if on { p.selected } else { p.tool })
-        .hover_brightness(if p.dark { 1.15 } else { 0.9 })
-        .child(el().size(22., 22.).shape(eye))
-        .on_press(State::toggle_follow)
-        .help(if on {
-            "Follow is on. Layer changes sync both ways. Click to browse independently."
-        } else {
-            "Follow is off. Click to show the active layer and sync both ways."
-        })
 }
 
 /// A slider. `set` receives the position in `0.0..=1.0` while dragging.

@@ -838,7 +838,7 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::UpdateRescue, "C0002e000,00019550,4689216f#"),
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::RadioTrial, "C0002e000,00023ce0,5332c0bb#"),
-        (Mode::RadioReturn, "C0002e000,00023e28,0d611c4f#"),
+        (Mode::RadioReturn, "C0002e000,00023d40,8f331cc9#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();
@@ -907,7 +907,7 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     assert_eq!(known[19].0, "C0002e000,00021be0,969eb983#");
     assert_eq!(known[20].0, "C0002e000,00021d18,6c42a6a8#");
     assert_eq!(known[21].0, "C0002e000,00023ce0,5332c0bb#");
-    assert_eq!(known[22].0, "C0002e000,00023e28,0d611c4f#");
+    assert_eq!(known[22].0, "C0002e000,00023d40,8f331cc9#");
     for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;

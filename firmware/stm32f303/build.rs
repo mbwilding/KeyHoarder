@@ -1,6 +1,10 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(has_audio)");
+    if keyboards::BOARD.features.audio {
+        println!("cargo::rustc-cfg=has_audio");
+    }
     if env::var("TARGET").as_deref() != Ok("thumbv7em-none-eabihf") {
         return;
     }

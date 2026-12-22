@@ -79,14 +79,14 @@ Rehearse in the project shell with the private export in `DYGMA_BACKUP`. The cur
 cargo xtask trial --historical --candidate --rc-trial --n2-reboot --spi-diagnostics \
   --settings-diagnostics --first-save --upgrade --radio-trial
 prior=6f9720f18979a2a54f0ef52e2d8c186a3fd1ac9a6b23df425644df75c39c8bb1
-trial=c51d9f78dbeeb01a43477a13358a126a2edfd70545b0a46be37ed4fccf62c8c7
+trial=0ed2bee2a74f20fb59bf3a326058fa46ee5c838210f02d1e369de3669eb41d12
 release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
 radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
 cargo flash-neuron --guarded-radio-trial "$release" "$radio" "target/trial-candidate/$trial/neuron-wireless.elf"
 cargo flash-neuron --guarded-radio-return "$release" "$radio" "target/trial-candidate/$prior/neuron-wireless.elf"
 ```
 
-Both commands preview only. The guard checks `5332c0bb` and installs 146,984 bytes with CRC32 `0d611c4f`. Return restores `5332c0bb`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
+Both commands preview only. The guard checks `5332c0bb` and installs 146,752 bytes with CRC32 `8f331cc9`. Return restores `5332c0bb`. Both directions end the erase at `0x52000` exclusive and verify historical N2, the loader pointer and RF prefix. The trial checks [S140](#s140-comparison) again before making any stack call. Neither command changes the pairing pages.
 
 **Settings compatibility.** Both builds read [sections 12 and 13](settings-store.md#record). Back up the live record before entering the loader and compare it after the restart. The newer firmware skips retired setting ID 16. Compare the remaining fields by ID. Save a backup before any update. The Neuron sends immediate layer changes to the installed scanners.
 

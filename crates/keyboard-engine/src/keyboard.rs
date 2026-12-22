@@ -1,3 +1,5 @@
+#[cfg(any(has_audio, test))]
+mod audio;
 pub mod idle;
 mod macro_layers;
 #[cfg(test)]
@@ -19,7 +21,9 @@ use crate::{
 pub enum Output {
     Keyboard([u8; KEYBOARD_REPORT_BYTES]),
     Consumer([u8; 9]),
+    System(hid_reports::SystemControl),
     Effect(Direction),
+    LightControl(u16),
     LightingEnabled(bool),
     Sleep(bool),
     Layer(u8),
@@ -41,6 +45,8 @@ pub struct Keyboard {
     chord: Option<u16>,
     chord_shift: bool,
     pub idle: idle::Idle,
+    #[cfg(has_audio)]
+    pub audio: audio::Audio,
     pending_effect: Option<Direction>,
     pub shift: crate::shift::Shift,
     pub entries: Entries,
@@ -61,6 +67,7 @@ pub struct Keyboard {
 
 pub(crate) fn led_control(code: u16) -> bool {
     code >> 8 == Action::NextEffect.code() >> 8
+        || (hid_reports::names::LAYER_RED..=hid_reports::names::HUE_UP).contains(&code)
 }
 
 fn reaches_idle(code: u16) -> bool {
@@ -262,7 +269,7 @@ fn add_held(
             }
             press_usage(raw as u8, keys);
         }
-        code @ 0x4800..=0x4bff => {
+        code if hid_reports::is_consumer(code) => {
             if let Some(slot) = media.next() {
                 *slot = code & 0x03ff;
             }
@@ -483,6 +490,20 @@ impl Keyboard {
         if let Some(action) = LayerAction::decode(code) {
             return self.map.press_layer(action, emit);
         }
+        #[cfg(has_audio)]
+        if self.audio.control(code) {
+            return false;
+        }
+        if matches!(code, 0x5181 | 0x5182) {
+            use hid_reports::SystemControl::*;
+            emit(Output::System(if code == 0x5181 {
+                PowerDown
+            } else {
+                Sleep
+            }));
+            emit(Output::System(Released));
+            return false;
+        }
         if led_control(code) {
             self.idle.reset(self.now, emit);
         }
@@ -492,6 +513,8 @@ impl Keyboard {
             self.pending_effect = Some(Direction::Previous);
         } else if code == Action::ToggleLeds.code() {
             self.idle.toggle(emit);
+        } else if crate::geometry::LIGHTING && led_control(code) {
+            emit(Output::LightControl(code));
         } else if let Some(id) = crate::macros::macro_id(code) {
             self.trigger_macro(id);
         }
@@ -526,6 +549,12 @@ impl Keyboard {
         }
         let row = position / COLUMNS;
         let column = position % COLUMNS;
+        #[cfg(has_audio)]
+        let code = if self.audio.note(position, code) {
+            0
+        } else {
+            code
+        };
         self.held[row][column] = code;
         // Releases never restore the previous press's flags.
         if (1..=0x1fff).contains(&code) {
@@ -697,6 +726,8 @@ impl Keyboard {
             let mut released = self.previous[row] & !now;
             while released != 0 {
                 let col = first_column(released);
+                #[cfg(has_audio)]
+                self.audio.release(row * COLUMNS + col);
                 self.shift.release(row * COLUMNS + col, self.now);
                 if let Some(tap) = self.shift.take_tap() {
                     self.tap(tap, &mut emit);
@@ -834,6 +865,8 @@ impl Keyboard {
         self.oneshot.reset(&mut self.map, &mut emit);
         self.map.cancel_layers(&mut emit);
         self.playback.cancel();
+        #[cfg(has_audio)]
+        self.audio.stop();
         self.shift.reset();
         self.injected_modifiers = 0;
         self.allowed_flags = 0;
@@ -981,6 +1014,113 @@ mod tests {
             assert_eq!(k.keys, [0; 29]);
             press(&mut k, time + 10, None);
             assert_eq!(k.take_loader_press(), None);
+        }
+    }
+
+    #[test]
+    fn media_aliases_press_once_and_release_the_same_consumer_usage() {
+        for (code, usage) in [
+            (0x48e9, 0xe9),
+            (23785, 0xe9),
+            (0x48ea, 0xea),
+            (23786, 0xea),
+            (19682, 0xe2),
+            (22733, 0xcd),
+            (22709, 0xb5),
+            (22710, 0xb6),
+            (22711, 0xb7),
+            (22712, 0xb8),
+            (22713, 0xb9),
+            (0x4a24, 0x224),
+            (23663, 0x6f),
+            (23664, 0x70),
+            (18552, 0x78),
+            (18834, 0x192),
+        ] {
+            let mut k = Keyboard::default();
+            k.configure_keymap(&[code; KEYS]);
+            let mut sent = std::vec::Vec::new();
+            for down in [1, 1, 0] {
+                let mut rows = [0; ROWS];
+                rows[0] = down;
+                k.scan_rows(
+                    rows,
+                    || {},
+                    |out| {
+                        if let Output::Consumer(data) = out {
+                            assert_eq!(data[0], 3);
+                            sent.push(u16::from_le_bytes([data[1], data[2]]));
+                        }
+                    },
+                );
+            }
+            assert_eq!(sent, [usage, 0], "{code}");
+            assert_eq!(k.keys, [0; 29]);
+        }
+    }
+
+    #[test]
+    fn light_and_system_controls_only_act_on_press() {
+        use hid_reports::{SystemControl, names::*};
+        for (key, expected) in [
+            (0x5181, SystemControl::PowerDown),
+            (0x5182, SystemControl::Sleep),
+        ] {
+            let mut k = Keyboard::default();
+            let mut map = [0; KEYS];
+            map[..2].copy_from_slice(&[key, LED_DIM]);
+            k.configure_keymap(&map);
+            let mut sent = std::vec::Vec::new();
+            for bits in [1, 1, 0, 2, 2, 0] {
+                let mut rows = [0; ROWS];
+                rows[0] = bits;
+                k.scan_rows(rows, || {}, |out| sent.push(out));
+            }
+            assert_eq!(
+                sent[..2],
+                [
+                    Output::System(expected),
+                    Output::System(SystemControl::Released)
+                ]
+            );
+            if crate::geometry::LIGHTING {
+                assert_eq!(sent[2..], [Output::LightControl(LED_DIM)]);
+            } else {
+                assert_eq!(sent.len(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn the_factory_multi_actions_send_a_tap_or_hold_and_release() {
+        for (index, &[tap, hold]) in keyboards::BOARD.multi_actions.iter().enumerate() {
+            let action = hid_reports::names::MULTI_ACTION + index as u16;
+            let pos = (0..KEYS)
+                .find(|&i| keyboards::BOARD.factory_code(i) == action)
+                .unwrap();
+            for (duration, usage) in [(20, tap), (400, hold)] {
+                let mut k = Keyboard::default();
+                let mut rows = [0; ROWS];
+                let key = pos % POSITIONS;
+                k.move_to((pos / POSITIONS) as u8, |_| {});
+                rows[key / COLUMNS] = 1 << (key % COLUMNS);
+                let mut sent = std::vec::Vec::new();
+                for (time, keys) in [(0, rows), (duration, rows), (duration + 1, [0; ROWS])] {
+                    k.tick(time);
+                    k.scan_rows(
+                        keys,
+                        || {},
+                        |out| {
+                            if let Output::Keyboard(report) = out {
+                                sent.push(report[1..].to_vec());
+                            }
+                        },
+                    );
+                }
+                let mut down = [0; 29];
+                press_usage(usage as u8, &mut down);
+                assert_eq!(sent, [down, [0; 29]]);
+            }
         }
     }
 

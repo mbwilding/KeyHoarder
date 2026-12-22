@@ -1039,7 +1039,12 @@ impl Trial {
             &features,
         ];
         if self.o.half == Some(HalfDiagnostic::RadioTrial) {
-            args.extend(["--config", RADIO_SIZE]);
+            args.extend([
+                "--config",
+                RADIO_SIZE,
+                "--config",
+                r#"profile.release.package.usb-composite.opt-level="z""#,
+            ]);
         }
         cargo(root, &args, &[])?;
         let elf = work

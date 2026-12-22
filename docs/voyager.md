@@ -47,13 +47,13 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
         (below)   (below)     (below)  0
 ```
 
-**Brd+Sys.** Top left six are lighting keys: toggle lighting, toggle layer colors, next animation, pause animation, brightness down, brightness up. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) are layer color keys. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.
+**Brd+Sys.** The top left six keys toggle lighting, toggle layer colours, select the next effect, switch to solid colour, dim the LEDs and brighten them. Left middle rows hold volume down, volume up, mute, then previous track, next track, stop, play. Three bottom row keys (C, V, B positions) select the red, green and blue presets. Right half: Reset at the top right, PgUp Home Up End on the second row, PgDn Left Down Right on the third, and Prev Tab and Next Tab on the M and comma positions.
 
 ## In this repository
 
-[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. Its matrix is logical, five rows of twelve with the thumb keys on the last row, so the 60 positions fit the engine's tables; a board crate will map the wiring (12 by 7 in the vendor's firmware) to it. KeyHoarder's Keyboard Manager offers a virtual Voyager built from the manifest.
+[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. The STM32 scanner maps the physical switches to five rows of twelve logical positions with the thumb keys on the last row. KeyHoarder's Keyboard Manager offers a virtual Voyager built from the manifest.
 
-Left out of the third layer because this firmware has no key for them yet: lighting brightness down and up, the plain color mode, and the layer color toggle. The palette and layer colors in the manifest are placeholders; the vendor's default lighting is an animation.
+All 156 assignments matched the [Oryx defaults at revision B495Jd](https://configure.zsa.io/voyager/layouts/E5AmY/B495Jd/0) in the December 2026 comparison. Tapping the top left key sends `=` and holding it sends Escape. The three presets are `#ff0000`, `#42ff00` and `#000eff`. KeyHoarder starts with layer colours and uses its own [effects](keyboards.md#lighting). The comparison covers assignments and preset values. Physical output still needs checking.
 
 ## The owner's unit
 

@@ -63,8 +63,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
             controls::tool(p, "layer-clear", "Clear", true, |s: &mut State| {
                 s.open_dialog(Dialog::ClearLayer)
             }),
-            controls::follow(p, s.ui.follow),
-            controls::tool(p, "expand", "Expand keyboard", true, State::toggle_expanded),
         ],
     )
 }

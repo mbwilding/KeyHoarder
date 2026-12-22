@@ -144,3 +144,9 @@ Start with a [keyboard manifest](keyboards/zsa/voyager/keyboard.toml) for the ma
 * For a separate LED processor, use [keyboard-lighting](crates/keyboard-lighting/src/lib.rs) directly. It needs no USB or board dependencies. Pass the effect, time, pressed keys, wave offsets and palette lookup. The [Defy halves](firmware/dygma/defy/rp2040/src/lights.rs) unpack their own packets and apply temporary status displays locally.
 
 KeyHoarder reads the nine effect names from the same crate. Battery and pairing displays remain specific to the Defy. A new transport still needs its own integration and recovery tests.
+
+## Licence
+
+Copyright © 2026 Matthew Wilding.
+
+KeyHoarder is licensed under the [GNU General Public License, version 3 only](COPYING) (`GPL-3.0-only`).

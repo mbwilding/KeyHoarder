@@ -32,20 +32,13 @@ const HINTS: [&str; 5] = [
 
 /// One card per action. `slots` holds a key code per action with 0 for none; `shared` is how
 /// many other keys use the same actions.
-pub fn strip(
-    p: &Palette,
-    slots: Option<[u16; 5]>,
-    chosen: Option<usize>,
-    shared: usize,
-    multi: bool,
-) -> El {
+pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared: usize) -> El {
     let narrow = crate::ui::narrow();
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
     if narrow {
         cards = cards.scroll_x();
     }
-    let count = if multi { 5 } else { 1 };
-    for i in 0..count {
+    for i in 0..TITLES.len() {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
         let on = slots.is_some() && chosen == Some(i);
         let (what, mods) = match kc::decode(code) {

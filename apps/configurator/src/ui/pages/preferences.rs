@@ -89,6 +89,13 @@ fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
 }
 
 fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
+    let features = kb.features();
+    match section {
+        Section::TapHold if !features.multi => return None,
+        Section::Mouse if !features.mouse => return None,
+        Section::Chords if !features.chords => return None,
+        _ => {}
+    }
     let mut rows = col().gap(22.0);
     let mut any = false;
     for setting in settings::SETTINGS.iter().filter(|s| s.section == section) {
@@ -98,6 +105,7 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
         }
     }
     if section == Section::Battery
+        && features.lighting
         && kb.has_radio()
         && kb
             .scalar("idleleds.true_sleep")
@@ -244,10 +252,11 @@ fn advanced(p: &Palette, kb: &Keyboard) -> El {
 
 pub fn view(s: &State, p: &Palette) -> El {
     let Some(kb) = s.ready() else { return el() };
-    let features = kb.layout.map(|l| l.features);
+    let features = kb.features();
     let power = kb.has_battery() || kb.has_radio();
     let selected = match s.ui.prefs {
         PrefsTab::Wireless if !power => PrefsTab::Keys,
+        PrefsTab::Lighting if !features.lighting => PrefsTab::Keys,
         tab => tab,
     };
     let caption = |line: &str| {
@@ -297,7 +306,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         (PrefsTab::Advanced, "Backups"),
     ] {
         let offered = match tab {
-            PrefsTab::Lighting => features.is_none_or(|f| f.lighting),
+            PrefsTab::Lighting => features.lighting,
             PrefsTab::Wireless => power,
             _ => true,
         };

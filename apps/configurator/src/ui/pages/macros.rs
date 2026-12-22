@@ -1,4 +1,4 @@
-//! The macro editor, shown under the keyboard: a timeline of steps and the ways to add them.
+//! Shared macros for the active keyboard.
 
 use crate::app::{Keyboard, MacroAction, State};
 use crate::model::{
@@ -234,7 +234,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     if program.is_empty() {
         steps = steps.child(surface::note(
             p,
-            "This macro has no steps yet. Add some under Configure.",
+            "Choose an action below to add the first step.",
         ));
     }
     let chosen = s.ui.macro_step.filter(|&i| i < program.len());
@@ -282,45 +282,62 @@ fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
     )
 }
 
+fn sidebar_width() -> f32 {
+    let room = crate::ui::room();
+    if room < 1200. { 176. } else { 240. }
+}
+
 fn actions(s: &State, p: &Palette) -> El {
-    let mut list = col()
-        .w(240f32.min(crate::ui::room()))
-        .padding(12.0)
-        .gap(4.0);
+    let narrow = crate::ui::narrow();
+    let mut list = if narrow {
+        row().w_full().padding(6.)
+    } else {
+        col().w(sidebar_width()).padding(12.)
+    }
+    .gap(4.);
     for (action, title) in [
         (MacroAction::Record, "Record macro"),
         (MacroAction::Text, "Text"),
         (MacroAction::Keys, "Keys"),
-        (MacroAction::Special, "Special functions"),
+        (MacroAction::Special, "Special"),
         (MacroAction::Delay, "Delay"),
     ] {
         let on = s.ui.macro_action == action;
         list = list.child(
-            row()
-                .key(format!("macro-action/{action:?}"))
-                .role("tab")
-                .label(title)
-                .focusable(true)
-                .w_full()
-                .h(40.0)
-                .pl(10.0)
-                .gap(10.0)
-                .items_center()
-                .radius(4.0)
-                .fill(if on { p.well } else { p.well.alpha(0.0) })
-                .hover_fill(p.well)
-                .on_press(move |s: &mut State| s.ui.macro_action = action)
-                .child(icon(p, action, on))
-                .child(
-                    text(title)
-                        .font(theme::STRONG)
-                        .color(if on { p.text } else { p.soft }),
-                )
-                .child(el().grow(1.0))
-                .child(el().w(3.0).h(24.0).radius(2.0).gradient(
+            (if narrow {
+                row().grow(1.).flex_basis(0.).center().help(title)
+            } else {
+                row().w_full().pl(10.)
+            })
+            .key(format!("macro-action/{action:?}"))
+            .role("tab")
+            .label(title)
+            .focusable(true)
+            .h(40.0)
+            .gap(10.0)
+            .items_center()
+            .radius(4.0)
+            .fill(if on { p.well } else { p.well.alpha(0.0) })
+            .hover_fill(p.well)
+            .on_press(move |s: &mut State| {
+                if action != MacroAction::Record {
+                    s.ui.macro_recording = false;
+                }
+                s.ui.macro_action = action;
+            })
+            .child(icon(p, action, on))
+            .children((!narrow).then(|| {
+                text(title)
+                    .font(theme::STRONG)
+                    .color(if on { p.text } else { p.soft })
+            }))
+            .children((!narrow).then(|| el().grow(1.0)))
+            .children((!narrow).then(|| {
+                el().w(3.0).h(24.0).radius(2.0).gradient(
                     if on { p.pink } else { p.pink.alpha(0.0) },
                     if on { p.violet } else { p.violet.alpha(0.0) },
-                )),
+                )
+            })),
         );
     }
     list
@@ -375,7 +392,7 @@ fn configure(s: &State, p: &Palette) -> El {
                     "macro-text",
                     "Enter text",
                     &s.ui.macro_text,
-                    520.0,
+                    520f32.min(crate::ui::room() - 24.),
                     |s: &mut State| &mut s.ui.macro_text,
                     State::add_text,
                 ))
@@ -399,49 +416,58 @@ fn configure(s: &State, p: &Palette) -> El {
         ),
         MacroAction::Keys => (
             "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
-            picker::scoped(s, p, Some(kc::NO_KEY), Scope::Keys),
+            picker::macro_keys(s, p),
         ),
         MacroAction::Special => (
-            "Layer changes, other macros, media, lighting and mouse actions can be steps too.",
+            "Choose an action to add it to the timeline.",
             picker::scoped(s, p, Some(kc::NO_KEY), Scope::Special),
         ),
     };
-    col()
-        .grow(1.0)
-        .shrink()
-        .min_w(0.0)
-        .padding(12.0)
-        .gap(12.0)
-        .child(surface::callout(p, hint))
-        .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
+    (if crate::ui::narrow() {
+        col().w_full()
+    } else {
+        col().grow(1.).shrink()
+    })
+    .min_w(0.0)
+    .padding(12.0)
+    .gap(12.0)
+    .children(
+        (!crate::ui::narrow()
+            || !matches!(s.ui.macro_action, MacroAction::Keys | MacroAction::Special))
+        .then(|| surface::callout(p, hint)),
+    )
+    .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
 
 fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
     let stack = || if crate::ui::narrow() { col() } else { row() };
-    let side = col()
-        .w(240f32.min(crate::ui::room()))
-        .padding(20.0)
-        .gap(10.0)
-        .child(controls::meter(
-            p,
-            "Memory",
-            macros::used(&kb.macros),
-            kb.macro_capacity(),
-        ))
-        .child(controls::tool(
-            p,
-            "macro-clear",
-            "Clear macro",
-            !program.is_empty(),
-            State::clear_macro,
-        ))
-        .child(controls::tool(
-            p,
-            "macro-play",
-            "Run on keyboard",
-            !program.is_empty(),
-            State::play_macro,
-        ));
+    let narrow = crate::ui::narrow();
+    let side = (if narrow {
+        row().w_full().items_center().flex_wrap().padding(6.)
+    } else {
+        col().w(sidebar_width()).padding(20.)
+    })
+    .gap(8.0)
+    .child(controls::meter(
+        p,
+        "Memory",
+        macros::used(&kb.macros),
+        kb.macro_capacity(),
+    ))
+    .child(controls::tool(
+        p,
+        "macro-clear",
+        if narrow { "Clear" } else { "Clear macro" },
+        !program.is_empty(),
+        State::clear_macro,
+    ))
+    .child(controls::tool(
+        p,
+        "macro-play",
+        if narrow { "Run" } else { "Run on keyboard" },
+        !program.is_empty(),
+        State::play_macro,
+    ));
     col()
         .key("editor")
         .w_full()
@@ -449,12 +475,14 @@ fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
         .fill(p.card)
         .child(
             stack().w_full().child(side).child(
-                col()
-                    .grow(1.0)
-                    .flex_basis(0.0)
-                    .min_w(0.0)
-                    .padding(8.0)
-                    .child(timeline(s, p, program)),
+                (if narrow {
+                    col().w_full()
+                } else {
+                    col().grow(1.).flex_basis(0.)
+                })
+                .min_w(0.0)
+                .padding(8.0)
+                .child(timeline(s, p, program)),
             ),
         )
         .child(el().w_full().h(1.0).fill(p.line))
@@ -467,20 +495,21 @@ fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
         )
 }
 
-/// The editor for the chosen macro, scrolling inside the room under the keyboard.
-pub fn panel(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
+/// The editor scrolls as a whole on small screens.
+pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let content = match kb.macros.get(s.ui.macro_index) {
         None => surface::empty(
             p,
             "No macros yet",
-            "Press New to create one, or go back and choose New macro on a key.",
+            "Press New to create a macro. Assign it to keys from the Macros tab.",
         ),
         Some(program) => editor(s, p, kb, program),
     };
     col()
         .key("macro-panel")
         .w_full()
-        .h(height)
+        .grow(1.)
+        .min_h(0.)
         .scroll(rune::ScrollSpec::default())
         .child(content)
 }

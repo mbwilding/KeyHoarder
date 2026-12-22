@@ -153,11 +153,7 @@ impl State {
             return;
         }
         let codes = (kb.key(layer, a), kb.key(layer, b));
-        let led = |index: usize| {
-            let layout = kb.layout?;
-            layout.keys.iter().find(|k| layout.index(k) == index)?.led
-        };
-        let leds = led(a).zip(led(b));
+        let leds = kb.key_led(a).zip(kb.key_led(b));
         let entries = leds.and_then(|(x, y)| kb.led_entry(layer, x).zip(kb.led_entry(layer, y)));
         let from = usize::from(layer) * kb.leds();
         self.set_key(layer, a, codes.1);
@@ -192,10 +188,7 @@ impl State {
     }
 
     pub fn paint_key(&mut self, index: usize) {
-        let led = self.kb.as_ref().and_then(|kb| {
-            let layout = kb.layout?;
-            layout.keys.iter().find(|k| layout.index(k) == index)?.led
-        });
+        let led = self.kb.as_ref().and_then(|kb| kb.key_led(index));
         if let Some(led) = led {
             self.paint(|l| l == usize::from(led));
         }
@@ -371,8 +364,12 @@ impl State {
         match self.page {
             Page::Layout if self.picking_result() => self.ui.chord_result.map(ChordDraft::code),
             Page::Layout => {
-                let slots = kb.slots(kb.key(self.ui.layer, self.ui.selected?));
-                Some(slots[self.ui.slot.min(4)])
+                let code = kb.key(self.ui.layer, self.ui.selected?);
+                Some(if kb.features().multi {
+                    kb.slots(code)[self.ui.slot.min(4)]
+                } else {
+                    code
+                })
             }
             _ => None,
         }
@@ -419,26 +416,23 @@ impl State {
         }
     }
 
-    /// Shows the macro editor under the keyboard.
     pub fn open_macros(&mut self) {
         self.go(Page::Layout);
+        self.ui.picker = crate::ui::components::picker::PickerTab::Layers;
         self.ui.macro_open = true;
     }
 
-    /// Returns the panel under the keyboard to the key picker.
     pub fn close_macros(&mut self) {
+        if self.ui.macro_open {
+            self.ui.picker = crate::ui::components::picker::PickerTab::Macros;
+        }
         self.ui.macro_open = false;
         self.ui.macro_recording = false;
     }
 
-    /// Creates a macro, gives it to the selected key's chosen action and opens it.
-    pub fn add_macro_here(&mut self) {
-        let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
+    pub fn new_macro(&mut self) {
+        self.open_macros();
         self.add_macro();
-        if self.kb.as_ref().is_some_and(|kb| kb.macros.len() > count) {
-            self.pick(keycode::MACRO + count as u16);
-            self.open_macros();
-        }
     }
 
     /// Opens the macro the selected key's chosen action runs.
@@ -705,6 +699,9 @@ impl State {
         let (Some(index), Some(kb)) = (self.ui.selected, &self.kb) else {
             return;
         };
+        if !kb.features().multi {
+            return self.set_key(layer, index, picked);
+        }
         let code = kb.key(layer, index);
         let old = match keycode::decode(code) {
             keycode::Action::MultiAction(n) if usize::from(n) < kb.multi_actions.len() => {

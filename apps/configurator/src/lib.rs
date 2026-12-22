@@ -175,6 +175,10 @@ const SCENES: &[Scene] = scenes!(
     ("wireless", demo_wireless),
     ("rename", demo_rename),
     ("macros", demo_macros),
+    ("macro-keys", |s| {
+        demo_macros(s);
+        s.ui.macro_action = app::MacroAction::Keys;
+    }),
     ("multi_actions", demo_multi_actions),
     ("chords", demo_chords),
     ("chord-result", |s| {
@@ -242,7 +246,6 @@ pub fn start() {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = State {
             manager: app::manager::Manager {
-                panel_height: app::panel::load_height(),
                 picker_layout: app::panel::load_layout(),
                 ..Default::default()
             },

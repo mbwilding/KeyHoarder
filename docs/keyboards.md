@@ -48,7 +48,7 @@ keys = [
 * `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. The Configurator uses them to find the drawing.
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
-* `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off.
+* `[features]` says which editors and picker tabs the Configurator offers. A feature left out is off. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 

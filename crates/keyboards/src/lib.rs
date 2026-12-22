@@ -40,7 +40,7 @@ pub struct Key {
 }
 
 /// What the Configurator offers for a keyboard.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Features {
     pub macros: bool,
     pub multi: bool,

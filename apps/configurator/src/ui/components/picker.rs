@@ -37,7 +37,6 @@ impl PickerTab {
     }
 }
 
-pub const HEIGHT: f32 = 340.0;
 pub const COMPACT: f32 = 286.0;
 pub const WIDTH: f32 = 1190.0;
 const KEY_H: f32 = 28.0;
@@ -465,6 +464,86 @@ fn layout_selector(s: &State, p: &Palette) -> El {
     super::select::dropdown(trigger, items, |s| s.ui.layout_menu = false)
 }
 
+fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool, height: f32) -> El {
+    let compact_hint = !enabled && crate::ui::narrow();
+    let mut well = col()
+        .px(10.)
+        .py(10. + (height - COMPACT).max(0.) * 0.5)
+        .radius(theme::RADIUS)
+        .fill(p.raised.alpha(0.6))
+        .child(
+            row()
+                .gap(12.0)
+                .justify_center()
+                .flex_wrap()
+                .child(main_block(p, s.manager.picker_layout, current, enabled))
+                .child(
+                    col()
+                        .gap(KEY_GAP)
+                        .child(more(p, s.ui.fn_menu, current, enabled))
+                        .child(block(p, &NAVIGATION, current, enabled)),
+                )
+                .child(
+                    col()
+                        .gap(KEY_GAP)
+                        .child(if compact_hint {
+                            el().h(KEY_H)
+                        } else {
+                            layout_selector(s, p)
+                        })
+                        .child(
+                            row()
+                                .gap(KEY_GAP)
+                                .child(block(p, &NUMPAD, current, enabled))
+                                .child(
+                                    col()
+                                        .gap(KEY_GAP)
+                                        .child(key(p, 86, 1.0, 1.0, current, enabled))
+                                        .child(key(p, 87, 1.0, 2.0, current, enabled))
+                                        .child(key(p, 88, 1.0, 2.0, current, enabled)),
+                                ),
+                        ),
+                ),
+        );
+    if !enabled {
+        let mut hint = col()
+            .gap(10.)
+            .items_center()
+            .px(18.)
+            .py(12.)
+            .radius(theme::CARD_RADIUS)
+            .fill(p.card)
+            .border(1., p.line)
+            .child(
+                text("Select a key above to start")
+                    .font(if compact_hint {
+                        theme::STRONG
+                    } else {
+                        theme::TITLE
+                    })
+                    .color(p.text),
+            );
+        let overlay = if compact_hint {
+            hint = hint.child(layout_selector(s, p));
+            el().pin(Some(0.), Some(0.), None, Some(0.))
+                .w(crate::ui::room() - 20.)
+        } else {
+            el().pin(Some(0.), Some(44.), Some(0.), Some(44.))
+        };
+        well = well.child(overlay.center().child(hint));
+    }
+    well
+}
+
+pub fn macro_keys(s: &State, p: &Palette) -> El {
+    let grid = key_grid(s, p, None, true, COMPACT);
+    if crate::ui::room() < MIN_WIDTH {
+        row().w_full().scroll_x().child(grid)
+    } else {
+        grid
+    }
+}
+
 fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
     let enabled = code.is_some();
     let (current, mods) = match code.map(kc::decode) {
@@ -602,73 +681,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
                 ),
             ),
     );
-    let compact_hint = !enabled && crate::ui::narrow();
-    let mut well = col()
-        .px(10.)
-        .py(10. + (height - COMPACT).max(0.) * 0.5)
-        .radius(theme::RADIUS)
-        .fill(p.raised.alpha(0.6))
-        .child(
-            row()
-                .gap(12.0)
-                .justify_center()
-                .flex_wrap()
-                .child(main_block(p, s.manager.picker_layout, current, enabled))
-                .child(
-                    col()
-                        .gap(KEY_GAP)
-                        .child(more(p, s.ui.fn_menu, current, enabled))
-                        .child(block(p, &NAVIGATION, current, enabled)),
-                )
-                .child(
-                    col()
-                        .gap(KEY_GAP)
-                        .child(if compact_hint {
-                            el().h(KEY_H)
-                        } else {
-                            layout_selector(s, p)
-                        })
-                        .child(
-                            row()
-                                .gap(KEY_GAP)
-                                .child(block(p, &NUMPAD, current, enabled))
-                                .child(
-                                    col()
-                                        .gap(KEY_GAP)
-                                        .child(key(p, 86, 1.0, 1.0, current, enabled))
-                                        .child(key(p, 87, 1.0, 2.0, current, enabled))
-                                        .child(key(p, 88, 1.0, 2.0, current, enabled)),
-                                ),
-                        ),
-                ),
-        );
-    if !enabled {
-        let mut hint = col()
-            .gap(10.)
-            .items_center()
-            .px(18.)
-            .py(12.)
-            .radius(theme::CARD_RADIUS)
-            .fill(p.card)
-            .border(1., p.line)
-            .child(
-                text("Select a key above to start")
-                    .font(if compact_hint {
-                        theme::STRONG
-                    } else {
-                        theme::TITLE
-                    })
-                    .color(p.text),
-            );
-        let overlay = if compact_hint {
-            hint = hint.child(layout_selector(s, p));
-            el().pin(Some(0.), Some(0.), None, Some(0.))
-                .w(crate::ui::room() - 20.)
-        } else {
-            el().pin(Some(0.), Some(44.), Some(0.), Some(44.))
-        };
-        well = well.child(overlay.center().child(hint));
-    }
+    let well = key_grid(s, p, current, enabled, height);
     col().gap(14.0).child(well).child(
         row()
             .gap(8.0)
@@ -932,7 +945,6 @@ pub fn summary(codes: impl Iterator<Item = u16>) -> String {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     All,
-    Keys,
     Special,
 }
 
@@ -1053,35 +1065,34 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
 
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
-    let height = extras.as_ref().map_or(HEIGHT, |e| e.height);
+    let height = extras.as_ref().map_or(COMPACT, |e| e.height);
     let (colors, chords) = extras.map_or((None, None), |e| (e.colors, e.chords));
     let Some(kb) = s.ready() else { return el() };
     let power = kb.has_battery() || kb.has_radio();
-    let shown = match (scope, s.ui.picker) {
-        (_, PickerTab::Wireless) if !power => {
-            if scope == Scope::Special {
-                PickerTab::Layers
-            } else {
-                PickerTab::Keys
-            }
-        }
-        (Scope::Keys, _) => PickerTab::Keys,
-        (Scope::Special, PickerTab::Keys | PickerTab::Colors | PickerTab::Chords) => {
-            PickerTab::Layers
-        }
-        (_, PickerTab::Colors) if colors.is_none() => PickerTab::Keys,
-        (_, PickerTab::Chords) if chords.is_none() => PickerTab::Keys,
-        (_, tab) => tab,
+    let features = kb.features();
+    let picking = layout && s.picking_result();
+    let offered = |tab| match tab {
+        PickerTab::Keys => scope != Scope::Special,
+        PickerTab::Macros => features.macros,
+        PickerTab::Mouse => features.mouse,
+        PickerTab::Wireless => power,
+        PickerTab::Colors => colors.is_some() && !picking,
+        PickerTab::Chords => chords.is_some() && !picking,
+        _ => true,
     };
-    let features = kb.layout.map(|l| l.features);
-    let lighting = features.is_none_or(|f| f.lighting);
+    let shown = if offered(s.ui.picker) {
+        s.ui.picker
+    } else if scope == Scope::Special {
+        PickerTab::Layers
+    } else {
+        PickerTab::Keys
+    };
     let narrow = crate::ui::narrow();
     let mut tabs = if narrow {
         row().w_full().gap(2.0).scroll_x()
     } else {
         col().w(192.0).gap(2.0)
     };
-    let picking = layout && s.picking_result();
     let tab_height = if picking {
         (height - 146.) / 6.
     } else {
@@ -1097,21 +1108,12 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         PickerTab::Chords,
         PickerTab::Colors,
     ] {
-        let offered = match tab {
-            PickerTab::Keys => scope != Scope::Special,
-            PickerTab::Macros => features.is_none_or(|f| f.macros),
-            PickerTab::Mouse => features.is_none_or(|f| f.mouse),
-            PickerTab::Wireless => power,
-            PickerTab::Colors => colors.is_some() && !picking,
-            PickerTab::Chords => chords.is_some() && !picking,
-            _ => true,
-        };
-        if !offered {
+        if !offered(tab) {
             continue;
         }
         let title = match tab {
             PickerTab::Wireless if !kb.has_radio() => "Battery",
-            PickerTab::Media if !lighting => "Media",
+            PickerTab::Media if !features.lighting => "Media",
             _ => tab.title(),
         };
         let active = shown == tab;
@@ -1191,11 +1193,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     };
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code, if narrow { COMPACT } else { height }),
-        PickerTab::Layers => layers_tab(kb, p, code, !layout),
+        PickerTab::Layers => layers_tab(kb, p, code, !layout && features.multi),
         PickerTab::Macros => {
             let list = numbered_tab(
                 p,
-                "Run a macro",
+                if layout { "Assign a macro" } else { "Run a macro" },
                 "No macros yet.",
                 kc::MACRO,
                 kb.macros
@@ -1204,34 +1206,24 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                     .collect(),
                 code,
             );
-            // Macros are made and edited from the key that runs them.
             let runs = matches!(code.map(kc::decode), Some(Action::Macro(_)));
             col()
                 .gap(16.0)
                 .child(list)
                 .children((layout && !s.picking_result()).then(|| {
-                    row()
-                        .gap(8.0)
-                        .child(tool(
-                            p,
-                            "macro-new-here",
-                            "New macro",
-                            code.is_some(),
-                            State::add_macro_here,
-                        ))
-                        .child(tool(
-                            p,
-                            "macro-edit",
-                            "Edit macro",
-                            runs,
-                            State::edit_macro_here,
-                        ))
+                    row().flex_wrap().gap(8.)
+                        .child(tool(p, "macro-create", "New macro", true, State::new_macro))
+                        .child(if runs {
+                            tool(p, "macro-edit", "Edit macro", true, State::edit_macro_here)
+                        } else {
+                            tool(p, "macro-manage", "Manage macros", !kb.macros.is_empty(), State::open_macros)
+                        })
                 }))
         }
         PickerTab::Media => col()
             .gap(16.0)
             .child(specials(p, "Media", &kc::MEDIA[..8], code))
-            .children(lighting.then(|| specials(p, "Lighting", kc::LED, code)))
+            .children(features.lighting.then(|| specials(p, "Lighting", kc::LED, code)))
             .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()
             .gap(16.0)
@@ -1278,10 +1270,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .on_key_preview(|s: &mut State, event, _| s.capturing_chord() && s.record_key(event))
             .on_escape(|s: &mut State, _| s.escape_chord_result());
     }
-    if scope != Scope::Keys {
-        shell = shell.child(tabs);
-    }
-    shell.child(
+    shell.child(tabs).child(
         col()
             .grow(1.0)
             .shrink()

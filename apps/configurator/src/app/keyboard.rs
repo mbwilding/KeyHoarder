@@ -75,12 +75,18 @@ impl Keyboard {
         }
     }
 
+    pub fn features(&self) -> keyboards::Features {
+        self.layout
+            .map(|layout| layout.features)
+            .unwrap_or_default()
+    }
+
     pub fn has_battery(&self) -> bool {
-        self.layout.is_some_and(|l| l.features.battery)
+        self.features().battery
     }
 
     pub fn has_radio(&self) -> bool {
-        self.layout.is_some_and(|l| l.features.wireless)
+        self.features().wireless
     }
 
     pub fn battery_sides(&self) -> Option<&[Side]> {
@@ -120,12 +126,15 @@ impl Keyboard {
             .unwrap_or(0)
     }
 
+    pub fn key_led(&self, index: usize) -> Option<u16> {
+        let layout = self.layout.filter(|l| l.features.lighting)?;
+        layout.keys.iter().find(|k| layout.index(k) == index)?.led
+    }
+
     /// The color a layer lights the key at a matrix position with, as red, green and blue.
     /// `None` when the key has no LED or the layer leaves it dark.
     pub fn led_color(&self, layer: u8, index: usize) -> Option<[u8; 3]> {
-        let layout = self.layout.filter(|l| l.features.lighting)?;
-        let key = layout.keys.iter().find(|k| layout.index(k) == index)?;
-        let lit = self.shown(self.led_entry(layer, key.led?)?);
+        let lit = self.shown(self.led_entry(layer, self.key_led(index)?)?);
         (lit != [0; 3]).then_some(lit)
     }
 

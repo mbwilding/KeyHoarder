@@ -20,7 +20,7 @@ To assign the [Flash key](../../docs/keyboards.md#flash-key), select a physical 
 
 The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colours of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
 
-Drag the divider above the action strip to resize the lower panel. Double click to restore automatic sizing. In Keys & Shortcuts choose QWERTY, Dvorak, Colemak or Workman above the number pad. This changes the picker only. The desktop app remembers both preferences in the local keyboard-configurator settings folder. The browser uses site storage. Use **Save changes** to keep keyboard edits after a power cycle.
+The lower panel sizes itself to the window and the controls available for the keyboard. In Keys & Shortcuts choose QWERTY, Dvorak, Colemak or Workman above the number pad. This changes the picker only. The desktop app remembers the picker layout in the local keyboard-configurator settings folder. The browser uses site storage. Use **Save changes** to keep keyboard edits after a power cycle.
 
 Brightness sliders cover all 256 settings from 0 through 255. The [Defy scanner trial](../../docs/defy-halves.md#underglow) caps underglow at 4, so higher values look the same on those halves.
 
@@ -34,11 +34,13 @@ The shared interface palette is in [theme.rs](src/ui/theme.rs). LED colours come
 | --- | --- |
 | Keyboard Manager | Choose an available keyboard, add a virtual model, check connection details, reload settings or disconnect |
 | Layout Editor | Ten layers, the keyboard drawn from its manifest, rename, copy and clear a layer or restore its factory layer, switch the keyboard to a layer. The selected key shows its five actions (tap, hold, tap then hold, double tap, double tap then hold) above the picker; choose one, then pick what it does. A hold that is a modifier or a layer shift is stored as a tap-hold key code, anything more as a multi-action entry (up to 70) that the app allocates and frees. Held keys light up automatically. The Follow eye is on by default. The layer list switches the keyboard and the editor follows physical switches. Turn it off to browse independently. Held keys and edits stay live. Keyboard Manager always shows the active layer’s colours. Expand hides the editor for a live, read only keyboard view. Press Escape or use the collapse button to restore the editor. The keyboard and underglow scale together to fit the window. Each key is tinted and outlined in the color its layer gives its LED and the underglow follows each half. The preview blends colours between LED centres. Clicking the outline paints one LED at a time. Drag a key onto another to swap what they send and their colors. The Chords tab lists the chords: choose one to mark its keys, click keys to add or remove them and click its result to pick what it does. The Colors tab of the picker holds the palette and paint tools: click keys or underglow LEDs to paint them, fill all keys or a strip, and change a palette entry with a color picker, a hex field and, on RGBW boards, a white level |
-| Macro editor | Shown under the keyboard in place of the picker, with Back to keyboard to return. Opened from a key: the Macros tab of the picker makes a macro for the selected key or opens the one it runs. Step timeline, typed text, delays, picked keys, move, change and delete steps, memory meter, run on the keyboard |
+| Macro editor | Open **Macros → New macro** without selecting a key. **Manage macros** opens existing macros. The editor uses the full workspace for recording, text, keys, special actions and delays. |
 | Settings | Settings for supported features, default layer, LED effect, key scan interval, backup and restore |
 | Firmware Update | Shows the running firmware and installs an application image chosen from disk through the loader: top left key, checks, erase, write, CRC32, start, then a settings comparison. Web Serial in the browser. |
 
 The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
+
+Macros are shared by all layers on one keyboard. Creating a macro leaves your keys unchanged. Choose **Back to keyboard**, select a key and choose the macro under **Macros**. Repeat to use it on other keys. Editing the macro affects every assignment. Clone it first to make a separate version.
 
 The key picker has tabs for keys and shortcuts, layers and modifiers (layer shift, move, one shot, and tap-hold where a key's actions are not shown), macros, media and LED, mouse and wireless. Tabs follow the `[features]` of the keyboard manifest.
 
@@ -46,7 +48,7 @@ The same modifier appears as **Super** on Linux, **Win** on Windows and **Cmd** 
 
 An **R** marks a modifier on the right, as in **R Ctrl**, **R Shift**, **R Alt** and **R Super**. Some host layouts use **R Alt** for AltGr. Shifted numbers and punctuation show their US symbols, so **Shift+1** appears as **!**. Select the key to see the underlying assignment in the picker. A different system input layout can produce different characters.
 
-For a tap and hold assignment, the hold appears above the tap. **Multi** means at least one additional gesture is assigned. Select the key to see all five actions.
+With `multi = false` or omitted, the picker edits the entire key directly and the action strip is hidden. With `multi = true`, select a gesture in the action strip to edit it. For a tap and hold assignment, the hold appears above the tap. **Multi** means at least one additional gesture is assigned. Select the key to see all five actions.
 
 The action strip keeps the selected key and gesture visible in **Colors** and **Chords**. Click an action to resume editing that key. Keys pressed together share the same chord number on their layer. Hover over a numbered key to see the combinations and results. The number identifies a group, so the keys can be pressed in any order. The default chord window is 30 ms. A saved window takes precedence.
 

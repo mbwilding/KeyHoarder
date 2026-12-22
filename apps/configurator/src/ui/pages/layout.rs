@@ -89,6 +89,9 @@ fn chord_badge(
     position: usize,
     editing: Option<usize>,
 ) -> Option<ChordBadge> {
+    if !kb.features().chords {
+        return None;
+    }
     let position = u8::try_from(position).ok()?;
     let mut matches: Vec<_> = kb
         .chords
@@ -450,47 +453,6 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .child(detail)
 }
 
-fn divider(p: &Palette, current: f32, low: f32, high: f32) -> El {
-    row()
-        .key("panel-divider")
-        .role("separator")
-        .label("Resize editor panel")
-        .w_full()
-        .h(MARGIN)
-        .center()
-        .cursor(rune::Cursor::ResizeRow)
-        .hover_fill(p.accent.alpha(0.12))
-        .radius(6.)
-        .help("Drag to resize the panel. Double click to reset.")
-        .child(el().size(72., 4.).radius(2.).fill(p.muted))
-        .on_drag(
-            move |s: &mut State, drag: &mut rune::Drag, _: &mut rune::Tx| {
-                use rune::Phase;
-                match drag.phase {
-                    Phase::Down => {
-                        drag.data = current;
-                        drag.data_xy[0] = s.manager.panel_height.unwrap_or(0.);
-                    }
-                    Phase::Move | Phase::Up => {
-                        let done = matches!(drag.phase, Phase::Up);
-                        let original = (drag.data_xy[0] > 0.).then_some(drag.data_xy[0]);
-                        if drag.cancelled || drag.escaped {
-                            s.resize_panel(original, false);
-                        } else if drag.clicks == 2 && drag.dy.abs() < 4. {
-                            if done {
-                                s.resize_panel(None, true);
-                            }
-                        } else if drag.dy.abs() > 0.5 {
-                            s.resize_panel(Some((drag.data - drag.dy).clamp(low, high)), done);
-                        } else {
-                            s.resize_panel(original, done);
-                        }
-                    }
-                }
-            },
-        )
-}
-
 pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     let Some(kb) = s.ready() else { return el() };
     let (width, height) = kb.layout.map_or_else(
@@ -527,62 +489,13 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
                 .absolute(space.width - 36., 0.),
             );
     }
-    let tools = if s.ui.macro_open {
+    let macros = kb.features().macros && s.ui.macro_open;
+    let tools = if macros {
         super::macros::tools(s, p, kb)
     } else {
         tools(s, p, kb)
     };
     let wide = space.width >= TOOLS_INLINE;
-    let bar = if wide { 0.0 } else { 44.0 + MARGIN };
-    let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
-    let action_height = actions::HEIGHT + MARGIN;
-    let preferred = if s.ui.macro_open {
-        action_height + picker::HEIGHT
-    } else {
-        action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. }
-    };
-    let limit = space.width / width * height;
-    let minimum = (available * 0.25).min(height * 16.).min(limit);
-    let low = (available - limit).max(48.).min(available - minimum);
-    let high = available - minimum;
-    let requested = s
-        .manager
-        .panel_height
-        .unwrap_or_else(|| preferred.min(available * if crate::ui::narrow() { 0.6 } else { 0.69 }));
-    let panel_height = requested.clamp(low, high);
-    let unit = ((available - panel_height) / height).max(1.);
-    let board = lit_board(s, p, kb, unit);
-    let board = if s.picking_result() {
-        board.inert()
-    } else {
-        board
-    };
-    let panel = if s.ui.macro_open {
-        super::macros::panel(s, p, kb, panel_height)
-    } else {
-        lower(
-            s,
-            p,
-            kb,
-            (panel_height - action_height).max(picker::COMPACT),
-        )
-    };
-    let width = space.width.min(if s.ui.macro_open {
-        1400.
-    } else {
-        picker::WIDTH
-    });
-    let lower = col()
-        .w(width)
-        .self_center()
-        .grow(1.)
-        .min_h(0.)
-        .child(divider(p, panel_height, low, high))
-        .child(if s.ui.macro_open {
-            panel
-        } else {
-            super::body(p, panel)
-        });
     let mut page = col().grow(1.0).min_h(0.0).gap(16.0);
     if wide {
         page = page.child(header(s, p, tools));
@@ -591,38 +504,72 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
             .child(header(s, p, el()))
             .child(row().key("tools").min_h(44.0).items_center().child(tools));
     }
+    if macros {
+        return page.child(
+            super::macros::panel(s, p, kb)
+                .w(space.width.min(1400.))
+                .self_center(),
+        );
+    }
+    let bar = if wide { 0.0 } else { 44.0 + MARGIN };
+    let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
+    let action_height = if kb.features().multi {
+        actions::HEIGHT + MARGIN
+    } else {
+        0.
+    };
+    let preferred = action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. };
+    let limit = space.width / width * height;
+    let minimum = (available * 0.25).min(height * 16.).min(limit);
+    let low = (available - limit).max(48.).min(available - minimum);
+    let high = available - minimum;
+    let fraction = if crate::ui::narrow() { 0.6 } else { 0.69 };
+    let panel_height = preferred.min(available * fraction).clamp(low, high);
+    let unit = ((available - panel_height) / height).max(1.);
+    let board = lit_board(s, p, kb, unit);
+    let board = if s.picking_result() {
+        board.inert()
+    } else {
+        board
+    };
+    let panel = lower(
+        s,
+        p,
+        kb,
+        (panel_height - action_height).max(picker::COMPACT),
+    );
+    let width = space.width.min(picker::WIDTH);
+    let lower = col()
+        .w(width)
+        .self_center()
+        .grow(1.)
+        .min_h(0.)
+        .pt(MARGIN)
+        .child(super::body(p, panel));
     page.child(col().grow(1.).min_h(0.).child(board).child(lower))
 }
 
 /// The selected key's actions and the picker.
 fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
-    let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
-    let shared = code.map_or(0, |c| match kc::decode(c) {
-        kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
-        _ => 0,
-    });
-    let chosen = (!s.picking_result()).then_some(s.ui.slot);
-    let panel = col().gap(MARGIN).child(actions::strip(
-        p,
-        code.map(|c| kb.slots(c)),
-        chosen,
-        shared,
-        kb.layout.is_none_or(|l| l.features.multi),
-    ));
+    let features = kb.features();
+    let mut panel = col().gap(MARGIN);
+    if features.multi {
+        let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
+        let shared = code.map_or(0, |c| match kc::decode(c) {
+            kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
+            _ => 0,
+        });
+        let chosen = (!s.picking_result()).then_some(s.ui.slot);
+        panel = panel.child(actions::strip(p, code.map(|c| kb.slots(c)), chosen, shared));
+    }
     panel.child(picker::with_extras(
         s,
         p,
         s.picked(),
         picker::Extras {
             height: picker_height,
-            colors: kb
-                .layout
-                .is_none_or(|l| l.features.lighting)
-                .then(|| colors(s, p, kb)),
-            chords: kb
-                .layout
-                .is_none_or(|l| l.features.chords)
-                .then(|| chords(s, p, kb)),
+            colors: features.lighting.then(|| colors(s, p, kb)),
+            chords: features.chords.then(|| chords(s, p, kb)),
         },
     ))
 }

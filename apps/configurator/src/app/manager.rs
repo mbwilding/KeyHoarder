@@ -11,7 +11,6 @@ pub fn next_id() -> usize {
 pub struct Manager {
     pub others: Vec<State>,
     pub found: Vec<Found>,
-    pub panel_height: Option<f32>,
     pub picker_layout: super::panel::PickerLayout,
     pub menu: bool,
 }

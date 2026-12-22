@@ -146,9 +146,11 @@ fn manifest_features_control_the_layout_editor() {
     for board in keyboards::ALL {
         let mut state = State::new();
         state.connect_virtual(board);
-        let rt = runtime(state);
+        let mut rt = runtime(state);
         let features = board.features;
         for (id, enabled) in [
+            ("actions", features.multi),
+            ("action/0", features.multi),
             ("action/1", features.multi),
             ("picker-tab/Colors", features.lighting),
             ("picker-tab/Chords", features.chords),
@@ -158,6 +160,61 @@ fn manifest_features_control_the_layout_editor() {
         ] {
             assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
         }
+        click(&mut rt, "nav/Preferences");
+        for (id, enabled) in [
+            ("setting/taphold.hold", features.multi),
+            ("setting/chords.window", features.chords),
+            ("setting/mouse.speed", features.mouse),
+            ("prefs-tab/Lighting", features.lighting),
+            ("prefs-tab/Wireless", features.battery || features.wireless),
+        ] {
+            assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
+        }
+    }
+}
+
+#[test]
+fn a_plain_keyboard_edits_the_whole_key_without_gesture_controls() {
+    let mut s = connected();
+    static PLAIN: std::sync::LazyLock<keyboards::Keyboard> =
+        std::sync::LazyLock::new(|| keyboards::Keyboard {
+            features: Default::default(),
+            ..keyboards::DYGMA_DEFY
+        });
+    s.kb.as_mut().unwrap().layout = Some(&PLAIN);
+    let original = kc::tap_hold_modifier(1, 44);
+    s.set_key(0, 17, original);
+    let mut rt = runtime(s);
+    for id in [
+        "actions",
+        "action/0",
+        "action/1",
+        "panel-divider",
+        "picker-tab/Colors",
+        "picker-tab/Chords",
+        "picker-tab/Macros",
+        "picker-tab/Mouse",
+        "picker-tab/Wireless",
+        "glow/70",
+    ] {
+        assert!(rt.find(id).is_none(), "{id}");
+    }
+    click(&mut rt, "key/17");
+    assert_eq!(rt.state.picked(), Some(original));
+    click(&mut rt, "pick/4");
+    assert_eq!(rt.state.picked(), Some(4));
+    assert_eq!(device_words(&mut rt.state, Table::Keys, 18)[17], 4);
+    assert!(rt.state.ready().unwrap().multi_actions.is_empty());
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("setting/autoshift.enabled").is_some());
+    for id in [
+        "prefs-tab/Lighting",
+        "prefs-tab/Wireless",
+        "setting/taphold.hold",
+        "setting/mouse.speed",
+        "setting/chords.window",
+    ] {
+        assert!(rt.find(id).is_none(), "{id}");
     }
 }
 
@@ -193,14 +250,19 @@ fn editor_pages_need_a_keyboard() {
     choose_virtual(&mut rt, &keyboards::DYGMA_DEFY);
     assert_eq!(rt.state.page, Page::Layout);
     assert!(rt.find("nav/Macros").is_none());
-    click(&mut rt, "key/17");
+    let original = rt.state.ready().unwrap().keys.clone();
     click(&mut rt, "picker-tab/Macros");
-    click(&mut rt, "macro-new-here");
+    click(&mut rt, "macro-create");
     assert!(rt.state.ui.macro_open && rt.find("macro-panel").is_some());
-    assert!(rt.find("key/17").is_some(), "the keyboard stays in view");
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), kc::MACRO);
+    assert!(rt.find("keyboard").is_none());
+    assert_eq!(rt.state.ready().unwrap().keys, original);
     click(&mut rt, "macro-back");
     assert!(!rt.state.ui.macro_open && rt.find("macro-panel").is_none());
+    for key in [17, 18] {
+        click(&mut rt, &format!("key/{key}"));
+        click(&mut rt, &format!("pick/code/{}", kc::MACRO));
+        assert_eq!(rt.state.ready().unwrap().key(0, key), kc::MACRO);
+    }
     click(&mut rt, "macro-edit");
     assert_eq!((rt.state.ui.macro_open, rt.state.ui.macro_index), (true, 0));
     click(&mut rt, "nav/Firmware");
@@ -552,7 +614,6 @@ fn pausing_follow_keeps_the_editor_independent_during_events_and_reload() {
 fn expanded_keyboard_tracks_events_and_returns_to_the_same_editor() {
     let mut s = connected();
     s.set_key(0, 16, kc::LAYER_SHIFT + 1);
-    s.manager.panel_height = Some(300.);
     let mut rt = runtime(s);
     click(&mut rt, "key/17");
     let before = rt.presented("keyboard").unwrap().0;
@@ -580,7 +641,6 @@ fn expanded_keyboard_tracks_events_and_returns_to_the_same_editor() {
     });
     settle(&mut rt);
     assert!(rt.find("picker").is_some());
-    assert_eq!(rt.state.manager.panel_height, Some(300.));
     assert_eq!(rt.presented("keyboard").unwrap().0, before);
 }
 
@@ -2153,25 +2213,12 @@ fn the_macro_dropdown_closes_when_focus_tabs_away() {
 }
 
 #[test]
-fn drag_resizes_the_panel_and_keeps_it_through_a_reload() {
+fn the_editor_sizes_itself_and_stays_centred_after_reload() {
     let mut rt = sized(connected(), (3840., 2160.));
-    let (x, y) = rt.find("panel-divider").unwrap();
+    assert!(rt.find("panel-divider").is_none());
     let board = rt.presented("keyboard").unwrap().0;
-    rt.pointer_down(x, y);
-    for d in [20., 60., 120., 160.] {
-        rt.pointer_move(x, y + d);
-        settle(&mut rt);
-    }
-    rt.pointer_up(x, y + 160.);
-    settle(&mut rt);
-    let after = rt.presented("keyboard").unwrap().0;
-    assert!(
-        (after[3] - board[3] - 160.).abs() < 1.,
-        "{board:?} {after:?}"
-    );
     change(&mut rt, State::reload);
-    assert_eq!(rt.presented("keyboard").unwrap().0, after);
-    assert!(rt.state.manager.panel_height.is_some());
+    assert_eq!(rt.presented("keyboard").unwrap().0, board);
     let [x, _, w, _] = rt.presented("actions").unwrap().0;
     assert!((x + w / 2. - 1920.).abs() < 1. && w <= 1200.);
 }
@@ -2387,4 +2434,50 @@ fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
         settle(&mut rt);
         assert_eq!(first, rt.presented(target).unwrap(), "{button}");
     }
+}
+
+#[test]
+fn macro_controls_fit_the_desktop_workspace() {
+    for size in [(1024., 700.), (1280., 720.), (1440., 900.), (1920., 1080.)] {
+        let mut s = connected();
+        s.new_macro();
+        let mut rt = sized(s, size);
+        let ([x, y, w, h], _) = rt.presented("macro-panel").unwrap();
+        for (tab, id) in [
+            ("Record", "macro-record"),
+            ("Text", "macro-text-add"),
+            ("Delay", "macro-delay-add"),
+            ("Special", "picker-tab/Media"),
+            ("Keys", "pick/44"),
+            ("Keys", "pick/88"),
+        ] {
+            click(&mut rt, &format!("macro-action/{tab}"));
+            let ([a, b, c, d], _) = rt.presented(id).unwrap_or_else(|| panic!("{size:?} {id}"));
+            assert!(
+                a >= x && b >= y && a + c <= x + w + 1. && b + d <= y + h + 1.,
+                "{size:?} {id} {a} {b} {c} {d} in {x} {y} {w} {h}"
+            );
+        }
+        click(&mut rt, "pick/44");
+        assert_eq!(
+            rt.state.ready().unwrap().macros[0],
+            [macros::Step::Tap(44)],
+            "{size:?}"
+        );
+    }
+}
+
+#[test]
+fn macro_keys_leave_the_bottom_row_visible_on_a_phone() {
+    let mut s = connected();
+    s.new_macro();
+    let mut rt = sized(s, (412., 760.));
+    click(&mut rt, "macro-action/Keys");
+    let ([_, y, _, h], _) = rt.presented("pick/224").unwrap();
+    assert!(y + h <= 740.);
+    click(&mut rt, "pick/224");
+    assert_eq!(
+        rt.state.ready().unwrap().macros[0],
+        [macros::Step::Tap(224)]
+    );
 }

@@ -40,14 +40,6 @@ impl Default for PickerLayout {
     }
 }
 
-fn decode(value: &str) -> Option<f32> {
-    value
-        .trim()
-        .parse::<f32>()
-        .ok()
-        .filter(|h| h.is_finite() && *h > 0.)
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn path(name: &str) -> Option<std::path::PathBuf> {
     use std::{env::var_os, path::PathBuf};
@@ -64,11 +56,6 @@ fn storage() -> Option<web_sys::Storage> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-const HEIGHT: &str = "panel-height";
-#[cfg(target_arch = "wasm32")]
-const HEIGHT: &str = "configurator.panelHeight";
-
-#[cfg(not(target_arch = "wasm32"))]
 const LAYOUT: &str = "picker-layout";
 #[cfg(target_arch = "wasm32")]
 const LAYOUT: &str = "configurator.pickerLayout";
@@ -78,10 +65,6 @@ fn load(name: &str) -> Option<String> {
     return std::fs::read_to_string(path(name)?).ok();
     #[cfg(target_arch = "wasm32")]
     return storage()?.get_item(name).ok()?;
-}
-
-pub fn load_height() -> Option<f32> {
-    decode(&load(HEIGHT)?)
 }
 
 pub fn load_layout() -> PickerLayout {
@@ -110,19 +93,6 @@ impl State {
             );
         }
     }
-
-    pub fn resize_panel(&mut self, height: Option<f32>, commit: bool) {
-        self.manager.panel_height = height;
-        if commit
-            && self.handle.is_some()
-            && store(HEIGHT, &height.map_or_else(String::new, |h| h.to_string())).is_none()
-        {
-            self.notify(
-                Tone::Info,
-                "Panel size will only be remembered for this session.",
-            );
-        }
-    }
 }
 
 #[test]
@@ -132,13 +102,5 @@ fn picker_layout_restores_by_name_and_defaults_to_qwerty() {
     }
     for bad in ["", "obsolete"] {
         assert_eq!(PickerLayout::from_name(bad).name, "QWERTY");
-    }
-}
-
-#[test]
-fn invalid_preferences_use_automatic_sizing() {
-    assert_eq!(decode("258.5"), Some(258.5));
-    for bad in ["NaN", "inf", "-1", "", "0", "bad"] {
-        assert_eq!(decode(bad), None);
     }
 }

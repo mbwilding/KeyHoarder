@@ -106,7 +106,9 @@ Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Con
 cargo config-web serve
 ```
 
-Open <http://localhost:8000/>. `cargo config-web build` writes the page, search and sharing metadata, robots.txt and sitemap.xml to `target/web`. The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
+Open <http://localhost:8000/>. `cargo config-web build` writes the page, search and sharing metadata, robots.txt and sitemap.xml to `target/web`. The [artwork generator](xtask/src/branding.rs) creates the 1200 × 630 sharing image at `target/web/preview.png` and the Apple touch icon from the [app icon](assets/icon.svg). Check the [local preview](http://localhost:8000/preview.png) while the server is running.
+
+The [Pages workflow](../../.github/workflows/pages.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
 ## Checks
 

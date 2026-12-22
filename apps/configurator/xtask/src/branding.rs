@@ -19,7 +19,7 @@ pub fn write(out: &Path) -> Result<()> {
     let render = |file: &str, width: u32, height: u32, content: &str| -> Result<()> {
         let svg = format!(
             r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}">
-          <rect width="{width}" height="{height}" fill="#16161e"/>{content}</svg>"##
+          <rect width="{width}" height="{height}" fill="#1c1d2c"/>{content}</svg>"##
         );
         let (w, h, _, pixels) = render_svg_rgba(svg.as_bytes(), width, &options)?;
         assert_eq!((w, h), (width, height));
@@ -53,8 +53,8 @@ pub fn write(out: &Path) -> Result<()> {
         r##"<g transform="translate(800 -65) rotate(16 250 300)">{keys}</g>
         <g transform="translate(73 120) scale(1.95)">{ICON}</g>
         <g font-family="Libre Franklin">
-          <text x="76" y="359" font-weight="700" font-size="94" fill="#edf1ff">KeyHoarder</text>
-          <text x="80" y="439" font-weight="500" font-size="41" fill="#a9b1d6">Split keyboard configurator</text>
+          <text x="76" y="359" font-weight="700" font-size="94" fill="#f0f2f4">KeyHoarder</text>
+          <text x="80" y="439" font-weight="500" font-size="41" fill="#c4c9d5">Keyboard configurator</text>
         </g>"##
     );
     render("preview.png", 1200, 630, &preview)

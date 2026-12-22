@@ -3,26 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>KeyHoarder | Split keyboard configurator</title>
-  <meta name="description" content="Remap keys, edit layers, build macros and customise lighting in your browser. Try a virtual keyboard or connect a keyboard running KeyHoarder firmware.">
+  <title>KeyHoarder | Keyboard configurator</title>
+  <meta name="description" content="Remap keys, edit layers, create macros and customise lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
   <link rel="canonical" href="https://keyhoarder.com/">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <meta id="theme-colour" name="theme-color" content="#1c1d2c">
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_AU">
   <meta property="og:site_name" content="KeyHoarder">
-  <meta property="og:title" content="KeyHoarder | Split keyboard configurator">
-  <meta property="og:description" content="Remap keys, edit layers, build macros and customise lighting. Try a virtual keyboard or connect over USB.">
+  <meta property="og:title" content="KeyHoarder | Keyboard configurator">
+  <meta property="og:description" content="Remap keys, edit layers, create macros and customise lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
   <meta property="og:url" content="https://keyhoarder.com/">
   <meta property="og:image" content="https://keyhoarder.com/preview.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="KeyHoarder split keyboard configurator">
+  <meta property="og:image:alt" content="KeyHoarder keyboard configurator beside a grid of blue and violet keycaps">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="KeyHoarder | Split keyboard configurator">
-  <meta name="twitter:description" content="Customise your keyboard in your browser or try a virtual layout.">
+  <meta name="twitter:title" content="KeyHoarder | Keyboard configurator">
+  <meta name="twitter:description" content="Remap keys, edit layers, create macros and customise lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
   <meta name="twitter:image" content="https://keyhoarder.com/preview.png">
-  <meta name="twitter:image:alt" content="KeyHoarder split keyboard configurator">
+  <meta name="twitter:image:alt" content="KeyHoarder keyboard configurator beside a grid of blue and violet keycaps">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -33,20 +35,18 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Any",
     "isAccessibleForFree": true,
-    "browserRequirements": "JavaScript and WebAssembly. USB access requires WebHID.",
-    "description": "Configure keyboard layouts, layers, macros and lighting in the browser."
+    "browserRequirements": "JavaScript, WebAssembly and WebGPU. Configuring a keyboard over USB requires WebHID.",
+    "description": "Remap keys, edit layers, create macros and customise lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware."
   }
   </script>
   <script>
     let choice;
     try { choice = localStorage.getItem("keyhoarder.appearance")?.trim(); } catch {}
-    const light = ["Light", "Tokyo Day", "Catppuccin Latte", "GitHub Light"].includes(choice);
-    const dark = ["Dark", "Bazecor", "Tokyo Night", "Tokyo Storm", "Tokyo Moon", "Catppuccin Frappé",
-                  "Catppuccin Macchiato", "Catppuccin Mocha", "GitHub Dark"].includes(choice);
-    if (light || (!dark && matchMedia("(prefers-color-scheme: light)").matches)) {
-      document.documentElement.dataset.theme = "light";
-      document.getElementById("theme-colour").content = "#f4f4fb";
+    if (choice !== "Light" && choice !== "Dark") {
+      choice = matchMedia("(prefers-color-scheme: dark)").matches ? "Dark" : "Light";
     }
+    document.documentElement.dataset.theme = choice.toLowerCase();
+    document.getElementById("theme-colour").content = choice === "Dark" ? "#1c1d2c" : "#f4f4fb";
   </script>
   <style>
     html, body { margin: 0; height: 100%; }
@@ -59,9 +59,9 @@
 <body>
   <main>
     <img src="icon.svg" alt="" width="56" height="56">
-    <h1>KeyHoarder split keyboard configurator</h1>
+    <h1>KeyHoarder keyboard configurator</h1>
     <p>Remap keys, edit layers, create macros and customise lighting in your browser.</p>
-    <p>Try a virtual Dygma Defy, ZSA Voyager, ZSA Moonlander or Corne Mini Choc. To edit a keyboard running KeyHoarder firmware, connect it over USB in Chrome or Edge.</p>
+    <p>To edit a keyboard running KeyHoarder firmware, use Chrome or Edge.</p>
     <noscript>Enable JavaScript to open the configurator.</noscript>
     <p role="status"></p>
   </main>
@@ -75,7 +75,7 @@
       intro.remove();
       document.body.style.overflow = "hidden";
     } catch {
-      intro.querySelector("[role=status]").textContent = "KeyHoarder could not start. Reload the page or try a browser with WebAssembly support.";
+      intro.querySelector("[role=status]").textContent = "KeyHoarder could not start. Reload the page or try a browser with WebAssembly and WebGPU support.";
     }
   </script>
 </body>

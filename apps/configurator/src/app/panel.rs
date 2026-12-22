@@ -86,7 +86,13 @@ fn store(name: &str, value: &str) -> Option<()> {
 const APPEARANCE: &str = "keyhoarder.appearance";
 
 pub fn load_appearance() -> Theme {
-    Theme::from_name(&load(APPEARANCE).unwrap_or_default())
+    let name = load(APPEARANCE).unwrap_or_default();
+    let theme = Theme::from_name(&name);
+    #[cfg(target_arch = "wasm32")]
+    if theme != Theme::System && name != theme.name() {
+        let _ = store(APPEARANCE, theme.name());
+    }
+    theme
 }
 
 impl State {

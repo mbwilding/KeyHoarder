@@ -269,7 +269,7 @@ pub const fn setting(field: Field) -> Setting {
         Field::LayerFade => (
             Lighting,
             "Fade between layers",
-            "Time for the new layer to reach full brightness.",
+            "How long each LED takes to blend from its old colour to its new one.",
             scaled(0, 2000, 50, 1.0, "ms", Some("Instant")),
         ),
         Field::AnimationSpeed => (

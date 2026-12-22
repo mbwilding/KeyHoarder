@@ -12,7 +12,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
         .gap(12.)
         .child(crate::ui::components::nav::logo(p, 36.))
         .child(
-            text("Install from stock")
+            text("Install firmware")
                 .font(theme::BIG)
                 .color(p.text)
                 .grow(1.)
@@ -48,12 +48,14 @@ pub fn first_install(s: &State, p: &Palette) -> El {
     } else {
         content = content.child(surface::note(
             p,
-            "Choose your keyboard and hardware revision. These experimental installers \
-                replace the factory firmware. Keep a backup and another input device \
-                handy.",
+            "Choose your keyboard and hardware revision. Keep a backup and another input device handy. These installers are experimental.",
         ));
         for target in targets() {
-            let label = target.profile.description;
+            let use_case = match target.profile.driver {
+                Driver::FocusN2 => "From stock only.",
+                Driver::Stm32Dfu => "Install or update KeyHoarder.",
+            };
+            let label = format!("{} {use_case}", target.profile.description);
             let body = row()
                 .items_center()
                 .gap(12.)
@@ -233,8 +235,7 @@ fn dfu(s: &State, p: &Palette, target: Target) -> El {
         Install::Start | Install::Stopped(_) => {
             let mut panel = panel
                 .child(note(
-                    "Keep your Oryx layout separately. The flash backup excludes external \
-                EEPROM. Installing KeyHoarder starts with its own layout.",
+                    "Install KeyHoarder or update an existing installation. Updates preserve the settings pages. If you use Oryx, save your layout separately. The backup excludes external EEPROM.",
                 ))
                 .child(note(
                     "Close other flashing tools and connect only this keyboard.",
@@ -246,7 +247,13 @@ fn dfu(s: &State, p: &Palette, target: Target) -> El {
                         .wrap(),
                 );
             if let Install::Stopped(why) = &s.install.stage {
-                panel = panel.child(note(why));
+                panel = panel.child(
+                    text(why.clone())
+                        .font(theme::STRONG)
+                        .color(p.bad)
+                        .wrap()
+                        .w_full(),
+                );
             }
             panel.child(action("Connect and read flash"))
         }
@@ -262,6 +269,11 @@ fn dfu(s: &State, p: &Palette, target: Target) -> El {
             panel.child(note(label)).child(bar(p, *done, *total))
         }
         Install::Download(data) => panel
+            .child(note(if data.is_update() {
+                "KeyHoarder detected. The update leaves the settings pages untouched."
+            } else {
+                "Stock firmware detected. KeyHoarder will start with its own layout."
+            }))
             .child(note(&format!(
                 "Read {} KiB of internal flash. Download the original firmware for \
                 recovery before continuing.",
@@ -273,12 +285,16 @@ fn dfu(s: &State, p: &Palette, target: Target) -> El {
                         .on_press(State::download_dfu),
                 ),
             ),
-        Install::Confirm(_) => panel
+        Install::Confirm(data) => panel
             .child(note(
                 "Check that the backup downloaded. This will replace the keyboard \
                 firmware. Keep USB power connected until verification finishes.",
             ))
-            .child(action("Install KeyHoarder")),
+            .child(action(if data.is_update() {
+                "Update KeyHoarder"
+            } else {
+                "Install KeyHoarder"
+            })),
         Install::Recovery(why) => panel.child(note(why)).child(note(
             "Keep your backup. If the keyboard does not restart, return to DFU mode \
                 and use ZSA’s recovery tool.",

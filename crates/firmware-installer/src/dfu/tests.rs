@@ -77,6 +77,7 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         let target = crate::targets().find(|t| t.keyboard.model == name).unwrap();
         let layout = Layout::for_target(target).unwrap();
         assert!(layout.matches(usb, map));
+        assert!(layout.matches(usb, &format!("{map}\0")));
         assert!(!layout.matches((0x3297, 0x1791), map));
         assert!(!layout.matches(usb, &map.replace("0002", "0004")));
         let mut image = vec![7; PAGE + 444];
@@ -101,6 +102,7 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         let (vid, pid) = target.usb();
         original[12..16].copy_from_slice(&[vid.to_le_bytes(), pid.to_le_bytes()].concat());
         let backup = Backup::check(target, original.clone()).unwrap();
+        assert!(!backup.is_update());
         let mut device = Device {
             data: original.clone(),
             state: 2,
@@ -127,5 +129,6 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         assert!(device.data[..image.len()] == image);
         assert!(device.data[image.len()..2 * PAGE].iter().all(|&b| b == 255));
         assert!(device.data[2 * PAGE..] == original[2 * PAGE..]);
+        assert!(Backup::check(target, device.data).unwrap().is_update());
     }
 }

@@ -1,6 +1,6 @@
 # Hosted firmware
 
-Choose **Keyboard Manager → Install from stock** before connecting a keyboard. The [web build](#building-the-web-app) lists each controller that declares a first install profile. These browser installers have passed simulated USB tests. Physical migration and recovery testing is still outstanding. Keep another input device handy and leave USB power connected throughout installation.
+Choose **Keyboard Manager → Install firmware** before connecting a keyboard. The [web build](#building-the-web-app) lists each controller that declares a first install profile. These browser installers have passed simulated USB tests. Physical migration and recovery testing is still outstanding. Keep another input device handy and leave USB power connected throughout installation.
 
 | Keyboard | Supported hardware | Browser access | Backup |
 | --- | --- | --- | --- |
@@ -36,11 +36,15 @@ For a keyboard already running KeyHoarder, the existing Firmware Update page acc
 
 ## ZSA DFU
 
-Save your Oryx layout separately. The flash backup excludes external EEPROM. The installer uses the KeyHoarder layout and does not convert Oryx settings.
+The same installer works with stock firmware and existing KeyHoarder installations. If you are already editing a connected Voyager or Moonlander, save or discard your changes and select **Firmware Update → Continue to USB update**. The editor disconnects before you enter DFU mode.
+
+Save your Oryx layout separately. The flash backup excludes external EEPROM. The installer does not convert Oryx settings. Updates leave both KeyHoarder settings slots intact.
 
 1. Select your model. Follow the reset instructions for that keyboard and select **Connect and read flash**.
-2. Select **Download backup**. Confirm that the file is saved before selecting **Install KeyHoarder**.
+2. Select **Download backup**. Confirm that the file is saved before selecting **Install KeyHoarder** or **Update KeyHoarder**.
 3. The [DFU driver](../crates/firmware-installer/src/dfu.rs) reads the device again, compares it with the backup and replaces only the application pages. It compares every exposed byte, including untouched pages, before requesting a restart. Reconnect in Keyboard Manager and check your layout.
+
+The browser checks the DFU interface and memory map before reading flash. If WebUSB omits the interface name, the installer reads the USB configuration and string descriptors directly. A missing, unreadable or mismatched map stops the operation. These checks are independent of the application currently installed.
 
 Voyager requires `3297:0791` and 124 pages of 2 KiB starting at `0x08002000`. This leaves the first 8 KiB intact. The GD32 loader is unsupported. Moonlander requires `0483:df11` and 128 pages of 2 KiB starting at `0x08000000`. This is a generic STM32 loader, so the installed image must also identify the expected keyboard revision. Both builds leave settings at `0x0801C000` and above untouched. For the desktop procedures see [Voyager](../README.md#zsa-voyager) and [Moonlander](../README.md#zsa-moonlander).
 

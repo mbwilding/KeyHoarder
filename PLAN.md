@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**WebUSB flash map, 23 December 2026.** Confirmed the renamed Pages deployment. [ZSA DFU](docs/hosted-firmware.md#zsa-dfu) reads the interface string directly when the browser leaves it blank. The attached Voyager exposed the expected map and 253,952 bytes of stock flash. Verified descriptor fallback with stock and KeyHoarder in Chrome simulation, refusal of malformed maps, 192 focused tests, Clippy, formatting and links. No hardware writes. Next, verify the physical WebUSB backup. The browser's original missing or mismatched field remains unconfirmed.
+
 **Firmware filenames, 23 December 2026.** Checked all four live images from `a71c3b7`. The [manifest](docs/keyboards.md#manifest) now names the Defy and Wireless Neuron in both web binaries. All four hashes stayed unchanged. Rejected mismatched models, board variants and a duplicate web filename across architectures. Passed 190 focused tests and six browser simulations. No hardware writes. Next, verify the renamed deployment and test recovery on a spare Defy. The wired Neuron is a separate target.
 
 **Defy stock recovery, 23 December 2026.** Leave stock restoration to desktop Bazecor. The [offline replay](docs/defy-halves.md#restoring-stock-with-bazecor) now accepts the Pages scanner. Both simulated halves returned to stock and validated. A separate loader model recovered all 266 cases. Four ARM replays delivered the top left press and release. No physical flash. Next, verify the key prompt and both halves with a restored stock Neuron on a spare board.

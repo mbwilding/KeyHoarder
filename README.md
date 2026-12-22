@@ -6,7 +6,7 @@ KeyHoarder combines keyboard firmware with a live configurator for desktop and b
 
 ## Build and flash keyboard firmware
 
-The Pages build includes an experimental [Install from stock](docs/hosted-firmware.md) section in Keyboard Manager. It supports the Wireless Neuron Defy with cabled halves, the STM32 Voyager and the revision A Moonlander. Browser migration and recovery still need hardware testing.
+The Pages build includes an experimental [Install firmware](docs/hosted-firmware.md) section in Keyboard Manager. It supports the Wireless Neuron Defy with cabled halves, the STM32 Voyager and the revision A Moonlander. Browser migration and recovery still need hardware testing.
 
 Run these commands in Bash from the repository root on Linux. Use `nix develop` for the pinned Rust toolchain. With rustup, install stable Rust, then run `rustup component add rust-src` and `rustup target add thumbv7em-none-eabihf`. Controller builds [rebuild Rust’s core library](docs/neuron-flash.md#firmware-size-checks) to save flash. Run `cargo xtask keyboards` to list the boards.
 

@@ -72,6 +72,37 @@ fn dfu_progress(handle: AppHandle<State>) -> impl FnMut(dfu::Step, usize, usize)
 }
 
 impl State {
+    pub fn dfu_target(&self) -> Option<Target> {
+        let kb = self.ready()?;
+        firmware_installer::targets().find(|target| {
+            target.profile.driver == Driver::Stm32Dfu
+                && !self.simulated()
+                && target.keyboard.vendor == kb.device.vendor
+                && target.keyboard.model == kb.device.model
+                && target.firmware.board == kb.device.board
+        })
+    }
+
+    pub fn open_dfu(&mut self) {
+        let Some(target) = self.dfu_target() else {
+            return;
+        };
+        if self.flash.busy()
+            || self.saving
+            || self.discarding
+            || self.ready().is_some_and(|kb| kb.dirty)
+        {
+            return;
+        }
+        self.close();
+        self.link = super::Link::Idle;
+        self.install = Install {
+            target: Some(target),
+            stage: Stage::Start,
+        };
+        self.go(Page::Firmware);
+    }
+
     pub fn resume_install(&mut self) {
         let Some(pending) = read() else {
             clear();
@@ -144,8 +175,13 @@ impl State {
         let backup = backup.clone();
         let mut dialog = FileDialogOptions::new().filter("Internal flash", &["bin"]);
         dialog.file_name = Some(format!(
-            "{}-before-keyhoarder.bin",
-            backup.target().firmware.artifact
+            "{}-before-{}.bin",
+            backup.target().firmware.artifact,
+            if backup.is_update() {
+                "update"
+            } else {
+                "keyhoarder"
+            }
         ));
         tx.pick_save_file(dialog, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.target == Some(backup.target()) && !s.flash.busy() => {

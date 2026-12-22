@@ -262,7 +262,7 @@ pub fn tools(s: &State, p: &Palette) -> El {
                 p,
                 "nav/Firmware",
                 if cfg!(all(web_firmware, target_arch = "wasm32")) {
-                    "Install from stock"
+                    "Install firmware"
                 } else {
                     "Firmware"
                 },

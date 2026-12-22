@@ -2,6 +2,8 @@
 
 use crate::{Driver, Target};
 
+#[cfg(any(target_arch = "wasm32", test))]
+mod descriptors;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -45,7 +47,10 @@ impl Layout {
     }
     pub fn matches(self, usb: (u16, u16), map: &str) -> bool {
         self.loader == usb
-            && map.split_ascii_whitespace().collect::<String>()
+            && map
+                .trim_end_matches('\0')
+                .split_ascii_whitespace()
+                .collect::<String>()
                 == format!(
                     "@InternalFlash/0x{:08x}/{}*0002Kg",
                     self.start,
@@ -76,6 +81,7 @@ pub fn validate(target: Target, image: &[u8]) -> Result<(), String> {
 pub struct Backup {
     target: Target,
     bytes: Vec<u8>,
+    update: bool,
 }
 
 impl Backup {
@@ -84,6 +90,9 @@ impl Backup {
     }
     pub fn target(&self) -> Target {
         self.target
+    }
+    pub fn is_update(&self) -> bool {
+        self.update
     }
     pub fn check(target: Target, bytes: Vec<u8>) -> Result<Self, String> {
         let layout = Layout::for_target(target)?;
@@ -99,10 +108,15 @@ impl Backup {
             .encode_utf16()
             .flat_map(u16::to_le_bytes)
             .collect();
-        if validate(target, app).is_err() && !(contains(app, &usb) && contains(app, &label)) {
+        let update = validate(target, app).is_ok();
+        if !update && !(contains(app, &usb) && contains(app, &label)) {
             return Err("The installed firmware does not identify the expected keyboard revision. Nothing was written.".into());
         }
-        Ok(Self { target, bytes })
+        Ok(Self {
+            target,
+            bytes,
+            update,
+        })
     }
 }
 

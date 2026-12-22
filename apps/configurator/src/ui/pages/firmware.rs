@@ -33,6 +33,19 @@ fn bar(p: &Palette, done: usize, total: usize) -> El {
 
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
+    #[cfg(all(web_firmware, target_arch = "wasm32"))]
+    if s.dfu_target().is_some() {
+        let ready =
+            !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
+        return col()
+            .gap(12.)
+            .child(note(if ready {
+                "Disconnect from the editor to update over USB. You can back up the current firmware before installing."
+            } else {
+                "Save or discard your changes before updating the firmware."
+            }))
+            .child(row().child(controls::primary(p, "firmware-dfu", "Continue to USB update", ready, State::open_dfu)));
+    }
     let instructions = s
         .ready()
         .and_then(|kb| kb.layout)

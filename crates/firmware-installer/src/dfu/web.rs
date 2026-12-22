@@ -1,4 +1,4 @@
-use super::{Backup, Bus, Layout, Step, Target, program, validate};
+use super::{Backup, Bus, Layout, Step, Target, descriptors, program, validate};
 use crate::web::{deadline, sleep};
 use js_sys::{Array, Promise, Reflect};
 use wasm_bindgen::{JsCast, JsValue};
@@ -35,15 +35,44 @@ async fn transfer<T: JsCast>(promise: &Promise<T>) -> Result<T, String> {
         .map_err(|_| "USB transfer failed or timed out.".into())
 }
 
+async fn read_control(
+    device: &UsbDevice,
+    request: &UsbControlTransferParameters,
+    len: u16,
+) -> Result<Vec<u8>, String> {
+    let result: UsbInTransferResult = transfer(&device.control_transfer_in(request, len)).await?;
+    if result.status() != UsbTransferStatus::Ok {
+        return Err("USB read refused.".into());
+    }
+    let data = result.data().ok_or("Empty USB reply.")?;
+    Ok((0..data.byte_length()).map(|i| data.get_uint8(i)).collect())
+}
+
+async fn flash_map(device: &UsbDevice) -> Result<String, String> {
+    let descriptor = async |value, language, length| {
+        let setup = UsbControlTransferParameters::new(
+            language,
+            UsbRecipient::Device,
+            6,
+            UsbRequestType::Standard,
+            value,
+        );
+        read_control(device, &setup, length).await
+    };
+    let header = descriptor(0x0200, 0, 9).await?;
+    let size = descriptors::config_length(&header).ok_or("Invalid USB configuration header.")?;
+    let config = descriptor(0x0200, 0, size).await?;
+    let name = descriptors::map_index(&config).ok_or("Missing DFU interface string index.")?;
+    let languages = descriptor(0x0300, 0, 255).await?;
+    let ids = descriptors::words(&languages).ok_or("Invalid USB language list.")?;
+    let raw = descriptor(0x0300 | u16::from(name), ids[0], 255).await?;
+    let words = descriptors::words(&raw).ok_or("Invalid DFU flash map descriptor.")?;
+    String::from_utf16(&words).map_err(|_| "Invalid text in the DFU flash map.".into())
+}
+
 impl<F: FnMut(Step, usize, usize)> Bus for Link<F> {
     async fn read(&mut self, request: u8, value: u16, len: u16) -> Result<Vec<u8>, String> {
-        let result: UsbInTransferResult =
-            transfer(&self.device.control_transfer_in(&setup(request, value), len)).await?;
-        if result.status() != UsbTransferStatus::Ok {
-            return Err("DFU read refused.".into());
-        }
-        let data = result.data().ok_or("Empty USB reply.")?;
-        Ok((0..data.byte_length()).map(|i| data.get_uint8(i)).collect())
+        read_control(&self.device, &setup(request, value), len).await
     }
     async fn write(&mut self, request: u8, value: u16, data: &[u8]) -> Result<(), String> {
         let result: UsbOutTransferResult = transfer(
@@ -116,20 +145,29 @@ async fn open(target: Target, choose: bool) -> Result<UsbDevice, String> {
             .find(|i| i.interface_number() == 0)
             .ok_or("Missing DFU interface.")?;
         let alt = interface.alternate();
-        if (
+        let identity = (
             alt.alternate_setting(),
             alt.interface_class(),
             alt.interface_subclass(),
             alt.interface_protocol(),
-        ) != (0, 0xfe, 1, 2)
-            || !layout.matches(
-                (device.vendor_id(), device.product_id()),
-                &alt.interface_name().unwrap_or_default(),
-            )
-        {
-            return Err(
-                "This loader does not expose the expected internal flash layout.".to_string(),
-            );
+        );
+        if identity != (0, 0xfe, 1, 2) {
+            return Err(format!(
+                "Expected DFU mode on interface 0. Found alternate {}, class {:02x}/{:02x}/{:02x}.",
+                identity.0, identity.1, identity.2, identity.3
+            ));
+        }
+        let map = match alt.interface_name() {
+            Some(name) if !name.trim().is_empty() => name,
+            _ => flash_map(&device)
+                .await
+                .map_err(|why| format!("Cannot read the DFU flash map. {why}"))?,
+        };
+        if !layout.matches((device.vendor_id(), device.product_id()), &map) {
+            return Err(format!(
+                "The DFU flash map does not match {}. The loader reported {:.96}.",
+                target.keyboard.name, map
+            ));
         }
         JsFuture::from(device.claim_interface(0))
             .await

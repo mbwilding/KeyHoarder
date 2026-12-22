@@ -4,6 +4,10 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Voyager browser DFU, 23 December 2026.** Verified all four renamed images in the live `9207355` WebAssembly. The owner saw the same layout refusal on KeyHoarder and stock. Linux and direct USB descriptor reads on `3297:0791` confirmed interface zero, alternate zero, class `fe/01/02`, string index four, language `0409` and the expected 124 pages at `0x08002000`. A temporary read of 253,952 bytes confirmed the stock USB and product markers. No flash or reset by the agent. The browser's original interface name is unknown.
+
+The [installer](docs/hosted-firmware.md#zsa-dfu) reads the map from USB descriptors when WebUSB omits the interface name. It distinguishes stock and KeyHoarder and reports mismatches before writing. Passed 192 focused tests, 11 simulated Chrome cases including both Voyager paths using the captured descriptors, host and WebAssembly Clippy, formatting and links. Next, verify the physical browser backup and compare before any authorised update.
+
 **Firmware filenames, 23 December 2026.** Pages deployed `a71c3b7` with all four firmware images matching local bytes. The [Defy manifest](keyboards/dygma/defy/keyboard.toml) now names the controller `dygma-defy-neuron-wireless`. Both halves use the same name with `-keyscanner` appended. The wireless controller name applies even when cabled. The wired Neuron needs its own implementation. The Cargo package and hardware IDs are unchanged.
 
 All four application hashes matched before and after renaming. A separate checkout rejected a cross target scanner filename collision. Passed 190 focused tests, private import, six Chrome simulations, Bazecor replay, standard Neuron image comparison, host and WebAssembly Clippy, formatting and links. No hardware writes. Next, verify the renamed package in Pages, then check the physical migration and recovery sequence on spare hardware.

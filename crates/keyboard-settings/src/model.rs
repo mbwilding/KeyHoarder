@@ -36,6 +36,14 @@ impl Default for Model {
 
 impl Model {
     pub const fn new() -> Self {
+        let mut layer_names = [[0; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT];
+        let layers = keyboards::BOARD.layers;
+        let mut i = 0;
+        while i < layers.len() {
+            let name = layers[i].name.as_bytes();
+            layer_names[i].split_at_mut(name.len()).0.copy_from_slice(name);
+            i += 1;
+        }
         Self {
             settings: Settings::DEFAULT,
             tables: Tables::new(),
@@ -53,12 +61,12 @@ impl Model {
             pointer_dirty: false,
             idle_dirty: false,
             shift_dirty: false,
-            macro_dirty: false,
+            macro_dirty: !keyboards::BOARD.macros.is_empty(),
             keymap_dirty: false,
             keyscan: 15,
             keyscan_pending: false,
             alias_rewrites: false,
-            layer_names: [[0; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT],
+            layer_names,
         }
     }
 

@@ -1114,7 +1114,10 @@ mod tests {
 
     #[test]
     fn the_factory_multi_actions_send_a_tap_or_hold_and_release() {
-        for (index, &[tap, hold]) in keyboards::BOARD.multi_actions.iter().enumerate() {
+        for (index, &[tap, hold, a, b, c]) in keyboards::BOARD.multi_actions.iter().enumerate() {
+            if [a, b, c] != [1; 3] {
+                continue;
+            }
             let action = hid_reports::names::MULTI_ACTION + index as u16;
             let pos = (0..KEYS)
                 .find(|&i| keyboards::BOARD.factory_code(i) == action)

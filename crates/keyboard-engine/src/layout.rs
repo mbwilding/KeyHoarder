@@ -106,32 +106,30 @@ mod tests {
         assert_eq!(default_code(0), 0x29);
         assert_eq!(Key(KeyboardVolumeUp).code(), 0x80);
         assert_eq!(Key(KeyboardVolumeDown).code(), 0x81);
-        assert_eq!(default_code(22), 0x48e9);
-        assert_eq!(default_code(38), 0x48ea);
-        assert_eq!(default_code(76), 0x4300);
-        assert_eq!(default_code(81), 0x3a);
-        assert_eq!(default_code(155), 0x4454);
-        assert_eq!(default_code(159), 0x51);
-        assert_eq!(default_code(160), 0);
+        assert_eq!(default_code(181), 0x5ce9);
+        assert_eq!(default_code(197), 0x5cea);
+        assert_eq!(default_code(38), 0x4300);
+        assert_eq!(default_code(161), 0x3a);
+        assert_eq!(default_code(76), 0xc00a);
+        assert_eq!(default_code(115), 0x51);
+        assert_eq!(default_code(240), No.code());
     }
 
     #[test]
     fn thumb_groups_follow_scanner_order() {
         let thumb = |column: usize| default_code(64 + column);
-        assert_eq!(thumb(4), Key(Space).code());
-        assert_eq!(thumb(7), Key(LShift).code());
-        assert_eq!(thumb(8), Key(Right).code());
-        assert_eq!(thumb(12), NextEffect.code());
-        assert_eq!(
-            default_code(80 + 64 + 11),
-            MoveToLayer(Layer::Qwerty).code()
-        );
-        assert_eq!(default_code(80 + 64 + 12), Key(N0).code());
+        assert_eq!(thumb(2), Key(Space).code());
+        assert_eq!(thumb(1), SHIFT + 2);
+        assert_eq!(thumb(8), hid_reports::names::BLUETOOTH_PAIRING);
+        assert_eq!(thumb(15), 0xd25c);
+        assert_eq!(default_code(80 + 64 + 12), Trans.code());
+        assert_eq!(default_code(80 + 64 + 13), Key(Kp0).code());
     }
 
     #[test]
-    fn qwerty_has_seventy_positions_and_gaps_hold_no_key() {
-        assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 70);
+    fn base_has_two_unassigned_thumb_keys_and_ten_gaps() {
+        assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 68);
+        assert_eq!([default_code(70), default_code(71)], [0; 2]);
         for layer in [0, 80] {
             assert_eq!(default_code(layer + 7), No.code());
             assert_eq!(default_code(layer + 3 * 16 + 9), No.code());
@@ -141,11 +139,11 @@ mod tests {
     #[test]
     fn lighting_defaults_come_from_the_manifest() {
         let palette = default_palette();
-        assert_eq!(palette[..8], [0, 0, 0, 255, 255, 0, 0, 0]);
+        assert_eq!(palette[..8], [255, 196, 0, 0, 0, 254, 24, 0]);
         let colors = crate::lighting::ColorMap::factory();
         assert_eq!(
             [0, 70, 178 + 1, 2 * 178].map(|i| colors.get(i).unwrap()),
-            [0, 7, 13, 0]
+            [10, 4, 12, 4]
         );
     }
 }

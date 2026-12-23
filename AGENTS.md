@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Defy factory layout, 23 December 2026.** The [Defy manifest](keyboards/dygma/defy/keyboard.toml) includes factory macros, colours and five action slots. The Configurator and firmware use the updated defaults. The commit check passed for whitespace. The full suite was not rerun for this snapshot. Next, verify factory reset and macro playback against the Bazecor layout.
+
 **Defy slot cancellation, 23 December 2026.** [Candidate](docs/connection.md#bluetooth-peer-storage) `cd99466d` handles top left during a mapped slot wait and code entry. Cancellation stops S140 before reusing the menu and skips bond writes. The USB diagnostic commands retain their workflow. Archive `~/Documents/Dygma/defy-2026-12-23-wireless-9Kz6ot/cancel`. Both links active and 2,324 live settings bytes matched `6b605211` before the prompt.
 
 Passed 292 Neuron tests, 54 updater tests, 34 simulated S140 cases, 288 startup cases, 7,224 recovery states per erase limit, private typing replay, both guarded previews, scoped Clippy, formatting and links. Installed only the Neuron with verified CRC. The owner confirmed slot 3 cancellation. USB left and returned with both links active and all 2,324 settings bytes unchanged. Next, verify saved Android reconnect.

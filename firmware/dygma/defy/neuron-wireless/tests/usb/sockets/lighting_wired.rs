@@ -47,9 +47,10 @@ fn with_halves(test: impl Fn(&Io, &Bridge, &[Half; 2], &Cell<u32>, &mut dyn FnMu
         let bridge = Bridge::new(&events);
         let halves = [Half::default(), Half::default()];
         let ms = Cell::new(0);
+        let mut settings = crate::shortcut_settings();
         let mut runtime = pin!(join(
             bridge.run(&halves[one.index()], &halves[two.index()], || ms.get()),
-            device.run(driver)
+            device.run_with(driver, &mut settings)
         ));
         let mut poll = || drain(runtime.as_mut());
         configure(&io, &mut poll);

@@ -53,7 +53,7 @@ fn channel_change_keeps_both_sockets_and_configuration_running_across_clock_wrap
                 }
             ));
             io.limit_in(0x82, 1);
-            let macros = [0; 2048];
+            let macros = keyboards::BOARD.factory_macros();
             let expected = post_reads(io, 0x7100, &table_reads(Table::Macros, &macros));
             let mut reply = Vec::new();
             let end = if failure {

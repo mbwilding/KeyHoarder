@@ -255,10 +255,9 @@ impl State {
             let keycode::Action::MultiAction(index) = keycode::decode(*key) else {
                 continue;
             };
-            let Some(&[tap, hold]) = board.multi_actions.get(usize::from(index)) else {
+            let Some(&entry) = board.multi_actions.get(usize::from(index)) else {
                 continue;
             };
-            let entry = [tap, hold, 1, 1, 1];
             let slot = actions.iter().position(|a| *a == entry).unwrap_or_else(|| {
                 actions.push(entry);
                 actions.len() - 1

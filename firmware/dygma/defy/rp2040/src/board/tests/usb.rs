@@ -47,7 +47,12 @@ fn session(
     let events = Events::new();
     let mut usb = Usb::new([0x89abcdef, 0x1234567], &events, &io);
     let mut settings = Configuration::new();
-    configure(settings.model_mut());
+    let model = settings.model_mut();
+    model.set_keys(64, &[0xe0]).unwrap();
+    model.set_keys(29, &[19]).unwrap();
+    model.set_keys(71, &[0xe1]).unwrap();
+    model.set_keys(47, &[0xe5]).unwrap();
+    configure(model);
     let mut device = pin!(usb.run_with(driver, &mut settings));
     let mut poll = || drain(device.as_mut());
     io.set_vbus(true);

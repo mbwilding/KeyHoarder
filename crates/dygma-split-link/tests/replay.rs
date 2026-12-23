@@ -218,7 +218,7 @@ fn unplugging_the_right_half_releases_shift_but_preserves_q() {
     connect(&mut c, Port::One, 0, Side::Right);
     connect(&mut c, Port::Two, 1, Side::Left);
     for (port, time, device, rows) in [
-        (Port::One, 2, 2, [0, 0, 1, 0, 0]),
+        (Port::One, 2, 2, [0, 0, 0, 1, 0]),
         (Port::Two, 3, 1, [0, 2, 0, 0, 0]),
     ] {
         let packet = Packet {

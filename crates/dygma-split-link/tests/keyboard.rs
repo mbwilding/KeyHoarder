@@ -2,7 +2,7 @@ use dygma_protocol::Side::{Left, Right};
 use dygma_split_link::{Matrix, ScanMatrix};
 use keyboard_engine::{
     keyboard::{Keyboard, Output},
-    layout::Layer,
+    layout::{Action, Layer, default_keys},
     lighting::Direction::{Next, Previous},
 };
 
@@ -23,10 +23,9 @@ fn release_then_modifier_then_press() {
     let mut k = Keyboard::default();
     let mut m = Matrix::default();
     m.update(Left, [0, 2, 0, 0, 0]);
-    m.update(Right, [0, 0, 1, 1, 0]);
+    m.update(Right, [0, 0, 0, 1, 0]);
     let shift = keyboard(&[1, 0x20]);
     assert_eq!(scan(&mut k, &m), [shift, keyboard(&[1, 0x20, 0, 0, 0x10])]);
-    m.update(Right, [0, 0, 0, 1, 0]);
     assert!(scan(&mut k, &m).is_empty());
     m.release(Right);
     m.update(Left, [0, 0, 2, 0, 0]);
@@ -42,7 +41,7 @@ fn held_keys_keep_their_original_usage_through_layer_changes() {
     let mut m = Matrix::default();
     m.update(Left, [2, 0, 0, 0, 0]);
     assert_eq!(scan(&mut k, &m), [keyboard(&[1, 0, 0, 0, 0, 0x40])]);
-    k.set_layer(Layer::Numpad);
+    k.move_to(2, |_| {});
     assert!(scan(&mut k, &m).is_empty());
     m.release(Left);
     assert_eq!(scan(&mut k, &m), [keyboard(&[1])]);
@@ -51,8 +50,9 @@ fn held_keys_keep_their_original_usage_through_layer_changes() {
     f1[0] = 1;
     f1[9] = 4;
     assert_eq!(scan(&mut k, &m), [Output::Keyboard(f1)]);
-    m.update(Right, [0, 0, 0, 0, 16]);
-    assert_eq!(scan(&mut k, &m), [Output::Layer(0)]);
+    let mut layers = Vec::new();
+    k.move_to(0, |event| layers.push(event));
+    assert_eq!(layers, [Output::Layer(0)]);
     assert_eq!(k.layer(), Layer::Qwerty);
 }
 
@@ -60,6 +60,11 @@ fn held_keys_keep_their_original_usage_through_layer_changes() {
 fn volume_and_effect_actions_stay_out_of_keyboard_report() {
     let mut k = Keyboard::default();
     let mut m = Matrix::default();
+    let mut map = default_keys();
+    map[22] = map[181];
+    map[38] = map[197];
+    map[76] = Action::NextEffect.code();
+    k.configure_keymap(&map);
     m.update(Left, [0, 64, 64, 0, 0]);
     m.update(Right, [0, 0, 0, 0, 8]);
     assert_eq!(
@@ -127,7 +132,7 @@ fn rollover_and_reconnect_ignore_unused_positions() {
     let mut k = Keyboard::default();
     let mut m = Matrix::default();
     m.update(Left, [0xff, 0x80, 0x80, 0xc0, 0]);
-    let seven = keyboard(&[1, 0, 0, 0, 0, 0xc0, 0x0f, 2]);
+    let seven = keyboard(&[1, 0, 0, 0, 0, 0xc0, 0x07, 0x22]);
     assert_eq!(scan(&mut k, &m), [seven]);
     let mut reports = Vec::new();
     k.reconnect(|report| reports.push(report));
@@ -147,6 +152,9 @@ fn dense_scan_services_each_group_without_emitting_partial_keyboard_reports() {
     matrix.update(Left, [0xff; 5]);
     matrix.update(Right, [0xff; 5]);
     let mut k = Keyboard::default();
+    let mut map = [4; 800];
+    map[0] = 0x5ce9;
+    k.configure_keymap(&map);
     let mut emitted = Vec::new();
     let checks = core::cell::Cell::new(0);
     k.scan_rows(
@@ -160,5 +168,7 @@ fn dense_scan_services_each_group_without_emitting_partial_keyboard_reports() {
         },
     );
     assert_eq!(checks.get(), 10);
-    assert_eq!(emitted, scan(&mut Keyboard::default(), &matrix));
+    let mut other = Keyboard::default();
+    other.configure_keymap(&map);
+    assert_eq!(emitted, scan(&mut other, &matrix));
 }

@@ -20,9 +20,10 @@ pub(super) fn with_turns(test: impl FnOnce(&Io, &Events, &mut dyn FnMut() -> boo
     let mut device = Usb::new([0; 2], &events, &io);
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
+    let mut settings = crate::shortcut_settings();
     let mut task = pin!(join(
         bridge.run(&halves[0], &halves[1], || 1),
-        device.run(driver)
+        device.run_with(driver, &mut settings)
     ));
     crate::configure(&io, &mut || drain(task.as_mut()));
     bridge.tick(0, [true; 2]);

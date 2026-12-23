@@ -22,7 +22,7 @@ impl Tables {
             mode: 0,
             chords,
             multi_actions: keyboards::BOARD.factory_multi_actions(),
-            macros: [0; 2048],
+            macros: keyboards::BOARD.factory_macros(),
             palette: keyboard_engine::layout::default_palette(),
             colors: ColorMap::factory(),
         }

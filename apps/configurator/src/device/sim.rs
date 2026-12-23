@@ -76,7 +76,7 @@ impl Sim {
     pub fn new(board: &'static keyboards::Keyboard) -> Self {
         let mut model = Model::default();
         let mut keys = vec![0; LAYER_NAMES_COUNT * board.positions()];
-        let mut colors = vec![0; LAYER_NAMES_COUNT * usize::from(board.leds)];
+        let mut colors = vec![board.blank_color(); LAYER_NAMES_COUNT * usize::from(board.leds)];
         let mut palette = [0; 64];
         for (dest, src) in palette.iter_mut().zip(board.palette.iter().flatten()) {
             *dest = *src;
@@ -85,6 +85,10 @@ impl Sim {
         model
             .set_multi_actions(0, &board.factory_multi_actions())
             .unwrap();
+        model.set_macros(0, &board.factory_macros()).unwrap();
+        for at in board.layers.len()..LAYER_NAMES_COUNT {
+            model.set_layer_name(at, "").unwrap();
+        }
         for (at, layer) in board.layers.iter().enumerate() {
             let start = at * board.positions();
             keys[start..start + layer.keys.len()].copy_from_slice(layer.keys);

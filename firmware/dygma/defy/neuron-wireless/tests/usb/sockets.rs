@@ -349,9 +349,10 @@ fn staggered_batches_keep_configuration_live_and_release_keys_after_hid_backpres
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let ms = Cell::new(0);
+    let mut settings = crate::shortcut_settings();
     let mut task = pin!(join(
         bridge.run(&halves[0], &halves[1], || ms.get()),
-        device.run(driver)
+        device.run_with(driver, &mut settings)
     ));
     let mut poll = || super::drain(task.as_mut());
     super::configure(&io, &mut poll);
@@ -468,9 +469,10 @@ fn staggered_session(
     let mut device = Usb::new([0; 2], &events, &io);
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
+    let mut settings = crate::shortcut_settings();
     let mut task = pin!(join(
         bridge.run(&halves[0], &halves[1], || 1),
-        device.run(driver)
+        device.run_with(driver, &mut settings)
     ));
     let mut poll = || super::drain(task.as_mut());
     super::configure(&io, &mut poll);

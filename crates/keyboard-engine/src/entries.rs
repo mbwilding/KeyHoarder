@@ -26,9 +26,8 @@ pub struct Entries {
 impl Default for Entries {
     fn default() -> Self {
         let mut map = [[1; 5]; ACTIVE];
-        for (entry, [tap, hold]) in map.iter_mut().zip(keyboards::BOARD.multi_actions) {
-            *entry = [*tap, *hold, 1, 1, 1];
-        }
+        let factory = keyboards::BOARD.multi_actions;
+        map[..factory.len()].copy_from_slice(factory);
         Self {
             map,
             aliases: Aliases::default(),

@@ -30,6 +30,17 @@ fn connected() -> State {
     s
 }
 
+fn without_factory_actions() -> State {
+    let mut s = connected();
+    s.set_key(0, 64, 0);
+    s.set_key(0, 79, 0);
+    for (table, len) in [(Table::Macros, keyboards::DYGMA_DEFY.macros.len()), (Table::MultiActions, 12)] {
+        s.write(&Request::WriteTable { table, offset: 0, data: &vec![0; len] });
+    }
+    s.reload();
+    s
+}
+
 /// Runs past every transition, so positions are final.
 fn settle(rt: &mut Runtime<State>) {
     rt.frame(1.0);
@@ -108,18 +119,20 @@ fn connecting_reads_every_setting() {
     assert_eq!((s.page, s.pending, s.loading), (Page::Layout, 0, false));
     let kb = s.ready().unwrap();
     assert_eq!(kb.keys.len(), 800);
-    assert_eq!((kb.key(0, 0), kb.key(1, 1)), (41, 0x3a));
+    assert_eq!((kb.key(0, 0), kb.key(2, 1)), (41, 0x3a));
     assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
     assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
     assert!(!kb.settings.caps_word.enabled);
     assert_eq!(kb.settings.tap_hold.hold_ms, 200);
     assert_eq!(kb.settings.chords.window_ms, 30);
-    assert_eq!(kb.layer_names[..2], ["Qwerty", "Numpad"]);
-    assert_eq!(kb.layer_title(2), "Layer 3");
+    assert_eq!(kb.layer_names[..3], ["Base", "Navigation", "FKeys"]);
+    assert_eq!(kb.layer_title(3), "Layer 4");
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
-    assert!(kb.macros.is_empty() && kb.multi_actions.is_empty() && kb.chords.is_empty());
+    assert_eq!(kb.macros.len(), 1);
+    assert_eq!(kb.multi_actions, [[262, 281, 2329, 283, 1]]);
+    assert!(kb.chords.is_empty());
 }
 
 #[test]
@@ -188,7 +201,7 @@ fn manifest_features_control_the_layout_editor() {
 
 #[test]
 fn a_plain_keyboard_edits_the_whole_key_without_gesture_controls() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     static PLAIN: std::sync::LazyLock<keyboards::Keyboard> =
         std::sync::LazyLock::new(|| keyboards::Keyboard {
             features: Default::default(),
@@ -402,7 +415,7 @@ fn saving_checks_the_device_before_committing_a_tap_hold() {
 
 #[test]
 fn converting_an_imported_s_and_right_ctrl_survives_save_and_reload() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     let data = [22u16, 228, 1, 1, 1, 0]
         .into_iter()
         .flat_map(u16::to_le_bytes)
@@ -439,7 +452,7 @@ fn the_bluetooth_icon_assigns_the_device_menu() {
 
 #[test]
 fn a_hold_action_makes_a_tap_hold_key() {
-    let mut rt = runtime(connected());
+    let mut rt = runtime(without_factory_actions());
     assert!(rt.find("action/1").is_some());
     click(&mut rt, "key/17");
     click(&mut rt, "picker-tab/Layers");
@@ -483,7 +496,7 @@ fn tap_hold_legends_match_across_storage_formats() {
 
 #[test]
 fn more_actions_take_a_multi_action_entry_and_free_it_again() {
-    let mut rt = runtime(connected());
+    let mut rt = runtime(without_factory_actions());
     click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
     // A hold that is an ordinary key does not fit the packed tap-hold form.
@@ -598,8 +611,8 @@ fn the_keyboard_view_shows_held_keys_and_follows_layers() {
 
     // Keys take the color their layer's color map gives their LED.
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.led_color(0, 0), Some([255; 3]));
-    assert_eq!(kb.led_color(1, 18), Some([0, 208, 255]));
+    assert_eq!(kb.led_color(0, 0), Some([214, 129, 255]));
+    assert_eq!(kb.led_color(1, 18), Some([239, 219, 255]));
     assert_eq!((kb.led_color(1, 17), kb.led_color(0, 7)), (None, None));
 
     // The view watches held keys from the start, and editing another key leaves them alone.
@@ -756,13 +769,12 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     click(&mut rt, "clear/transparent");
     let words = device_words(&mut rt.state, Table::Keys, 800);
     assert!(words[160..240].iter().all(|&k| k == kc::TRANSPARENT));
-    assert_eq!(words[159], 0x51);
+    assert_eq!(words[157], 98);
 
-    // Layer 3 has no factory layer in the manifest; layer 2 does.
     click(&mut rt, "layer-select");
     click(&mut rt, "layer-clear/2");
-    assert!(rt.find("clear/factory").is_none());
-    click(&mut rt, "dialog-cancel");
+    click(&mut rt, "clear/factory");
+    assert_eq!(device_words(&mut rt.state, Table::Keys, 800)[160..240], *keyboards::DYGMA_DEFY.layers[2].keys);
     click(&mut rt, "layer-select");
     click(&mut rt, "layer-clear/1");
     click(&mut rt, "clear/none");
@@ -808,7 +820,7 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
 
 #[test]
 fn macros_are_written_assigned_and_renumbered_on_delete() {
-    let mut rt = runtime(connected());
+    let mut rt = runtime(without_factory_actions());
     change(&mut rt, |s| s.open_macros());
     click(&mut rt, "macro-select");
     click(&mut rt, "macro-new");
@@ -863,7 +875,7 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
 
 #[test]
 fn the_macro_memory_limit_is_enforced() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     s.open_macros();
     s.add_macro();
     s.ui.macro_text = rune::TextEdit::new("a".repeat(1020));
@@ -1067,7 +1079,7 @@ fn navigation_and_focus_loss_stop_shortcut_capture() {
 
 #[test]
 fn multi_actions_and_chords_survive_a_reload() {
-    let mut rt = runtime(connected());
+    let mut rt = runtime(without_factory_actions());
     click(&mut rt, "key/17");
     click(&mut rt, "pick/4");
     click(&mut rt, "action/1");
@@ -1401,7 +1413,7 @@ fn discard_changes_writes_the_loaded_settings_back() {
 
 #[test]
 fn recording_adds_typed_keys_to_the_macro() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     s.open_macros();
     s.add_macro();
     let key = |key, ctrl| rune::KeyEvent {
@@ -1735,28 +1747,28 @@ fn color_mode_paints_keys_strips_and_edits_the_palette() {
     click(&mut rt, "picker-tab/Colors");
     assert!(rt.find("colors").is_some() && rt.find("pick/4").is_none());
     click(&mut rt, "color/6");
-    assert_eq!(rt.state.ui.colour_editor.hex.text, "#00d0ff00");
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#ff00e800");
     click(&mut rt, "key/0");
     let kb = rt.state.ready().unwrap();
-    assert_eq!((kb.led_entry(0, 0), kb.led_entry(0, 1)), (Some(6), Some(0)));
+    assert_eq!((kb.led_entry(0, 0), kb.led_entry(0, 1)), (Some(6), Some(4)));
     assert!(kb.dirty && rt.state.ui.selected.is_none());
-    assert_eq!(device_table(&mut rt.state, Table::Colors, 2), [6, 0]);
+    assert_eq!(device_table(&mut rt.state, Table::Colors, 2), [6, 4]);
 
     click(&mut rt, "paint/strip/0");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
-    assert!(colors[70..123].iter().all(|&c| c == 6) && colors[123] == 7);
+    assert!(colors[70..123].iter().all(|&c| c == 6) && colors[123] == 4);
     click(&mut rt, "color/1");
     click(&mut rt, "paint/keys");
     let colors = device_table(&mut rt.state, Table::Colors, 356);
     assert!(colors[..70].iter().all(|&c| c == 1) && colors[70] == 6);
-    assert_eq!(colors[178], 0, "other layers keep their colors");
+    assert_eq!(colors[178], 10, "other layers keep their colors");
 
     click(&mut rt, "glow/123");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
-    assert_eq!(colors[123..125], [1, 7], "one underglow LED painted");
+    assert_eq!(colors[123..125], [1, 4], "one underglow LED painted");
     click(&mut rt, "paint/strip/2");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
-    assert_eq!(colors[175..], [7, 1, 1], "only the Neuron changed");
+    assert_eq!(colors[175..], [4, 1, 1], "only the Neuron changed");
     click(&mut rt, "paint/strip/1");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
     assert!(colors[123..176].iter().all(|&c| c == 1) && colors[122] == 6);
@@ -1781,6 +1793,7 @@ fn color_mode_paints_keys_strips_and_edits_the_palette() {
 fn rgbw_fields_preview_then_commit_on_blur_or_enter() {
     let mut rt = runtime(connected());
     click(&mut rt, "picker-tab/Colors");
+    click(&mut rt, "color/2");
     assert_eq!(rt.state.ui.colour_editor.hex.text, "#000000ff");
     assert_eq!(
         crate::app::colour::preview(rt.state.ui.colour_editor.channels()),
@@ -1789,22 +1802,22 @@ fn rgbw_fields_preview_then_commit_on_blur_or_enter() {
     replace_colour_field(&mut rt, "color-value/3", "80");
     assert_eq!(rt.state.ui.colour_editor.hex.text, "#00000050");
     assert_eq!(
-        device_table(&mut rt.state, Table::Palette, 4),
+        device_table(&mut rt.state, Table::Palette, 12)[8..],
         [0, 0, 0, 255]
     );
     click(&mut rt, "color-hex");
     assert_eq!(
-        device_table(&mut rt.state, Table::Palette, 4),
+        device_table(&mut rt.state, Table::Palette, 12)[8..],
         [0, 0, 0, 80]
     );
     replace_colour_field(&mut rt, "color-hex", "9438D4");
     press(&mut rt, rune::Key::Enter, Default::default());
     assert_eq!(rt.state.ui.colour_editor.hex.text, "#9438d450");
     assert_eq!(
-        device_table(&mut rt.state, Table::Palette, 4),
+        device_table(&mut rt.state, Table::Palette, 12)[8..],
         [148, 56, 212, 80]
     );
-    assert_eq!(rt.state.ready().unwrap().shown(0), [228, 136, 255]);
+    assert_eq!(rt.state.ready().unwrap().shown(2), [228, 136, 255]);
     replace_colour_field(&mut rt, "color-value/0", "256");
     press(&mut rt, rune::Key::Enter, Default::default());
     assert_eq!(rt.state.ui.colour_editor.levels[0].text, "148");
@@ -1812,7 +1825,7 @@ fn rgbw_fields_preview_then_commit_on_blur_or_enter() {
     press(&mut rt, rune::Key::Escape, Default::default());
     assert_eq!(rt.state.ui.colour_editor.hex.text, "#9438d450");
     assert_eq!(
-        device_table(&mut rt.state, Table::Palette, 4),
+        device_table(&mut rt.state, Table::Palette, 12)[8..],
         [148, 56, 212, 80]
     );
 }
@@ -1865,11 +1878,11 @@ fn hsl_changes_rgb_independently_of_white() {
     replace_colour_field(&mut rt, "color-value/2", "101");
     press(&mut rt, rune::Key::Enter, Default::default());
     assert_eq!(rt.state.ui.colour_editor.values(), [240, 100, 50, 21]);
-    click(&mut rt, "color/2");
-    assert_eq!(rt.state.ui.colour_editor.values(), [25, 100, 50, 0]);
+    click(&mut rt, "color/3");
+    assert_eq!(rt.state.ui.colour_editor.values(), [66, 100, 50, 0]);
     let before = rt.state.record().unwrap();
     click(&mut rt, "color-rgb");
-    assert_eq!(rt.state.ui.colour_editor.values(), [255, 106, 0, 0]);
+    assert_eq!(rt.state.ui.colour_editor.values(), [231, 255, 0, 0]);
     assert_eq!(rt.state.record().unwrap(), before);
 }
 
@@ -2855,7 +2868,7 @@ fn the_macro_dropdown_closes_when_focus_tabs_away() {
 #[test]
 fn long_macro_menus_scroll_without_hiding_new_macro() {
     for size in [(320., 540.), (390., 720.), (1024., 460.), (1360., 900.)] {
-        let mut s = connected();
+        let mut s = without_factory_actions();
         s.open_macros();
         for _ in 0..24 {
             s.add_macro();
@@ -2932,7 +2945,7 @@ fn tall_windows_keep_the_editor_compact_and_the_keyboard_still() {
 
 #[test]
 fn macro_dropdown_actions_target_their_row_and_handle_an_empty_list() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     s.new_macro();
     s.add_steps(vec![macros::Step::Tap(5)]);
     s.add_macro();
@@ -3499,7 +3512,7 @@ fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
 #[test]
 fn macro_controls_fit_the_desktop_workspace() {
     for size in [(1024., 700.), (1280., 720.), (1440., 900.), (1920., 1080.)] {
-        let mut s = connected();
+        let mut s = without_factory_actions();
         s.new_macro();
         let mut rt = sized(s, size);
         let board = rt.presented("keyboard").unwrap().0;
@@ -3544,7 +3557,7 @@ fn macro_controls_fit_the_desktop_workspace() {
 
 #[test]
 fn macro_keys_leave_the_bottom_row_visible_on_a_phone() {
-    let mut s = connected();
+    let mut s = without_factory_actions();
     s.new_macro();
     let mut rt = sized(s, (412., 760.));
     click(&mut rt, "macro-action/Keys");

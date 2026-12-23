@@ -18,12 +18,22 @@ use hid_reports::SystemControl;
 use std::pin::pin;
 use support::{Io, MockDriver, Ready, drain};
 
+fn shortcut_settings() -> keyboard_settings::Configuration {
+    let mut settings = keyboard_settings::Configuration::new();
+    let model = settings.model_mut();
+    model.set_keys(64, &[0xe0]).unwrap();
+    model.set_keys(29, &[19]).unwrap();
+    model.set_keys(22, &[0x5ce9]).unwrap();
+    settings
+}
+
 fn session(test: impl FnOnce(&Io, &Events, &mut dyn FnMut())) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
     let mut device = Usb::new([0x89abcdef, 0x1234567], &events, &io);
-    let mut usb = pin!(device.run(driver));
+    let mut settings = crate::shortcut_settings();
+    let mut usb = pin!(device.run_with(driver, &mut settings));
     let mut poll = || drain(usb.as_mut());
     configure(&io, &mut poll);
     test(&io, &events, &mut poll);

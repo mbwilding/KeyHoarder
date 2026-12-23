@@ -135,7 +135,7 @@ fn records_round_trip_the_configured_model() {
     assert_eq!(loaded.tables.mode, 4);
     assert_eq!(loaded.keyscan, 9);
     assert_eq!(loaded.layer_name(2), Some("Gaming"));
-    assert_eq!(loaded.layer_name(0), Some(""));
+    assert_eq!(loaded.layer_name(0), model.layer_name(0));
     for i in 0..Model::scalar_count() {
         assert_eq!(loaded.scalar(i), model.scalar(i));
     }

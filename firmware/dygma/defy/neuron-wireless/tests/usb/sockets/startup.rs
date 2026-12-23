@@ -32,9 +32,10 @@ fn startup(test: impl FnOnce(&Io, &mut dyn FnMut(usize))) -> usize {
     for port in [Port::One, Port::Two] {
         assert_eq!(typing::connect(&bridge, port, 0), [0, 0, 1, 0]);
     }
+    let mut settings = crate::shortcut_settings();
     let mut runtime = pin!(join(
         bridge.run(&halves[0], &halves[1], || 1),
-        device.run(driver)
+        device.run_with(driver, &mut settings)
     ));
     let peak = std::cell::Cell::new(0);
     let mut task = pin!(std::future::poll_fn(|cx| {

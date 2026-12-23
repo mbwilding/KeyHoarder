@@ -34,6 +34,8 @@ pub struct Manifest {
     /// The LEDs a layer's color map addresses and the factory palette.
     #[serde(default)]
     pub leds: Leds,
+    #[serde(default)]
+    pub macros: Vec<u8>,
     /// Factory layers, first layer first.
     #[serde(default)]
     pub layers: Vec<Layer>,
@@ -108,8 +110,8 @@ pub struct Layer {
 #[serde(deny_unknown_fields, default)]
 pub struct Colors {
     pub keys: KeyColors,
-    /// One palette entry per strip, in the order of `leds.strips`.
-    pub strips: Vec<u8>,
+    /// One palette entry or a string of hexadecimal indices per strip.
+    pub strips: Vec<KeyColors>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -270,6 +272,7 @@ pub enum Error {
     Outline(String),
     Led(u16),
     Palette(String),
+    Macros,
     Strip(String),
     Preview(String),
     LayerPair(String),
@@ -303,6 +306,7 @@ impl fmt::Display for Error {
             Self::Palette(color) => {
                 write!(f, "palette color {color:?} is not #rrggbb or #rrggbbww")
             }
+            Self::Macros => f.write_str("invalid factory macro table"),
             Self::Strip(name) => write!(
                 f,
                 "strip {name:?} has an invalid LED range, drawing or mirror"
@@ -347,14 +351,16 @@ fn title(id: &str) -> String {
         .join(" ")
 }
 
-fn unpacked_pair(cell: &str) -> Option<[u16; 2]> {
+fn multi_action(cell: &str) -> Option<[u16; 5]> {
     use hid_reports::names::code;
-    let (tap, hold) = cell.split_once('/')?;
-    if code(cell).is_some() {
+    if !cell.contains('/') || code(cell).is_some() {
         return None;
     }
-    let pair = [code(tap)?, code(hold)?];
-    pair.iter().all(|c| (4..=0xdd).contains(c)).then_some(pair)
+    let mut actions = [1; 5];
+    for (i, name) in cell.split('/').enumerate() {
+        *actions.get_mut(i)? = code(name)?;
+    }
+    Some(actions)
 }
 
 impl Manifest {
@@ -642,6 +648,11 @@ impl Manifest {
             }
         }
         self.palette()?;
+        if !self.macros.is_empty()
+            && (!self.features.macros || self.macros.len() > 2048 || !self.macros.ends_with(&[0, 0]))
+        {
+            return Err(Error::Macros);
+        }
         for layer in 0..self.layers.len() {
             if let Some([a, b]) = self.layers[layer].while_held
                 && (a == b || a.min(b) == 0 || usize::from(a.max(b)) > layer)
@@ -711,14 +722,14 @@ impl Manifest {
         Ok(grid)
     }
 
-    pub fn multi_actions(&self) -> Vec<[u16; 2]> {
+    pub fn multi_actions(&self) -> Vec<[u16; 5]> {
         let mut actions = Vec::new();
         if self.features.multi {
             for cell in self.layers.iter().flat_map(|l| l.keys.split_whitespace()) {
-                if let Some(pair) = unpacked_pair(cell)
-                    && !actions.contains(&pair)
+                if let Some(entry) = multi_action(cell)
+                    && !actions.contains(&entry)
                 {
-                    actions.push(pair);
+                    actions.push(entry);
                 }
             }
         }
@@ -727,8 +738,11 @@ impl Manifest {
 
     /// A factory layer as one key code per matrix position.
     pub fn layer_keys(&self, layer: usize) -> Result<Vec<u16>, Error> {
-        let pairs = self.multi_actions();
         let layer = &self.layers[layer];
+        if layer.keys.trim() == "Trans" {
+            return Ok(vec![hid_reports::names::TRANSPARENT; self.positions()]);
+        }
+        let actions = self.multi_actions();
         let mut keyed = vec![false; self.positions()];
         for key in &self.layout.keys {
             keyed[self.index(key)] = true;
@@ -741,15 +755,15 @@ impl Manifest {
                 let code = hid_reports::names::code(cell)
                     .or_else(|| self.preview.get(cell).map(|a| a.code))
                     .or_else(|| {
-                        let pair = unpacked_pair(cell)?;
-                        let at = pairs.iter().position(|p| *p == pair)?;
+                        let entry = multi_action(cell)?;
+                        let at = actions.iter().position(|a| *a == entry)?;
                         (at < 70).then_some(hid_reports::names::MULTI_ACTION + at as u16)
                     })
                     .ok_or_else(|| Error::Cell {
                         layer: layer.name.clone(),
                         cell: cell.into(),
                     })?;
-                if code != hid_reports::names::NONE && !keyed[i] {
+                if !keyed[i] && !matches!(code, hid_reports::names::NONE | hid_reports::names::TRANSPARENT) {
                     return Err(Error::NoKey {
                         layer: layer.name.clone(),
                         at: [(i / columns) as u8, (i % columns) as u8],
@@ -799,10 +813,20 @@ impl Manifest {
                 what: "strip colors",
             });
         }
-        for (strip, &value) in self.leds.strips.iter().zip(&layer.colors.strips) {
-            let value = entry(value)?;
+        for (strip, colors) in self.leds.strips.iter().zip(&layer.colors.strips) {
             let first = usize::from(strip.first);
-            map[first..first + usize::from(strip.count)].fill(value);
+            let leds = &mut map[first..first + usize::from(strip.count)];
+            match colors {
+                KeyColors::All(value) => leds.fill(entry(*value)?),
+                KeyColors::Each(text) => {
+                    if text.len() != leds.len() || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(Error::Grid { layer: layer.name.clone(), what: "strip colors" });
+                    }
+                    for (led, digit) in leds.iter_mut().zip(text.chars()) {
+                        *led = entry(digit.to_digit(16).unwrap() as u8)?;
+                    }
+                }
+            }
         }
         Ok(map)
     }
@@ -1101,7 +1125,7 @@ mod tests {
     fn the_defy_layers_and_lighting_resolve() {
         let m = Manifest::parse(DEFY).unwrap();
         assert_eq!((m.leds.count, m.palette().unwrap().len()), (178, 16));
-        assert_eq!(m.palette().unwrap()[0], [0, 0, 0, 255]);
+        assert_eq!(m.palette().unwrap()[2], [0, 0, 0, 255]);
         let leds: Vec<u16> = m.layout.keys.iter().filter_map(|k| k.led).collect();
         assert_eq!(leds.len(), 70);
         let led = |at: [u8; 2]| m.layout.keys.iter().find(|k| k.at == at).unwrap().led;
@@ -1109,20 +1133,25 @@ mod tests {
             (led([0, 0]), led([0, 15]), led([4, 7]), led([4, 8])),
             (Some(0), Some(35), Some(34), Some(69))
         );
-        assert_eq!(m.layers.len(), 2);
+        assert_eq!(m.layers.len(), 3);
         let base = m.layer_keys(0).unwrap();
         assert_eq!(
-            (base[0], base[1], base[7], base[76]),
+            (base[0], base[1], base[7], base[38]),
             (0x29, 0x1e, 0, 0x4300)
         );
-        assert_eq!(m.layer_keys(1).unwrap()[75], 0x4454);
+        assert_eq!(m.layer_keys(1).unwrap()[75], 0);
+        assert_eq!(m.layer_keys(2).unwrap()[1], 0x3a);
+        assert_eq!(m.multi_actions(), [[262, 281, 2329, 283, 1]]);
+        assert_eq!(m.macros.len(), 34);
         let glow = m.layer_colors(0).unwrap();
-        assert_eq!((glow[0], glow[69], glow[70], glow[177]), (0, 0, 7, 7));
+        assert_eq!((glow[0], glow[69], glow[70], glow[177]), (10, 6, 4, 4));
         let pad = m.layer_colors(1).unwrap();
         assert_eq!(
             (pad[0], pad[1], pad[35], pad[122], pad[123]),
-            (0, 13, 0, 4, 4)
+            (10, 12, 5, 3, 3)
         );
+        assert_eq!(pad[176..], [3, 7]);
+        assert_eq!(m.layer_colors(2).unwrap()[176..], [8, 15]);
     }
 
     fn lit(extra: &str) -> Result<Manifest, Error> {
@@ -1184,6 +1213,7 @@ keys = """
 "##
             ))
         };
+        assert_eq!(parse("Trans").unwrap().layer_keys(0).unwrap(), [0xffff; 4]);
         let m = parse("A\nB").unwrap();
         assert_eq!(m.layer_keys(0).unwrap(), [0, 4, 5, 0]);
         assert_eq!(m.layer_colors(0).unwrap(), [1, 0]);
@@ -1211,6 +1241,10 @@ keys = """
         assert_eq!(m.palette().unwrap(), [[16, 32, 48, 0], [16, 32, 48, 64]]);
         assert_eq!(m.layer_keys(0).unwrap(), [4, 0x442b, 0, 0]);
         assert_eq!(m.layer_colors(0).unwrap(), [1, 0, 1, 1]);
+        for bad in ["0", "000", "0g", "02"] {
+            assert!(layer("Trans", &format!(r#"[layers.colors]
+strips = ["{bad}"]"#)).is_err());
+        }
         assert!(matches!(
             layer("A B", ""),
             Err(Error::Grid { what: "keys", .. })

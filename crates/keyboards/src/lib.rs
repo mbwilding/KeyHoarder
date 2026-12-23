@@ -152,23 +152,28 @@ pub struct Keyboard {
     /// Factory colours as red, green, blue and white.
     pub palette: &'static [[u8; 4]],
     pub strips: &'static [Strip],
-    pub multi_actions: &'static [[u16; 2]],
+    pub macros: &'static [u8],
+    pub multi_actions: &'static [[u16; 5]],
     pub layers: &'static [Layer],
     pub keys: &'static [Key],
 }
 
 impl Keyboard {
+    pub const fn factory_macros(&self) -> [u8; 2048] {
+        let mut bytes = [0; 2048];
+        bytes.split_at_mut(self.macros.len()).0.copy_from_slice(self.macros);
+        bytes
+    }
+
     pub const fn factory_multi_actions(&self) -> [u16; 774] {
         let mut table = [0; 774];
         let mut i = 0;
         while i < self.multi_actions.len() {
-            let [tap, hold] = self.multi_actions[i];
-            let slot = i * 6;
-            table[slot] = tap;
-            table[slot + 1] = hold;
-            table[slot + 2] = 1;
-            table[slot + 3] = 1;
-            table[slot + 4] = 1;
+            let mut j = 0;
+            while j < 5 {
+                table[i * 6 + j] = self.multi_actions[i][j];
+                j += 1;
+            }
             i += 1;
         }
         table
@@ -195,13 +200,24 @@ impl Keyboard {
         }
     }
 
+    pub const fn blank_color(&self) -> u8 {
+        let mut i = 0;
+        while i < self.palette.len() {
+            if matches!(self.palette[i], [0, 0, 0, 0]) {
+                return i as u8;
+            }
+            i += 1;
+        }
+        0
+    }
+
     /// The factory palette entry of an LED at an index counted across the factory layers.
     pub const fn factory_color(&self, index: usize) -> u8 {
         let leds = self.leds as usize;
         if leds != 0 && index / leds < self.layers.len() {
             self.layers[index / leds].colors[index % leds]
         } else {
-            0
+            self.blank_color()
         }
     }
 }
@@ -246,17 +262,18 @@ mod tests {
             (178, 16, 3)
         );
         assert_eq!((defy.keys[0].led, defy.keys[69].led), (Some(0), Some(62)));
-        assert_eq!(defy.layers[1].name, "Numpad");
+        assert_eq!(defy.layers[1].name, "Navigation");
         assert_eq!(
-            (defy.factory_code(0), defy.factory_code(155)),
-            (0x29, 0x4454)
+            (defy.factory_code(0), defy.factory_code(76)),
+            (0x29, 0xc00a)
         );
-        assert_eq!(defy.factory_code(160), 0);
+        assert_eq!(defy.factory_code(160), 0x35);
         assert_eq!(
             (defy.factory_color(70), defy.factory_color(178 + 70)),
-            (7, 4)
+            (4, 3)
         );
-        assert_eq!(defy.factory_color(2 * 178), 0);
+        assert_eq!(defy.factory_color(2 * 178), 4);
+        assert_eq!(defy.palette[defy.factory_color(3 * 178) as usize], [0; 4]);
         assert_eq!(*defy, DYGMA_DEFY);
         assert!(find("dygma", "raise").is_none());
     }

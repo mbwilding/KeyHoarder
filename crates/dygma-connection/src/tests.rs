@@ -330,7 +330,7 @@ fn losing_one_of_two_paths_preserves_the_chord_until_the_last_path_drops() {
                 for id in [3, 4, cable[0], cable[1]] {
                     hands.connected(id, relay);
                 }
-                for (id, rows) in [(3, [0, 2, 0, 0, 0]), (4, [0, 0, 1, 0, 0])] {
+                for (id, rows) in [(3, [0, 2, 0, 0, 0]), (4, [0, 0, 0, 1, 0])] {
                     let packet = Packet {
                         command: HAS_KEYS,
                         device: id,

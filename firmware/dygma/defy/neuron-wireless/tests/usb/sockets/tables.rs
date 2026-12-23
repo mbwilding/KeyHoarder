@@ -87,12 +87,12 @@ fn staggered_chords_survive_backpressure_during_maximum_table_readback() {
 #[test]
 fn interrupted_table_io_leaves_no_partial_edits_or_stale_replies() {
     staggered_session(|io, _, _, halves, poll| {
-        // The first layer keeps its factory keys so that the typed ones are known.
         let values: String = table("keymap.custom")
             .split_ascii_whitespace()
             .enumerate()
             .map(|(i, word)| match i {
-                0..80 => format!("{} ", keyboard_engine::layout::default_code(i)),
+                29 => "19 ".into(),
+                64 => "224 ".into(),
                 _ => format!("{word} "),
             })
             .collect();

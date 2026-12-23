@@ -36,13 +36,14 @@ fn exercise(first: Port, second: Port, wiring: [Port; 2]) {
     let bridge = Bridge::new(&events);
     let halves = [Half::default(), Half::default()];
     let ms = Cell::new(0);
+    let mut settings = crate::shortcut_settings();
     let mut runtime = pin!(join(
         bridge.run(
             &halves[wiring[0].index()],
             &halves[wiring[1].index()],
             || ms.get()
         ),
-        device.run(driver)
+        device.run_with(driver, &mut settings)
     ));
     let mut poll = || drain(runtime.as_mut());
     configure(&io, &mut poll);
@@ -127,9 +128,10 @@ fn startup_busy_recovers_a_lost_grant_without_disturbing_the_other_socket() {
         let bridge = Bridge::new(&events);
         let halves = [Half::default(), Half::default()];
         let ms = Cell::new(0);
+        let mut settings = crate::shortcut_settings();
         let mut runtime = pin!(join(
             bridge.run(&halves[0], &halves[1], || ms.get()),
-            device.run(driver)
+            device.run_with(driver, &mut settings)
         ));
         let mut poll = || drain(runtime.as_mut());
         configure(&io, &mut poll);

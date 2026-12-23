@@ -1,6 +1,9 @@
 //! The keyboard drawn from its manifest: one keycap per physical key, placed and rotated as the
 //! `keyboard.toml` layout says.
 
+mod drag;
+pub use drag::{KeyDrag, drag_preview};
+
 use super::LabelInk;
 use crate::app::State;
 use crate::model::keycode::Legend;
@@ -18,7 +21,8 @@ pub struct ChordBadge {
 pub struct Face {
     pub legend: Legend,
     pub chord: Option<ChordBadge>,
-    pub selected: bool,
+    pub ring: Option<Color>,
+    pub dimmed: bool,
     /// A second highlight, such as the members of a chord.
     pub marked: bool,
     /// The color of the key's LED on this layer, when it is lit.
@@ -96,8 +100,7 @@ fn cap(
     let led = led.map(|[r, g, b]| rune::Color::srgb_u8(r, g, b));
     let base = outline::rounded(&base, outline::BASE_RADIUS * unit);
     let rounded_top = outline::rounded(&top, 4.0 * px);
-    let mark = p.selection;
-    let (line, width) = if face.selected {
+    let (line, width) = if let Some(mark) = face.ring {
         (mark, 3.0)
     } else {
         (line, width)
@@ -114,7 +117,7 @@ fn cap(
             );
         }
     }
-    if face.selected {
+    if let Some(mark) = face.ring {
         for (spread, strength) in [(12.0, 0.18), (7.0, 0.35)] {
             shape = shape.stroke_with(
                 base.clone(),
@@ -129,11 +132,12 @@ fn cap(
         .fill(base.clone(), base_fill)
         .stroke_with(base, true, width, rune::LineCap::Round, line)
         .fill(rounded_top.clone(), top_fill);
-    if face.selected {
+    if let Some(mark) = face.ring {
         shape = shape.stroke_with(rounded_top, true, 1.5, rune::LineCap::Round, mark);
     }
     let key = el().size(w, h).shape(shape);
-    legends(key, p, face, &top, legend_angle.to_radians(), px)
+    let key = legends(key, p, face, &top, legend_angle.to_radians(), px);
+    if face.dimmed { key.opacity(0.32) } else { key }
 }
 
 fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f32, px: f32) -> El {
@@ -221,12 +225,6 @@ fn key_button(key: El, face: &Face, index: usize) -> El {
             .help(badge.help.clone()),
         None => key.label(format!("Key {index}")),
     }
-}
-
-struct Dragged {
-    session: usize,
-    layer: u8,
-    index: usize,
 }
 
 const SQUARE: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -384,38 +382,7 @@ fn board(
             .rotate(key.r.to_radians())
             .on_press(move |s: &mut State| press(s, index));
         if swaps {
-            let dark = p.dark;
-            cap = cap
-                .on_pressing_change(|s: &mut State, pressing, _| {
-                    s.ui.drag_layer = pressing.then_some(s.ui.layer);
-                })
-                .draggable(move |s: &State| {
-                    Some(rune::DragPayload::new(Dragged {
-                        session: s.id,
-                        layer: s.ui.drag_layer.unwrap_or(s.ui.layer),
-                        index,
-                    }))
-                })
-                .on_payload_drag_start(|s: &mut State, payload, _| {
-                    s.ui.drag_layer = payload.downcast_ref::<Dragged>().map(|key| key.layer);
-                })
-                .on_payload_drag_end(|s: &mut State, _, _| s.ui.drag_layer = None)
-                .drag_preview(move |s: &State| {
-                    let Some(kb) = s.ready() else { return el() };
-                    let layer = s.ui.drag_layer.unwrap_or(s.ui.layer);
-                    let face = Face {
-                        legend: kb.legend(kb.key(layer, index)),
-                        led: kb.led_color(layer, index),
-                        ..Face::default()
-                    };
-                    keycap(&s.manager.appearance.palette(dark), key, &face, unit)
-                        .rotate(key.r.to_radians())
-                })
-                .on_payload_drop_as(move |s: &mut State, from: &Dragged, _, _| {
-                    if from.session == s.id {
-                        s.swap_keys(from.layer, from.index, index);
-                    }
-                });
+            cap = drag::draggable(cap, index, key, unit);
         }
         board = board.child(cap);
     }

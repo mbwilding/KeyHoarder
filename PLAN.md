@@ -36,6 +36,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Key swap previews, 23 December 2026.** The [Layout Editor](apps/configurator/README.md#workspace) draws the lifted key from pointer events. The old preview was missing in Chrome even when the swap succeeded. The original slot previews the returning assignment and colour. Follow keeps the layer where the press began, including when the physical layer changes before the pointer moves.
+
+Passed 151 Configurator tests with three ignored, both builds and Clippy checks, formatting, links and four firmware checksums. Replayed Voyager reports in Chrome in both themes. Verified a swap across layers at the same position and at different positions. Corrected the bounds of rotated keys and checked both edges at 390 × 720. No hardware writes. Next, verify Follow with a physical layer key and check touch dragging on a phone.
+
 **Consecutive layer renames, 23 December 2026.** The [layer list](apps/configurator/README.md#workspace) stays open after applying or cancelling a name. Verified scrolling, Follow and dismissal in the simulated editor. Passed 149 Configurator tests and the web build. Next, verify touch input and typing on hardware.
 
 **ZSA connection, 23 December 2026.** Removed the ZSA firmware backup step. [DFU](docs/hosted-firmware.md#zsa-dfu) checks each page before and after programming, then offers the running keyboard for editing. Passed 168 targeted and 795 default tests, eleven ZSA and nine Defy browser simulations. Verified the live app and all four published images after [deployment](https://github.com/mbwilding/KeyHoarder/actions/runs/51144892840). Next, check the HID prompt after real Voyager and Moonlander restarts.

@@ -4,6 +4,10 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Key swap previews, 23 December 2026.** [Dragging](apps/configurator/README.md#workspace) now works visually in Chrome and on desktop. The floating key shows its original layer when Follow changes the board. Replayed 80 simulated Voyager requests in Chrome. Escape and hovering caused no writes. Dropping W on # across layers caused two key and two colour writes. Switching layers before starting to move also swapped W and @ at the same position. Verified both Defy thumb keys against the edges of a 390 × 720 window.
+
+Passed 151 Configurator tests with three ignored, desktop and web builds and Clippy, formatting, links and package checks. No physical keyboard access. Next, verify dragging with a physical layer key in Chrome and touch input on a phone.
+
 **Consecutive layer renames, 23 December 2026.** Enter, the tick and the cross now finish an inline edit without closing [Layers](apps/configurator/README.md#workspace). Checked successive renames, scroll position in three small windows, Follow changes, Escape and outside clicks. Passed 149 Configurator tests with three ignored, web Clippy, the browser build, formatting and links. No device writes. Next, check repeated renames with a physical keyboard and touch input.
 
 **Connecting after ZSA flashing, 23 December 2026.** [Voyager and Moonlander](docs/hosted-firmware.md#zsa-dfu) now keep per page SHA256 digests for comparison and verification. Removed the ZSA firmware file download. After restart the Connect button filters by the application USB ID and configuration usage. Linux waits for a single matching keyboard. Passed 168 focused tests with six ignored, host and web Clippy, both builds, formatting, links and package checks. Eleven simulated browser flows covered local and hosted installs, an update, cancellation and retry, descriptor faults, incorrect images and corrupt readback. The editor loaded the simulated layouts through 80 Voyager and 81 Moonlander requests. No hardware writes.

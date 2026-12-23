@@ -283,13 +283,18 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
         (!s.ui.expanded && (s.editing_chord() || s.picking_result())).then_some(s.ui.chord);
     let face = |index: usize| {
         let chord = chord_badge(kb, layer, index, editing);
-        Face {
+        let mut face = Face {
             legend: kb.legend(kb.key(layer, index)),
-            selected: !s.ui.expanded && selected == Some(index),
+            ring: (!s.ui.expanded && selected == Some(index)).then_some(p.selection),
             marked: kb.is_held(index) || chord.as_ref().is_some_and(|b| b.editing),
             chord,
             led: kb.led_color(layer, index),
+            ..Face::default()
+        };
+        if let Some(drag) = &s.ui.key_drag {
+            drag.preview_swap(kb, p, layer, index, &mut face);
         }
+        face
     };
     let Some(layout) = kb.layout else {
         return keyboard::grid(p, kb.device.rows, kb.device.columns, unit, face, press);

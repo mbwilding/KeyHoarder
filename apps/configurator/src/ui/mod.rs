@@ -6,7 +6,7 @@ pub mod pages;
 pub mod theme;
 
 use crate::app::{Link, Page, State};
-use components::{controls, nav, surface};
+use components::{controls, keyboard, nav, surface};
 use rune::{Cx, El, col, el, row, text};
 use theme::Palette;
 
@@ -243,6 +243,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     ROOM.set(space.width);
     let mut root = row()
         .instant_changes()
+        .on_payload_hover(|s: &mut State, hover, _| keyboard::KeyDrag::hover(s, hover, None))
         .on_window_focus(|s: &mut State, focused, _| {
             if !focused {
                 s.stop_capture();
@@ -272,4 +273,5 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     root.child(components::notice::view(s, &p, space.width))
         .child(components::select::overlays())
+        .children(keyboard::drag_preview(s, &p, cx.window_width()))
 }

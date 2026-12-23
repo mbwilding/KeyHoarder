@@ -17,7 +17,7 @@ pub use flash::{Firmware, Flash};
 pub use keyboard::Keyboard;
 
 use crate::device::Port;
-use crate::ui::components::picker::PickerTab;
+use crate::ui::components::{keyboard::KeyDrag, picker::PickerTab};
 use rune::TextEdit;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,7 +110,8 @@ pub struct Ui {
     pub virtual_brand: Option<&'static str>,
     pub virtual_search: TextEdit,
     pub layer: u8,
-    pub drag_layer: Option<u8>,
+    pub pressed_layer: Option<u8>,
+    pub key_drag: Option<KeyDrag>,
     pub selected: Option<usize>,
     pub picker: PickerTab,
     pub dialog: Option<(Dialog, u8)>,
@@ -152,7 +153,8 @@ impl Default for Ui {
             virtual_brand: None,
             virtual_search: TextEdit::new(""),
             layer: 0,
-            drag_layer: None,
+            pressed_layer: None,
+            key_drag: None,
             selected: None,
             picker: PickerTab::default(),
             dialog: None,

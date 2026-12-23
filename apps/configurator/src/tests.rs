@@ -1480,6 +1480,83 @@ fn user_agents_name_their_system() {
 }
 
 #[test]
+fn drag_preview_follows_the_pointer_without_committing_a_swap() {
+    use crate::ui::{components::keyboard::Face, theme::Theme};
+
+    let mut rt = runtime(connected());
+    change(&mut rt, |s| s.show_layer(1));
+    let (x, y) = rt.find("key/18").unwrap();
+    let (tx, ty) = rt.find("key/2").unwrap();
+    let kb = rt.state.ready().unwrap();
+    let keys = kb.keys.clone();
+    let colours = kb.tables[Table::Colors as usize].clone();
+    rt.pointer_down(x, y);
+    settle(&mut rt);
+    assert!(rt.presented("drag-key").is_none());
+    rt.pointer_move(tx, ty);
+    settle(&mut rt);
+    let [left, top, w, h] = rt.presented("drag-key").unwrap().0;
+    assert!((left + w / 2. - tx).abs() < 1. && top + h < ty);
+    assert!(rt.presented("swap-badge").is_some());
+    assert!(rt.presented("drag-origin-layer").is_none());
+    let kb = rt.state.ready().unwrap();
+    let mut face = Face::default();
+    let drag = rt.state.ui.key_drag.unwrap();
+    drag.preview_swap(kb, &Theme::default().palette(true), 1, 18, &mut face);
+    assert_eq!(face.legend, kb.legend(kb.key(1, 2)));
+    assert_eq!(face.led, kb.led_color(1, 2));
+    assert_eq!(kb.keys, keys);
+    assert_eq!(kb.tables[Table::Colors as usize], colours);
+    rt.pointer_move(680., 255.);
+    settle(&mut rt);
+    assert!(rt.presented("swap-badge").is_none());
+    let [left, ..] = rt.presented("drag-key").unwrap().0;
+    rt.pointer_move(698., 260.);
+    settle(&mut rt);
+    assert!((rt.presented("drag-key").unwrap().0[0] - left - 18.).abs() < 1.);
+    rt.pointer_move(x, y);
+    settle(&mut rt);
+    assert!(rt.presented("swap-badge").is_none());
+    rt.pointer_move(tx, ty);
+    settle(&mut rt);
+    press(&mut rt, rune::Key::Escape, Default::default());
+    rt.pointer_up(tx, ty);
+    settle(&mut rt);
+    assert!(rt.state.ui.key_drag.is_none());
+    assert!(rt.presented("drag-key").is_none());
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.keys, keys);
+    assert_eq!(kb.tables[Table::Colors as usize], colours);
+}
+
+#[test]
+fn dragging_thumb_keys_off_the_board_cancels_on_every_layout() {
+    for board in keyboards::ALL {
+        let mut s = State::new();
+        s.connect_virtual(board);
+        let mut rt = sized(s, (390., 720.));
+        let thumb = board
+            .keys
+            .iter()
+            .max_by(|a, b| a.r.abs().total_cmp(&b.r.abs()))
+            .unwrap();
+        let key = format!("key/{}", board.index(thumb));
+        let (x, y) = rt.find(&key).unwrap();
+        rt.pointer_down(x, y);
+        rt.pointer_move(382., 385.);
+        settle(&mut rt);
+        let [left, _, w, _] = rt.presented("drag-key").unwrap().0;
+        assert!(left + w < 390.);
+        assert!(rt.presented("swap-badge").is_none());
+        rt.pointer_up(382., 385.);
+        settle(&mut rt);
+        assert!(rt.presented("drag-key").is_none());
+        assert!(!rt.state.ready().unwrap().dirty);
+        assert_eq!(rt.state.ui.selected, None);
+    }
+}
+
+#[test]
 fn dragging_a_key_onto_another_swaps_mapping_and_color() {
     let mut rt = runtime(connected());
     change(&mut rt, |s| s.show_layer(1));
@@ -1530,16 +1607,22 @@ fn follow_swaps_keys_and_colours_from_the_pressed_layer_to_the_drop_layer() {
         rt.pointer_down(x0, y0);
         if start_drag_first {
             rt.pointer_move(x0 + 24.0, y0);
+            rt.pointer_move(x0, y0);
         }
         settle(&mut rt);
+        assert!(rt.presented("swap-badge").is_none());
         change(&mut rt, |s| s.simulate_key(16));
         assert_eq!(rt.state.ui.layer, layer as u8);
-        assert_eq!(rt.state.ui.drag_layer, Some(0));
+        assert_eq!(rt.presented("swap-badge").is_some(), start_drag_first);
         let (x1, y1) = rt.find(&format!("key/{target}")).unwrap();
         rt.pointer_move(x1, y1);
+        settle(&mut rt);
+        assert!(rt.presented("drag-origin-layer").is_some());
+        assert!(rt.presented("swap-badge").is_some());
         rt.pointer_up(x1, y1);
         settle(&mut rt);
-        assert_eq!(rt.state.ui.drag_layer, None);
+        assert!(rt.state.ui.key_drag.is_none());
+        assert!(rt.presented("drag-key").is_none());
         change(&mut rt, |s| s.simulate_key(16));
         assert_eq!(rt.state.ui.layer, 0);
         change(&mut rt, State::reload);

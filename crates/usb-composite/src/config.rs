@@ -1,4 +1,4 @@
-//! The vendor HID configuration interface. One task owns the configuration and handles each
+//! HID and USB bulk configuration interfaces. One task owns the configuration and handles each
 //! request before reading the next.
 
 use crate::{Events, Platform};
@@ -16,7 +16,7 @@ use embassy_futures::{
 use embassy_usb::{
     Builder,
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
-    driver::{Driver, EndpointError},
+    driver::{Driver, EndpointError, EndpointIn, EndpointOut},
 };
 use keyboard_engine::geometry::{COLORS, KEYS, LIGHTING, PALETTE_BYTES};
 use keyboard_settings::{Configuration, Model};
@@ -26,6 +26,9 @@ const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, PALETTE_BYTES, COL
 pub struct Config<'d, D: Driver<'d>> {
     reader: HidReader<'d, D, REPORT>,
     writer: HidWriter<'d, D, REPORT>,
+    bulk_in: D::EndpointIn,
+    bulk_out: D::EndpointOut,
+    bulk: bool,
     assembler: Assembler<MAX_MESSAGE>,
 }
 
@@ -43,7 +46,14 @@ pub fn build<'d, D: Driver<'d>>(
     };
     let (reader, writer) =
         HidReaderWriter::<_, REPORT, REPORT>::new(builder, state, config).split();
+    let (class, subclass, protocol) = protocol::BULK_INTERFACE;
+    let mut function = builder.function(class, subclass, protocol);
+    let mut interface = function.interface();
+    let mut alt = interface.alt_setting(class, subclass, protocol, None);
     Config {
+        bulk_in: alt.endpoint_bulk_in(None, REPORT as u16),
+        bulk_out: alt.endpoint_bulk_out(None, REPORT as u16),
+        bulk: false,
         reader,
         writer,
         assembler: Assembler::default(),
@@ -61,11 +71,29 @@ pub enum After {
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
     pub async fn read(&mut self, frame: &mut [u8; REPORT]) -> Result<usize, EndpointError> {
-        match self.reader.read(frame).await {
-            Ok(n) => Ok(n),
-            Err(ReadError::Disabled) => Err(EndpointError::Disabled),
-            Err(_) => Ok(0),
+        let mut packet = [0; REPORT];
+        let (bulk, len) =
+            match select(self.reader.read(frame), self.bulk_out.read(&mut packet)).await {
+                Either::First(Ok(n)) => (false, n),
+                Either::First(Err(ReadError::Disabled)) => return Err(EndpointError::Disabled),
+                Either::First(Err(_)) => return Ok(0),
+                Either::Second(result) => {
+                    let n = result?;
+                    if n != REPORT {
+                        return Ok(0);
+                    }
+                    *frame = packet;
+                    (true, n)
+                }
+            };
+        if self.bulk != bulk {
+            if len != REPORT || frame[0] & protocol::FIRST == 0 {
+                return Ok(0);
+            }
+            self.assembler = Assembler::default();
+            self.bulk = bulk;
         }
+        Ok(len)
     }
 
     /// Adds a frame and copies a complete message into `input`, returning its ID and length.
@@ -83,7 +111,11 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         message: &[u8],
     ) -> Result<(), EndpointError> {
         for frame in protocol::frames(id, event, message) {
-            self.writer.write(&frame).await?;
+            if self.bulk {
+                self.bulk_in.write(&frame).await?;
+            } else {
+                self.writer.write(&frame).await?;
+            }
             yield_now().await;
         }
         Ok(())
@@ -571,6 +603,14 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
 }
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
+    fn reset_subscriptions(events: &Events) {
+        events.watch_keys(false);
+        #[cfg(has_battery)]
+        events.watch_battery(false);
+        #[cfg(feature = "key-confirm")]
+        events.cancel_confirmation();
+    }
+
     pub async fn run(
         &mut self,
         config: &mut Configuration,
@@ -578,12 +618,9 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         platform: &mut impl Platform,
     ) -> Result<(), EndpointError> {
         config.reset_session();
+        self.bulk = false;
         self.assembler = Assembler::default();
-        events.watch_keys(false);
-        #[cfg(has_battery)]
-        events.watch_battery(false);
-        #[cfg(feature = "key-confirm")]
-        events.cancel_confirmation();
+        Self::reset_subscriptions(events);
         platform.session(config);
         while config.remap_step() {
             yield_now().await;
@@ -624,9 +661,13 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     core::future::pending::<()>().await;
                 }
             }
+            let previous = self.bulk;
             match select(self.read(&mut frame), events.config_wake.wait()).await {
                 Either::First(n) => {
                     let n = n?;
+                    if previous != self.bulk {
+                        Self::reset_subscriptions(events);
+                    }
                     self.request(&frame[..n], config, events, platform).await?;
                 }
                 Either::Second(()) => {

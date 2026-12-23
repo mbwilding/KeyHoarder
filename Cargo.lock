@@ -260,6 +260,7 @@ dependencies = [
  "config-protocol",
  "dygma-device",
  "embassy-futures",
+ "embassy-sync",
  "embed-resource",
  "firmware-installer",
  "hid-reports",

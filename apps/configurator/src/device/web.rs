@@ -1,41 +1,45 @@
-//! Browser transport over WebHID. Browser objects are not `Send`, so they stay in thread locals
-//! and the state holds plain data.
+//! Browser configuration. Only the transport adapter knows which USB API is in use.
+mod bulk;
+mod transport;
 
 use super::{Found, Job};
 use crate::app::State;
 use crate::device::Port;
 use config_client::{Incoming, Session};
-use js_sys::{Array, Promise, Reflect};
+use embassy_futures::select::{Either, select};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use firmware_installer::web::sleep;
 use rune::AppHandle;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+pub use transport::supported;
+use transport::{Device, Reports, granted};
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-use web_sys::{
-    HidConnectionEvent, HidDevice, HidDeviceFilter, HidDeviceRequestOptions, HidInputReportEvent,
-};
 
-type Reports = Closure<dyn FnMut(HidInputReportEvent)>;
-type DeviceChange = Closure<dyn FnMut(HidConnectionEvent)>;
+#[derive(Default)]
+struct Inbox {
+    expected: Cell<Option<u16>>,
+    reply: Signal<NoopRawMutex, Result<Vec<u8>, String>>,
+}
 
 struct Connection {
-    device: HidDevice,
-    _reports: Reports,
+    device: Device,
+    _reports: Option<Reports>,
     session: Rc<RefCell<Session>>,
-    replies: Rc<RefCell<HashMap<u16, Vec<u8>>>>,
+    inbox: Rc<Inbox>,
     queue: RefCell<VecDeque<Job>>,
     running: Cell<bool>,
 }
 
 thread_local! {
-    static GRANTED: RefCell<Vec<HidDevice>> = const {RefCell::new(Vec::new())};
+    static GRANTED: RefCell<Vec<Device>> = const {RefCell::new(Vec::new())};
     static CONNECTIONS: RefCell<HashMap<usize,Rc<Connection>>> = RefCell::new(HashMap::new());
-    static CONNECT: RefCell<Option<DeviceChange>> = const { RefCell::new(None) };
-    static DISCONNECT: RefCell<Option<DeviceChange>> = const { RefCell::new(None) };
+
 }
 
-fn identify(d: &HidDevice) -> Found {
+fn identify(d: &Device) -> Found {
     let slot = GRANTED.with(|devices| {
         let mut devices = devices.borrow_mut();
         if let Some(i) = devices.iter().position(|other| other == d) {
@@ -44,7 +48,7 @@ fn identify(d: &HidDevice) -> Found {
         devices.push(d.clone());
         devices.len() - 1
     });
-    let id = (d.vendor_id(), d.product_id());
+    let id = d.id();
     let name = keyboards::find_usb(id).map_or_else(|| d.product_name(), |b| b.name.into());
     Found {
         slot,
@@ -57,24 +61,12 @@ fn navigator() -> Option<web_sys::Navigator> {
     web_sys::window().map(|w| w.navigator())
 }
 
-pub fn supported() -> bool {
-    navigator().is_some_and(|n| Reflect::has(&n, &JsValue::from_str("hid")).unwrap_or(false))
-}
-
 fn message(error: JsValue) -> String {
     error
         .dyn_ref::<js_sys::Error>()
         .map(|e| String::from(e.message()))
         .or_else(|| error.as_string())
         .unwrap_or_else(|| format!("{error:?}"))
-}
-
-fn sleep(ms: i32) -> Promise {
-    Promise::new(&mut |done, _| {
-        if let Some(w) = web_sys::window() {
-            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
-        }
-    })
 }
 
 pub fn connect(handle: AppHandle<State>) {
@@ -94,56 +86,18 @@ pub fn connect(handle: AppHandle<State>) {
 
 pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
     if !supported() {
-        return Err("Use desktop Chrome or Edge to connect with WebHID.".into());
+        return Err("Open this page in a browser with USB support.".into());
     }
     choose(Some(usb)).await
 }
 
 async fn choose(usb: Option<(u16, u16)>) -> Result<Found, String> {
-    let hid = navigator().ok_or("This browser has no navigator.")?.hid();
-    let filter = HidDeviceFilter::new();
-    if let Some((vendor, product)) = usb {
-        filter.set_vendor_id(vendor.into());
-        filter.set_product_id(product);
-    }
-    filter.set_usage_page(config_protocol::USAGE_PAGE);
-    filter.set_usage(config_protocol::USAGE);
-    let options = HidDeviceRequestOptions::new(&[filter]);
-    let picked: Array = JsFuture::from(hid.request_device(&options))
-        .await
-        .map_err(message)?
-        .unchecked_into();
-    let device: HidDevice = picked
-        .get(0)
-        .dyn_into()
-        .map_err(|_| "No keyboard was chosen.".to_string())?;
+    let device = transport::choose(usb).await?;
     let found = identify(&device);
     if usb.is_some() && found.id != usb {
         return Err("Choose the keyboard used for installation.".into());
     }
     Ok(found)
-}
-
-async fn granted() -> Result<Vec<HidDevice>, String> {
-    let hid = navigator().ok_or("This browser has no navigator.")?.hid();
-    let known: Array = JsFuture::from(hid.get_devices())
-        .await
-        .map_err(message)?
-        .unchecked_into();
-    Ok(known
-        .iter()
-        .filter_map(|d| d.dyn_into::<HidDevice>().ok())
-        .filter(|device| {
-            device.collections().iter().any(|c| {
-                let c: web_sys::HidCollectionInfo = c.unchecked_into();
-                (c.get_usage_page(), c.get_usage())
-                    == (
-                        Some(config_protocol::USAGE_PAGE),
-                        Some(config_protocol::USAGE),
-                    )
-            })
-        })
-        .collect())
 }
 
 pub fn scan(handle: AppHandle<State>, auto_connect: bool) {
@@ -181,9 +135,7 @@ pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
     let Ok(known) = granted().await else {
         return false;
     };
-    let device = known
-        .into_iter()
-        .find(|device| (device.vendor_id(), device.product_id()) == usb);
+    let device = known.into_iter().find(|device| device.id() == usb);
     let Some(device) = device else { return false };
     let found = identify(&device);
     let id = crate::app::manager::next_id();
@@ -200,39 +152,37 @@ pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
     }
 }
 
-async fn attach(handle: AppHandle<State>, key: usize, device: HidDevice) -> Result<String, String> {
-    if !device.opened() {
-        JsFuture::from(device.open()).await.map_err(message)?;
-    }
+async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<String, String> {
+    let (vendor, product) = device.id();
+    let name = format!("{} {vendor:04x}:{product:04x}", device.product_name());
     let session = Rc::new(RefCell::new(Session::default()));
-    let replies = Rc::new(RefCell::new(HashMap::new()));
+    let inbox = Rc::new(Inbox::default());
     let decoder = session.clone();
-    let inbox = replies.clone();
-    let listener = Reports::new(move |event: HidInputReportEvent| {
-        let data = event.data();
-        let bytes: Vec<u8> = (0..data.byte_length()).map(|i| data.get_uint8(i)).collect();
-        match decoder.borrow_mut().accept(&bytes) {
-            Some(Incoming::Reply { id, bytes }) => {
-                inbox.borrow_mut().insert(id, bytes);
-            }
-            Some(Incoming::Event(event)) => {
-                handle.update(move |s, _| s.route(key, move |s| s.device_event(event)))
-            }
-            None => {}
-        }
-    });
-    device.set_oninputreport(Some(listener.as_ref().unchecked_ref()));
-    let name = format!(
-        "{} {:04x}:{:04x}",
-        device.product_name(),
-        device.vendor_id(),
-        device.product_id()
-    );
+    let pending = inbox.clone();
+    let failed = handle.clone();
+    let listener = device
+        .listen(
+            move |bytes| match decoder.borrow_mut().accept(bytes) {
+                Some(Incoming::Reply { id, bytes }) if pending.expected.get() == Some(id) => {
+                    pending.reply.signal(Ok(bytes));
+                }
+                Some(Incoming::Event(event)) => {
+                    handle.update(move |s, _| s.route(key, move |s| s.device_event(event)))
+                }
+                _ => {}
+            },
+            move |why| {
+                if CONNECTIONS.with(|all| all.borrow().contains_key(&key)) {
+                    failed.update(move |s, _| s.route(key, move |s| s.disconnected(&why)));
+                }
+            },
+        )
+        .await?;
     let link = Rc::new(Connection {
         device,
         _reports: listener,
         session,
-        replies,
+        inbox,
         queue: RefCell::default(),
         running: Cell::new(false),
     });
@@ -243,8 +193,10 @@ async fn attach(handle: AppHandle<State>, key: usize, device: HidDevice) -> Resu
 pub fn close(key: usize) {
     if let Some(link) = CONNECTIONS.with(|all| all.borrow_mut().remove(&key)) {
         link.queue.borrow_mut().clear();
-        link.device.set_oninputreport(None);
-        let _ = link.device.close();
+        link.inbox
+            .reply
+            .signal(Err("Keyboard disconnected.".into()));
+        link.device.close();
     }
 }
 
@@ -255,19 +207,20 @@ async fn call(link: &Connection, message_bytes: &[u8], timeout_ms: u32) -> Resul
         .borrow_mut()
         .frames_raw(message_bytes)
         .map_err(|e| e.to_string())?;
-    for mut frame in frames {
-        let sent = device
-            .send_report_with_u8_slice(0, &mut frame)
-            .map_err(message)?;
-        JsFuture::from(sent).await.map_err(message)?;
-    }
-    for _ in 0..timeout_ms / 2 {
-        if let Some(bytes) = link.replies.borrow_mut().remove(&id) {
-            return Ok(bytes);
+    link.inbox.reply.reset();
+    link.inbox.expected.set(Some(id));
+    let exchange = async {
+        for mut frame in frames {
+            device.write(&mut frame).await?;
         }
-        let _ = JsFuture::from(sleep(2)).await;
+        link.inbox.reply.wait().await
+    };
+    let result = select(exchange, JsFuture::from(sleep(timeout_ms as i32))).await;
+    link.inbox.expected.set(None);
+    match result {
+        Either::First(reply) => reply,
+        Either::Second(_) => Err("The keyboard did not answer in time.".into()),
     }
-    Err("The keyboard did not answer in time.".into())
 }
 
 /// Queues a job. One task drains the queue, so replies keep the order of the requests.
@@ -296,47 +249,33 @@ pub fn send(handle: AppHandle<State>, key: usize, job: Job) {
 }
 
 pub fn watch(handle: AppHandle<State>) {
-    let Some(navigator) = navigator() else { return };
-    if !supported() {
-        return;
-    }
     let added = handle.clone();
-    let connect = DeviceChange::new(move |_| scan(added.clone(), true));
-    navigator
-        .hid()
-        .set_onconnect(Some(connect.as_ref().unchecked_ref()));
-    CONNECT.with(|c| *c.borrow_mut() = Some(connect));
-    let closure = DeviceChange::new(move |event: HidConnectionEvent| {
-        let gone = event.device();
-        let key = CONNECTIONS.with(|all| {
-            all.borrow()
-                .iter()
-                .find_map(|(&key, link)| (link.device == gone).then_some(key))
-        });
-        if let Some(key) = key {
-            handle.update(move |s, _| {
-                s.route(key, |s| s.disconnected("The keyboard was disconnected."))
+    transport::watch(
+        move || scan(added.clone(), true),
+        move |gone| {
+            let key = CONNECTIONS.with(|all| {
+                all.borrow()
+                    .iter()
+                    .find_map(|(&key, link)| link.device.matches(&gone).then_some(key))
             });
-        }
-        scan(handle.clone(), false);
-    });
-    navigator
-        .hid()
-        .set_ondisconnect(Some(closure.as_ref().unchecked_ref()));
-    DISCONNECT.with(|d| *d.borrow_mut() = Some(closure));
+            if let Some(key) = key {
+                handle.update(move |s, _| {
+                    s.route(key, |s| s.disconnected("The keyboard was disconnected."))
+                });
+            }
+            scan(handle.clone(), false);
+        },
+    );
 }
 
-async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<HidDevice>, String> {
+async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<Device>, String> {
     if ask {
         let found = choose_installed(usb).await?;
         return Ok(GRANTED.with(|list| list.borrow().get(found.slot).cloned()));
     }
     for _ in 0..8 {
         let _ = JsFuture::from(sleep(400)).await;
-        let mut matching = granted()
-            .await?
-            .into_iter()
-            .filter(|d| (d.vendor_id(), d.product_id()) == usb);
+        let mut matching = granted().await?.into_iter().filter(|d| d.id() == usb);
         if let Some(device) = matching.next() {
             return Ok(matching.next().is_none().then_some(device));
         }

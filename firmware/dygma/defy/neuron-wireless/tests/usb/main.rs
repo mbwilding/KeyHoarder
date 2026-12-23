@@ -4,6 +4,7 @@ mod lighting;
 mod rf;
 mod sockets;
 mod typing;
+mod webusb;
 
 use usb_sim as support;
 
@@ -101,7 +102,7 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
         assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
         let keyboard = &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200];
         let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
-        let mut config = vec![9, 2, 82, 0, 2, 1, 0, 0xe0, 0xfa];
+        let mut config = vec![9, 2, 113, 0, 3, 1, 0, 0xe0, 0xfa];
         config.extend_from_slice(&[8, 11, 0, 1, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 4, 0, 0, 1, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, 200, 0]);
@@ -110,7 +111,10 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
         config.extend_from_slice(&[9, 4, 1, 0, 2, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, report, 0]);
         config.extend_from_slice(&[7, 5, 0x82, 3, 64, 0, 1, 7, 5, 0x01, 3, 64, 0, 1]);
-        assert_eq!(config.len(), 82);
+        config.extend_from_slice(&[8, 11, 2, 1, 0xff, 0x60, 0x61, 0]);
+        config.extend_from_slice(&[9, 4, 2, 0, 2, 0xff, 0x60, 0x61, 0]);
+        config.extend_from_slice(&[7, 5, 0x83, 2, 64, 0, 0, 7, 5, 0x02, 2, 64, 0, 0]);
+        assert_eq!(config.len(), 113);
         assert_eq!(config[..2], stock[18..20]);
         assert_eq!(config[5..9], stock[23..27]);
         assert_eq!(descriptor(0x80, 2, 0, 0), config);

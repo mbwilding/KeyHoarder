@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Android USB fallback, 23 December 2026.** The browser prefers WebHID and falls back to [WebUSB](docs/config-protocol.md#interface) on supported keyboards. Shared firmware keeps typing on HID. Verified a live layer change in a simulated Chrome session, 236 Neuron USB tests and 203 host tests. Next, check the chooser, concurrent typing, save and reconnection on a physical Android phone with an updated controller.
+
 **Responsive Configurator, 23 December 2026.** The [editor](apps/configurator/README.md#workspace) fits the keyboard selector, navigation, layer or macro selector, battery readings and save controls on one row at 720 pixels. Smaller screens use larger buttons and grouped keys. The picker offers the same keys in all four layouts. Raised the key swap drag threshold by three points. Verified 224 dark snapshots, simulated touch and 168 Configurator tests. Next, check touch gestures and rotation on physical devices.
 
 **Corne Mini QWERTY, 23 December 2026.** The [virtual Corne Mini Choc](apps/configurator/README.md#workspace) now follows the KeyboardHoarders Mini QWERTY layout with home row modifiers. Verified 180 assignments and both thumb orders. Next, compare with a physical Mini before assuming the controller and display variants match.

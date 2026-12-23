@@ -1,10 +1,14 @@
 # Configuration protocol
 
-The Rust firmware is configured only over a vendor HID interface. Browsers reach it through WebHID and desktop tools through hidapi, with no drivers. Focus and its CDC interface were removed on 20 December 2026.
+Desktop tools use HID. The browser prefers WebHID and uses WebUSB when WebHID is unavailable. Both transports carry the same requests, replies and events. Focus and its CDC interface were removed on 20 December 2026.
 
 ## Interface
 
-The device has two interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+The device has three interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+
+Interface 2 uses vendor class `0xff`, subclass `0x60` and protocol `0x61`. The [browser adapter](../apps/configurator/src/device/web/bulk.rs) checks the keyboard identity and looks for a single matching interface with one 64 byte bulk endpoint in each direction. It reads endpoint addresses from the descriptors and claims only that interface. Existing firmware with two interfaces still works through WebHID.
+
+Use one configuration client at a time. The first frame on a different transport discards any partial request, clears live subscriptions and cancels pending confirmation. Responses and events follow the selected transport. The [USB tests](../firmware/dygma/defy/neuron-wireless/tests/usb/webusb.rs) exercise keyboard input alongside bulk transfers and reject requests split between interfaces.
 
 ## Frames and messages
 

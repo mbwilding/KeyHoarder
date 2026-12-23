@@ -55,7 +55,16 @@ pub(super) fn check(path: &Path) -> Result<()> {
             .and_then(frame)
             .ok_or_else(|| format!("review changed Thumb prologue for {name}").into())
     };
-    let main = measure("_RNCNvNv", "_____embassy_main_task_inner_function0")?;
+    // LLVM can inline the main future into the executor's poll function.
+    let main_symbol = "_____embassy_main_task_inner_function0";
+    let main = if elf.symbols().any(|s| {
+        s.name()
+            .is_ok_and(|n| n.starts_with("_RNCNvNv") && n.contains(main_symbol))
+    }) {
+        measure("_RNCNvNv", main_symbol)?
+    } else {
+        measure("_RNvMs", "_____embassy_main_task_inner_function0E4poll")?
+    };
     let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
     let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
     let top = symbol(path, "_stack_start")?;

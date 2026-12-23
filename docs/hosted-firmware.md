@@ -4,9 +4,9 @@ Choose **Keyboard Manager → Install firmware** before connecting a keyboard. T
 
 | Keyboard | Supported hardware | Browser access | Layout |
 | --- | --- | --- | --- |
-| [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial and WebHID | Fresh Bazecor JSON, converted and restored automatically |
-| [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB and WebHID | Keep the Oryx layout separately |
-| [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB and WebHID | Keep the Oryx layout separately |
+| [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial, then WebHID or WebUSB | Fresh Bazecor JSON, converted and restored automatically |
+| [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB, then WebHID or WebUSB | Keep the Oryx layout separately |
+| [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB, then WebHID or WebUSB | Keep the Oryx layout separately |
 
 Close other flashing tools and connect only the keyboard being installed. On the web, use HTTPS or localhost. After a USB identity change, the browser may ask you to select the device again. The desktop app uses USB directly. Stock Defy installation on desktop requires Linux for HID restore and permission to access both serial ports and the HID device. ZSA installation needs access to the DFU device.
 
@@ -26,7 +26,7 @@ Keep the installer open until verification finishes. On desktop, temporary resto
 1. Export a fresh Bazecor JSON backup with a custom keymap. Keep the original file and close Bazecor. [Stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
 2. Select **Dygma Defy**, choose the firmware and the backup, then select **Start installation**. Choose the stock serial port. Wait for the prompt before tapping the top left key on the left half once.
 3. After both scanners verify, the installer looks for the restarting Neuron and continues automatically when it finds a single matching device with access. If prompted, select **Connect Neuron** and grant the browser access to the same keyboard. Web Serial cannot prove physical continuity across this restart. Stop if the expected loader does not appear or another keyboard is connected.
-4. The app looks for the restarted keyboard over HID. If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
+4. The app looks for the restarted keyboard using the [configuration protocol](config-protocol.md#interface). If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
 5. Check typing, lighting and your layers after a power cycle. If you need a manual import, use **Settings → Backups** and select the original JSON. Review the result and select **Save changes**.
 
 The browser keeps the converted settings record, chip ID, target, build fingerprint and progress in this tab’s session storage. It never uploads the export or puts it in local storage. Successful restore and explicit cancellation clear the temporary copy. Refreshing at a chooser can resume that step. An interrupted firmware write requires recovery. An updated package cannot silently replace the controller image between stages. If session storage is unavailable, the install stops before upgrade activation.
@@ -57,7 +57,7 @@ Keep your Oryx layout separately. A first install starts with the KeyHoarder fac
 
 1. Choose your model and firmware. Follow the reset instructions and select **Check keyboard**.
 2. Select **Install KeyHoarder** or **Update KeyHoarder**. Leave USB connected until verification finishes and the keyboard restarts.
-3. Select **Connect ZSA Voyager** or **Connect ZSA Moonlander**. In the browser, choose the running keyboard in the HID prompt. The browser grants flashing access to the USB loader separately from editing access to the keyboard. If you cancel, use the same button to retry. Desktop editing requires Linux.
+3. Select **Connect ZSA Voyager** or **Connect ZSA Moonlander**. In the browser, choose the running keyboard in the connection prompt. The browser grants flashing access to the USB loader separately from editing access to the keyboard. If you cancel, use the same button to retry. Desktop editing requires Linux.
 
 The [DFU driver](../crates/firmware-installer/src/dfu.rs) checks the installed model and retains only a SHA256 digest per page for comparison. It checks for changes before erasing, replaces only application pages and verifies all exposed pages before requesting a restart. The running USB IDs are `3297:1977` for Voyager and `3297:1969` for Moonlander.
 

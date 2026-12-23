@@ -2,7 +2,7 @@
 
 [KeyHoarder](https://keyhoarder.com/) runs on desktop and in the browser. The app uses Rune with shared controls and a keycap mark.
 
-Settings use the [HID configuration protocol](../../docs/config-protocol.md). In the browser, the Dygma installer uses Web Serial and the ZSA installer uses WebUSB. Desktop uses serial and USB directly. Defy restore on desktop requires Linux. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
+Settings use the [USB configuration protocol](../../docs/config-protocol.md). In the browser, the Dygma installer uses Web Serial and the ZSA installer uses WebUSB. Desktop uses serial and USB directly. Defy restore on desktop requires Linux. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
 
 On the Defy, connect the Neuron to the computer by USB to configure it. The [Bluetooth typing trial](../../docs/connection.md#configurator-access) suspends USB until the trial ends. Its Bluetooth HID service does not expose the configuration collection. RF between the halves and a USB Neuron can use the same USB configuration path once the wireless scanner link works.
 
@@ -82,7 +82,7 @@ Before saving, KeyHoarder reads back the key assignments and multi-action entrie
 
 A colored arrow on Firmware or a connected keyboard opens [the available update](../../docs/hosted-firmware.md#firmware-versions) for that controller. Updates are optional. Locally built apps check the published manifest by default. Build with `cargo build -p configurator --no-default-features` or `cargo config-web build --no-default-features` for local files only.
 
-The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Select **Get latest firmware** or choose local files. The app detects the restarting Neuron automatically when it has access. If prompted, use **Connect Neuron** to grant access. The Defy Wireless installer verifies both scanners and the Neuron, then restores and saves the converted settings on the same chip. The STM32 Voyager and revision A Moonlander installers verify all exposed flash pages without saving a firmware backup. After restart, select **Connect** for your model to open the editor. The browser asks for keyboard access through WebHID separately from WebUSB flashing.
+The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Select **Get latest firmware** or choose local files. The app detects the restarting Neuron automatically when it has access. If prompted, use **Connect Neuron** to grant access. The Defy Wireless installer verifies both scanners and the Neuron, then restores and saves the converted settings on the same chip. The STM32 Voyager and revision A Moonlander installers verify all exposed flash pages without saving a firmware backup. After restart, select **Connect** for your model to open the editor. The browser requests access to the restarted keyboard separately from the firmware loader.
 
 **Settings → Backups** also accepts Bazecor JSON exports for Defy Wireless with a compatible custom keymap. Keep the original export for Bazecor. The [import limits](../../docs/hosted-firmware.md#checks-and-limits) include pairing data and desktop names.
 
@@ -99,12 +99,12 @@ Restore checks the model, layout, setting ranges and file format before applying
 ```
 src/
   model/    settings as the editors see them: key codes, macros, multi-action keys, chords, scalar labels
-  device/   moving bytes: simulated keyboard, hidraw worker thread, WebHID
+  device/   moving bytes: simulated keyboard, hidraw worker thread, WebHID and WebUSB
   app/      State, the request queue, loading and every edit
   ui/       theme, components (controls, surface, nav, keyboard, picker) and one module per page
 ```
 
-The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID and the inline simulated keyboard. The simulator sizes key and color tables from the selected manifest and uses the firmware’s `keyboard_settings::Model` for the other settings.
+The app queues encoded requests on a `Port`. Replies come back in order through a continuation, so the same logic runs over the hidraw thread, WebHID, WebUSB and the inline simulated keyboard. The simulator sizes key and color tables from the selected manifest and uses the firmware’s `keyboard_settings::Model` for the other settings.
 
 The keyboard drawing comes from the [`keyboards`](../../docs/keyboards.md) registry, matched on the vendor and model the device reports. An unknown keyboard falls back to a plain matrix grid.
 
@@ -122,7 +122,9 @@ Desktop scans at startup. One keyboard opens directly in the Layout Editor. If s
 
 ### Browser
 
-Use Chrome or Edge. `localhost` counts as a secure context for WebHID. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, KeyHoarder checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
+Use Chrome or Edge over HTTPS or localhost. On Android, connect the keyboard directly to a phone with USB host support using a data cable. Tap **Connect USB** and grant access when prompted. If the keyboard is missing, update the controller on a computer first. The fallback requires firmware with the [bulk interface](../../docs/config-protocol.md#interface). Physical Android testing is pending.
+
+The browser uses WebHID when available and WebUSB otherwise. Each API has separate device permissions. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, KeyHoarder checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
 
 ```sh
 cargo config-web serve
@@ -164,7 +166,7 @@ cargo config-desktop --inspect-socket /tmp/configurator.sock --inspect-backgroun
 
 Edit [icon.svg](assets/icon.svg) to change the desktop window icon, the seven sizes in the Windows `.ico`, the favicon, touch icon and sharing preview. Windows loads the embedded executable icon as resource 1. The [navigation bar](src/ui/components/nav.rs) and Keyboard Manager draw the mark with the current theme gradient. Run `cargo config-web build` to regenerate the site in `target/web`.
 
-Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID needs `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
+Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID and WebUSB need `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 
 
 Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). KeyHoarder subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show left and right percentages. A single keyboard shows one percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.

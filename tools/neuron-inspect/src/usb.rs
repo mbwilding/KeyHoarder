@@ -11,8 +11,19 @@ pub const KEYBOARD: &[u8] = HID.split_at(200).0;
 pub const CONFIGURATION: &[u8] = config_protocol::REPORT_DESCRIPTOR;
 
 /// The Rust application: the stock device descriptor, then keyboard HID on interface 0 (IN 0x81)
-/// and configuration HID on interface 1 (IN 0x82, OUT 0x01), each behind an association.
+/// and configuration on HID interface 1 and optional bulk interface 2.
 pub fn rust_descriptors() -> Vec<u8> {
+    let mut bytes = hid_descriptors();
+    let (class, sub, protocol) = config_protocol::BULK_INTERFACE;
+    bytes.extend_from_slice(&[8, 11, 2, 1, class, sub, protocol, 0]);
+    bytes.extend_from_slice(&[9, 4, 2, 0, 2, class, sub, protocol, 0]);
+    bytes.extend_from_slice(&[7, 5, 0x83, 2, 64, 0, 0, 7, 5, 0x02, 2, 64, 0, 0]);
+    bytes[20] = (bytes.len() - 18) as u8;
+    bytes[22] = 3;
+    bytes
+}
+
+pub fn hid_descriptors() -> Vec<u8> {
     let hid = |len: usize| [9, 33, 0x10, 1, 0, 1, 34, len as u8, (len >> 8) as u8];
     let mut config = vec![9, 2, 0, 0, 2, 1, 0, 0xe0, 250];
     config.extend_from_slice(&[8, 11, 0, 1, 3, 0, 0, 0, 9, 4, 0, 0, 1, 3, 0, 0, 0]);
@@ -116,10 +127,11 @@ mod tests {
         assert_eq!(
             &bytes[18..],
             [
-                9, 2, 82, 0, 2, 1, 0, 224, 250, 8, 11, 0, 1, 3, 0, 0, 0, 9, 4, 0, 0, 1, 3, 0, 0, 0,
-                9, 33, 16, 1, 0, 1, 34, 200, 0, 7, 5, 129, 3, 64, 0, 1, 8, 11, 1, 1, 3, 0, 0, 0, 9,
-                4, 1, 0, 2, 3, 0, 0, 0, 9, 33, 16, 1, 0, 1, 34, 32, 0, 7, 5, 130, 3, 64, 0, 1, 7,
-                5, 1, 3, 64, 0, 1
+                9, 2, 113, 0, 3, 1, 0, 224, 250, 8, 11, 0, 1, 3, 0, 0, 0, 9, 4, 0, 0, 1, 3, 0, 0,
+                0, 9, 33, 16, 1, 0, 1, 34, 200, 0, 7, 5, 129, 3, 64, 0, 1, 8, 11, 1, 1, 3, 0, 0, 0,
+                9, 4, 1, 0, 2, 3, 0, 0, 0, 9, 33, 16, 1, 0, 1, 34, 32, 0, 7, 5, 130, 3, 64, 0, 1,
+                7, 5, 1, 3, 64, 0, 1, 8, 11, 2, 1, 255, 96, 97, 0, 9, 4, 2, 0, 2, 255, 96, 97, 0,
+                7, 5, 131, 2, 64, 0, 0, 7, 5, 2, 2, 64, 0, 0
             ]
         );
     }

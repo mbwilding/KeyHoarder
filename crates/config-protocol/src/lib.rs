@@ -18,6 +18,8 @@ pub const VERSION: u16 = 1;
 /// HID usage page and usage of the configuration collection.
 pub const USAGE_PAGE: u16 = 0xff60;
 pub const USAGE: u16 = 0x61;
+/// Vendor interface carrying the same frames over USB bulk transfers.
+pub const BULK_INTERFACE: (u8, u8, u8) = (0xff, 0x60, 0x61);
 
 pub const FIRST: u8 = 1;
 pub const LAST: u8 = 2;

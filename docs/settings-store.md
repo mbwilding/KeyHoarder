@@ -28,6 +28,8 @@ The encoder omits only exact trailing padding. Macro bytes and packed colours en
 
 The [`settings-store`](../crates/settings-store/src/lib.rs) crate is vendor neutral. It keeps one record in two alternating slots. Each slot starts with a 24 byte header: magic, format, sequence, length, payload CRC32 and header CRC32. The payload follows at offset 32. Loading picks the valid slot with the newest sequence and checks both CRCs.
 
+Records end on a four byte boundary. The STM32F303 flash driver accepts writes in multiples of eight bytes. If the last write falls short, the store appends four erased bytes (`0xff`) to that write only. The recorded length, checksum and readback comparison exclude those bytes. Existing slots remain compatible.
+
 A save works in this order:
 1. Erase the slot that does not hold the current record.
 2. Write the payload.

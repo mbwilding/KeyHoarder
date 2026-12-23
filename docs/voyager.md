@@ -116,6 +116,16 @@ On 20 December 2026 the build with shared lighting and the updated HID protocol 
 
 ## Compact settings installation
 
+### Saving edited layouts
+
+On 23 December 2026 a Voyager running 0.1.5 reported a failed save. Two reads of the live layout matched. Its 3,724 byte record ended in a 12 byte write that the STM32 driver rejected. The [store](settings-store.md#slots) now writes 16 bytes for that last transfer and retains the original record length. The same layout saved and loaded identically in both simulated slots. The Moonlander uses the same driver.
+
+The Voyager bootloader installed the 81,296 byte local build `fc2607bb` at `0x08002000`. All 253,952 exposed bytes verified, including the original 16,384 settings bytes. The incomplete slot matched the first 3,712 bytes of the backup. After restoring the changed key and multi actions, the physical keyboard returned Saved and two fresh reads matched the full layout. A power cycle after saving remains untested.
+
+If you see this error on older firmware, leave the keyboard connected and use **Settings → Backups → Save a backup** to keep the live edits before restarting. After installing the corrected firmware, restore that file and choose **Save changes**.
+
+### Earlier hardware checks
+
 On 22 December 2026 the STM32 Voyager loader `3297:0791` installed 81,160 bytes starting at `0x08002000`. The readback matched SHA256 `f467ff42ac0b0aaa4d24fea754ea6187c0b1abbb2c50308f6be1ad00c5c7c11b`. Both settings slots matched all 16,384 original bytes before the first boot. USB returned as `3297:1977`.
 
 The old LED map and scalar sections require conversion to the [compact record](settings-store.md#record). The first boot showed the factory white layer. Restoring and saving the owner's converted settings gave an exact 3,720 byte match on a fresh connection. The Configurator reported Saved, ten layers, one macro, seven multi actions and 24 fields. Physical checks remain for colours, typing during animation, idle wake, USB suspend, settings after a power cycle and current draw.

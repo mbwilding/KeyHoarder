@@ -249,6 +249,52 @@ fn restore_device(
 }
 
 #[test]
+fn failed_save_preserves_live_edits_for_backup_and_retry() {
+    use super::Port;
+    use config_protocol::{MAX_MESSAGE, Request, Response, SaveState, decode, encode};
+
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    let baseline = state.baseline.clone();
+    state.set_key(0, 17, 4);
+    let edited = state.record().unwrap();
+    assert_ne!(baseline.as_ref(), Some(&edited));
+    let (jobs, queue) = channel();
+    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(Worker { jobs }))
+    else {
+        unreachable!()
+    };
+    state.save();
+    while let Ok(job) = queue.try_recv() {
+        let reply = match decode::<Request>(&job.message) {
+            Some(Request::Save) => {
+                let mut buf = [0; MAX_MESSAGE];
+                Ok(encode(&Response::Save(SaveState::Failed), &mut buf)
+                    .unwrap()
+                    .to_vec())
+            }
+            _ => sim.exchange(&job.message),
+        };
+        (job.then)(&mut state, reply);
+    }
+    assert!(!state.saving && state.ready().unwrap().dirty);
+    assert_eq!(state.baseline, baseline);
+    assert_eq!(state.record().unwrap(), edited);
+    assert!(
+        state
+            .notice
+            .as_ref()
+            .unwrap()
+            .1
+            .contains("Settings → Backups")
+    );
+    state.port = Port::Sim(sim);
+    state.save();
+    assert!(!state.ready().unwrap().dirty);
+    assert_eq!(state.baseline, Some(edited));
+}
+
+#[test]
 fn colour_drags_keep_only_the_latest_preview_while_waiting_for_a_reply() {
     use super::Port;
     use config_protocol::{Request, Table, decode};

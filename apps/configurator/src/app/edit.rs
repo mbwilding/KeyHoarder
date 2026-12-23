@@ -1112,6 +1112,10 @@ impl State {
                     Tone::Bad,
                     "This firmware cannot save. Edits stay live until the keyboard restarts.",
                 ),
+                SaveState::Failed => s.notify(
+                    Tone::Bad,
+                    "The keyboard couldn't save your edits. Keep it connected and save a backup in Settings → Backups before restarting.",
+                ),
                 other => s.notify(Tone::Bad, format!("The save did not complete: {other:?}.")),
             }
         });

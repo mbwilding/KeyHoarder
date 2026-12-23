@@ -50,7 +50,7 @@ impl<F: blocking::ReadNorFlash> ReadNorFlash for Region<F> {
 }
 
 impl<F: blocking::NorFlash> NorFlash for Region<F> {
-    const WRITE_SIZE: usize = 4;
+    const WRITE_SIZE: usize = F::WRITE_SIZE;
     const ERASE_SIZE: usize = PAGE as usize;
 
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
@@ -143,8 +143,7 @@ mod tests {
         }
     }
 
-    /// The chip's flash: pages of 2 KiB, half words that program once. Stops after `budget`
-    /// erases and half words, as on a power cut.
+    /// Embassy accepts eight byte writes and programs one half word at a time.
     struct Chip {
         bytes: Vec<u8>,
         budget: usize,
@@ -176,7 +175,7 @@ mod tests {
     }
 
     impl blocking::NorFlash for &mut Chip {
-        const WRITE_SIZE: usize = 2;
+        const WRITE_SIZE: usize = 8;
         const ERASE_SIZE: usize = PAGE as usize;
 
         fn erase(&mut self, from: u32, to: u32) -> Result<(), Cut> {
@@ -187,7 +186,8 @@ mod tests {
         }
 
         fn write(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Cut> {
-            assert!(offset.is_multiple_of(2) && bytes.len().is_multiple_of(2));
+            assert!((offset as usize).is_multiple_of(Self::WRITE_SIZE));
+            assert!(bytes.len().is_multiple_of(Self::WRITE_SIZE));
             for (i, half) in bytes.chunks(2).enumerate() {
                 self.spend()?;
                 let at = offset as usize + 2 * i;
@@ -241,10 +241,38 @@ mod tests {
     }
 
     #[test]
+    fn every_word_aligned_record_tail_round_trips_without_changing_its_length() {
+        let mut chip = chip();
+        let mut config = Box::new(Configuration::new());
+        config.model_mut().set_macros(0, &[0; 2048]).unwrap();
+        for at in (0..256).step_by(4) {
+            config.model_mut().set_macros(at, &[1]).unwrap();
+            let mut expected = [0; MAX_RECORD];
+            let len = config.model().encode_record(&mut expected).unwrap();
+            let mut store = Store::new(&mut chip);
+            assert_eq!(block_on(store.save(&config)), SaveState::Saved);
+            let start = (LAYOUT.base + PAYLOAD) as usize;
+            let end = start + len;
+            assert_eq!(chip.bytes[start..end], expected[..len]);
+            assert!(
+                chip.bytes[end..end.next_multiple_of(8)]
+                    .iter()
+                    .all(|&b| b == 0xff)
+            );
+            let loaded = boot(&mut chip);
+            assert_eq!(loaded.save_state, SaveState::Loaded);
+            let mut actual = [0; MAX_RECORD];
+            assert_eq!(loaded.model().encode_record(&mut actual), Ok(len));
+            assert_eq!(expected[..len], actual[..len]);
+        }
+    }
+
+    #[test]
     fn a_cut_save_leaves_the_old_or_the_new_settings() {
         let mut saved = chip();
         assert_eq!(keep(&mut saved, 4), SaveState::Saved);
-        let steps = Configuration::new().model().encode_part(0, &mut []) / 2 + 4 + 12;
+        let len = Configuration::new().model().encode_part(0, &mut []);
+        let steps = len.next_multiple_of(8) / 2 + 4 + 12;
         for budget in (0..40)
             .chain((40..steps - 40).step_by(97))
             .chain(steps - 40..=steps)

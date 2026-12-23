@@ -227,7 +227,13 @@ pub async fn save_with<F: NorFlash>(
     mut fill: impl FnMut(usize, &mut [u8]),
 ) -> Result<Found, Error> {
     check(flash.capacity(), layout, F::ERASE_SIZE)?;
-    if len > layout.capacity() || !len.is_multiple_of(F::WRITE_SIZE.max(4)) {
+    if !HEADER.is_multiple_of(F::WRITE_SIZE)
+        || !(PAYLOAD as usize).is_multiple_of(F::WRITE_SIZE)
+        || !F::ERASE_SIZE.is_multiple_of(F::WRITE_SIZE)
+    {
+        return Err(Error::Layout);
+    }
+    if len > layout.capacity() || !len.is_multiple_of(4) {
         return Err(Error::TooLarge);
     }
     let slot = current.map_or(0, |c| 1 - c.slot);
@@ -241,14 +247,17 @@ pub async fn save_with<F: NorFlash>(
     let mut crc = !0;
     let mut done = 0;
     while done < len {
-        let part = &mut chunk[..(len - done).min(256)];
-        fill(done, part);
-        crc = crc32_update(crc, part);
+        let n = (len - done).min(chunk.len());
+        fill(done, &mut chunk[..n]);
+        crc = crc32_update(crc, &chunk[..n]);
+        // Pad only the physical write. The header and CRC cover the original record.
+        let written = n.next_multiple_of(F::WRITE_SIZE);
+        chunk[n..written].fill(0xff);
         flash
-            .write(start + PAYLOAD + done as u32, part)
+            .write(start + PAYLOAD + done as u32, &chunk[..written])
             .await
             .map_err(|_| Error::Flash)?;
-        done += part.len();
+        done += n;
     }
     let header = Header {
         sequence,

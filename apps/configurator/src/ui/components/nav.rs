@@ -1,28 +1,17 @@
 //! Keyboard selection and editor commands.
 
+use super::Icon;
 use crate::app::{Link, Page, State};
 use crate::ui::components::controls::Scroll;
 use crate::ui::theme::{self, Palette};
 use rune::{Color, El, Shape, col, el, row, text};
 
-/// Line icons drawn here, so they need no symbol font in the browser.
-fn icon(page: Page, color: Color) -> El {
-    let path = match page {
-        Page::Layout => {
-            "M4 9h24a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V11a2 2 0 0 1 2-2z \
-             M7 14h2M12 14h2M17 14h2M22 14h3M7 18h2M12 18h2M17 18h2M22 18h3M10 22h12"
-        }
-        Page::Firmware => {
-            "M10 10h12v12H10zM14 14h4v4h-4zM13 10V5M19 10V5M13 27v-5M19 27v-5M10 13H5M10 19H5M27 13h-5M27 19h-5"
-        }
-        Page::Devices => "M4 15 16 5l12 10M7 13v13h18V13M13 26v-8h6v8",
-        Page::Preferences => "M8 4v24M16 4v24M24 4v24M5 10h6M13 20h6M21 13h6",
-    };
-    el().size(26.0, 26.0).shape(
-        Shape::new()
-            .stroke_svg(path, 1.5, rune::LineCap::Round, color)
-            .view_box(32.0, 32.0),
-    )
+pub fn page_icon(page: Page) -> Icon {
+    match page {
+        Page::Layout | Page::Devices => Icon::Keyboard,
+        Page::Firmware => Icon::Firmware,
+        Page::Preferences => Icon::Settings,
+    }
 }
 
 const TOUCH_ICON: f32 = 40.;
@@ -58,7 +47,7 @@ fn item(p: &Palette, page: Page) -> El {
         p,
         format!("nav/{page:?}"),
         page.title(),
-        icon(page, p.soft),
+        page_icon(page).badge(p, 32.),
         move |s| s.go(page),
     )
 }
@@ -243,15 +232,8 @@ pub fn status(s: &State, p: &Palette) -> El {
         } else {
             "Disconnected"
         };
-        let (level, ink) = match side.level {
-            Some(value) if value <= 15 => (format!("{value}%"), p.bad),
-            Some(value) => (format!("{value}%"), p.text),
-            None => (String::new(), p.muted),
-        };
-        let hint = match side.level {
-            Some(_) => format!("{name} · {status} · {level}"),
-            None => format!("{name} · {status} · No battery reading"),
-        };
+        let gauge = super::battery::Gauge::new(p, side);
+        let hint = format!("{name} · {status} · {}", gauge.label());
         if index > 0 {
             group = group.child(el().size(1., 18.).fill(p.line));
         }
@@ -264,19 +246,11 @@ pub fn status(s: &State, p: &Palette) -> El {
                 .center()
                 .label(hint.clone())
                 .help(hint)
-                .child(marker(if side.connected { p.good } else { p.faint }))
                 .children(
                     (sides.len() == 2)
                         .then(|| text(["L", "R"][index]).font(theme::SMALL).color(p.soft)),
                 )
-                .children(
-                    (sides.len() == 1 && side.level.is_none())
-                        .then(|| text(status).font(theme::SMALL).color(p.soft)),
-                )
-                .children(
-                    side.level
-                        .map(|_| text(level).font(theme::SMALL).color(ink)),
-                ),
+                .child(gauge.icon()),
         );
     }
     group
@@ -355,8 +329,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
             p,
             "expand".into(),
             "Expand keyboard",
-            super::controls::line_icon(p, "M9 4H4v5M15 4h5v5M4 15v5h5M20 15v5h-5", false)
-                .size(24., 24.),
+            Icon::Expand.badge(p, 32.),
             State::toggle_expanded,
         ))
 }

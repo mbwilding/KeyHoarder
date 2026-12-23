@@ -226,6 +226,13 @@ def notifications(uc):
 
     seed(0)
     uc.mem_map(0x10000000, 0x1000)
+    for bit in range(64):
+        registers = (1 << bit).to_bytes(8, "little")
+        uc.mem_write(0x100000A4, registers)
+        fill(uc, 0, 256)
+        dispatch(uc, 4)
+        check_events(reply(0x8004, registers[:6]), 0)
+    print("Stock identity response matched the first six register bytes in 64 cases")
     identity = b"ABCDEF"
     uc.mem_write(0x100000A4, identity + bytes(2))
     for state in (1, 2, 3):

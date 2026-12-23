@@ -1,49 +1,12 @@
 //! A simulated keyboard backed by the firmware's own settings model. It answers the
 //! configuration protocol without hardware, for the demo mode and for tests.
 
+use super::factory::{self, tables};
 use config_protocol::{
     self as protocol, Description, Event, LoaderState, MAX_CHUNK, MAX_MESSAGE, Reason, Request,
     Response, SaveState, Side, Table,
 };
 use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
-
-const _: () = {
-    let mut i = 0;
-    while i < keyboards::ALL.len() {
-        let board = &keyboards::ALL[i];
-        assert!(board.layers.len() <= LAYER_NAMES_COUNT);
-        assert!(board.palette.len() <= 16);
-        assert!(board.leds as usize * LAYER_NAMES_COUNT <= u16::MAX as usize);
-        let mut layer = 0;
-        while layer < board.layers.len() {
-            let name = board.layers[layer].name;
-            assert!(name.len() <= LAYER_NAME_BYTES);
-            let mut n = 0;
-            while n < name.len() {
-                assert!(name.as_bytes()[n] != 0);
-                n += 1;
-            }
-            layer += 1;
-        }
-        i += 1;
-    }
-};
-
-/// Table sizes in bytes as firmware built for this board has them.
-fn tables(board: &keyboards::Keyboard) -> [usize; 6] {
-    [
-        LAYER_NAMES_COUNT * board.positions() * 2,
-        774 * 2,
-        289 * 2,
-        2048,
-        if board.features.lighting { 64 } else { 0 },
-        if board.features.lighting {
-            LAYER_NAMES_COUNT * usize::from(board.leds)
-        } else {
-            0
-        },
-    ]
-}
 
 pub struct Sim {
     board: &'static keyboards::Keyboard,
@@ -74,28 +37,11 @@ impl Default for Sim {
 impl Sim {
     /// A keyboard of this model with its factory layers.
     pub fn new(board: &'static keyboards::Keyboard) -> Self {
-        let mut model = Model::default();
-        let mut keys = vec![0; LAYER_NAMES_COUNT * board.positions()];
-        let mut colors = vec![board.blank_color(); LAYER_NAMES_COUNT * usize::from(board.leds)];
-        let mut palette = [0; 64];
-        for (dest, src) in palette.iter_mut().zip(board.palette.iter().flatten()) {
-            *dest = *src;
-        }
-        model.set_palette(0, &palette).unwrap();
-        model
-            .set_multi_actions(0, &board.factory_multi_actions())
-            .unwrap();
-        model.set_macros(0, &board.factory_macros()).unwrap();
-        for at in board.layers.len()..LAYER_NAMES_COUNT {
-            model.set_layer_name(at, "").unwrap();
-        }
-        for (at, layer) in board.layers.iter().enumerate() {
-            let start = at * board.positions();
-            keys[start..start + layer.keys.len()].copy_from_slice(layer.keys);
-            let start = at * usize::from(board.leds);
-            colors[start..start + layer.colors.len()].copy_from_slice(layer.colors);
-            model.set_layer_name(at, layer.name).unwrap();
-        }
+        let model = factory::model(board);
+        let keys = (0..tables(board)[Table::Keys as usize] / 2)
+            .map(|i| model.key(i).unwrap())
+            .collect();
+        let colors = model.colors().unpack()[..tables(board)[Table::Colors as usize]].to_vec();
         Self {
             board,
             schema: keyboard_settings::Schema::for_board(board),

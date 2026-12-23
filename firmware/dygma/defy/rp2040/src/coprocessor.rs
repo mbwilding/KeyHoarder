@@ -1,6 +1,6 @@
 //! Application frames on the Defy half's coprocessor link.
 use crate::Half;
-use dygma_protocol::{Error, MAX_RF_SIZE, Packet, Side, rf};
+use dygma_protocol::{BATTERY_UNAVAILABLE, Error, MAX_RF_SIZE, Packet, Side, rf};
 
 pub mod spi;
 
@@ -114,20 +114,45 @@ impl<'a> Frame<'a> {
 }
 
 impl Half {
+    pub(super) fn clear_battery(&mut self) {
+        let old = self.readings();
+        self.monitor = Default::default();
+        self.sync_battery(old);
+    }
+
     pub fn battery_wake_in_ms(&self, now_ms: u32) -> u32 {
         self.monitor.wake_in_ms(now_ms)
     }
 
-    pub fn battery_request(&mut self, now_ms: u32) -> Option<Frame<'static>> {
-        let old = self.monitor.level();
-        let request = self.monitor.request(now_ms);
-        if self.monitor.status().is_none() {
-            self.pending_status = None;
+    pub(super) fn age_battery(&mut self, now_ms: u32) {
+        if self.monitor.refresh_in_ms(now_ms) == 0
+            && (self.monitor.status().is_some() || self.monitor.level().is_some())
+        {
+            let old = self.readings();
+            self.monitor.refresh(now_ms);
+            self.sync_battery(old);
         }
-        if old != self.monitor.level() {
-            self.pending_level = self.monitor.level();
+    }
+
+    fn readings(&self) -> (Option<u8>, Option<u8>) {
+        (self.monitor.level(), self.monitor.status())
+    }
+
+    fn sync_battery(&mut self, old: (Option<u8>, Option<u8>)) {
+        let (level, status) = self.readings();
+        if old.1.is_some() && status.is_none() {
+            self.pending_status = Some(BATTERY_UNAVAILABLE);
+        }
+        if old.0 != level {
+            self.pending_level = Some(level.unwrap_or(BATTERY_UNAVAILABLE));
         }
         self.set_battery(self.monitor.battery());
+    }
+
+    pub fn battery_request(&mut self, now_ms: u32) -> Option<Frame<'static>> {
+        let old = self.readings();
+        let request = self.monitor.request(now_ms);
+        self.sync_battery(old);
         request.map(|command| Frame {
             command,
             payload: &[],
@@ -135,12 +160,9 @@ impl Half {
     }
 
     pub fn battery_event(&mut self, frame: Frame<'_>) -> Result<(), Error> {
-        let old_level = self.monitor.level();
+        let old = self.readings();
         self.monitor.accept(frame.command, frame.payload)?;
-        self.set_battery(self.monitor.battery());
-        if self.monitor.level() != old_level {
-            self.pending_level = self.monitor.level();
-        }
+        self.sync_battery(old);
         if frame.command & 0x3fff == 0x22 {
             self.pending_status = self.monitor.status();
         }
@@ -229,7 +251,7 @@ pub struct Startup {
     phase: Phase,
     since: u32,
     timeout_ms: u32,
-    radio: Option<(Side, rf::Address)>,
+    pub(super) radio: Option<(Side, rf::Address)>,
     change: PairingChange,
     reply_4: [u8; 6],
     reply_5: [u8; 8],
@@ -270,7 +292,7 @@ impl Startup {
         self.change = PairingChange::Disable;
     }
 
-    pub(super) fn select_address(&mut self, address: rf::Address) -> bool {
+    pub(super) fn select_address(&mut self, address: rf::Address) {
         let address_stage = Self::COMMANDS.len() + Self::ADDRESS_STEP;
         if (self.stage < address_stage
             || self.stage == address_stage && matches!(self.phase, Phase::Send))
@@ -278,9 +300,7 @@ impl Startup {
             && let Some((_, target)) = &mut self.radio
         {
             *target = address;
-            return true;
         }
-        false
     }
 
     pub(super) fn stopping(&self) -> bool {
@@ -457,6 +477,11 @@ impl Startup {
         self.phase = Phase::Send;
         self.stage += 1;
         Ok(())
+    }
+
+    #[cfg(any(test, feature = "mixed-budget"))]
+    pub(super) fn identity(&self) -> [u8; 6] {
+        self.reply_4
     }
 
     pub fn complete(&self) -> Option<([u8; 6], [u8; 8])> {

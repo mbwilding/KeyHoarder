@@ -90,6 +90,15 @@ async fn audit<'d>(
 
 pub trait ScannerBus: Bus {
     fn select_side(&mut self, side: Side);
+
+    #[cfg(not(target_os = "none"))]
+    fn authorise(
+        &mut self,
+        _side: Side,
+        _plan: &defy_half_loader::paged::Approval,
+    ) -> Result<(), defy_half_loader::Error> {
+        Err(defy_half_loader::Error::Layout)
+    }
 }
 
 async fn session<'d>(
@@ -189,3 +198,6 @@ pub async fn run<'d, D: Driver<'d>>(
     }
     device.disable().await;
 }
+
+#[cfg(not(target_os = "none"))]
+pub mod paged;

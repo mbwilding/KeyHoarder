@@ -35,6 +35,9 @@ fn confirmation_prompt() -> String {
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
+cargo flash-neuron --guarded-kh-survey <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <survey-sha256>]
+cargo flash-neuron --guarded-kh-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <prior-sha256>]
+cargo flash-neuron --guarded-pairing-survey <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <survey-sha256>]
 cargo flash-neuron --guarded-trial <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <trial-sha256>]
 cargo flash-neuron --guarded-settings <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <settings-sha256>]
 cargo flash-neuron --guarded-persistence <release.hex> <radio.hex> <candidate.elf> <review.pin> [--write <bootloader-port> <persistence-sha256>]
@@ -251,6 +254,9 @@ fn main() -> Result<()> {
     }
     if args.iter().any(|arg| {
         arg == "--guarded-trial"
+            || arg == "--guarded-kh-survey"
+            || arg == "--guarded-kh-return"
+            || arg == "--guarded-pairing-survey"
             || arg == "--guarded-settings"
             || arg == "--guarded-persistence"
             || arg == "--guarded-reinstall"

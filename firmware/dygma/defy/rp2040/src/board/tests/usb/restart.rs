@@ -543,3 +543,146 @@ fn a_silent_restart_retries_a_lost_probe_only_once() {
         }
     }
 }
+
+#[test]
+fn cable_after_rf_restart_timeout_delivers_usb_press_and_release() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for reboot in [600, 700, 720] {
+                session(
+                    delay,
+                    fragment,
+                    |_| {},
+                    |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        for now in START_MS..900 {
+                            if now == 200 {
+                                restart(rig, active, now, true);
+                                rig.hands[active].bus().silent_startup = true;
+                            }
+                            if now == 450 {
+                                assert_eq!(
+                                    rig.hands[active].driver.half.pipe(),
+                                    Pipe::NeedsStartup
+                                );
+                            }
+                            if now == 600 {
+                                rig.connected(1 << active);
+                            }
+                            if now == reboot {
+                                restart(rig, active, now, false);
+                            }
+                            let mut rows = [[0; 5]; 2];
+                            if (520..560).contains(&now)
+                                || (reboot == 720 && (702..712).contains(&now))
+                                || (800..840).contains(&now)
+                            {
+                                rows[active] = DOWN[active];
+                            }
+                            rig.tick(now, u8::from((450..700).contains(&now)) << active, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
+                        }
+                        rig.connected(0);
+                        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                        assert_eq!(
+                            reports,
+                            [(524, m, k), (564, 0, 0), (804, m, k), (844, 0, 0)]
+                        );
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn radio_restart_holds_the_frame_only_until_recovery_or_deadline() {
+    for active in 0..2 {
+        for silent in [false, true] {
+            session(350, 5, lighting::layers, |_, rig, poll| {
+                let mut counts = (0, 0);
+                for now in START_MS..500 {
+                    if now == 205 {
+                        rig.hands[active]
+                            .driver
+                            .matrix
+                            .0
+                            .strip
+                            .as_mut()
+                            .unwrap()
+                            .refresh();
+                    }
+                    if now == 200 || (silent && now == 300) {
+                        restart(rig, active, now, true);
+                        rig.hands[active].bus().silent_startup = silent;
+                    }
+                    let mut rows = [[0; 5]; 2];
+                    if !silent && (220..400).contains(&now) {
+                        rows[1 - active][0] = 1;
+                    }
+                    rig.tick(now, 0, rows);
+                    poll();
+                    let regs = &rig.hands[active].driver.matrix.0.regs;
+                    if now == 199 {
+                        counts = (regs.frames.len(), regs.strips.len());
+                        assert_eq!(regs.frames.last().unwrap()[2..6], [102, 0, 0, 0]);
+                        assert_eq!(regs.strips.last().unwrap().1, [0x00200000; 53]);
+                    }
+                    if silent && (200..349).contains(&now) {
+                        assert_eq!((regs.frames.len(), regs.strips.len()), counts);
+                    }
+                    if now == 370 {
+                        let expected = if silent { [0; 4] } else { [0, 102, 0, 0] };
+                        let glow = if silent { 0 } else { 0x20000000 };
+                        assert_eq!(regs.frames.len(), counts.0 + 1);
+                        assert_eq!(regs.strips.len(), counts.1 + 1);
+                        assert_eq!(regs.frames.last().unwrap()[2..6], expected);
+                        assert_eq!(regs.strips.last().unwrap().1, [glow; 53]);
+                    }
+                }
+            });
+        }
+    }
+}
+
+#[test]
+fn cold_probe_checks_identity_before_configuring_rf() {
+    for side in SIDES {
+        let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+        for blank in [[0; 6], [255; 6]] {
+            assert!(matches!(
+                half.start_radio(0, 0, 200).unwrap().with_identity(blank),
+                Err(dygma_protocol::Error::UnexpectedDevice)
+            ));
+        }
+        let mut setup = half
+            .start_radio(0, 0, 200)
+            .unwrap()
+            .with_identity(*b"ABCDEF")
+            .unwrap();
+        for (t, command, payload) in [(0, 1, &[1][..]), (1, 4, b"ABCDEX")] {
+            assert_eq!(
+                setup.advance(t, |frame| {
+                    assert_eq!(frame.command, command);
+                    true
+                }),
+                StartupState::WaitMs(200)
+            );
+            let result = setup.accept(
+                t,
+                Frame {
+                    command: command | 0x8000,
+                    payload,
+                },
+            );
+            if command == 4 {
+                assert_eq!(result, Err(dygma_protocol::Error::UnexpectedDevice));
+            } else {
+                result.unwrap();
+            }
+        }
+        assert_eq!(setup.advance(201, |_| panic!()), StartupState::TimedOut);
+        assert_eq!(setup.finish_or_wired().unwrap().pipe(), Pipe::NeedsStartup);
+    }
+}

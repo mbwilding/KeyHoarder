@@ -19,6 +19,7 @@ use std::{
     time::Duration,
 };
 
+mod scanner;
 mod stack;
 
 const RADIO: &str =
@@ -35,6 +36,7 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
+const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
@@ -54,6 +56,8 @@ pub enum HalfDiagnostic {
 pub struct Options {
     pub release_run: Option<u64>,
     pub candidate: bool,
+    stock_survey: bool,
+    keyhoarder_survey: bool,
     pub historical: bool,
     pub bounded_clocks: bool,
     pub rc_trial: bool,
@@ -68,6 +72,25 @@ pub struct Options {
 
 impl Options {
     pub fn parse(args: &[&str]) -> Result<Self> {
+        if args == ["--keyhoarder-survey"] {
+            return Ok(Self {
+                keyhoarder_survey: true,
+                historical: true,
+                candidate: true,
+                rc_trial: true,
+                n2_reboot: true,
+                ..Self::default()
+            });
+        }
+        if args == ["--pairing-survey"] {
+            return Ok(Self {
+                stock_survey: true,
+                historical: true,
+                candidate: true,
+                rc_trial: true,
+                ..Self::default()
+            });
+        }
         let mut o = Self::default();
         let mut iter = args.iter();
         while let Some(arg) = iter.next() {
@@ -112,15 +135,16 @@ impl Options {
     }
 
     fn round_trip(&self) -> bool {
-        matches!(
-            self.half,
-            Some(
-                HalfDiagnostic::Capture
-                    | HalfDiagnostic::Recovery
-                    | HalfDiagnostic::RecoveryUpdate
-                    | HalfDiagnostic::RadioTrial
+        self.keyhoarder_survey
+            || matches!(
+                self.half,
+                Some(
+                    HalfDiagnostic::Capture
+                        | HalfDiagnostic::Recovery
+                        | HalfDiagnostic::RecoveryUpdate
+                        | HalfDiagnostic::RadioTrial
+                )
             )
-        )
     }
 }
 
@@ -305,6 +329,8 @@ impl Trial {
             ("FIRST_SAVE", bit(self.o.first_save)),
             ("UPGRADE", bit(self.o.upgrade)),
             ("HALF_CAPTURE", bit(self.o.round_trip())),
+            ("PAIRING_SURVEY", bit(self.o.stock_survey)),
+            ("KEYHOARDER_SURVEY", bit(self.o.keyhoarder_survey)),
             (
                 "RADIO_TRIAL",
                 bit(self.o.half == Some(HalfDiagnostic::RadioTrial)),
@@ -535,8 +561,10 @@ impl Trial {
         let root = &self.root;
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
-        if self.o.settings_diagnostics {
-            let prior = if self.o.half == Some(HalfDiagnostic::RadioTrial) {
+        if self.o.settings_diagnostics || self.o.keyhoarder_survey {
+            let prior = if self.o.keyhoarder_survey {
+                SURVEY_RETURN
+            } else if self.o.half == Some(HalfDiagnostic::RadioTrial) {
                 PRIOR_RADIO
             } else if self.o.half == Some(HalfDiagnostic::RecoveryUpdate) {
                 PRIOR_RECOVERY
@@ -599,7 +627,12 @@ impl Trial {
             &self.flag_env(&dir),
         )?;
         let symbols = self.p("symbols.rs");
-        self.guest_build("startup", &["historical"], Some(&symbols), "loader.elf")?;
+        let features: &[&str] = if self.o.stock_survey {
+            &["stock-survey"]
+        } else {
+            &["historical"]
+        };
+        self.guest_build("startup", features, Some(&symbols), "loader.elf")?;
         if fs::metadata(self.p("stock.bin"))?.len() != (0x52758 - 0x27000) as u64 {
             return Err("unexpected stock image length".into());
         }
@@ -837,11 +870,16 @@ impl Trial {
         let pages = fs::metadata(self.p("application.bin"))?
             .len()
             .div_ceil(4096);
-        if self.o.first_save {
+        if self.o.first_save || self.o.stock_survey || self.o.keyhoarder_survey {
             let len = fs::metadata(self.p("application.bin"))?.len() as usize;
             let cuts = |len: usize| len.div_ceil(4096) + len.div_ceil(128);
             let (install, rollback) = (cuts(len), cuts(0x52758 - 0x2e000));
-            if self.o.round_trip() {
+            if self.o.stock_survey {
+                println!(
+                    "Per limit, {install} survey installs and {rollback} stock returns each with blank and patterned storage. Stock recovery checked over all {} states from address 4. Offline only. Stock Focus entry may erase settings.",
+                    2 * (install + rollback)
+                );
+            } else if self.o.round_trip() {
                 let restore = cuts(fs::metadata(self.p("prior.bin"))?.len() as usize);
                 println!(
                     "Per limit, {install} diagnostic installs, {restore} HID returns and {rollback} stock rollbacks each with blank and saved settings. Stock recovery checked over all {} states from address 4.",
@@ -862,7 +900,13 @@ impl Trial {
         println!(
             "Historical parser accepted the application streams at each limit. All 72 split erase requests waited for completion. Empty lengths selected unsized erase."
         );
-        let replays = if self.o.round_trip() { 6 } else { 2 };
+        let replays = if self.o.round_trip() {
+            6
+        } else if self.o.stock_survey {
+            4
+        } else {
+            2
+        };
         println!(
             "Historical CRC32 parser accepted both application and combined checks at both limits. All {} split requests and {} payload boundary checks passed.",
             replays * 2 * 27,
@@ -1026,6 +1070,11 @@ impl Trial {
             }
             Ok(out)
         })?;
+        let elf = self.link_controller(&work, rc, keyboard)?;
+        self.record_controller(elf, rc)
+    }
+
+    fn link_controller(&self, work: &Path, rc: bool, keyboard: &str) -> Result<PathBuf> {
         let mut features = String::from("dygma-neuron-wireless/device");
         if self.o.spi() || rc {
             features.push_str(",dygma-neuron-wireless/spi-diagnostics");
@@ -1035,6 +1084,14 @@ impl Trial {
         }
         if self.o.first_save {
             features.push_str(",dygma-neuron-wireless/first-save");
+        }
+        if self.o.keyhoarder_survey {
+            features.push_str(
+                ",dygma-neuron-wireless/keyhoarder-survey,dygma-neuron-wireless/key-confirm",
+            );
+        }
+        if self.o.stock_survey {
+            features.push_str(",dygma-neuron-wireless/half-capture");
         }
         if let Some(half) = self.o.half {
             features.push_str(match half {
@@ -1066,6 +1123,10 @@ impl Trial {
             .join("target")
             .join(TARGET)
             .join("release/dygma-neuron-wireless");
+        Ok(elf)
+    }
+
+    fn record_controller(&self, elf: PathBuf, rc: bool) -> Result<()> {
         fs::copy(&elf, self.p("candidate.elf"))?;
         fs::write(
             self.p("bounded.bin"),
@@ -1104,9 +1165,15 @@ impl Trial {
 }
 
 pub fn web_controller(root: &Path, keyboard: &str, release_run: Option<u64>) -> Result<Vec<u8>> {
-    let trial = Trial {
+    let trial = controller(root, "web-controller", release_run)?;
+    trial.bounded_controller(false, keyboard)?;
+    Ok(fs::read(trial.p("bounded.bin"))?)
+}
+
+fn controller(root: &Path, name: &str, release_run: Option<u64>) -> Result<Trial> {
+    Ok(Trial {
         root: root.to_owned(),
-        out: fresh(root, "web-controller")?,
+        out: fresh(root, name)?,
         o: Options {
             release_run,
             rc_trial: true,
@@ -1116,9 +1183,65 @@ pub fn web_controller(root: &Path, keyboard: &str, release_run: Option<u64>) -> 
             half: Some(HalfDiagnostic::RadioTrial),
             ..Default::default()
         },
+    })
+}
+
+#[derive(PartialEq)]
+pub enum ScannerCheck {
+    Size,
+    Replay,
+    Monitor,
+}
+
+pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
+    let trial = controller(root, "scanner-budget", None)?;
+    trial.bounded_controller(false, "dygma/defy")?;
+    let work = trial.p("clock-build");
+    let measure = |elf: &Path| -> Result<(usize, u64)> {
+        let bytes = crate::image::application_image(&fs::read(elf)?)?.len();
+        let end = crate::harness::symbol(elf, "__euninit")?;
+        Ok((bytes, end - 0x2000_9400))
     };
-    trial.bounded_controller(false, keyboard)?;
-    Ok(fs::read(trial.p("bounded.bin"))?)
+    let before = measure(&trial.p("candidate.elf"))?;
+    println!("Standard controller (flash, static RAM): {before:?}");
+    let status = Command::new("python3")
+        .arg("-B")
+        .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
+        .arg(&work)
+        .args((mode == ScannerCheck::Monitor).then_some("--monitor"))
+        .current_dir(root)
+        .status()?;
+    if !status.success() {
+        return Err("scanner catalogue generation failed".into());
+    }
+    let elf = trial.link_controller(&work, false, "dygma/defy")?;
+    let image = flash_image(&fs::read(&elf)?)?;
+    let expected = fs::read(work.join("catalogue.sha256"))?;
+    if expected.len() != 48 * 32
+        || !expected
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .all(|digest| image.windows(32).any(|bytes| bytes == digest))
+    {
+        return Err("missing recovery digest in linked application".into());
+    }
+    let after = measure(&elf)?;
+    let main_frame = stack::check(&elf)?;
+    println!("With scanner catalogue (flash, static RAM): {after:?}");
+    if mode == ScannerCheck::Monitor {
+        scanner::startup(root, &work)?;
+    }
+    if mode != ScannerCheck::Size {
+        scanner::run(
+            &trial,
+            &work,
+            crate::harness::symbol(&elf, "__euninit")?.try_into()?,
+            main_frame,
+            mode == ScannerCheck::Monitor,
+        )?;
+    }
+    Ok(())
 }
 
 fn fresh(root: &Path, name: &str) -> Result<PathBuf> {
@@ -1139,10 +1262,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     if o.half.is_some() && !o.first_save {
         return Err("half diagnostics require --first-save".into());
     }
-    if o.round_trip() && !o.upgrade {
+    if o.round_trip() && !o.upgrade && !o.keyhoarder_survey {
         return Err("capture and recovery require --upgrade".into());
     }
-    if o.rc_trial && (!o.candidate || !o.n2_reboot || !o.spi()) {
+    if o.rc_trial && !o.stock_survey && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
     }
     std::env::var_os("DYGMA_BACKUP").ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
@@ -1370,6 +1493,12 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "First save and key confirmation (1 enabled, 0 disabled) {}\n",
             flag(trial.o.first_save)
         ));
+        if trial.o.keyhoarder_survey {
+            manifest.push_str("KeyHoarder pairing survey. Volatile settings and key confirmed loader entry. No scanner writer.\n");
+        }
+        if trial.o.stock_survey {
+            manifest.push_str("Stock pairing survey. No settings writer or software loader entry. Return requires the recovery button. Use the guarded survey installer only after independent review.\n");
+        }
         match trial.o.half {
             Some(HalfDiagnostic::RadioTrial) => manifest.push_str("Wired by default. RF or Bluetooth diagnostics require a separate request. Both scanner recovery paths remain available.\n"),
             Some(HalfDiagnostic::Probe) => manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n"),
@@ -1434,6 +1563,39 @@ pub fn rc(root: &Path, half: Option<HalfDiagnostic>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyhoarder_survey_returns_to_the_prior_controller() {
+        let opts = Options::parse(&["--keyhoarder-survey"]).unwrap();
+        assert!(opts.keyhoarder_survey && opts.round_trip() && opts.historical);
+        assert!(opts.n2_reboot && opts.spi() && opts.rc_trial && opts.candidate);
+        assert!(!opts.stock_survey && !opts.first_save && !opts.settings_diagnostics);
+        for arg in [
+            "--first-save",
+            "--half-recovery",
+            "--pairing-survey",
+            "--upgrade",
+        ] {
+            assert!(Options::parse(&["--keyhoarder-survey", arg]).is_err());
+        }
+    }
+
+    #[test]
+    fn stock_survey_is_a_standalone_volatile_trial() {
+        let opts = Options::parse(&["--pairing-survey"]).unwrap();
+        assert!(opts.stock_survey && opts.historical && opts.candidate && opts.rc_trial);
+        assert!(
+            !opts.n2_reboot && !opts.first_save && !opts.settings_diagnostics && !opts.round_trip()
+        );
+        for arg in [
+            "--upgrade",
+            "--first-save",
+            "--half-recovery",
+            "--n2-reboot",
+        ] {
+            assert!(Options::parse(&["--pairing-survey", arg]).is_err());
+        }
+    }
 
     #[test]
     fn stock_capture_requires_a_single_diagnostic_and_an_upgrade() {

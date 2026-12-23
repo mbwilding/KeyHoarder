@@ -213,6 +213,7 @@ impl<R: Wait, H: Cable> Driver<R, H> {
 
 #[cfg(any(test, feature = "shared-spi"))]
 impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
+    #[cfg_attr(feature = "mixed-budget", inline(never))]
     pub(super) fn connect_rf(
         mut self,
         scheduler: &mut Scheduler,
@@ -220,10 +221,20 @@ impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
         if self.half.on_cable() {
             return Err(Error::UnexpectedCommand);
         }
-        while self.half.outcome().is_none() {
-            self.startup_cycle(scheduler)?;
+        while self.half.radio.paired() && self.half.outcome().is_none() {
+            match self.startup_cycle(scheduler) {
+                #[cfg(any(test, feature = "mixed-budget"))]
+                Err(Error::InvalidLength) if self.radio.floating() => continue,
+                result => result?,
+            }
         }
-        self.try_switch(|setup| setup.finish().ok_or(Error::UnexpectedDevice))
+        self.try_switch(|setup| {
+            #[cfg(any(test, feature = "mixed-budget"))]
+            let radio = setup.finish_or_wired();
+            #[cfg(not(any(test, feature = "mixed-budget")))]
+            let radio = setup.finish();
+            radio.ok_or(Error::UnexpectedDevice)
+        })
     }
 
     pub(super) fn startup_cycle(&mut self, scheduler: &mut Scheduler) -> Result<(), Error> {
@@ -288,12 +299,19 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             if self.radio.ready() {
                 return Ok(());
             }
-            if self.half.repaint().is_some() || self.displayed.is_none() {
+            if !self.half.holding_lights()
+                && (self.half.repaint().is_some() || self.displayed.is_none())
+            {
                 if let Some(strip) = &mut self.matrix.0.strip {
                     strip.refresh();
                 }
                 self.paint(self.half.lights().key_buffer())?;
             }
+        }
+        if self.half.holding_lights()
+            && let Some(strip) = &mut self.matrix.0.strip
+        {
+            strip.cancel_refresh();
         }
         let strip_idle = self.matrix.0.poll_strip(self.half.lights())?;
         let can_send = pending.is_none()
@@ -305,6 +323,102 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             pending.into_iter().chain(wake.in_ms).min(),
             strip_idle,
         );
+        Ok(())
+    }
+}
+
+#[cfg(any(test, feature = "mixed-budget"))]
+#[derive(Default)]
+pub(super) struct Detector {
+    last_probe: Option<u32>,
+    header: [u8; 2],
+    confirm: bool,
+    last_online: u32,
+    failures: u8,
+}
+
+#[cfg(any(test, feature = "mixed-budget"))]
+impl Detector {
+    // Coalesce probes with the 100 ms watchdog wake, allowing for SPI jitter.
+    const PROBE_INTERVAL_US: u32 = 95_000;
+}
+
+#[cfg(any(test, feature = "mixed-budget"))]
+impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
+    #[inline(never)]
+    pub(super) fn mixed_cycle(
+        &mut self,
+        scheduler: &mut Scheduler,
+        detector: &mut Detector,
+    ) -> Result<(), Error> {
+        let port = &mut self.matrix.0;
+        let now = port.regs.read(TIMER);
+        if self.half.parked {
+            self.radio.wired_error = false;
+            let result = self.cycle(scheduler);
+            let failed = self.radio.wired_error;
+            if failed {
+                detector.failures += 1;
+            } else {
+                result?;
+                if self.half.cable().online() {
+                    detector.failures = 0;
+                    detector.last_online = now;
+                    return Ok(());
+                }
+            }
+            if (detector.failures >= 3
+                || (failed && self.half.cable().retries == crate::BUSY_RETRIES)
+                || now.wrapping_sub(detector.last_online) >= crate::HANDSHAKE_MS * 1000)
+                && self.matrix.0.shift.is_none()
+                && self.pending.is_none()
+            {
+                self.half.cable().restart_link();
+                self.half.resume_link(scheduler.clock.now_ms(), true)?;
+                self.due = None;
+                detector.last_probe = Some(now);
+            }
+            return Ok(());
+        }
+        if self.radio.active() {
+            return self.wireless_cycle(scheduler);
+        }
+        if port.shift.is_none() {
+            if self.radio.ready()
+                || self.pending.is_some()
+                || scheduler.pressed
+                || self.half.quiet(scheduler.clock.now_ms())
+                || (!detector.confirm
+                    && detector
+                        .last_probe
+                        .is_some_and(|t| now.wrapping_sub(t) < Detector::PROBE_INTERVAL_US))
+            {
+                return self.wireless_cycle(scheduler);
+            }
+            if let Some(last) = port.released
+                && now.wrapping_sub(last) < REARM_US
+            {
+                wait_until::<100_000>(&mut port.regs, last.wrapping_add(REARM_US));
+                scheduler.pressed = scheduler.watching && port.levels() as u8 != 0xff;
+                return Ok(());
+            }
+            detector.header = [255; 2];
+        }
+        let valid = match port.transfer(super::NEURON, &mut detector.header) {
+            Ok(false) => return Ok(()),
+            Ok(true) => matches!(detector.header, [2, 0x80 | 0x82 | 0x83 | 0x85]),
+            Err(Error::Truncated) => false,
+            Err(err) => return Err(err),
+        };
+        detector.last_probe = Some(now);
+        if valid && detector.confirm {
+            detector.failures = 0;
+            detector.confirm = false;
+            detector.last_online = now;
+            self.half.cable().started = scheduler.clock.now_ms();
+        } else {
+            detector.confirm = valid;
+        }
         Ok(())
     }
 }

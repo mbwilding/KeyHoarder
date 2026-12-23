@@ -206,3 +206,120 @@ fn a_key_waiting_for_capacity_cannot_escape_after_cable_return_or_timeout() {
         }
     }
 }
+
+#[test]
+fn cabled_keys_keep_battery_reads_after_rf_handover() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+        let (mut board, mut scheduler) = connected(&mut half);
+        board.half.cable();
+        let regs = &mut board.matrix.0.regs;
+        regs.held = false;
+        for (command, value) in [(0x25, &[2][..]), (0x22, &[0]), (0x21, &[0xd8, 0x0e])] {
+            regs.expect_write(&wire(command, &[]));
+            regs.expect_read(&wire(command | 0x8000, value));
+        }
+        for n in 1..=11 {
+            run_until(&mut board, &mut scheduler, n * 100_000);
+        }
+        assert!(board.half.cable().online());
+        assert_eq!(board.half.cable().monitor.status(), Some(0));
+        let level = board.half.cable().monitor.level().unwrap();
+        assert!(level < 100);
+        let state = board.matrix.0.regs.peer.borrow().controller.telemetry();
+        let info = if side == Side::Left {
+            state.left
+        } else {
+            state.right
+        };
+        assert_eq!(info.level, Some(level));
+        unplug(board.half.cable(), 1100);
+        board.half.resume(1100).unwrap();
+        let regs = &mut board.matrix.0.regs;
+        let last = regs.last;
+        regs.irq.pulse = Some(regs.us.get().wrapping_add(500));
+        regs.expect_read(&wire(0x4022, &[1]));
+        run_until(&mut board, &mut scheduler, 1_150_000);
+        assert_eq!(board.matrix.0.regs.last, last);
+        assert_eq!(board.half.pipe(), Pipe::Up);
+        assert_eq!(board.half.cable().monitor.status(), Some(1));
+        assert!(board.matrix.0.regs.radio.is_empty());
+    }
+}
+
+#[test]
+fn blocked_battery_query_expires_without_retrying_or_stalling_wired_keys() {
+    let mut half = Half::with_stored_address(Side::Right, [0x78, 0x56, 0x34, 0x12]);
+    let (mut board, mut scheduler) = connected(&mut half);
+    board.half.cable();
+    let regs = &mut board.matrix.0.regs;
+    regs.held = false;
+    regs.expect_radio(&[255; 2], &[2, 0x84]);
+    for n in 1..=31 {
+        run_until(&mut board, &mut scheduler, n * 100_000);
+    }
+    assert_eq!(board.radio.link.transfer(), Transfer::Blocked);
+    assert!(board.half.cable().online());
+    assert_eq!(board.half.cable().monitor.level(), None);
+    assert_eq!(board.half.cable().monitor.status(), None);
+    let regs = &mut board.matrix.0.regs;
+    regs.irq.pulse = Some(regs.us.get().wrapping_add(500));
+    regs.expect_radio(&[255; 2], &[2, 0x82]);
+    for (command, value) in [(0x25, &[2][..]), (0x22, &[0]), (0x21, &[0xd8, 0x0e])] {
+        regs.expect_write(&wire(command, &[]));
+        regs.expect_read(&wire(command | 0x8000, value));
+    }
+    run_until(&mut board, &mut scheduler, 3_150_000);
+    assert_eq!(board.half.cable().monitor.status(), Some(0));
+    assert!(board.half.cable().monitor.level().unwrap() < 100);
+    assert!(board.matrix.0.regs.radio.is_empty());
+}
+
+#[test]
+fn blocked_rf_expires_readings_without_spinning() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+        let (mut board, mut scheduler) = connected(&mut half);
+        let regs = &mut board.matrix.0.regs;
+        regs.expect_radio(&[255; 2], &[2, 0x84]);
+        run_until(&mut board, &mut scheduler, 65_000);
+        board.matrix.0.regs.held = false;
+        run_until(&mut board, &mut scheduler, 100_000);
+        let start = board.matrix.0.regs.irq.wakes.len();
+        run_until(&mut board, &mut scheduler, 3_200_000);
+        assert_eq!(board.radio.link.transfer(), Transfer::Blocked);
+        assert!(board.matrix.0.regs.irq.wakes.len() - start <= 34);
+        assert_eq!(board.half.cable().monitor.level(), None);
+        assert_eq!(board.half.cable().monitor.status(), None);
+    }
+}
+
+#[test]
+fn cable_after_rf_probe_timeout_restores_keys_and_layer_lighting() {
+    for board in pair().1 {
+        let mut half = Half::with_stored_address(board.half.side, ADDRESS);
+        let mut board = board.switch(|_| half.start_radio(14, 8, 30).unwrap());
+        let mut scheduler = start(&mut board);
+        let regs = &mut board.matrix.0.regs;
+        regs.expect_write(&wire(1, &[]));
+        regs.expect_radio(&[255; 2], &[2, 0x82]);
+        for _ in 0..10_000 {
+            board.cycle(&mut scheduler).unwrap();
+            if board.half.outcome().is_some() {
+                break;
+            }
+        }
+        assert_eq!(board.half.outcome(), Some(TimedOut));
+        assert!(board.matrix.0.regs.last.is_none());
+        board.half.cable();
+        run_until(&mut board, &mut scheduler, 80_000);
+        assert!(board.half.cable().online());
+        board.matrix.0.regs.irq.press = Some(ZERO.wrapping_add(85_000));
+        run_until(&mut board, &mut scheduler, 110_000);
+        assert_eq!(board.half.cable().lights().layer(), Some(1));
+        board.matrix.0.regs.held = false;
+        run_until(&mut board, &mut scheduler, 140_000);
+        assert_eq!(board.half.cable().lights().layer(), Some(0));
+        assert!(board.matrix.0.regs.radio.is_empty());
+    }
+}

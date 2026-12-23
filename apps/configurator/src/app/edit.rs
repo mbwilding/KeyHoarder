@@ -221,7 +221,10 @@ impl State {
     }
 
     fn edit_layer(&self) -> u8 {
-        self.ui.dialog.map_or(self.ui.layer, |(_, layer)| layer)
+        match self.ui.dialog {
+            Some(Dialog::CopyLayer(layer) | Dialog::ClearLayer(layer)) => layer,
+            _ => self.ui.layer,
+        }
     }
 
     pub fn clear_layer(&mut self, fill: u16) {
@@ -351,10 +354,10 @@ impl State {
         self.ui.renaming = None;
     }
 
-    pub fn open_dialog(&mut self, dialog: Dialog, layer: u8) {
+    pub fn open_dialog(&mut self, dialog: Dialog) {
         self.stop_capture();
         self.close_selector();
-        self.ui.dialog = Some((dialog, layer));
+        self.ui.dialog = Some(dialog);
     }
 
     /// Changes only the editor, without sending a layer command.

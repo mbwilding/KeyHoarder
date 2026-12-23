@@ -159,7 +159,10 @@ fn replay(events: &Events, blocked: Side, extra: usize, config: &Config) {
         traffic: &traffic,
         next_in: 0,
     };
-    let mut transport = pin!(usb.run(driver));
+    let mut settings = keyboard_settings::Configuration::new();
+    settings.model_mut().set_keys(64, &[0xe0]).unwrap();
+    settings.model_mut().set_keys(29, &[19]).unwrap();
+    let mut transport = pin!(usb.run_with(driver, &mut settings));
     let mut cx = Context::from_waker(Waker::noop());
     let mut poll = || {
         assert!(transport.as_mut().poll(&mut cx).is_pending());

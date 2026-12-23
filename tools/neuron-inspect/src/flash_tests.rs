@@ -412,6 +412,14 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("KEYHOARDER_SURVEY").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::KhReturn
+        } else {
+            Mode::KhSurvey
+        }
+    } else if env::var("PAIRING_SURVEY").as_deref() == Ok("1") {
+        Mode::Survey
     } else if env::var("RADIO_TRIAL").as_deref() == Ok("1") {
         if file == "prior" {
             Mode::RadioReturn
@@ -470,10 +478,16 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             | Mode::UndoRescueUpdate
             | Mode::RadioTrial
             | Mode::RadioReturn
+            | Mode::KhSurvey
+            | Mode::KhReturn
     ) {
         let returning = matches!(
             mode,
-            Mode::Return | Mode::ExitRescue | Mode::UndoRescueUpdate | Mode::RadioReturn
+            Mode::Return
+                | Mode::ExitRescue
+                | Mode::UndoRescueUpdate
+                | Mode::RadioReturn
+                | Mode::KhReturn
         );
         let source = if returning {
             "application.bin"
@@ -488,6 +502,8 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             Mode::Capture | Mode::Rescue => Mode::Upgrade.digest(),
             Mode::ExitRescue | Mode::UndoRescueUpdate => Mode::Rescue.digest(),
             Mode::UpdateRescue => Mode::UndoRescueUpdate.digest(),
+            Mode::KhReturn => Mode::KhSurvey.digest(),
+            Mode::KhSurvey => Mode::KhReturn.digest(),
             Mode::RadioTrial => Mode::RadioReturn.digest(),
             Mode::RadioReturn => Mode::RadioTrial.digest(),
             Mode::Return => Mode::Capture.digest(),
@@ -547,6 +563,19 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         assert!(wrong.sent.is_empty());
     }
     fs::write(dir.join(format!("{file}.guard")), &prefix.sent)?;
+    if matches!(mode, Mode::Survey | Mode::KhSurvey | Mode::KhReturn) {
+        let mut damaged = plan.data.to_vec();
+        damaged[0x100] ^= 1;
+        let mut port = Mock::default();
+        assert!(
+            guard
+                .execute(&mut port, &Plan::new(APP, &damaged)?, mode.digest(), || Ok(
+                    ()
+                ))
+                .is_err()
+        );
+        assert!(port.sent.is_empty());
+    }
     let attempt = |link: &mut Mock| guard.execute(link, plan, mode.digest(), || Ok(()));
     let mut link = ready();
     if plan.digest() != mode.digest() {

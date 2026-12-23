@@ -52,6 +52,10 @@ impl Idle {
         self.sleep_after = sleep.map(milliseconds);
     }
 
+    pub fn sleeping(&self) -> bool {
+        self.sleeping
+    }
+
     pub(super) fn enabled(&self) -> bool {
         self.lights == Lights::On
     }

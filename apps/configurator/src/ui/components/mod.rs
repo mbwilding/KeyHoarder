@@ -1,7 +1,10 @@
 //! Reusable view parts. Each takes the palette and plain values and returns an element.
 
 pub mod actions;
+pub mod battery;
 pub mod controls;
+mod icons;
+pub use icons::Icon;
 pub mod keyboard;
 pub mod nav;
 pub mod notice;

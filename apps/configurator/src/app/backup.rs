@@ -2,7 +2,8 @@
 
 mod file;
 
-use super::{State, Tone};
+use super::{Page, State, Tone, Ui};
+use crate::device::factory;
 use crate::model::words;
 use config_client::model::{WRITE_ORDER as TABLES, table_data};
 use config_protocol::{MAX_CHUNK, Request, Response, Table};
@@ -13,6 +14,13 @@ fn options(title: &str, extensions: &[&str]) -> FileDialogOptions {
     let mut options = FileDialogOptions::new().filter("Keyboard backup", extensions);
     options.title = title.into();
     options
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Restore {
+    Backup,
+    Discard,
+    Defaults,
 }
 
 impl State {
@@ -64,10 +72,31 @@ impl State {
                 "That file is not a settings backup for this firmware.",
             );
         };
-        self.apply_backup(&model, false);
+        self.apply_backup(&model, Restore::Backup);
     }
 
-    fn apply_backup(&mut self, model: &Model, discard: bool) {
+    pub fn factory_board(&self) -> Option<&'static keyboards::Keyboard> {
+        let kb = self.ready()?;
+        let board = kb.layout?;
+        (kb.device.rows == board.rows
+            && kb.device.columns == board.columns
+            && usize::from(kb.layers()) == keyboard_settings::LAYER_NAMES_COUNT
+            && kb.device.tables.map(usize::from) == factory::tables(board)
+            && board
+                .layers
+                .iter()
+                .all(|l| l.name.len() <= usize::from(kb.device.layer_name_bytes)))
+        .then_some(board)
+    }
+
+    pub fn restore_defaults(&mut self) {
+        let Some(board) = self.factory_board() else {
+            return self.notify(Tone::Bad, "No matching defaults for this keyboard.");
+        };
+        self.apply_backup(&factory::model(board), Restore::Defaults);
+    }
+
+    fn apply_backup(&mut self, model: &Model, source: Restore) {
         let Some(kb) = self.ready() else {
             return self.notify(Tone::Bad, "Connect a keyboard first.");
         };
@@ -85,14 +114,15 @@ impl State {
         let names = kb.layer_names.clone();
         let positions = kb.keys.len();
         let sizes = kb.device.tables;
-        self.discarding = discard;
+        let active = kb.active_layer;
+        self.discarding = source != Restore::Backup;
         for table in TABLES {
             if !lighting && matches!(table, Table::Palette | Table::Colors) {
                 continue;
             }
             let mut data = table_data(model, table, positions);
             data.truncate(sizes[table as usize].into());
-            if discard {
+            if source != Restore::Backup {
                 for (index, chunk) in data.chunks(MAX_CHUNK).enumerate() {
                     self.write_bytes(table, index * MAX_CHUNK, chunk);
                 }
@@ -124,14 +154,26 @@ impl State {
         if keyscan != model.keyscan() {
             self.set_keyscan(model.keyscan());
         }
-        if discard {
-            self.finish_discard();
-        } else {
-            self.reload();
-            self.notify(
-                Tone::Good,
-                "Backup restored and live. Save changes to keep it.",
-            );
+        match source {
+            Restore::Backup => {
+                self.reload();
+                self.notify(
+                    Tone::Good,
+                    "Backup restored and live. Save changes to keep it.",
+                );
+            }
+            Restore::Defaults => {
+                self.go(Page::Layout);
+                self.ui = Ui {
+                    prefs: self.ui.prefs,
+                    ..Ui::default()
+                };
+                if active != Some(0) {
+                    self.select_layer(0);
+                }
+                self.finish_live_restore(source);
+            }
+            Restore::Discard => self.finish_live_restore(source),
         }
     }
 
@@ -140,7 +182,7 @@ impl State {
         let Ok(model) = Model::decode_record(record) else {
             return self.notify(Tone::Bad, "Could not read the saved settings.");
         };
-        self.apply_backup(&model, true);
+        self.apply_backup(&model, Restore::Discard);
     }
 
     pub(super) fn cancel_discard(&mut self) {
@@ -149,7 +191,7 @@ impl State {
         }
     }
 
-    fn finish_discard(&mut self) {
+    fn finish_live_restore(&mut self, source: Restore) {
         if !self.discarding {
             return;
         }
@@ -163,13 +205,13 @@ impl State {
         self.choose_color(self.ui.color);
 
         // Replies arrive in order, so this also waits for every write acknowledgement.
-        self.send(&Request::SaveStatus, |s, response| {
+        self.send(&Request::SaveStatus, move |s, response| {
             if !s.discarding {
                 return;
             }
             let Response::Save(status) = response else {
                 s.cancel_discard();
-                return s.notify(Tone::Bad, "Could not confirm the discarded changes.");
+                return s.notify(Tone::Bad, "Could not confirm the keyboard changes.");
             };
             s.discarding = false;
             let changed = s.record().ok() != s.baseline;
@@ -179,10 +221,11 @@ impl State {
             }
             s.notify(
                 Tone::Good,
-                if changed {
-                    "Changes discarded. Newer edits still need saving."
-                } else {
-                    "Changes discarded."
+                match (source, changed) {
+                    (Restore::Defaults, true) => "Defaults applied. Save changes to keep them.",
+                    (Restore::Defaults, false) => "Factory defaults are active.",
+                    (_, true) => "Changes discarded. Newer edits still need saving.",
+                    (_, false) => "Changes discarded.",
                 },
             );
         });
@@ -209,7 +252,7 @@ impl State {
                     file::decode(kb, &bytes)
                 };
                 match decoded {
-                    Ok(model) => self.apply_backup(&model, false),
+                    Ok(model) => self.apply_backup(&model, Restore::Backup),
                     Err(why) => self.notify(Tone::Bad, why),
                 }
             }

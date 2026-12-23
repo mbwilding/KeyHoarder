@@ -1,5 +1,6 @@
 //! Buttons, chips, switches, sliders and text fields.
 
+use super::Icon;
 use crate::app::State;
 use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
@@ -96,14 +97,7 @@ pub fn edit(p: &Palette, key: String, action: impl Fn(&mut State) + 'static) -> 
         .gap(6.)
         .radius(theme::RADIUS)
         .fill(p.primary)
-        .hover_fill(p.accent_soft)
-        .child(
-            el().size(16., 16.).shape(
-                rune::Shape::new()
-                    .stroke_svg(PENCIL, 1.8, rune::LineCap::Round, p.on_dark)
-                    .view_box(24., 24.),
-            ),
-        );
+        .hover_fill(p.accent_soft);
     p.button_label(base, "Edit", p.on_dark).on_press(action)
 }
 
@@ -137,9 +131,8 @@ fn theme_icon(choice: theme::Theme, ink: rune::Color) -> El {
     )
 }
 
-pub fn appearance(s: &State, p: &Palette) -> El {
+pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
     let current = s.manager.appearance;
-    let width = 172.;
     let trigger = pressable(row(), "appearance".into(), "Theme", true)
         .w(width)
         .h(36.)
@@ -225,7 +218,7 @@ pub fn compact_tab(
     key: String,
     title: &str,
     short: &str,
-    icon: El,
+    icon: Icon,
     active: bool,
     width: f32,
 ) -> El {
@@ -245,7 +238,7 @@ pub fn compact_tab(
         .radius(theme::RADIUS)
         .fill(if active { p.selected } else { p.chip })
         .hover_fill(p.option_hover(active))
-        .child(icon)
+        .child(icon.draw(if active { p.on_selected } else { icon.ink(p) }, 18.))
         .child(
             text(short)
                 .font(if width < 70. {
@@ -257,7 +250,7 @@ pub fn compact_tab(
         )
 }
 
-pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: El) -> El {
+pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: Icon) -> El {
     row()
         .key(key)
         .role("tab")
@@ -270,7 +263,7 @@ pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: El) -> El 
         .radius(theme::RADIUS)
         .fill(if active { p.well } else { p.well.alpha(0.) })
         .hover_fill(p.well)
-        .child(icon)
+        .child(icon.badge(p, 26.))
         .child(
             text(title)
                 .font(theme::STRONG)
@@ -280,19 +273,16 @@ pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: El) -> El 
         .child(p.tab_marker(active))
 }
 
-const PENCIL: &str = "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3";
-
-/// The icon a header tool shows in place of its label.
-fn tool_icon(label: &str) -> Option<&'static str> {
+fn tool_icon(label: &str) -> Option<Icon> {
     Some(match label {
-        "Exit keyboard view" => "M4 9h5V4M15 4v5h5M4 15h5v5M20 15h-5v5",
-        "Back to keyboard" => "M19 12H5l6-6M5 12l6 6",
-        "Rename" => PENCIL,
-        "Apply name" => "M5 12l5 5L20 6",
-        "Cancel rename" => "M6 6l12 12M6 18L18 6",
-        "Copy from" | "Clone" => "M9 9h10v10H9zM5 15V5h10",
-        "Clear" | "Delete" => "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6",
-        "New" => "M12 5v14M5 12h14",
+        "Exit keyboard view" => Icon::Collapse,
+        "Back to keyboard" => Icon::Back,
+        "Rename" => Icon::Edit,
+        "Apply name" => Icon::Check,
+        "Cancel rename" => Icon::Close,
+        "Copy from" | "Clone" => Icon::Copy,
+        "Clear" | "Delete" => Icon::Delete,
+        "New" => Icon::Add,
         _ => return None,
     })
 }
@@ -327,14 +317,12 @@ pub fn tool(
         .center()
         .radius(theme::RADIUS);
     let b = match icon {
-        Some(path) => {
-            let b = b.w(36.0).help(label).child(
-                el().size(22.0, 22.0).shape(
-                    rune::Shape::new()
-                        .stroke_svg(path, 1.5, rune::LineCap::Round, ink)
-                        .view_box(24.0, 24.0),
-                ),
-            );
+        Some(icon) => {
+            let b = b.w(36.).help(label).child(if enabled {
+                icon.badge(p, 28.)
+            } else {
+                icon.draw(p.faint, 18.)
+            });
             if label == "New" && enabled {
                 b.fill(p.sidebar.alpha(0.5))
                     .border_gradient(2., p.gradient.start, p.gradient.end)
@@ -651,16 +639,7 @@ pub fn tile_grid(items: impl IntoIterator<Item = El>) -> El {
 }
 
 pub fn line_icon(p: &Palette, path: &str, selected: bool) -> El {
-    el().size(18., 18.).shape(
-        rune::Shape::new()
-            .stroke_svg(
-                path,
-                1.7,
-                rune::LineCap::Round,
-                if selected { p.on_selected } else { p.soft },
-            )
-            .view_box(24., 24.),
-    )
+    super::icons::line(path, if selected { p.on_selected } else { p.soft }, 18.)
 }
 
 pub fn tile(

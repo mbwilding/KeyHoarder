@@ -1,4 +1,5 @@
 use super::{Palette, STRONG, TOOL};
+use crate::ui::{self, components::Icon};
 use rune::{Color, El, col, el, row, text};
 use std::f32::consts::FRAC_PI_2;
 
@@ -69,9 +70,37 @@ impl Palette {
         } else {
             (14., TOOL)
         };
-        base.px(padding)
-            .h(self.button_height())
-            .child(text(label).font(font).color(ink))
+        let icon = match label {
+            "Edit" => Some(Icon::Edit),
+            "Run" if ui::room() >= 1000. => Some(Icon::Play),
+            "Clear" if ui::room() >= 1000. => Some(Icon::Delete),
+            "Remove" | "Delete" => Some(Icon::Delete),
+            "Disconnect" => Some(Icon::Close),
+            "Add virtual" | "New macro" | "New chord" | "Add to timeline" => Some(Icon::Add),
+            "Install firmware" if ui::room() >= 340. => Some(Icon::Firmware),
+            "Get latest firmware" | "Get matching firmware" => Some(Icon::Backup),
+            "Choose a file" | "Choose Neuron file" | "Choose file for both halves" => {
+                Some(Icon::Folder)
+            }
+            "Rescan" | "Read settings again" | "Retry connection" => Some(Icon::Refresh),
+            "Connect USB" | "Connect Neuron" => Some(Icon::Wired),
+            "Start recording" | "Stop recording" => Some(Icon::Record),
+            "Save changes" if ui::room() >= ui::TOOLS_INLINE => Some(Icon::Save),
+            "Discard changes" if ui::room() >= ui::TOOLS_INLINE => Some(Icon::Undo),
+            "Back to keyboard" => Some(Icon::Back),
+            _ => None,
+        };
+        let label = text(label).font(font).color(ink);
+        let content = if let Some(icon) = icon {
+            row()
+                .items_center()
+                .gap(6.)
+                .child(icon.draw(ink, 17.))
+                .child(label)
+        } else {
+            label
+        };
+        base.px(padding).h(self.button_height()).child(content)
     }
 
     pub fn button(&self, base: El, label: &str, enabled: bool, primary: bool) -> El {

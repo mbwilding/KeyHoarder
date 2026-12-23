@@ -522,6 +522,7 @@ dependencies = [
  "keyboard-settings",
  "keyboards",
  "split-matrix",
+ "usb-composite",
  "usb-sim",
 ]
 

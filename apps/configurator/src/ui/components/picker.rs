@@ -1,6 +1,7 @@
 //! The key picker: tabs of everything a key can do. It calls [`State::pick`] with a key code,
 //! and the page decides what that code is assigned to.
 
+use super::Icon;
 use super::controls::{chip, field, outline, primary, primary_tool, tool};
 use super::surface::heading;
 use crate::app::{ChordDraft, Keyboard, State, panel::PickerLayout};
@@ -1044,13 +1045,11 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("Media", "Vol+") => "M3 9h4l5-4v14l-5-4H3zM16 12h6M19 9v6",
         ("LED", "Dim" | "Hue−") => "M5 12h14",
         ("LED", "Bright" | "Hue+") => "M5 12h14M12 5v14",
-        ("LED", "Layers") => "M3 8l9-5 9 5-9 5zM3 12l9 5 9-5M3 16l9 5 9-5",
+        ("LED", "Layers") => Icon::Layers.path(),
         ("LED", "Solid" | "Red" | "Green" | "Blue") => {
             "M12 3C7 10 5 12 5 15a7 7 0 0 0 14 0c0-3-2-5-7-12Z"
         }
-        ("Audio" | "Music", _) => {
-            "M9 18V5l10-2v13M3 18a3 3 0 1 0 6 0 3 3 0 0 0-6 0M13 16a3 3 0 1 0 6 0 3 3 0 0 0-6 0"
-        }
+        ("Audio" | "Music", _) => Icon::Media.path(),
         ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
         ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
         ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
@@ -1063,9 +1062,7 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("Screen", "Bright") => "M3 5h18v12H3zM8 21h8M9 11h6M12 8v6",
         ("System", "Sleep") => "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11",
         ("System", "Power") => "M12 2v10M7 5a9 9 0 1 0 10 0",
-        ("Click", _) | ("Mouse", "Back" | "Fwd") => {
-            "M5 10a7 7 0 0 1 14 0v4a7 7 0 0 1-14 0zM12 3v7M5 10h14"
-        }
+        ("Click", _) | ("Mouse", "Back" | "Fwd") => Icon::Mouse.path(),
         ("Mouse", "Up") | ("Scroll", "Up") => "M6 10l6-6 6 6M12 4v16",
         ("Mouse", "Down") | ("Scroll", "Down") => "M6 14l6 6 6-6M12 20V4",
         ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
@@ -1074,7 +1071,23 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("", "Bluetooth") => super::BLUETOOTH_ICON,
         _ => return el(),
     };
-    super::controls::line_icon(p, path, selected)
+    let ink = if selected {
+        p.on_selected
+    } else {
+        match special.top {
+            "Media" | "Music" | "Audio" => Icon::Media.ink(p),
+            "LED" => match special.label {
+                "Red" => p.bad,
+                "Green" => p.battery_full,
+                "Blue" => Icon::Wireless.ink(p),
+                _ => Icon::Lighting.ink(p),
+            },
+            "Batt" | "Click" => Icon::Battery.ink(p),
+            "Screen" | "Browser" | "Scroll" | "" => Icon::Wireless.ink(p),
+            _ => p.accent_soft,
+        }
+    };
+    super::icons::line(path, ink, 18.)
 }
 
 fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16>) -> El {
@@ -1308,35 +1321,17 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             _ => tab.title(),
         };
         let active = shown == tab;
-        let icon = el().size(20.0, 20.0).shape(
-                    rune::Shape::new()
-                        .stroke_svg(
-                            match tab {
-                                PickerTab::Keys => {
-                                    "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
-                                }
-                                PickerTab::Layers => "M12 4 3 9l9 5 9-5zM3 14l9 5 9-5",
-                                PickerTab::Macros => {
-                                    "M5 6h14v12H5zM2 9v6M22 9v6M9 10h.01M15 10h.01M9 14h6"
-                                }
-                                PickerTab::Media => {
-                                    "M9 18V6l9-2v3M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"
-                                }
-                                PickerTab::Mouse => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
-                                PickerTab::Wireless => {
-                                    "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0"
-                                }
-                                PickerTab::Chords => "M4 5h9v9H4zM11 10h9v9h-9z",
-                                PickerTab::Colors => {
-                                    "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-1.4 1-2.3-.9-1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7.5 12h.01M9.5 8h.01M14.5 8h.01"
-                                }
-                            },
-                            1.5,
-                            rune::LineCap::Round,
-                            if active { p.text } else { p.soft },
-                        )
-                        .view_box(24.0, 24.0),
-                );
+        let icon = match tab {
+            PickerTab::Keys => Icon::Keyboard,
+            PickerTab::Layers => Icon::Layers,
+            PickerTab::Macros => Icon::Macros,
+            PickerTab::Media => Icon::Media,
+            PickerTab::Mouse => Icon::Mouse,
+            PickerTab::Wireless if !kb.has_radio() => Icon::Battery,
+            PickerTab::Wireless => Icon::Wireless,
+            PickerTab::Chords => Icon::Chords,
+            PickerTab::Colors => Icon::Colors,
+        };
         let key = format!("picker-tab/{tab:?}");
         let button = if narrow {
             let short = match tab {

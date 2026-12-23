@@ -45,6 +45,7 @@ pub struct Palette {
     pub selected: Color,
     pub accent_soft: Color,
     pub good: Color,
+    pub battery_full: Color,
     pub warn: Color,
     pub bad: Color,
     pub chip: Color,

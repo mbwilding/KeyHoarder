@@ -86,6 +86,11 @@ impl<R: Registers> Port<R> {
 }
 
 impl Strip {
+    #[cfg(any(test, feature = "shared-spi"))]
+    pub(super) fn cancel_refresh(&mut self) {
+        self.dirty = false;
+    }
+
     pub(super) fn refresh(&mut self) {
         self.dirty = true;
     }

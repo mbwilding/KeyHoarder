@@ -10,7 +10,7 @@ def check(condition, message):
         raise ValueError(message)
 
 
-def inspect(data):
+def _measure(data):
     check(data[:6] == b"\x7fELF\x01\x01", "expected little endian ELF32")
     check(struct.unpack_from("<HH", data, 16) == (2, 40), "expected ARM executable")
     entry, ph, sh = struct.unpack_from("<III", data, 24)
@@ -97,7 +97,6 @@ def inspect(data):
             else:
                 raise ValueError("invalid stack size")
             frames.append(length)
-    check(inspection is not None, "missing inspection section")
     check(frames and sum(frames) < sizes[2], "missing or excessive stack records")
     print(
         f"{sizes[0]} bytes code, {sizes[1]} bytes BSS, {sizes[2]} bytes reserved stack"
@@ -105,8 +104,25 @@ def inspect(data):
     print(
         f"{len(frames)} stack records, {max(frames)} bytes largest, {sum(frames)} bytes combined"
     )
+    return inspection, sizes[0]
+
+
+def inspect(data):
+    inspection, _ = _measure(data)
+    check(inspection is not None, "missing inspection section")
     return inspection
 
 
+def budget(data, limit):
+    inspection, code = _measure(data)
+    check(inspection is None, "unexpected packaging metadata in budget build")
+    package = (4096 + 512 + code + 255) // 256 * 256
+    print(f"{package} bytes with headers and padding, {(package + 4095) // 4096} pages")
+    check(package <= limit, "exceeds rehearsed package size")
+
+
 if __name__ == "__main__":
-    inspect(Path(sys.argv[1]).read_bytes())
+    if sys.argv[1] == "--budget":
+        budget(Path(sys.argv[2]).read_bytes(), int(sys.argv[3]))
+    else:
+        inspect(Path(sys.argv[1]).read_bytes())

@@ -153,13 +153,8 @@ fn demo_keyboards(s: &mut State) {
 fn demo_sessions(s: &mut State) {
     demo_keyboards(s);
     let defy = s.id;
-    if let Some(board) = keyboards::ALL
-        .iter()
-        .find(|b| b.vendor != keyboards::BOARD.vendor)
-    {
-        s.add_virtual(board);
-        s.edit_session(defy);
-    }
+    s.add_virtual(&keyboards::DYGMA_DEFY);
+    s.edit_session(defy);
     s.go(Page::Devices);
 }
 
@@ -168,20 +163,77 @@ include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = scenes!(
     ("layout", demo),
+    ("keyboard-menu", |s| {
+        demo(s);
+        s.manager.menu = true;
+    }),
+    ("layout-menu", |s| {
+        demo(s);
+        s.ui.layout_menu = true;
+    }),
+    ("function-keys", |s| {
+        demo(s);
+        s.ui.fn_menu = true;
+    }),
+    ("custom-key", |s| {
+        demo(s);
+        s.ui.custom_open = true;
+    }),
     ("live", demo_live),
     ("expanded", demo_expanded),
     ("colors", demo_colors),
     ("notice", demo_notice),
     ("paint", demo_paint),
+    ("paint-hsl", |s| {
+        demo_paint(s);
+        s.ui.colour_editor.set_hsl(true);
+    }),
     ("layers", demo_layers),
     ("media", demo_media),
     ("mouse", demo_mouse),
     ("wireless", demo_wireless),
+    ("layer-menu", |s| {
+        demo(s);
+        s.ui.menu = true;
+    }),
+    ("all-layers", |s| {
+        demo(s);
+        s.ui.menu = true;
+        s.ui.show_unused_layers = true;
+    }),
     ("rename", demo_rename),
+    ("copy-layer", |s| {
+        demo(s);
+        s.open_dialog(app::Dialog::CopyLayer(1));
+    }),
+    ("clear-layer", |s| {
+        demo(s);
+        s.open_dialog(app::Dialog::ClearLayer(1));
+    }),
+    ("macro-picker", |s| {
+        demo(s);
+        s.ui.picker = ui::components::picker::PickerTab::Macros;
+    }),
     ("macros", demo_macros),
+    ("macro-menu", |s| {
+        demo_macros(s);
+        s.ui.menu = true;
+    }),
+    ("macro-record", |s| {
+        demo_macros(s);
+        s.ui.macro_action = app::MacroAction::Record;
+    }),
     ("macro-keys", |s| {
         demo_macros(s);
         s.ui.macro_action = app::MacroAction::Keys;
+    }),
+    ("macro-special", |s| {
+        demo_macros(s);
+        s.ui.macro_action = app::MacroAction::Special;
+    }),
+    ("macro-delay", |s| {
+        demo_macros(s);
+        s.ui.macro_action = app::MacroAction::Delay;
     }),
     ("multi_actions", demo_multi_actions),
     ("chords", demo_chords),
@@ -211,17 +263,53 @@ const SCENES: &[Scene] = scenes!(
         demo_settings(s);
         s.ui.prefs = app::PrefsTab::Backups;
     }),
+    ("settings-defaults", |s| {
+        demo_settings(s);
+        s.ui.prefs = app::PrefsTab::Backups;
+        s.open_dialog(app::Dialog::RestoreDefaults);
+    }),
     ("power", demo_power),
     ("firmware", demo_firmware),
+    ("firmware-key", |s| {
+        demo_firmware(s);
+        s.flash = app::Flash::Key;
+    }),
+    ("firmware-progress", |s| {
+        demo_firmware(s);
+        s.flash = app::Flash::Running {
+            stage: neuron_loader::Stage::Write,
+            done: 72,
+            total: 100,
+        };
+    }),
+    ("firmware-done", |s| {
+        demo_firmware(s);
+        s.flash = app::Flash::Done;
+    }),
+    ("install", |s| s.go(Page::Firmware)),
+    ("install-source", |s| {
+        s.go(Page::Firmware);
+        let defy = firmware_installer::targets()
+            .find(|t| t.keyboard == &keyboards::DYGMA_DEFY)
+            .expect("Defy installer");
+        s.select_install(defy, false);
+    }),
     ("keyboards", demo_keyboards),
     ("sessions", demo_sessions),
     ("manager", |_| {}),
+    ("home", |s| {
+        demo(s);
+        s.go_home();
+    }),
     ("virtual", |s| s.ui.choosing_virtual = true),
+    ("virtual-dygma", |s| {
+        s.ui.choosing_virtual = true;
+        s.ui.virtual_brand = Some(keyboards::DYGMA_DEFY.vendor);
+    }),
 );
 
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
-pub fn start() {
-    let spec = rune::AppSpec::<State> {
+pub fn app_spec() -> rune::AppSpec<State> {
+    rune::AppSpec {
         scenes: SCENES,
         fonts: &[
             include_bytes!("../assets/fonts/LibreFranklin-Medium.ttf"),
@@ -232,9 +320,13 @@ pub fn start() {
         poll: Some(poll),
         on_key: Some(|s, event, _| s.record_key(event)),
         ..rune::AppSpec::new("KeyHoarder", (1360.0, 900.0), State::new, ui::view)
-    };
+    }
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
+pub fn start() {
     let appearance = app::panel::load_appearance();
-    let app = rune::App::new(spec).color_scheme(appearance.scheme());
+    let app = rune::App::new(app_spec()).color_scheme(appearance.scheme());
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let app = {

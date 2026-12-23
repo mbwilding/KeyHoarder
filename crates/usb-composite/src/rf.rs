@@ -3,7 +3,7 @@ use core::cell::{Cell, RefCell};
 use dygma_connection::samples;
 use dygma_connection::{
     hands::Hands,
-    link::{Backend, CONNECTED, DISCONNECTED, Handshake, Link, Signals, State},
+    link::{Backend, CONNECTED, DISCONNECTED, Handshake, IS_ALIVE, Link, Signals, State},
 };
 use dygma_protocol::{
     BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, ROWS, Side,
@@ -250,6 +250,19 @@ impl Pipe {
                     .is_some_and(|p| rf::incoming(self.side, p) == Incoming::Reconnect),
             },
         );
+        if release == Release::LatchedLoss
+            && registered
+            && !cable
+            && effects.read
+            && matches!(self.link.handshake, Handshake::Wait(_))
+            && packet.is_some_and(|p| {
+                p.command == IS_ALIVE
+                    && p.payload.is_empty()
+                    && p.device == rf::side_device(self.side)
+            })
+        {
+            self.link.handshake = Handshake::Probe;
+        }
         if self.tagged && effects.callback == Some(CONNECTED) && effects.send.is_none() {
             self.rx.pop_front();
             return Ok(Dispatch::default());
@@ -514,6 +527,9 @@ impl Pair {
     }
 
     fn brightness(&mut self, events: &crate::Events, levels: Option<[[u8; 2]; 2]>) {
+        if self.release == Release::LatchedLoss && events.keyboard.borrow().idle.sleeping() {
+            return;
+        }
         let both_wired = self.status[2] != 0 && self.status[1] == 0;
         let levels = levels
             .or_else(|| events.rf.levels.get())
@@ -589,7 +605,9 @@ impl Pair {
                     .pipes
                     .each_mut()
                     .map(|pipe| core::mem::take(&mut pipe.fresh));
-                if fresh.contains(&true) {
+                if self.release == Release::LatchedLoss {
+                    events.rescan.set(true);
+                } else if fresh.contains(&true) {
                     events
                         .keyboard
                         .borrow_mut()
@@ -598,7 +616,8 @@ impl Pair {
                 } else {
                     events.enable_lighting();
                 }
-                self.delivery.connected(side);
+                self.delivery
+                    .connected(side, events.keyboard.borrow().idle.sleeping());
                 let status = self.status;
                 for packet in dygma_connection::connection_frames(&status) {
                     let _ = self.send(packet);

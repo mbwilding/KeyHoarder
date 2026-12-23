@@ -49,6 +49,8 @@ pub const STOP: [u8; 8] = *b"STOP---R";
 pub struct Boundary {
     addr: u8,
     pending: u8,
+    #[cfg(not(target_os = "none"))]
+    limit: usize,
 }
 
 impl Boundary {
@@ -56,6 +58,16 @@ impl Boundary {
         Self {
             addr: address(side),
             pending: 0,
+            #[cfg(not(target_os = "none"))]
+            limit: WINDOW,
+        }
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn rehearsal(side: Side, approval: &crate::paged::Approval) -> Self {
+        Self {
+            limit: approval.span(),
+            ..Self::new(side)
         }
     }
 
@@ -70,6 +82,10 @@ impl Boundary {
         if addr != self.addr {
             return Err(Error::Layout);
         }
+        #[cfg(not(target_os = "none"))]
+        let limit = self.limit;
+        #[cfg(target_os = "none")]
+        let limit = WINDOW;
         let pending = core::mem::take(&mut self.pending);
         match (pending, bytes) {
             (0, [b'B' | b'I' | b'V' | b'F']) => Ok(()),
@@ -91,8 +107,8 @@ impl Boundary {
                     {
                         Ok(())
                     }
-                    b'E' if len == PAGE && start.is_multiple_of(PAGE) && start < WINDOW => Ok(()),
-                    b'W' if len == BLOCK && start.is_multiple_of(BLOCK) && start < WINDOW => {
+                    b'E' if len == PAGE && start.is_multiple_of(PAGE) && start < limit => Ok(()),
+                    b'W' if len == BLOCK && start.is_multiple_of(BLOCK) && start < limit => {
                         self.pending = b'D';
                         Ok(())
                     }

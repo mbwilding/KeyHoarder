@@ -1,3 +1,5 @@
+#[path = "recovery/paged.rs"]
+mod paged;
 use super::{Cdc, Lines};
 use defy_half_loader::{
     Bus, Error, Image,
@@ -20,6 +22,7 @@ use usb_sim::MockDriver;
 #[derive(Default)]
 struct Loader {
     gate: Option<Boundary>,
+    rehearsal: Option<usize>,
     bytes: Vec<u8>,
     command: u8,
     at: usize,
@@ -57,7 +60,19 @@ impl Loader {
 
 impl recovery::ScannerBus for Loader {
     fn select_side(&mut self, side: Side) {
+        self.rehearsal = None;
         self.gate = Some(Boundary::new(side));
+    }
+
+    fn authorise(
+        &mut self,
+        side: Side,
+        approval: &defy_half_loader::paged::Approval,
+    ) -> Result<(), Error> {
+        assert_eq!((self.erase, self.writes), (0, 0));
+        self.rehearsal = Some(approval.span());
+        self.gate = Some(Boundary::rehearsal(side, approval));
+        Ok(())
     }
 }
 
@@ -73,13 +88,13 @@ impl Bus for Loader {
                 self.at = u32::from_le_bytes(data[..4].try_into().unwrap()) as usize - 0x5000;
                 if self.command == b'E' {
                     self.erase += 1;
-                    assert!(self.at < WINDOW);
+                    assert!(self.at < self.rehearsal.unwrap_or(WINDOW));
                     self.mutate(4096, None)?;
                 }
             }
             256 => {
                 assert_eq!(self.command, b'W');
-                assert!(self.at < WINDOW);
+                assert!(self.at < self.rehearsal.unwrap_or(WINDOW));
                 assert_eq!(&self.bytes[self.at..self.at + 256], &[255; 256]);
                 self.writes += 1;
                 self.mutate(256, Some(data))?;
@@ -126,7 +141,7 @@ impl Bus for Loader {
             b'V' => {
                 let program = u32::from_le_bytes(self.bytes[16..20].try_into().unwrap()) as usize;
                 let len = (4096 + program).next_multiple_of(256);
-                assert_eq!(self.writes * 256, len.min(WINDOW));
+                assert_eq!(self.writes * 256, len.min(self.rehearsal.unwrap_or(WINDOW)));
                 Image::parse(&self.bytes[..len]).unwrap();
                 self.validated = true;
                 if self.corrupt_after {
@@ -160,6 +175,15 @@ fn transact<T>(
     target: Recovery,
     client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
 ) -> (Option<T>, usize, bool) {
+    simulate(loader, target, None, client)
+}
+
+fn simulate<T>(
+    loader: &mut impl recovery::ScannerBus,
+    target: Recovery,
+    catalogue: Option<&[defy_half_loader::paged::Approval]>,
+    client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
+) -> (Option<T>, usize, bool) {
     let mut lines = Lines {
         pulses: 0,
         high: true,
@@ -184,18 +208,37 @@ fn transact<T>(
     let mut install = false;
     {
         let mut buffers = Default::default();
-        let mut task = pin!(recovery::run(
-            &mut buffers,
-            driver,
-            &mut lines,
-            loader,
-            target,
-            sleep,
-            async {
-                assert!(io.pullup());
-                install = true;
+        let mut task = pin!(async {
+            if let Some(catalogue) = catalogue {
+                let Recovery::Half(side) = target else {
+                    panic!()
+                };
+                recovery::paged::run(
+                    &mut buffers,
+                    driver,
+                    &mut lines,
+                    loader,
+                    side,
+                    catalogue,
+                    sleep,
+                )
+                .await;
+            } else {
+                recovery::run(
+                    &mut buffers,
+                    driver,
+                    &mut lines,
+                    loader,
+                    target,
+                    sleep,
+                    async {
+                        assert!(io.pullup());
+                        install = true;
+                    },
+                )
+                .await;
             }
-        ));
+        });
         let mut pump = || {
             for _ in 0..8 {
                 if task

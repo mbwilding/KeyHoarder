@@ -25,8 +25,7 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn wake_in_ms(&self, now_ms: u32) -> u32 {
-        let Some(start) = self.started else { return 0 };
-        let next = PERIOD_MS.saturating_sub(now_ms.wrapping_sub(start));
+        let next = self.refresh_in_ms(now_ms);
         if let Some((_, sent)) = self.pending {
             next.min(TIMEOUT_MS.saturating_sub(now_ms.wrapping_sub(sent)))
         } else if self.remaining == 0 {
@@ -36,8 +35,13 @@ impl Monitor {
         }
     }
 
-    /// Call when a command can be sent immediately with an empty payload.
-    pub fn request(&mut self, now_ms: u32) -> Option<u16> {
+    pub(super) fn refresh_in_ms(&self, now_ms: u32) -> u32 {
+        self.started.map_or(0, |start| {
+            PERIOD_MS.saturating_sub(now_ms.wrapping_sub(start))
+        })
+    }
+
+    pub(super) fn refresh(&mut self, now_ms: u32) {
         let elapsed = self
             .started
             .map_or(PERIOD_MS, |start| now_ms.wrapping_sub(start));
@@ -62,7 +66,14 @@ impl Monitor {
                 7
             };
             self.events = 0;
-        } else if let Some((_, sent)) = self.pending
+            self.pending = None;
+        }
+    }
+
+    /// Call when a command can be sent immediately with an empty payload.
+    pub fn request(&mut self, now_ms: u32) -> Option<u16> {
+        self.refresh(now_ms);
+        if let Some((_, sent)) = self.pending
             && now_ms.wrapping_sub(sent) < TIMEOUT_MS
         {
             return None;

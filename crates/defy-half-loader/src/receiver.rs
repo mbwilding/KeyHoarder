@@ -91,3 +91,20 @@ pub fn receive<E>(
     result?;
     stop.map_err(|error| Error::Transfer(Stage::Finish, error))
 }
+
+pub fn survey<E>(
+    mut io: impl FnMut(Transfer<'_>) -> Result<(), E>,
+) -> Result<backup::pairing::Report, Error<E>> {
+    let mut reply = [0; 8];
+    io(Transfer::Write(&HELLO))
+        .and_then(|_| io(Transfer::Read(&mut reply)))
+        .map_err(|e| Error::Transfer(Stage::Handshake, e))?;
+    if reply != READY {
+        return Err(Error::Mismatch(Stage::Handshake));
+    }
+    io(Transfer::Write(&SURVEY))
+        .and_then(|_| io(Transfer::Read(&mut reply)))
+        .map_err(|e| Error::Transfer(Stage::Finish, e))?;
+    io(Transfer::Write(&STOP)).map_err(|e| Error::Transfer(Stage::Finish, e))?;
+    backup::pairing::Report::decode(reply).ok_or(Error::Mismatch(Stage::Finish))
+}

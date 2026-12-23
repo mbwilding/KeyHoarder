@@ -2,7 +2,7 @@
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{controls, keyboard, surface};
+use crate::ui::components::{Icon, battery::Gauge, controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use config_protocol::Side;
@@ -45,10 +45,7 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
     } else {
         "Not connected"
     };
-    let battery = match side.level {
-        Some(level) => format!("{level}%"),
-        None => "No battery reading".into(),
-    };
+    let battery = Gauge::new(p, side);
     col()
         .key(format!("side/{name}"))
         .gap(4.0)
@@ -62,7 +59,13 @@ fn side(p: &Palette, name: &str, side: &Side) -> El {
                 .font(theme::SMALL)
                 .color(if side.connected { p.good } else { p.muted }),
         )
-        .child(text(battery).font(theme::SMALL).color(p.soft))
+        .child(
+            row()
+                .items_center()
+                .gap(6.)
+                .child(battery.icon())
+                .child(text(battery.label()).font(theme::SMALL).color(p.soft)),
+        )
 }
 
 fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool) -> El {
@@ -398,7 +401,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                 .gap(10.)
                 .items_center()
                 .child(surface::heading(p, "Theme"))
-                .child(controls::appearance(s, p)),
+                .child(controls::appearance(s, p, 172.)),
         );
     }
     if choosing {
@@ -485,7 +488,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             "Plug in a keyboard and rescan, or add a virtual keyboard.",
         )
     };
-    list.child(surface::empty(p, title, hint).key("keyboard-empty"))
+    list.child(surface::empty(p, Icon::Keyboard, title, hint).key("keyboard-empty"))
 }
 
 fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
@@ -555,7 +558,13 @@ fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
     };
     let heading = header
         .gap(8.)
-        .child(text(title).font(theme::HEADING).color(p.soft))
+        .child(
+            row()
+                .items_center()
+                .gap(8.)
+                .child(Icon::Keyboard.badge(p, 28.))
+                .child(text(title).font(theme::HEADING).color(p.soft)),
+        )
         .child(controls::outline(
             p,
             "reload",

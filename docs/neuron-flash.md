@@ -302,6 +302,42 @@ The app does not check which build is installed and cannot tell whether an image
 
 **First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The owner then ran the same install from the Pages build in Chrome over WebHID and Web Serial; it passed and an independent backup again matched. The loader is a separate USB device, so the browser asks for its serial port on the first install; later installs reuse the allowed port, and the keyboard is reopened without the chooser.
 
+## KeyHoarder pairing survey
+
+The Defy found on USB on 23 December reported KeyHoarder 0.1.0. Both private settings reads matched the archived slot cancellation build. Version and settings alone cannot identify the running application. The [guard](../tools/neuron-inspect/src/guarded.rs) checks the installed CRC before erasing in each direction.
+
+| Offline preview | Required source CRC32 | Target CRC32 | Bytes | Exclusive erase end |
+| --- | --- | --- | ---: | --- |
+| `--guarded-kh-survey` | `cd99466d` | `ee94635d` | 92,688 | `0x45000` |
+| `--guarded-kh-return` | `ee94635d` | `cd99466d` | 149,136 | `0x53000` |
+
+Rehearse offline with `DYGMA_BACKUP=/private/path/export.json cargo xtask trial --keyhoarder-survey`. The return ELF must reproduce application SHA256 `0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78`. The survey SHA256 is `737f5caad5d616ae7da03f12a1235e7bb2690ea77d2660dfcae725309388ebff`. Both require the historical N2, MBR pointer and RF prefix checks. Both use the top left key to confirm loader entry. Keep the recovery button accessible.
+
+The [survey](defy-power.md#read-only-pairing-survey) runs only on request. This variant requires the scanner seal for version `00010000`, program length 11,776 and program CRC32 `57c84c85`. It never issues a scanner erase or program request. The temporary Neuron runs with volatile defaults. Verify the original settings after returning to the archived application.
+
+**Physical return, 23 December 2026.** The owner confirmed both Neuron transitions with the top left key. The installer verified `ee94635d` and then `cd99466d`. The [read only survey](defy-power.md#read-only-pairing-survey) succeeded. The restored application reported Loaded. Two fresh settings reads matched all 2,324 bytes from before the trial. Link counts held at seven left and four right between samples, with no expiry, overflow or rejection. The owner confirmed typing with both hands and the return of normal colours after a layer hold.
+
+## Stock pairing survey rehearsal
+
+The [pairing survey](defy-power.md#read-only-pairing-survey) reads both stock scanners through a temporary Wireless Neuron application. The older capture installer below requires a specific KeyHoarder installation. This rehearsal starts from the published stock 2.6.0 application and uses the historical N2 loader. No installed firmware version is inferred from these simulations.
+
+**Avoid Focus software entry for this experiment.** Its stock handler requested two EEPROM page erases in the replay. The survey assumes entry through the [physical recovery button](n2-bootloader.md#recovery-selection-in-qemu) in both directions. The diagnostic has no software loader entry, settings writer or scanner writer. The button route can still update loader records. A failed return could interrupt typing until recovery succeeds. Keep a fresh verified Bazecor export and a separate keyboard available.
+
+Offline checks from the project Nix shell use a local export for the separate simulated USB typing check. The commands below never supply a port or authorise a write.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json cargo xtask trial --pairing-survey
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+survey=a267e4010ab49f46299e06b64f2299811b20ecb37afffd9f8317a7506902aa11
+cargo flash-neuron --guarded-pairing-survey "$release" "$radio" "target/trial-candidate/$survey/neuron-wireless.elf"
+cargo flash-neuron --guarded-rollback "$release" "$radio"
+```
+
+The [installer](../tools/neuron-inspect/src/guarded.rs) pins the survey application to 87,584 bytes, CRC32 `a0f5e60a` and an erase ceiling of `0x44000`. It requires the stock application CRC, historical N2, MBR pointer and RF prefix. The existing stock rollback restores 149,336 bytes with CRC32 `ea0a24e6` and an erase ceiling of `0x53000`. Rollback permits an incomplete application. Neither path changes the RF prefix. The diagnostic waits ten seconds for a capture host. The desktop option `half-capture --survey-pairing` needs the matching diagnostic and must be started in time for its handshake.
+
+On 23 December the [loader simulation](../qemu/trial-guest/src/bin/startup/pages/rollback.rs) exercised 707 installation and 1,204 return interruptions per storage pattern at each of the `0x75000` and `0x77000` limits. The model filled `0x6b000..0x77000` with erased words or a synthetic pattern, including stock FDS and EEPROM even at the lower limit. All 7,644 stock restores matched the preinstall snapshot from address 4. The simulated button selection, startup and USB checks are separate. They do not prove physical loader access or preservation of a specific device's settings.
+
 ## Guarded stock capture
 
 This temporary Neuron application can read the [stock half applications](defy-halves.md#usb-stock-capture). It contains no half flash writer. Use it only with both halves on cables and access to the Neuron recovery button. The controller must already run the [sixth HID build](#guarded-hid-upgrade). The capture build waits ten seconds for the host on every start before normal keyboard operation. Opening a port alone does not start a capture.

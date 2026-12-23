@@ -7,7 +7,7 @@ use crate::model::{
 };
 use crate::ui::components::controls::Scroll;
 use crate::ui::components::{
-    controls,
+    Icon, controls,
     picker::{self, Scope},
     select, surface,
 };
@@ -48,28 +48,19 @@ pub fn summary(program: &Macro) -> String {
 pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
     let active = s.ui.macro_index;
     let items = s.ui.menu.then(|| {
-        let mut rows = col()
-            .key("macro-list")
-            .max_h((height - 260.).clamp(80., 400.))
-            .gap(2.);
+        let mut rows = Vec::new();
         for (i, program) in kb.macros.iter().enumerate() {
             let number = i + 1;
-            rows = rows.child(
-                row()
-                    .h(38.)
-                    .gap(2.)
-                    .items_center()
-                    .child(
-                        select::option(
-                            p,
-                            i,
-                            format!("macro/{i}"),
-                            summary(program),
-                            i == active,
-                            move |s| s.select_macro(i),
-                        )
-                        .h(36.),
-                    )
+            rows.push(
+                select::menu_row()
+                    .child(select::option(
+                        p,
+                        i,
+                        format!("macro/{i}"),
+                        summary(program),
+                        i == active,
+                        move |s| s.select_macro(i),
+                    ))
                     .child(controls::row_tool(
                         p,
                         format!("macro-clone/{i}"),
@@ -102,13 +93,12 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                 s.add_macro();
             },
         );
-        select::menu(p, "macro-select", 350.)
-            .gap(4.)
+        select::menu(p, "macro-select", 360.)
+            .gap(8.)
             .child(
                 row()
                     .gap(8.)
                     .items_center()
-                    .padding(4.)
                     .child(new.grow(1.))
                     .child(controls::meter(
                         p,
@@ -117,7 +107,10 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                         kb.macro_capacity(),
                     )),
             )
-            .children((!kb.macros.is_empty()).then(|| rows.vertical(p)))
+            .children(
+                (!rows.is_empty())
+                    .then(|| select::list(p, "macro-list", (height - 268.).clamp(84., 436.), rows)),
+            )
     });
     let selected = kb.macros.get(active).map(summary);
     let number = if selected.is_some() { active + 1 } else { 0 };
@@ -136,16 +129,7 @@ fn back(p: &Palette) -> El {
     } else {
         "Back to keys"
     };
-    let arrow = el().size(18., 18.).shape(
-        rune::Shape::new()
-            .stroke_svg(
-                "M20 12H4M11 5l-7 7 7 7",
-                2.,
-                rune::LineCap::Round,
-                p.gradient.ink,
-            )
-            .view_box(24., 24.),
-    );
+    let arrow = Icon::Back.draw(p.gradient.ink, 18.);
     p.button(
         row().center().gap(6.).radius(theme::RADIUS).child(arrow),
         label,
@@ -348,30 +332,6 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         ))
 }
 
-fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
-    let path = match action {
-        MacroAction::Record => {
-            "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"
-        }
-        MacroAction::Text => "M6 17 12 4l6 13M8.3 12h7.4M5 21h14",
-        MacroAction::Keys => "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10",
-        MacroAction::Special => {
-            "M5 21 15 9M14 3l1.2 3.3L18.5 7.5 15.2 8.7 14 12l-1.2-3.3L9.5 7.5l3.3-1.2zM19 14v4M17 16h4"
-        }
-        MacroAction::Delay => "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4M10 2h4",
-    };
-    el().size(24.0, 24.0).shape(
-        rune::Shape::new()
-            .stroke_svg(
-                path,
-                1.5,
-                rune::LineCap::Round,
-                if on { p.text } else { p.soft },
-            )
-            .view_box(24.0, 24.0),
-    )
-}
-
 fn sidebar_width() -> f32 {
     if crate::ui::room() < 1200. {
         176.
@@ -397,7 +357,13 @@ fn actions(s: &State, p: &Palette) -> El {
     ] {
         let on = s.ui.macro_action == action;
         let key = format!("macro-action/{action:?}");
-        let icon = icon(p, action, on);
+        let icon = match action {
+            MacroAction::Record => Icon::Record,
+            MacroAction::Text => Icon::Text,
+            MacroAction::Keys => Icon::Keyboard,
+            MacroAction::Special => Icon::Special,
+            MacroAction::Delay => Icon::Delay,
+        };
         let tab = if narrow {
             let label = if action == MacroAction::Record {
                 "Record"
@@ -427,79 +393,97 @@ fn actions(s: &State, p: &Palette) -> El {
 }
 
 fn configure(s: &State, p: &Palette) -> El {
-    let add = |key: &str, run: fn(&mut State)| {
-        row()
-            .w_full()
-            .justify_end()
-            .child(controls::primary(p, key, "Add to timeline", true, run))
+    let stacked = crate::ui::room() < 440.;
+    let group = |input: El, action: El| {
+        if stacked {
+            col()
+                .w_full()
+                .gap(8.)
+                .child(input.w_full())
+                .child(action.w_full())
+        } else {
+            row()
+                .w_full()
+                .items_center()
+                .gap(10.)
+                .child(input)
+                .child(action)
+        }
     };
+    let field = |input: El| {
+        input
+            .h(p.button_height())
+            .py((p.button_height() - 16.) / 2.)
+    };
+    let add =
+        |key: &str, run: fn(&mut State)| controls::primary(p, key, "Add to timeline", true, run);
     let (hint, pane) = match s.ui.macro_action {
         MacroAction::Record => (
             "Record taps and modifiers from a keyboard. Timing and separate presses are skipped. Escape stops recording.",
-            col()
-                .gap(14.0)
-                .child(
-                    text(if s.ui.macro_recording {
-                        "Recording. Press keys now."
+            group(
+                text(if s.ui.macro_recording {
+                    "Recording. Press keys now."
+                } else {
+                    "Not recording"
+                })
+                .key("record-state")
+                .font(theme::HEADING)
+                .color(if s.ui.macro_recording {
+                    p.gradient.start
+                } else {
+                    p.soft
+                }),
+                controls::primary(
+                    p,
+                    "macro-record",
+                    if s.ui.macro_recording {
+                        "Stop recording"
                     } else {
-                        "Not recording"
-                    })
-                    .key("record-state")
-                    .font(theme::HEADING)
-                    .color(if s.ui.macro_recording {
-                        p.gradient.start
-                    } else {
-                        p.soft
-                    }),
+                        "Start recording"
+                    },
+                    true,
+                    State::toggle_recording,
                 )
-                .child(
-                    row().w_full().justify_end().child(
-                        controls::primary(
-                            p,
-                            "macro-record",
-                            if s.ui.macro_recording {
-                                "Stop recording"
-                            } else {
-                                "Start recording"
-                            },
-                            true,
-                            State::toggle_recording,
-                        )
-                        .chain_on_press(|_: &mut State, tx: &mut rune::Tx| tx.blur()),
-                    ),
-                ),
+                .chain_on_press(|_: &mut State, tx: &mut rune::Tx| tx.blur()),
+            ),
         ),
         MacroAction::Text => (
             "The macro types this text one key at a time.",
             col()
-                .gap(14.0)
+                .gap(8.)
                 .child(text("Text").font(theme::HEADING).color(p.soft))
-                .child(controls::field(
-                    p,
-                    "macro-text",
-                    "Enter text",
-                    &s.ui.macro_text,
-                    520f32.min(crate::ui::room() - 24.),
-                    |s: &mut State| &mut s.ui.macro_text,
-                    State::add_text,
-                ))
-                .child(add("macro-text-add", State::add_text)),
+                .child(group(
+                    field(controls::field(
+                        p,
+                        "macro-text",
+                        "Enter text",
+                        &s.ui.macro_text,
+                        0.,
+                        |s: &mut State| &mut s.ui.macro_text,
+                        State::add_text,
+                    ))
+                    .grow(1.)
+                    .shrink(),
+                    add("macro-text-add", State::add_text),
+                )),
         ),
         MacroAction::Delay => (
             "Pause before the next step.",
             col()
-                .gap(14.0)
-                .child(text("Delay, in ms").font(theme::HEADING).color(p.soft))
-                .child(controls::field(
-                    p,
-                    "macro-delay",
-                    "Delay",
-                    &s.ui.macro_delay,
-                    160.0,
-                    |s: &mut State| &mut s.ui.macro_delay,
-                    State::add_delay,
-                ))
-                .child(add("macro-delay-add", State::add_delay)),
+                .gap(8.)
+                .child(text("Delay (ms)").font(theme::HEADING).color(p.soft))
+                .child(group(
+                    field(controls::field(
+                        p,
+                        "macro-delay",
+                        "Delay",
+                        &s.ui.macro_delay,
+                        160.0,
+                        |s: &mut State| &mut s.ui.macro_delay,
+                        State::add_delay,
+                    )),
+                    add("macro-delay-add", State::add_delay),
+                )),
         ),
         MacroAction::Keys => (
             "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
@@ -542,8 +526,7 @@ fn editor(s: &State, p: &Palette, program: &Macro) -> El {
     .gap(4.)
     .child(if phone { back(p).grow(1.) } else { back(p) })
     .child(
-        row()
-            .grow(1.)
+        (if phone { row().grow(1.) } else { row().h(34.) })
             .gap(6.)
             .child(
                 controls::outline(
@@ -610,6 +593,7 @@ pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(back(p))
             .child(surface::empty(
                 p,
+                Icon::Macros,
                 "No macros yet",
                 "Open Macros and choose New macro to add one.",
             )),

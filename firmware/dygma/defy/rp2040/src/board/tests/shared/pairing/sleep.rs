@@ -100,6 +100,7 @@ fn a_missing_disable_status_and_busy_role_interrupt_the_long_sleep() {
     assert_eq!(board.half.pipe(), Pipe::Up);
     let regs = &mut board.matrix.0.regs;
     regs.irq.pulse = Some(regs.us.get().wrapping_add(500));
+    regs.expect_write(&wire(0x25, &[]));
     regs.expect_read(&wire(0x4022, &[2]));
     for _ in 0..1000 {
         board.cycle(&mut scheduler).unwrap();
@@ -186,6 +187,74 @@ fn the_last_ready_edge_cannot_extend_a_role_deadline() {
         } else {
             assert_eq!(board.half.cable().monitor.status(), Some(2));
             assert_eq!(board.half.advance(230, |_| panic!()), TimedOut);
+        }
+    }
+}
+
+#[test]
+fn cabled_startup_probes_before_reading_battery_and_keeps_typing_on_timeout() {
+    for available in [true, false] {
+        let (peer, boards) = pair();
+        for (index, board) in boards.into_iter().enumerate() {
+            let mut board = board.switch(|half| crate::board::shared::Monitored {
+                half,
+                startup: crate::coprocessor::Startup::new(14, 8, 30),
+            });
+            let mut scheduler = start(&mut board);
+            run_until(&mut board, &mut scheduler, 21_000);
+            let regs = &mut board.matrix.0.regs;
+            assert!(!regs.irq.ready_enabled);
+            regs.expect_write(&wire(1, &[]));
+            if available {
+                regs.expect_read(&wire(0x8001, &[1]));
+                for (cmd, reply) in [
+                    (4, &IDENTITY[..]),
+                    (5, &[0; 8][..]),
+                    (0x25, &[2]),
+                    (0x22, &[1]),
+                    (0x21, &[0xd8, 0x0e]),
+                ] {
+                    regs.expect_write(&wire(cmd, &[]));
+                    regs.expect_read(&wire(cmd | 0x8000, reply));
+                }
+            } else {
+                regs.expect_radio(&[255; 2], &[2, 0x82]);
+            }
+            regs.irq.press = Some(ZERO.wrapping_add(23_000));
+            run_until(&mut board, &mut scheduler, 70_000);
+            assert_eq!(board.half.half.lights().layer(), Some(1));
+            board.matrix.0.regs.held = false;
+            run_until(&mut board, &mut scheduler, 100_000);
+            assert_eq!(board.half.half.lights().layer(), Some(0));
+            assert!(board.matrix.0.regs.radio.is_empty());
+            assert_eq!(board.matrix.0.regs.irq.ready_enabled, available);
+            assert_eq!(
+                board.half.startup.outcome(),
+                Some(if available { Ready } else { TimedOut })
+            );
+            if available {
+                for n in 1..=4 {
+                    let regs = &mut board.matrix.0.regs;
+                    regs.irq.pulse = Some(regs.us.get().wrapping_add(500));
+                    regs.expect_read(&wire(0x4022, &[1]));
+                    run_until(&mut board, &mut scheduler, 100_000 + n * 20_000);
+                }
+            }
+            let state = peer.borrow().controller.telemetry();
+            let side = if index == 0 { state.left } else { state.right };
+            assert_eq!(side.status, available.then_some(1));
+            assert_eq!(side.level, board.half.half.monitor.level());
+            assert_eq!(side.level.is_some(), available);
+            if available {
+                let regs = &mut board.matrix.0.regs;
+                regs.irq.pulse = Some(regs.us.get().wrapping_add(500));
+                regs.expect_read(&wire(0x4001, &[]));
+                run_until(&mut board, &mut scheduler, 200_000);
+                assert_eq!(board.half.startup.outcome(), Some(Restarted));
+                assert_eq!(board.half.half.monitor.level(), None);
+                assert!(!board.matrix.0.regs.irq.ready_enabled);
+                assert!(board.half.half.online());
+            }
         }
     }
 }

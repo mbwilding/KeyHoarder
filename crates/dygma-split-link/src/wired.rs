@@ -132,7 +132,7 @@ impl Peer {
 
     fn report_status(&mut self, status: u8) {
         if let Some(value) = self.status_filter.observe(self.side, status) {
-            self.info.status = Some(value);
+            self.info.status = crate::battery::reading(value);
         }
     }
 }
@@ -409,7 +409,7 @@ impl Wired {
                         self.samples[usize::from(side == Side::Right)] =
                             Some(Sample::Level(*level));
                     }
-                    peer.info.level = Some(*level)
+                    peer.info.level = crate::battery::reading(*level)
                 }
                 _ => return Err(Error::InvalidLength),
             },

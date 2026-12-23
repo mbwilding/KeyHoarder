@@ -1,4 +1,6 @@
 #![cfg(feature = "half-capture")]
+#[path = "capture/pairing.rs"]
+mod pairing;
 #[cfg(feature = "half-recovery")]
 #[path = "capture/recovery.rs"]
 mod recovery;
@@ -144,6 +146,7 @@ enum Trial {
     CorruptRight,
     LastRead,
     BadHello,
+    BadSurvey,
     Abort,
     Short,
     WrongIndex,
@@ -252,6 +255,11 @@ fn run(trial: Trial, bytes: &[u8]) {
             }
         } else if trial == Trial::Idle {
             expired.set(10000);
+        } else if trial == Trial::BadSurvey {
+            io.send(1, &HELLO);
+            assert!(!pump());
+            assert_eq!(io.recv(0x82).unwrap(), READY);
+            io.send(1, &SURVEY[..7]);
         } else if trial == Trial::BadHello {
             io.send(1, b"nonsense");
         } else {
@@ -291,17 +299,16 @@ fn run(trial: Trial, bytes: &[u8]) {
         Trial::LastRead => (4, 2 * SIZE / CHUNK - 1),
         Trial::BadRightSeal => (4, SIZE / CHUNK),
         Trial::CorruptLeft => (2, SIZE / CHUNK),
-        Trial::Idle | Trial::BadHello | Trial::Stuck => (0, 0),
+        Trial::Idle | Trial::BadHello | Trial::BadSurvey | Trial::Stuck => (0, 0),
         Trial::Backpressure => (2, 1),
         _ => (2, 0),
     };
     assert_eq!((lines.pulses, bus.blocks), (resets, blocks));
 }
 
-#[test]
-fn abort_invalid_frames_and_timeouts_release_the_loaders() {
-    let mut data = vec![0; SIZE];
-    for (dst, word) in data[..28]
+fn stock_seal() -> [u8; 28] {
+    let mut seal = [0; 28];
+    for (dst, word) in seal
         .as_chunks_mut::<4>()
         .0
         .iter_mut()
@@ -309,9 +316,17 @@ fn abort_invalid_frames_and_timeouts_release_the_loaders() {
     {
         dst.copy_from_slice(&word.to_le_bytes());
     }
+    seal
+}
+
+#[test]
+fn abort_invalid_frames_and_timeouts_release_the_loaders() {
+    let mut data = vec![0; SIZE];
+    data[..28].copy_from_slice(&stock_seal());
     for trial in [
         Trial::Idle,
         Trial::BadHello,
+        Trial::BadSurvey,
         Trial::Stuck,
         Trial::Abort,
         Trial::Short,

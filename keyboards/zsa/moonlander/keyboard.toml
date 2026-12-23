@@ -93,7 +93,7 @@ palette = [
 ]
 
 [[layers]]
-name = "Layer 0"
+name = "Main"
 keys = """
 Equal               1         2   3     4      5      Left                          Right      6      7   8      9         0                       Minus
 Delete              Q         W   E     R      T      Toggle(2)                     Toggle(2)  Y      U   I      O         P                       Backslash
@@ -112,7 +112,7 @@ e  a  0  d  d  a  a  a  a  a  a  d  d  9  9  e
 """
 
 [[layers]]
-name = "Layer 1"
+name = "Sym+Num"
 keys = """
 Esc    F1       F2        F3              F4              F5               Trans                                Trans       F6       F7     F8   F9  F10        F11
 Trans  Shift+1  Shift+2   Shift+LBracket  Shift+RBracket  Shift+Backslash  Trans                                Trans       Up       7      8    9   Shift+8    F12
@@ -131,7 +131,7 @@ a  b  b  b  b  b  0        0  b  b  b  b  b  b
 """
 
 [[layers]]
-name = "Layer 2"
+name = "Brd+Sys"
 keys = """
 AudioToggle  Trans  Trans      Trans      Trans       Trans  Trans                Trans  Trans        Trans     Trans          Trans      Trans  Bootloader
 MusicToggle  Trans  Trans      MouseUp    Trans       Trans  Trans                Trans  Trans        Trans     Trans          Trans      Trans  Trans

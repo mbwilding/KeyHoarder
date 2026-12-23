@@ -1,5 +1,9 @@
 //! Battery callbacks and Focus refresh timing from the wireless Neuron.
-use dygma_protocol::Side;
+use dygma_protocol::{BATTERY_UNAVAILABLE, Side};
+
+pub fn reading(value: u8) -> Option<u8> {
+    (value != BATTERY_UNAVAILABLE).then_some(value)
+}
 
 const DISCONNECTED: u8 = 4;
 const GRACE_MS: u32 = 3000;
@@ -22,6 +26,10 @@ impl Default for Filter {
 
 impl Filter {
     pub fn observe(&mut self, side: Side, status: u8) -> Option<u8> {
+        if status == BATTERY_UNAVAILABLE {
+            *self = Self::default();
+            return Some(status);
+        }
         if self.last != status {
             self.last = status;
             self.count = u8::from(side == Side::Right);
@@ -40,6 +48,7 @@ impl Filter {
 pub struct Battery {
     pub level: u8,
     pub status: u8,
+    measured: bool,
     filter: Filter,
     disconnect: Option<u32>,
     requested: Option<u32>,
@@ -50,6 +59,7 @@ impl Default for Battery {
         Self {
             level: 100,
             status: DISCONNECTED,
+            measured: false,
             filter: Filter::default(),
             disconnect: None,
             requested: None,
@@ -58,7 +68,12 @@ impl Default for Battery {
 }
 
 impl Battery {
+    pub fn readings(&self) -> (Option<u8>, Option<u8>) {
+        (self.measured.then_some(self.level), reading(self.status))
+    }
+
     pub fn level_sample(&mut self, level: u8) {
+        self.measured = level <= 100;
         self.level = level;
         self.disconnect = None;
     }
@@ -70,6 +85,7 @@ impl Battery {
         self.requested = None;
     }
     pub fn disconnected(&mut self, now: u32) {
+        self.measured = false;
         self.level = 100;
         self.filter = Filter::default();
         self.disconnect = Some(now);

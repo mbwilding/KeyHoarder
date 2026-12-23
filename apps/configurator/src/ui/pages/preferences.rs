@@ -2,10 +2,10 @@
 
 use super::devices::battery_cards;
 use super::layout::layer_chips;
-use crate::app::{Keyboard, PrefsTab, State};
+use crate::app::{Dialog, Keyboard, PrefsTab, State};
 use crate::model::settings::{self, Control, Section, Setting};
 use crate::ui::components::controls::Scroll;
-use crate::ui::components::{controls, keyboard, surface};
+use crate::ui::components::{Icon, controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use keyboard_lighting::EFFECTS;
@@ -256,9 +256,46 @@ fn backups(s: &State, p: &Palette) -> El {
         } else {
             "Choose a TOML backup for this model. Restoring replaces your current edits immediately. Select Save changes to keep them after a restart."
         }, restore))
+        .children(s.factory_board().map(|board| {
+            let description = if board.features.lighting {
+                "Reset all layers, keys, colors, macros, chords and keyboard settings."
+            } else {
+                "Reset all layers, keys, macros, chords and keyboard settings."
+            };
+            card("Factory defaults", description, controls::outline(
+                p, "backup-defaults", "Restore defaults", !s.saving && !s.discarding,
+                |s| s.open_dialog(Dialog::RestoreDefaults),
+            ))
+        }))
+}
+
+pub(super) fn defaults_dialog(
+    s: &State,
+    p: &Palette,
+    height: f32,
+    cancel: El,
+    close: fn(&mut State),
+) -> El {
+    let confirm = controls::danger(
+        p,
+        "defaults-confirm".into(),
+        "Restore defaults",
+        !s.saving && !s.discarding && s.factory_board().is_some(),
+        State::restore_defaults,
+    );
+    surface::dialog(
+        p, height, &format!("Reset {}?", s.session_name()),
+        col().gap(14.)
+            .child(surface::note(p, "This replaces every layer and all keyboard settings, including custom macros, chords and unsaved edits."))
+            .child(surface::note(p, "Review the defaults in the editor. Choose Save changes to keep them or Discard to return to your saved setup."))
+            .child(row().justify_end().gap(8.).flex_wrap().child(cancel).child(confirm)),
+        close,
+    )
 }
 
 pub fn view(s: &State, p: &Palette, height: f32) -> El {
+    const SIDEBAR_WIDTH: f32 = 256.;
+    const SIDEBAR_PADDING: f32 = 14.;
     let Some(kb) = s.ready() else { return el() };
     let features = kb.features();
     let narrow = crate::ui::narrow() || height < 510.;
@@ -286,19 +323,19 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             .child(text(line.to_owned()).font(theme::SMALL).color(p.muted))
             .child(el().w_full().h(1.0).fill(p.line))
     };
+    let count = options.iter().filter(|item| item.2).count();
+    let columns = if crate::ui::room() >= 104. * count as f32 {
+        count
+    } else {
+        count.div_ceil(2)
+    };
     let mut tabs = if narrow {
-        let count = options.iter().filter(|item| item.2).count();
-        let columns = if crate::ui::room() >= 92. * count as f32 {
-            count
-        } else {
-            count.div_ceil(2)
-        };
         el().w_full().equal_columns(columns).gap(6.)
     } else {
         p.sidebar_card(col())
             .w_full()
             .gap(4.)
-            .padding(14.)
+            .padding(SIDEBAR_PADDING)
             .radius(theme::CARD_RADIUS)
     };
     if !narrow {
@@ -330,64 +367,46 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             continue;
         }
         let active = selected == tab;
-        if narrow {
-            tabs = tabs.child(
-                controls::chip(
-                    p,
-                    format!("prefs-tab/{tab:?}"),
-                    title,
-                    active,
-                    true,
-                    move |s: &mut State| s.ui.prefs = tab,
-                )
-                .px(4.)
-                .h(40.)
-                .center(),
-            );
-            continue;
-        }
-        let icon = el().size(22.0, 22.0).shape(
-            rune::Shape::new()
-                .stroke_svg(
-                    match tab {
-                        PrefsTab::Keys => {
-                            "M3 6h18v12H3zM6.5 10h1M10 10h1M13.5 10h1M17 10h.5M7 14h10"
-                        }
-                        PrefsTab::Lighting => {
-                            "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3"
-                        }
-                        PrefsTab::Radio => {
-                            "M2 8Q12 0 22 8M5 12Q12 6 19 12M8 16Q12 12 16 16M12 20h.1"
-                        }
-                        PrefsTab::Battery => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
-                        PrefsTab::Mouse => "M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0zM12 6v4",
-                        PrefsTab::Backups => "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6",
-                    },
-                    1.5,
-                    rune::LineCap::Round,
-                    if active { p.text } else { p.soft },
-                )
-                .view_box(24.0, 24.0),
-        );
-        tabs = tabs.child(
-            controls::tab(p, format!("prefs-tab/{tab:?}"), title, active, icon)
+        let icon = match tab {
+            PrefsTab::Keys => Icon::Keyboard,
+            PrefsTab::Lighting => Icon::Lighting,
+            PrefsTab::Radio => Icon::Wireless,
+            PrefsTab::Battery => Icon::Battery,
+            PrefsTab::Mouse => Icon::Mouse,
+            PrefsTab::Backups => Icon::Save,
+        };
+        let key = format!("prefs-tab/{tab:?}");
+        let button = if narrow {
+            controls::compact_tab(
+                p,
+                key,
+                title,
+                title,
+                icon,
+                active,
+                crate::ui::room() / columns as f32,
+            )
+        } else {
+            controls::tab(p, key, title, active, icon)
                 .w_full()
                 .h(40.)
-                .on_press(move |s: &mut State| s.ui.prefs = tab)
-                .gap(10.0),
-        );
+                .gap(10.)
+        };
+        tabs = tabs.child(button.on_press(move |s: &mut State| s.ui.prefs = tab));
     }
     tabs = if narrow {
+        let width = (crate::ui::room() - 56.).max(1.);
         col().gap(8.).child(tabs).child(
             row()
                 .items_center()
                 .justify_between()
                 .child(surface::heading(p, "Theme"))
-                .child(controls::appearance(s, p)),
+                .child(controls::appearance(s, p, width)),
         )
     } else {
+        let width = SIDEBAR_WIDTH - controls::GUTTER - 2. * SIDEBAR_PADDING;
         tabs.child(caption("Theme"))
-            .child(controls::appearance(s, p))
+            .child(controls::appearance(s, p, width))
     };
     let content = match selected {
         PrefsTab::Keys => col()
@@ -446,7 +465,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             .grow(1.0)
             .min_h(0.0)
             .gap(16.0)
-            .child(col().w(256.).min_h(0.).child(tabs).vertical(p))
+            .child(col().w(SIDEBAR_WIDTH).min_h(0.).child(tabs).vertical(p))
             .child(body(p, card).shrink())
     })
 }

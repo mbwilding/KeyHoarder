@@ -38,7 +38,7 @@ fn budget(main: u32, load: u32, devices: u32, available: u32) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn check(path: &Path) -> Result<()> {
+pub(super) fn check(path: &Path) -> Result<u32> {
     let bytes = fs::read(path)?;
     let elf = object::File::parse(&*bytes)?;
     let text = elf.section_by_name(".text").ok_or("no application text")?;
@@ -76,7 +76,8 @@ pub(super) fn check(path: &Path) -> Result<()> {
         top.checked_sub(floor)
             .ok_or("invalid stack range")?
             .try_into()?,
-    )
+    )?;
+    Ok(main)
 }
 
 #[cfg(test)]

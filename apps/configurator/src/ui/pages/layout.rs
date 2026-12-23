@@ -1,10 +1,11 @@
 //! Layout Editor: a layer selector, the keyboard and the key picker.
 
 mod colour;
+mod dialogs;
+pub use dialogs::dialog;
 
 use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
-use crate::ui::components::controls::Scroll;
 use crate::ui::components::{
     actions, controls,
     keyboard::{self, ChordBadge, Face},
@@ -67,16 +68,9 @@ fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
     .grow(1.)
     .shrink()
     .border(1., p.accent);
-    row()
-        .h(38.)
-        .gap(2.)
-        .items_center()
-        .pl(14.)
-        .child(
-            rune::text(format!("#{number}."))
-                .font(crate::ui::theme::STRONG)
-                .color(p.soft),
-        )
+    select::menu_row()
+        .pl(6.)
+        .child(select::number_badge(p, &format!("#{number}"), false))
         .child(field)
         .child(controls::row_tool(
             p,
@@ -97,10 +91,7 @@ fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
 fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
     let active = s.ui.layer;
     let items = s.ui.menu.then(|| {
-        let mut rows = col()
-            .key("layer-list")
-            .max_h((height - 196.).max(82.))
-            .gap(2.);
+        let mut rows = Vec::new();
         let mut hidden = false;
         for layer in 0..kb.layers() {
             if !s.ui.show_unused_layers
@@ -116,21 +107,15 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
             let item = if s.ui.renaming == Some(layer) {
                 rename_row(s, p, kb, number)
             } else {
-                row()
-                    .h(38.)
-                    .items_center()
-                    .gap(2.)
-                    .child(
-                        select::option(
-                            p,
-                            usize::from(layer),
-                            format!("layer/{layer}"),
-                            title,
-                            layer == active,
-                            move |s| s.select_layer(layer),
-                        )
-                        .h(36.),
-                    )
+                select::menu_row()
+                    .child(select::option(
+                        p,
+                        usize::from(layer),
+                        format!("layer/{layer}"),
+                        title,
+                        layer == active,
+                        move |s| s.select_layer(layer),
+                    ))
                     .child(controls::row_tool(
                         p,
                         format!("layer-rename/{layer}"),
@@ -143,20 +128,20 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                         format!("layer-copy/{layer}"),
                         "Copy from",
                         &format!("Copy another layer into layer {number}"),
-                        move |s| s.open_dialog(Dialog::CopyLayer, layer),
+                        move |s| s.open_dialog(Dialog::CopyLayer(layer)),
                     ))
                     .child(controls::row_tool(
                         p,
                         format!("layer-clear/{layer}"),
                         "Clear",
                         &format!("Clear layer {number}"),
-                        move |s| s.open_dialog(Dialog::ClearLayer, layer),
+                        move |s| s.open_dialog(Dialog::ClearLayer(layer)),
                     ))
             };
-            rows = rows.child(item.key(format!("layer-row/{layer}")));
+            rows.push(item.key(format!("layer-row/{layer}")));
         }
         if hidden {
-            rows = rows.child(
+            rows.push(
                 controls::chip(
                     p,
                     "show-unused-layers",
@@ -165,10 +150,16 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     true,
                     |s| s.ui.show_unused_layers = true,
                 )
-                .h(36.),
+                .h(40.)
+                .center(),
             );
         }
-        select::menu(p, "layer-select", 350.).child(rows.vertical(p))
+        select::menu(p, "layer-select", 360.).child(select::list(
+            p,
+            "layer-list",
+            (height - 204.).max(84.),
+            rows,
+        ))
     });
     select::selector(
         p,
@@ -678,86 +669,4 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard, gestures: bool) -> El {
             chords: features.chords.then(|| chords(s, p, kb)),
         },
     ))
-}
-
-/// The open dialog of the layout editor, drawn over the whole window.
-pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
-    let kb = s.ready()?;
-    let close: fn(&mut State) = |s| s.ui.dialog = None;
-    let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
-    let (dialog, target) = s.ui.dialog?;
-    let title = kb.layer_title(target);
-    let title = format!("#{}  {title}", target + 1);
-    Some(match dialog {
-        Dialog::CopyLayer => {
-            let mut list = col().gap(6.0);
-            for layer in (0..kb.layers()).filter(|&l| l != target && !kb.unused_layer(l)) {
-                list = list.child(
-                    controls::chip(
-                        p,
-                        format!("copy-from/{layer}"),
-                        &format!("{}  {}", u16::from(layer) + 1, kb.layer_title(layer)),
-                        false,
-                        true,
-                        move |s: &mut State| s.copy_layer(layer),
-                    )
-                    .min_h(if ui::narrow() { 40. } else { 30. }),
-                );
-            }
-            surface::dialog(
-                p,
-                height,
-                &format!("Copy another layer over {title}"),
-                col()
-                    .gap(16.0)
-                    .child(list)
-                    .child(row().justify_end().child(cancel)),
-                close,
-            )
-        }
-        Dialog::ClearLayer => surface::dialog(
-            p,
-            height,
-            &format!("Clear {title}"),
-            col()
-                .gap(16.0)
-                .child(surface::note(p, "Choose what each key should do."))
-                .child(
-                    (if ui::room() < 440. {
-                        col()
-                    } else {
-                        row().flex_wrap()
-                    })
-                    .gap(10.0)
-                    .child(controls::chip(
-                        p,
-                        "clear/none",
-                        "No key",
-                        false,
-                        true,
-                        |s: &mut State| s.clear_layer(kc::NO_KEY),
-                    ))
-                    .child(controls::chip(
-                        p,
-                        "clear/transparent",
-                        "Transparent",
-                        false,
-                        true,
-                        |s: &mut State| s.clear_layer(kc::TRANSPARENT),
-                    ))
-                    .children(s.factory_layer().map(|factory| {
-                        controls::chip(
-                            p,
-                            "clear/factory",
-                            &format!("Factory {}", factory.name),
-                            false,
-                            true,
-                            |s: &mut State| s.restore_factory_layer(),
-                        )
-                    })),
-                )
-                .child(row().justify_end().child(cancel)),
-            close,
-        ),
-    })
 }

@@ -1264,6 +1264,121 @@ fn battery_controls_keep_the_sleep_delay_separate_from_energy_saving() {
 }
 
 #[test]
+fn factory_defaults_reset_the_entire_keyboard_and_can_be_discarded() {
+    for board in keyboards::ALL {
+        let mut s = State::new();
+        s.connect_virtual(board);
+        let factory = s.record().unwrap();
+        let tables = s.ready().unwrap().tables.clone();
+        for &field in keyboard_settings::Schema::for_board(board).fields() {
+            let (lo, hi) = field.range();
+            let value = field.get(&s.ready().unwrap().settings);
+            s.set_setting(field, if value == lo { hi } else { lo });
+        }
+        s.set_keyscan(20);
+        s.set_default_layer(2);
+        s.set_key(0, 1, 6);
+        s.set_key(9, 1, 5);
+        s.begin_rename(9);
+        s.ui.layer_name = rune::TextEdit::new("Custom");
+        s.rename_layer();
+        if board.features.lighting {
+            s.set_mode(1);
+            s.choose_color(1);
+            s.ui.colour_editor.channel(0, 117);
+            s.commit_color();
+            s.paint_keys();
+        }
+        if board.features.multi {
+            s.ui.selected = Some(1);
+            s.ui.slot = 3;
+            s.pick(7);
+        }
+        if board.features.macros {
+            s.add_macro();
+            s.add_steps(vec![macros::Step::Tap(5)]);
+        }
+        if board.features.chords {
+            s.add_chord();
+            s.toggle_chord_key(0);
+            s.toggle_chord_key(1);
+            s.set_chord_action(6);
+        }
+        s.select_layer(2);
+        s.save();
+        let custom = s.record().unwrap();
+        assert_ne!(custom, factory);
+        assert!(!s.ready().unwrap().dirty, "{}", board.name);
+        for discard in [true, false] {
+            s.restore_defaults();
+            let kb = s.ready().unwrap();
+            assert_eq!(kb.active_layer, Some(0));
+            assert_eq!(kb.tables, tables, "{}", board.name);
+            assert!(kb.dirty);
+            assert_eq!(s.record().unwrap(), factory);
+            assert_eq!(s.baseline.as_ref(), Some(&custom));
+            s.reload();
+            assert_eq!(s.record().unwrap(), factory);
+            if discard {
+                s.discard();
+                s.reload();
+                assert_eq!(s.record().unwrap(), custom);
+            } else {
+                s.save();
+                assert_eq!(s.baseline.as_ref(), Some(&factory));
+            }
+            assert!(!s.ready().unwrap().dirty);
+        }
+    }
+}
+
+#[test]
+fn restoring_defaults_requires_confirmation_on_large_and_small_screens() {
+    for size in [(320., 568.), (844., 390.), (1360., 900.)] {
+        let mut rt = sized(connected(), size);
+        let initial = rt.state.record().unwrap();
+        change(&mut rt, |s| s.set_key(0, 17, 4));
+        click(&mut rt, "nav/Preferences");
+        click(&mut rt, "prefs-tab/Backups");
+        for cancel in [true, false] {
+            click_visible(&mut rt, "backup-defaults");
+            assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
+            let [x, y, w, h] = rt.presented("defaults-confirm").unwrap().0;
+            assert!(
+                x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1,
+                "{size:?}"
+            );
+            if cancel {
+                click(&mut rt, "dialog-cancel");
+                assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
+                assert_eq!(rt.state.page, Page::Preferences);
+            } else {
+                click(&mut rt, "defaults-confirm");
+            }
+        }
+        assert_eq!(rt.state.page, Page::Layout);
+        assert_eq!(rt.state.record().unwrap(), initial);
+        assert!(!rt.state.ready().unwrap().dirty);
+        let Port::Sim(sim) = &rt.state.port else {
+            panic!()
+        };
+        assert_eq!(sim.saves, 0);
+    }
+}
+
+#[test]
+fn incompatible_keyboard_tables_block_defaults_before_any_writes() {
+    let mut s = connected();
+    let before = s.record().unwrap();
+    s.kb.as_mut().unwrap().device.tables[Table::Colors as usize] -= 2;
+    assert!(s.factory_board().is_none());
+    s.restore_defaults();
+    assert_eq!(s.notice.as_ref().unwrap().0, Tone::Bad);
+    assert_eq!(s.record().unwrap(), before);
+    assert!(!s.ready().unwrap().dirty);
+}
+
+#[test]
 fn a_backup_restores_every_setting() {
     let mut s = connected();
     s.set_key(0, 17, 4);
@@ -2274,7 +2389,7 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
     let board = &keyboards::ZSA_MOONLANDER;
     let kb = state.ready().unwrap();
     assert_eq!((board.keys.len(), board.leds), (72, 72));
-    assert_eq!(&kb.layer_names[..3], ["Layer 0", "Layer 1", "Layer 2"]);
+    assert_eq!(&kb.layer_names[..3], ["Main", "Sym+Num", "Brd+Sys"]);
     for (layer, factory) in board.layers.iter().enumerate() {
         for key in board.keys {
             let id = key.led.unwrap();
@@ -2763,6 +2878,24 @@ fn the_layer_menu_keeps_unnamed_edits_and_the_active_layer_visible() {
             matches!(layer, 0..=2 | 4 | 6 | 8),
             "layer {layer}"
         );
+    }
+}
+
+#[test]
+fn short_layer_menus_have_even_insets_and_aligned_actions() {
+    for size in [(320., 640.), (768., 1024.), (1360., 900.)] {
+        let mut rt = sized(connected(), size);
+        click(&mut rt, "layer-select");
+        let [x, y, width, height] = rt.presented("menu").unwrap().0;
+        let [left, top, _, _] = rt.presented("layer/0").unwrap().0;
+        let [right, _, w, _] = rt.presented("layer-clear/0").unwrap().0;
+        let [_, bottom, _, h] = rt.presented("show-unused-layers").unwrap().0;
+        assert_eq!(left - x, x + width - right - w, "{size:?}");
+        assert_eq!(top - y, y + height - bottom - h, "{size:?}");
+        for layer in 1..3 {
+            let clear = rt.presented(&format!("layer-clear/{layer}")).unwrap().0;
+            assert_eq!(right, clear[0]);
+        }
     }
 }
 
@@ -3432,6 +3565,74 @@ fn dialogs_keep_their_controls_inside_the_window() {
 }
 
 #[test]
+fn copy_previews_keep_the_target_and_only_copy_the_source_keys() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "layer-select");
+    click(&mut rt, "layer-copy/1");
+    assert!(rt.find("copy-preview/0").is_some());
+    assert!(rt.find("copy-preview/2").is_some());
+    assert!(rt.find("copy-from/1").is_none() && rt.find("copy-from/3").is_none());
+    assert!(!rt.state.ready().unwrap().dirty);
+    let colors = rt.state.ready().unwrap().tables[Table::Colors as usize].clone();
+    change(&mut rt, |s| {
+        s.set_key(2, 17, 23);
+        s.device_event(protocol::Event::Layer(2));
+    });
+    click(&mut rt, "copy-preview/2");
+    assert!(rt.state.ui.dialog.is_none());
+    assert_eq!(rt.state.ui.layer, 2);
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.key(1, 17), 23);
+    assert_eq!(kb.key(0, 17), keyboards::DYGMA_DEFY.layers[0].keys[17]);
+    assert_eq!(
+        device_table(&mut rt.state, Table::Colors, colors.len()),
+        colors
+    );
+}
+
+#[test]
+fn copying_from_the_last_layer_keeps_cancel_in_view() {
+    for size in [(1360., 650.), (820., 570.), (320., 480.)] {
+        let mut state = connected();
+        for layer in 3..10 {
+            state.set_key(layer, 17, u16::from(layer) + 4);
+        }
+        let mut rt = sized(state, size);
+        click(&mut rt, "layer-select");
+        click(&mut rt, "layer-copy/0");
+        assert_eq!(rt.find("copy-preview/1").is_some(), size.0 >= 760.);
+        let [x, y, w, h] = rt.presented("dialog").unwrap().0;
+        let cancel = rt.presented("dialog-cancel").unwrap().0;
+        assert!(cancel[1] + cancel[3] <= y + h);
+        rt.wheel(x + w / 2., y + h / 2., -3000.);
+        settle(&mut rt);
+        assert_eq!(rt.presented("dialog-cancel").unwrap().0, cancel);
+        let [left, top, width, height] = rt.presented("copy-from/9").unwrap().0;
+        assert!(
+            left >= x && left + width <= x + w && top + height <= cancel[1],
+            "{size:?} last source {left} {top} {width} {height} in {x} {y} {w} {h}, cancel {cancel:?}"
+        );
+        click(&mut rt, "copy-from/9");
+        assert_eq!(rt.state.ready().unwrap().key(0, 17), 13);
+    }
+}
+
+#[test]
+fn clear_only_offers_factory_keys_for_defined_layers() {
+    let mut rt = sized(connected(), (320., 568.));
+    change(&mut rt, |s| {
+        s.open_dialog(crate::app::Dialog::ClearLayer(9))
+    });
+    assert!(rt.find("clear/factory").is_none());
+    for key in ["clear/none", "clear/transparent"] {
+        let [x, _, width, height] = rt.presented(key).unwrap().0;
+        assert!(x > 0. && x + width < 320. && width >= 250. && height >= 44.);
+    }
+    click(&mut rt, "dialog-cancel");
+    assert!(!rt.state.ready().unwrap().dirty);
+}
+
+#[test]
 fn layer_dialogs_fit_and_scroll_on_small_screens() {
     for (width, height) in [(320., 568.), (568., 320.), (844., 390.)] {
         let mut rt = sized(connected(), (width, height));
@@ -3564,6 +3765,27 @@ fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
 }
 
 #[test]
+fn macro_add_buttons_stay_with_their_inputs() {
+    for size in [(320., 640.), (390., 720.), (768., 1024.), (1360., 900.)] {
+        let mut s = without_factory_actions();
+        s.new_macro();
+        let mut rt = sized(s, size);
+        for (tab, field) in [("Text", "macro-text"), ("Delay", "macro-delay")] {
+            click(&mut rt, &format!("macro-action/{tab}"));
+            let [x, y, w, h] = rt.presented(field).unwrap().0;
+            let [bx, by, bw, bh] = rt.presented(&format!("{field}-add")).unwrap().0;
+            if size.0 < 440. {
+                assert_eq!((x, w), (bx, bw), "{size:?} {tab}");
+                assert!((0.0..=12.0).contains(&(by - y - h)));
+            } else {
+                assert_eq!((y, h), (by, bh), "{size:?} {tab}");
+                assert!((0.0..=12.0).contains(&(bx - x - w)));
+            }
+        }
+    }
+}
+
+#[test]
 fn macro_controls_fit_the_desktop_workspace() {
     for size in [(1024., 700.), (1280., 720.), (1440., 900.), (1920., 1080.)] {
         let mut s = without_factory_actions();
@@ -3673,11 +3895,23 @@ fn theme_picker_works_before_connecting() {
 
 #[test]
 fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
-    for size in [(1888., 654.), (1024., 700.), (412., 760.), (320., 640.)] {
+    for size in [
+        (1888., 654.),
+        (1024., 700.),
+        (1024., 460.),
+        (412., 760.),
+        (320., 640.),
+    ] {
         let mut rt = sized(connected(), size);
         click(&mut rt, "nav/Preferences");
+        let ([left, _, width, _], _) = rt.presented("appearance").unwrap();
+        let ([tab, _, tab_width, _], _) = rt.presented("prefs-tab/Backups").unwrap();
+        assert!((left + width - tab - tab_width).abs() < 1.);
+        let ([start, ..], _) = rt.presented("prefs-tab/Keys").unwrap();
+        assert!((start..=start + 60.).contains(&left));
         click(&mut rt, "appearance");
         let ([x, y, w, h], _) = rt.presented("theme-list").unwrap();
+        assert_eq!((x, w), (left, width));
         assert!(x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1);
         click(&mut rt, "appearance/System");
         assert_eq!(rt.state.manager.appearance, crate::ui::theme::Theme::System);

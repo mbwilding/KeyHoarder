@@ -19,16 +19,26 @@ dygma-split-link = { workspace = true, features = ["host-model"] }
 embassy-usb.workspace = true
 keyboard-engine.workspace = true
 keyboard-settings.workspace = true
+usb-composite = { workspace = true, features = ["registration-replay"] }
 usb-sim.workspace = true
 
 [features]
 layout = []
 keys-only = ["layout"]
 shared-spi = []
+rf-budget = ["shared-spi"]
+mixed-budget = ["rf-budget"]
 
 [[bin]]
 name = "half-layout"
 path = "layout/main.rs"
 required-features = ["layout"]
+test = false
+bench = false
+
+[[bin]]
+name = "half-budget"
+path = "layout/budget.rs"
+required-features = ["shared-spi"]
 test = false
 bench = false

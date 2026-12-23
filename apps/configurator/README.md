@@ -60,7 +60,9 @@ The rename field shows the number of UTF-8 bytes used and caps input at the keyb
 
 Open **Layers** to see the factory layers and any layers you have edited. Choose **Show unused layers** to reach the remaining slots. A new Defy starts with Base, Navigation and FKeys. The keyboard still has room for ten layers.
 
-Click the pencil on any row to rename it in place. Press Enter or click the tick to apply the name. The cross cancels the edit. Both leave the list open at the same scroll position. Press Escape or click outside to close it. The copy button fills that row from another layer. The bin offers clear and factory reset options. Only selecting a layer by name switches the typing layer.
+Click the pencil on any row to rename it in place. Press Enter or click the tick to apply the name. The cross cancels the edit. Both leave the list open at the same scroll position. Press Escape or click outside to close it. Only selecting a layer by name switches the typing layer.
+
+Choose Copy on the destination row to pick a source layer. Desktop previews show the current keys and colours, including unsaved edits. Small screens show a list. Choose the bin to disable all keys, make them transparent or restore the factory keys where available. Copy and Clear both preserve the destination colours.
 
 In the macro editor, open the **Macros** dropdown to create a macro, check memory use or clone or delete a particular row. Choose **Back to keys** beside the timeline, select a key and assign the macro under **Macros**. Creating a macro leaves your keys unchanged. Editing a macro affects every key that uses it. Clone it first to make a separate version.
 
@@ -86,6 +88,8 @@ A colored arrow on Firmware or a connected keyboard opens [the available update]
 
 The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Select **Get latest firmware** or choose local files. The app detects the restarting Neuron automatically when it has access. If prompted, use **Connect Neuron** to grant access. The Defy Wireless installer reads and verifies the custom layout directly over Focus. After updating both scanners and the Neuron, it automatically restores, saves and verifies supported settings on the same chip. Keep the app or tab open until it finishes. The STM32 Voyager and revision A Moonlander installers verify all exposed flash pages without saving a firmware backup. After restart, select **Connect** for your model to open the editor. The browser requests access to the restarted keyboard separately from the firmware loader.
 
+**Settings → Backups → Restore defaults** applies the [factory layout](../../docs/keyboards.md#factory-layers) for the selected keyboard. Confirm to replace all ten layers, names, lighting, macros, chords, multi actions and keyboard settings, including unsaved edits. The editor returns to the first layer. Choose **Save changes** to keep the defaults or **Discard** to return to the saved setup. The firmware, Bluetooth pairings and app preferences stay in place.
+
 **Settings → Backups** also accepts Bazecor JSON exports for Defy Wireless with a compatible custom keymap. Keep the original export for Bazecor. The [import limits](../../docs/hosted-firmware.md#checks-and-limits) include pairing data and desktop names.
 
 **Settings → Backups** saves the current settings, including unsaved edits, in a TOML file such as `dygma-defy-2026-12-22-21-05-37.toml`. The suggested name uses the local date and time. The file contains the keyboard identity, named settings, layers, key codes and tables. Lighting data follows the keyboard manifest. Only the used portions of macro, chord and multi action tables need storing. KeyHoarder fills trailing defaults during reconstruction.
@@ -94,7 +98,7 @@ The file groups settings under headings such as `[settings.tap_hold]`, `[setting
 
 The Mouse picker names movement, clicks and scrolling separately. On a shared key, **Mouse ↑** identifies the direction while leaving the tap visible.
 
-Restore checks the model, layout, setting ranges and file format before applying live edits. It preserves the keyboard’s original keyscan value and any settings excluded for that model. Choose **Save changes** to keep the edits on restart. The [firmware tool](../../docs/neuron-flash.md) and internal snapshots still use binary settings records.
+Restoring a backup checks the model, layout, setting ranges and file format before applying live edits. It preserves the keyboard’s original keyscan value and any settings excluded for that model. Choose **Save changes** to keep the edits on restart. The [firmware tool](../../docs/neuron-flash.md) and internal snapshots still use binary settings records.
 
 ## Structure
 
@@ -147,7 +151,15 @@ cargo test -p configurator -- --ignored attached --nocapture
 
 The tests drive the views with pointer events against the simulated keyboard and read the results back from its settings. The last command reads every setting from an attached keyboard through the desktop transport. It sends no write, save or loader request.
 
-Snapshots render without a window:
+### Screenshots
+
+```sh
+cargo xtask screenshots
+```
+
+The [screenshot task](examples/screenshots.rs) writes one 1360 × 900 PNG per [scene](src/lib.rs) to `docs/images/` at the repository root. It uses Dark mode, the virtual Dygma Defy and fresh preferences. It also captures the welcome screen, keyboard lists and installer. Firmware progress is simulated. No physical keyboard or open window is needed.
+
+Running the command again replaces matching PNGs and leaves other files alone. To list scenes or capture one at a different size, run the desktop renderer directly.
 
 ```sh
 cargo config-desktop --list-scenes
@@ -171,4 +183,4 @@ Edit [icon.svg](assets/icon.svg) to change the desktop window icon, the seven si
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID and WebUSB need `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 
 
-Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). KeyHoarder subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show left and right percentages. A single keyboard shows one percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.
+Battery indicators, settings and key actions appear only for keyboards declaring `battery = true` in their manifest. Battery models must support [HID battery updates](../../docs/config-protocol.md#battery-events). KeyHoarder subscribes and reads the initial battery state before completing the connection. Split keyboards such as the Defy show a battery icon for each half. Other keyboards with a battery show one icon. The fill changes from red through amber to green. A dash means no reading. Hover over the icon or open Battery settings for the exact percentage. The Voyager skips battery requests entirely. Radio controls use the separate `wireless` flag.

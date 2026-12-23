@@ -13,6 +13,7 @@ pub const MAX_RF_SIZE: usize = DELIMITER.len() + SLOT_SIZE;
 pub const FAST_WIRED: &[u8] = b"DFY1ms";
 pub const FAST_DISCONNECT_MS: u32 = 50;
 pub const HAS_KEYS: u8 = 10;
+pub const BATTERY_UNAVAILABLE: u8 = 0xfe;
 pub const BATTERY_SAVING: u8 = 42;
 pub const ROWS: usize = 5;
 

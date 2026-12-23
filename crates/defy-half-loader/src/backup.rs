@@ -4,7 +4,7 @@ use crate::{
 };
 use dygma_protocol::Side;
 
-const PACKAGE: usize = 220_928;
+pub(crate) const PACKAGE: usize = 220_928;
 pub const SIZE: usize = PACKAGE.next_multiple_of(crate::PAGE);
 pub const CHUNK: usize = BLOCK;
 pub(crate) const LOADER: [u32; 11] = [
@@ -88,10 +88,13 @@ pub fn verify<'a>(bytes: &'a [u8], reference: &[u8]) -> Result<Image<'a>, Error>
     Image::parse(&bytes[..PACKAGE])
 }
 
+pub mod pairing;
+
 pub mod protocol {
     pub const PRODUCT: &str = "Defy stock capture";
     pub const HELLO: [u8; 8] = *b"DFY?260!";
     pub const READY: [u8; 8] = *b"DFY!260!";
+    pub const SURVEY: [u8; 8] = *b"DFY?RF26";
     pub const START: [[u8; 8]; 2] = [*b"DFYL260!", *b"DFYR260!"];
     pub const END: [u8; 8] = *b"DFY-DONE";
     pub const STOP: [u8; 8] = *b"DFY-STOP";

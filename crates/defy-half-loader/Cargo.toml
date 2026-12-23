@@ -6,6 +6,7 @@ publish.workspace = true
 
 [features]
 host = []
+keyhoarder-survey = []
 rescue = ["dep:sha2"]
 
 [dependencies]

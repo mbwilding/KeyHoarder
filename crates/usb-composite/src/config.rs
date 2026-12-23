@@ -802,6 +802,19 @@ fn battery_subscription_matches_the_compiled_manifest() {
         assert_eq!(reply, Response::Rejected(Reason::Unsupported));
         assert_eq!(events.take_config_event(), None);
     }
+    if keyboards::BOARD.features.battery {
+        t.left.connected = true;
+        t.left.level = None;
+        t.right.level = Some(72);
+        events.set_telemetry(t);
+        let Some(protocol::Event::Battery([left, right])) = events.take_config_event() else {
+            panic!("missing battery update");
+        };
+        assert!(left.connected);
+        assert_eq!((left.level, right.level), (None, Some(72)));
+        events.set_telemetry(t);
+        assert_eq!(events.take_config_event(), None);
+    }
     t.left.level = Some(49);
     events.set_telemetry(t);
     events.set_configured(false);

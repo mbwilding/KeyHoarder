@@ -180,7 +180,12 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
         return pages::firmware::first_install(s, p);
     }
     if s.loading || matches!(s.link, Link::Connecting) {
-        return surface::empty(p, "Reading the keyboard", "Loading settings…");
+        return surface::empty(
+            p,
+            components::Icon::Keyboard,
+            "Reading the keyboard",
+            "Loading settings…",
+        );
     }
     if s.ready().is_some() {
         pages::layout::view(s, p, space)
@@ -244,18 +249,22 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     } else {
         s.page.title().into()
     };
-    let mut header = row().items_center().gap(10.).child(
-        text(title)
-            .font(if width < 420. {
-                theme::HEADING
-            } else {
-                theme::TITLE
-            })
-            .color(p.text)
-            .grow(1.)
-            .shrink()
-            .truncate(),
-    );
+    let mut header = row()
+        .items_center()
+        .gap(10.)
+        .child(nav::page_icon(s.page).badge(p, 32.))
+        .child(
+            text(title)
+                .font(if width < 420. {
+                    theme::HEADING
+                } else {
+                    theme::TITLE
+                })
+                .color(p.text)
+                .grow(1.)
+                .shrink()
+                .truncate(),
+        );
     if s.page == Page::Devices && !narrow() {
         header = header.child(pages::devices::tools(s, p));
     }

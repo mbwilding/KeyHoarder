@@ -397,6 +397,8 @@ fn paused_half_renews_its_session_and_resends_held_keys() {
 
 #[path = "wired/interrupt.rs"]
 mod interrupt;
+#[path = "wired/pairing.rs"]
+mod pairing;
 
 #[test]
 fn wired_effects_and_idle_recover_across_wrap() {
@@ -685,4 +687,47 @@ fn lost_cable_cancels_undelivered_pairing_before_a_new_handshake() {
     assert!(n.controller.request_rf_pairing(address));
     run(&mut n, &mut halves, 2051);
     assert!(halves.iter().all(|h| h.rf_address() == Some(address)));
+}
+
+#[test]
+fn losing_samples_clears_only_the_stale_reading_then_recovers() {
+    use defy_half::coprocessor::Frame;
+    for missing in [0x21, 0x22] {
+        let mut n = neuron();
+        let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+        for now in 0..13_100 {
+            for (i, half) in halves.iter_mut().enumerate() {
+                if let Some(query) = half.battery_request(now)
+                    && !(i == 0 && query.command == missing && (5000..9000).contains(&now))
+                {
+                    half.battery_event(Frame {
+                        command: 0x8000 | query.command,
+                        payload: match query.command {
+                            0x25 => &[2],
+                            0x22 => &[0],
+                            0x21 => &[0x3b, 0x10],
+                            _ => unreachable!(),
+                        },
+                    })
+                    .unwrap();
+                }
+                half.scan(
+                    &mut Socket(&mut n, [Port::One, Port::Two][i], now),
+                    now,
+                    [0; 5],
+                )
+                .unwrap();
+            }
+            if matches!(now, 4500 | 8500 | 13099) {
+                let t = n.controller.telemetry();
+                assert!(t.left.connected && t.right.connected);
+                assert_eq!((t.right.level, t.right.status), (Some(100), Some(0)));
+                assert_eq!(
+                    t.left.level,
+                    (now != 8500 || missing != 0x21).then_some(100)
+                );
+                assert_eq!(t.left.status, (now != 8500 || missing != 0x22).then_some(0));
+            }
+        }
+    }
 }

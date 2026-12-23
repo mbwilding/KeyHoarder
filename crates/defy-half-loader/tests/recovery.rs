@@ -480,3 +480,132 @@ fn any_readback_mismatch_stops_before_validation_and_jump() {
     assert_eq!(loader.command, b'R');
     assert!(!loader.jumped);
 }
+
+#[cfg(all(feature = "host", feature = "rescue"))]
+mod paged {
+    use super::*;
+    use defy_half_loader::paged::Plan;
+    const PAGE: usize = 4096;
+
+    fn candidate(len: usize) -> Vec<u8> {
+        let mut data = sample();
+        data.resize(len, 0x35);
+        data[8..12].fill(0);
+        data[16..20].copy_from_slice(&((len - PAGE) as u32).to_le_bytes());
+        let crc = crc32(&data[PAGE..]);
+        data[20..24].copy_from_slice(&crc.to_le_bytes());
+        let crc = crc32(&data[..28]);
+        data[8..12].copy_from_slice(&crc.to_le_bytes());
+        data
+    }
+
+    fn send(plan: &Plan, loader: &mut Loader, side: Side, data: &[u8]) -> Result<(), Error> {
+        let mut tx = plan.begin(loader, side)?;
+        for (i, page) in data.chunks(PAGE).enumerate() {
+            tx = tx.push(i * PAGE, page)?;
+        }
+        tx.finish()
+    }
+
+    #[test]
+    fn malformed_or_missing_pages_never_publish_a_seal() {
+        let data = candidate(40704);
+        let plan = Plan::from_image(&Image::parse(&data).unwrap()).unwrap();
+        for (i, page) in data.chunks(PAGE).enumerate() {
+            let mut changed = data.clone();
+            changed[i * PAGE + page.len() - 1] ^= 1;
+            for input in [
+                &changed[..],
+                &data[..i * PAGE],
+                &data[..i * PAGE + page.len() - 1],
+            ] {
+                let mut loader = published(0x5a, vec![0; backup::SIZE]);
+                assert_eq!(
+                    send(&plan, &mut loader, Side::Left, input),
+                    Err(Error::Image)
+                );
+                assert!(!loader.sealed && !loader.jumped);
+                assert!(loader.flash[i * PAGE..].iter().all(|&b| b == 0));
+            }
+        }
+        let mut loader = published(0x5a, vec![0; backup::SIZE]);
+        assert!(
+            plan.begin(&mut loader, Side::Left)
+                .unwrap()
+                .push(PAGE, &data[PAGE..2 * PAGE])
+                .is_err()
+        );
+        assert_eq!(loader.operations, 0);
+        loader.damage = Some(data.len() + 1);
+        assert_eq!(
+            send(&plan, &mut loader, Side::Left, &data),
+            Err(Error::Readback)
+        );
+        assert!(!loader.sealed && !loader.jumped);
+    }
+
+    #[test]
+    #[ignore = "requires the published Defy 2.6.0 keyscanner.bin, run in release mode"]
+    fn interrupted_larger_images_return_to_stock() {
+        let stock = std::fs::read(
+            "../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin",
+        )
+        .unwrap();
+        let mut original = stock.clone();
+        original.resize(backup::SIZE, 255);
+        let restore = Plan::from_image(&backup::verify(&original, &stock).unwrap()).unwrap();
+        for len in [23_808, 40_960] {
+            let data = candidate(len);
+            let plan = Plan::from_image(&Image::parse(&data).unwrap()).unwrap();
+            let span = len.next_multiple_of(PAGE);
+            let operations = span / PAGE + len / 256;
+            for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+                for cut in 0..=2 * operations {
+                    let mut loader = published(address, original.clone());
+                    if cut < 2 * operations {
+                        loader.cut = Some((cut / 2, cut % 2 == 0));
+                        assert_eq!(send(&plan, &mut loader, side, &data), Err(Error::Transfer));
+                    } else {
+                        send(&plan, &mut loader, side, &data).unwrap();
+                        assert_eq!(loader.flash[..len], data);
+                        assert!(loader.sealed);
+                    }
+                    assert!(!loader.jumped);
+                    assert_eq!(loader.flash[span..], original[span..]);
+                    let mut reboot = published(address, loader.flash);
+                    send(&restore, &mut reboot, side, &stock).unwrap();
+                    assert_eq!(reboot.flash, original);
+                    assert!(reboot.sealed && !reboot.jumped);
+                }
+                println!(
+                    "{side:?} {len} bytes: {} interrupted installs and one full install restored",
+                    2 * operations
+                );
+            }
+        }
+        let mut installed = original.clone();
+        let data = candidate(40_960);
+        installed[..data.len()].copy_from_slice(&data);
+        let operations = backup::SIZE / PAGE + stock.len() / 256;
+        for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+            for cut in 0..2 * operations {
+                let mut loader = published(address, installed.clone());
+                loader.cut = Some((cut / 2, cut % 2 == 0));
+                assert_eq!(
+                    send(&restore, &mut loader, side, &stock),
+                    Err(Error::Transfer)
+                );
+                assert_eq!(loader.operations, cut / 2 + 1);
+                assert!(!loader.jumped);
+                let mut reboot = published(address, loader.flash);
+                send(&restore, &mut reboot, side, &stock).unwrap();
+                assert_eq!(reboot.flash, original);
+                assert!(reboot.sealed && !reboot.jumped);
+            }
+            println!(
+                "{side:?} recovered {} interrupted stock restores",
+                2 * operations
+            );
+        }
+    }
+}

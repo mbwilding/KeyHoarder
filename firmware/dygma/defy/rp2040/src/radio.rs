@@ -9,6 +9,7 @@ const DATA_READY: u16 = 0x4011;
 const PIPE_UP: u16 = 0x4012;
 const PIPE_DOWN: u16 = 0x4013;
 const KEY_RECOVERY_MS: u32 = 3;
+const LIGHT_HOLD_MS: u32 = 150;
 
 fn battery_frame(command: u16) -> bool {
     matches!(command & 0x3fff, 0x21 | 0x22 | 0x25)
@@ -76,7 +77,6 @@ struct RejoinWindow {
 
 pub struct Radio<'a> {
     half: &'a mut Half,
-    pairing: (Side, rf::Address),
     pub(super) parked: bool,
     input: [u8; MAX_RF_SIZE],
     len: usize,
@@ -89,6 +89,7 @@ pub struct Radio<'a> {
     connect: bool,
     rejoin: Rejoin,
     last_scan: Option<u32>,
+    light_hold: Option<u32>,
     pipe: Pipe,
     read: Read,
     drain: Option<Drain>,
@@ -118,14 +119,23 @@ impl Half {
         quiet_ms: u32,
         timeout_ms: u32,
     ) -> Option<RadioStartup<'_>> {
+        self.address?;
+        self.start_link(now_ms, quiet_ms, timeout_ms)
+    }
+
+    pub(super) fn start_link(
+        &mut self,
+        now_ms: u32,
+        quiet_ms: u32,
+        timeout_ms: u32,
+    ) -> Option<RadioStartup<'_>> {
         if timeout_ms == 0 || self.phase != Phase::Start || !matches!(self.step, Step::Idle) {
             return None;
         }
-        let address = self.address?;
-        let startup = Startup::for_radio(now_ms, quiet_ms, timeout_ms, self.side, address);
+        let mut startup = Startup::new(now_ms, quiet_ms, timeout_ms);
+        startup.radio = self.address.map(|address| (self.side, address));
         Some(RadioStartup {
             radio: Radio {
-                pairing: (self.side, address),
                 parked: false,
                 half: self,
                 input: [0; MAX_RF_SIZE],
@@ -138,6 +148,7 @@ impl Half {
                 connect: false,
                 rejoin: Rejoin::Idle,
                 last_scan: None,
+                light_hold: None,
                 pipe: Pipe::Down,
                 read: Read::Idle,
                 drain: None,
@@ -201,6 +212,16 @@ impl<'a> RadioStartup<'a> {
         self.radio.startup.wake_in_ms(now_ms)
     }
 
+    #[cfg(any(test, feature = "mixed-budget"))]
+    #[inline(always)]
+    pub(super) fn with_identity(mut self, identity: [u8; 6]) -> Result<Self, Error> {
+        if identity == [0; 6] || identity == [255; 6] {
+            return Err(Error::UnexpectedDevice);
+        }
+        self.radio.device_address = identity;
+        Ok(self)
+    }
+
     pub fn accept(&mut self, now_ms: u32, reply: Frame<'_>) -> Result<(), Error> {
         self.radio.now = now_ms;
         self.radio.startup.expire(now_ms);
@@ -213,24 +234,18 @@ impl<'a> RadioStartup<'a> {
         if battery_frame(reply.command) || self.radio.startup.complete().is_some() {
             return self.radio.receive_at(now_ms, reply);
         }
-        if self.radio.startup.stopping()
-            && matches!(reply.command, DATA_READY | PIPE_UP | PIPE_DOWN)
-        {
-            return check_pipe(self.radio.half.side, reply.payload);
+        self.radio.accept_setup(reply)
+    }
+
+    #[cfg(any(test, feature = "mixed-budget"))]
+    pub(super) fn finish_or_wired(mut self) -> Option<Radio<'a>> {
+        match self.outcome() {
+            None if self.radio.startup.radio.is_none() => self.radio.pipe = Pipe::NeedsStartup,
+            Some(StartupState::TimedOut) => self.radio.pipe = Pipe::NeedsStartup,
+            Some(StartupState::Ready) => self.radio.device_address = self.radio.startup.identity(),
+            _ => return None,
         }
-        if self.radio.startup.draining() {
-            match reply.command {
-                0x8002 if reply.payload.len() == 2 => return Ok(()),
-                0x801f | 0x8211 => return reply.received(self.radio.half.side).map(|_| ()),
-                0x8004
-                    if reply.payload.len() == 6 && reply.payload != self.radio.device_address =>
-                {
-                    return Err(Error::UnexpectedDevice);
-                }
-                _ => (),
-            }
-        }
-        self.radio.startup.accept(now_ms, reply)
+        Some(self.radio)
     }
 
     pub fn finish(mut self) -> Option<Radio<'a>> {
@@ -261,11 +276,8 @@ fn check_pipe(side: Side, payload: &[u8]) -> Result<(), Error> {
 
 impl<'a> Radio<'a> {
     fn refresh_address(&mut self) {
-        if let Some(address) = self.half.address
-            && address != self.pairing.1
-            && self.startup.select_address(address)
-        {
-            self.pairing.1 = address;
+        if let Some(address) = self.half.address {
+            self.startup.select_address(address);
         }
     }
 
@@ -287,6 +299,10 @@ impl<'a> Radio<'a> {
 
     pub(super) fn recovery_wake(&self, now: u32) -> Option<u32> {
         self.startup.wake_in_ms(now)
+    }
+
+    pub(super) fn paired(&self) -> bool {
+        self.startup.radio.is_some()
     }
 
     pub(super) fn quiet(&self, now: u32) -> bool {
@@ -312,6 +328,7 @@ impl<'a> Radio<'a> {
             self.half.reset();
             self.half.handover_held = [0; ROWS];
             self.half.last_poll = None;
+            self.light_hold = None;
             self.parked = true;
         }
         self.half
@@ -319,7 +336,10 @@ impl<'a> Radio<'a> {
 
     fn leave_cable(&mut self, now: u32) -> Result<(), Error> {
         if !self.parked
-            || !matches!(self.pipe, Pipe::Up | Pipe::Down | Pipe::Restarted)
+            || !matches!(
+                self.pipe,
+                Pipe::Up | Pipe::Down | Pipe::Restarted | Pipe::NeedsStartup
+            )
             || self.half.phase != Phase::Start
             || !matches!(self.half.step, Step::Idle)
         {
@@ -333,13 +353,23 @@ impl<'a> Radio<'a> {
     }
 
     /// Resume only after the wired link has detached. A changed pairing needs reconfiguration.
+    /// The first address supplied over cable starts a fresh radio handshake on detach.
     pub fn resume(&mut self, now: u32) -> Result<(), Error> {
+        self.resume_link(now, false)
+    }
+
+    #[cfg_attr(feature = "mixed-budget", inline(never))]
+    pub(super) fn resume_link(&mut self, now: u32, replace: bool) -> Result<(), Error> {
         if self.pipe == Pipe::Restarted {
             self.refresh_address();
         }
-        let (side, address) = self.pairing;
-        if self.half.side != side || self.half.address != Some(address) {
-            return Err(Error::UnexpectedDevice);
+        if self.startup.radio != self.half.address.map(|address| (self.half.side, address)) {
+            if !replace && self.paired() {
+                return Err(Error::UnexpectedDevice);
+            }
+            self.switch_pairing(now)?;
+            self.begin_handover(now, self.half.handover_held);
+            return Ok(());
         }
         self.leave_cable(now)?;
         if self.pipe == Pipe::Up {
@@ -348,21 +378,39 @@ impl<'a> Radio<'a> {
         Ok(())
     }
 
-    /// After cable pairing, stop the old role before opening the new one on the same SPI link.
-    pub fn reconfigure(mut self, now: u32) -> Result<RadioStartup<'a>, Error> {
+    fn switch_pairing(&mut self, now: u32) -> Result<(), Error> {
         let address = self.half.address.ok_or(Error::UnexpectedDevice)?;
-        if self.half.side != self.pairing.0 || address == self.pairing.1 {
-            return Err(Error::UnexpectedDevice);
+        let replace = self.paired();
+        if let Some((side, previous)) = self.startup.radio {
+            if self.half.side != side || address == previous {
+                return Err(Error::UnexpectedDevice);
+            }
+            if self.pipe == Pipe::NeedsStartup {
+                return Err(Error::UnexpectedCommand);
+            }
         }
         self.leave_cable(now)?;
-        self.pairing.1 = address;
-        self.pipe = Pipe::Down;
+        self.pipe = Pipe::Restarted;
         self.read = Read::Idle;
         self.pending = None;
         self.drain = None;
-        let mut startup = Startup::for_radio(now, 0, self.timeout_ms, self.half.side, address);
-        startup.replace_pairing();
-        self.startup = startup;
+        self.startup = Startup::for_radio(
+            now,
+            if replace { 0 } else { self.quiet_ms },
+            self.timeout_ms,
+            self.half.side,
+            address,
+        );
+        if replace {
+            self.startup.replace_pairing();
+        }
+        Ok(())
+    }
+
+    /// After cable pairing, stop the old role before opening the new one on the same SPI link.
+    pub fn reconfigure(mut self, now: u32) -> Result<RadioStartup<'a>, Error> {
+        self.switch_pairing(now)?;
+        self.pipe = Pipe::Down;
         Ok(RadioStartup { radio: self })
     }
 
@@ -467,6 +515,11 @@ impl<'a> Radio<'a> {
             self.pipe = Pipe::NeedsStartup;
         }
         if !self.parked {
+            if state != Pipe::Restarted {
+                self.light_hold = None;
+            } else if self.half.online() && !self.half.lights.asleep {
+                self.light_hold.get_or_insert(self.now);
+            }
             self.half.reset();
         }
     }
@@ -535,6 +588,12 @@ impl<'a> Radio<'a> {
             return;
         }
         self.now = now;
+        if self.light_hold_ms(now) == Some(0) {
+            self.light_hold = None;
+        }
+        if !self.stopped() {
+            self.half.age_battery(now);
+        }
         if self
             .handover
             .as_ref()
@@ -592,7 +651,9 @@ impl<'a> Radio<'a> {
             Some(_) if watch_columns => None,
             Some(last) => Some(u32::from(now == last)),
         };
-        let light = self.half.lights.wake_in_ms(now);
+        let light = self
+            .light_hold_ms(now)
+            .or_else(|| self.half.lights.wake_in_ms(now));
         let transport = if self.pipe == Pipe::Restarted {
             self.recovery_wake(now).or_else(|| can_send.then_some(0))
         } else if !can_send || self.stopped() {
@@ -659,7 +720,19 @@ impl<'a> Radio<'a> {
         }
     }
 
+    fn light_hold_ms(&self, now: u32) -> Option<u32> {
+        self.light_hold
+            .map(|start| LIGHT_HOLD_MS.saturating_sub(now.wrapping_sub(start)))
+    }
+
+    pub(super) fn holding_lights(&self) -> bool {
+        self.light_hold.is_some()
+    }
+
     pub fn repaint(&mut self) -> Option<&Lights> {
+        if self.holding_lights() {
+            return None;
+        }
         core::mem::take(&mut self.half.repaint).then_some(&self.half.lights)
     }
 
@@ -784,10 +857,7 @@ impl<'a> Radio<'a> {
                 self.begin_handover(self.now, held);
             }
         }
-        self.half.monitor = Default::default();
-        self.half.pending_level = None;
-        self.half.pending_status = None;
-        self.half.set_battery(None);
+        self.half.clear_battery();
         self.detach(Pipe::Restarted);
         self.read = Read::Idle;
         self.drain = None;
@@ -826,19 +896,39 @@ impl<'a> Radio<'a> {
         Ok(())
     }
 
+    fn accept_setup(&mut self, reply: Frame<'_>) -> Result<(), Error> {
+        if self.startup.stopping() && matches!(reply.command, DATA_READY | PIPE_UP | PIPE_DOWN) {
+            return check_pipe(self.half.side, reply.payload);
+        }
+        #[cfg(any(test, feature = "mixed-budget"))]
+        if reply.command == 0x8004
+            && self.device_address != [0; 6]
+            && reply.payload != self.device_address
+        {
+            return Err(Error::UnexpectedDevice);
+        }
+        if self.startup.draining() {
+            match reply.command {
+                0x8002 if reply.payload.len() == 2 => return Ok(()),
+                0x801f | 0x8211 => return reply.received(self.half.side).map(|_| ()),
+                0x8004 if reply.payload.len() == 6 && reply.payload != self.device_address => {
+                    return Err(Error::UnexpectedDevice);
+                }
+                _ => (),
+            }
+        }
+        self.startup.accept(self.now, reply)
+    }
+
     pub fn receive(&mut self, frame: Frame<'_>) -> Result<(), Error> {
         if frame.command == RESTARTED {
             if !frame.payload.is_empty() {
                 return Err(Error::InvalidLength);
             }
+            let (side, address) = self.startup.radio.ok_or(Error::UnexpectedDevice)?;
             self.restart();
-            self.startup = Startup::for_radio(
-                self.now,
-                self.quiet_ms,
-                self.timeout_ms,
-                self.pairing.0,
-                self.pairing.1,
-            );
+            self.startup =
+                Startup::for_radio(self.now, self.quiet_ms, self.timeout_ms, side, address);
             return Ok(());
         }
         if self.pipe == Pipe::Restarted {
@@ -847,12 +937,15 @@ impl<'a> Radio<'a> {
                 && frame.payload != self.device_address
             {
                 self.pipe = Pipe::NeedsStartup;
+                if self.parked {
+                    return Ok(());
+                }
                 return Err(Error::UnexpectedDevice);
             }
             if battery_frame(frame.command) {
                 return self.half.battery_event(frame);
             }
-            self.startup.accept(self.now, frame)?;
+            self.accept_setup(frame)?;
             match self.startup.outcome() {
                 Some(StartupState::Ready) => {
                     self.pipe = Pipe::Down;
@@ -900,6 +993,7 @@ impl<'a> Radio<'a> {
                         } else if packet.command == rf::RF_ADDRESS {
                             error.get_or_insert(Error::UnexpectedCommand);
                         } else if packet.command == 3 && packet.payload.is_empty() {
+                            self.light_hold = None;
                             self.refresh = None;
                             self.clear_handover();
                             self.connect = false;
@@ -931,6 +1025,12 @@ impl<'a> Radio<'a> {
                                     self.rejoin = Rejoin::Idle;
                                 }
                                 Ok(_) if self.half.online() => {
+                                    if matches!(
+                                        (packet.command, packet.payload),
+                                        (4, _) | (21, _) | (20, [0, 0, _, _])
+                                    ) {
+                                        self.light_hold = None;
+                                    }
                                     if let Some(window) = self.handover.take()
                                         && seen
                                         && window.report.queued
@@ -968,8 +1068,8 @@ impl<'a> Radio<'a> {
 
     fn stale_update(&self, packet: Packet<'_>) -> bool {
         // A Neuron that missed the outage can still be sending its previous display state.
-        !matches!(self.rejoin, Rejoin::Idle)
-            && matches!(packet.command, 4 | 20 | 21 | 23..=25 | 40..=42 | 52)
+        (self.handover.is_some() || !matches!(self.rejoin, Rejoin::Idle))
+            && matches!(packet.command, 4 | 20 | 21 | 23..=25 | 40..=42 | 51 | 52)
     }
 
     fn release_in_ms(&self, now: u32) -> Option<u32> {

@@ -45,8 +45,17 @@ pub(in crate::board::tests) struct Bus {
     pub(super) transfers: usize,
     pub(super) key_writes: Vec<[u8; 5]>,
     pub(super) opens: usize,
+    pub(super) disables: usize,
+    pub(super) busy_roles: u8,
     pub(super) probes: usize,
     pub(super) drop_probes: usize,
+    pub(super) silent_startup: bool,
+    pub(super) identity: [u8; 6],
+    pub(super) identity_reads: usize,
+    pub(super) expected_address: [u8; 4],
+    pub(super) voltage: Option<u16>,
+    pub(super) headers: Vec<[u8; 2]>,
+    pub(super) attempts: usize,
     pub(super) fault: Option<Fault>,
     in_flight: Option<Vec<u8>>,
     blocked: Option<Vec<u8>>,
@@ -67,6 +76,8 @@ impl Bus {
     pub(super) fn new(pipe: u8, delay: u32, fragment: usize) -> Self {
         Self {
             pipe,
+            identity: *b"ABCDEF",
+            expected_address: 0x12345678u32.to_le_bytes(),
             delay,
             fragment,
             ..Self::default()
@@ -229,7 +240,12 @@ impl Bus {
     }
 
     pub(super) fn restart(&mut self, now: u32, irq: &mut Interrupts) {
-        assert!(self.opened);
+        assert!(
+            self.opened
+                || self.silent_startup
+                || self.identity_reads > 0 && self.identity != *b"ABCDEF"
+        );
+        self.silent_startup = false;
         self.opened = false;
         self.responses.clear();
         self.upstream.clear();
@@ -250,6 +266,7 @@ impl Bus {
         assert!(rest.is_empty());
         let ack = |bus: &mut Self, irq: &mut Interrupts| bus.queue(now, irq, 0x8002, &[0, 0]);
         match (frame.command, frame.payload) {
+            (1, []) if !self.opened && self.silent_startup => (),
             (1, []) => {
                 if self.opened {
                     self.syncs += 1;
@@ -259,11 +276,34 @@ impl Bus {
                 }
                 self.queue(now, irq, 0x8001, &[1]);
             }
-            (4, []) => self.queue(now, irq, 0x8004, b"ABCDEF"),
-            (5, []) => self.queue(now, irq, 0x8005, &[0; 8]),
-            (0x13, [2]) | (0x217, [8]) | (0x219, [0x78, 0x56, 0x34, 0x12]) | (0x11, []) => {
-                ack(self, irq)
+            (4, []) => {
+                self.identity_reads += 1;
+                let identity = self.identity;
+                self.queue(now, irq, 0x8004, &identity);
             }
+            (5, []) => self.queue(now, irq, 0x8005, &[0; 8]),
+            (0x12, []) => {
+                assert!(self.opened);
+                self.opened = false;
+                self.disables += 1;
+                self.upstream.clear();
+                self.downstream.clear();
+                self.blocked = None;
+                ack(self, irq);
+            }
+            (0x13, [2]) if self.disables != 0 && self.busy_roles != 0 => {
+                self.busy_roles -= 1;
+                self.queue(now, irq, 0x8002, &[4, 1]);
+            }
+            (0x219, address) => {
+                if self.disables != 0 {
+                    assert_eq!(self.busy_roles, 0);
+                }
+                assert!(!self.opened);
+                assert_eq!(address, self.expected_address);
+                ack(self, irq);
+            }
+            (0x13, [2]) | (0x217, [8]) | (0x11, []) => ack(self, irq),
             (0x15, [pipe]) => {
                 assert_eq!(*pipe, self.pipe);
                 self.opened = true;
@@ -273,7 +313,12 @@ impl Bus {
             }
             (0x25, []) => self.queue(now, irq, 0x8025, &[2]),
             (0x22, []) => self.queue(now, irq, 0x8022, &[0]),
-            (0x21, []) => self.queue(now, irq, 0x8021, &3900u16.to_le_bytes()),
+            (0x21, []) => self.queue(
+                now,
+                irq,
+                0x8021,
+                &self.voltage.unwrap_or(3900).to_le_bytes(),
+            ),
             (cmd @ (0x17 | 0x18), data) => {
                 assert_eq!(cmd, 0x16 + u16::from(self.pipe));
                 self.upstream.push_back(data.to_vec());
@@ -314,7 +359,13 @@ impl Bus {
 
     pub(in crate::board::tests) fn select(&mut self, pin: u8, now: u32) -> Vec<u8> {
         match pin {
-            NEURON => return self.cable.take().expect("wired request on RF"),
+            NEURON => {
+                self.attempts += 1;
+                if let Some(header) = self.headers.pop() {
+                    return header.to_vec();
+                }
+                return self.cable.take().expect("wired request on RF");
+            }
             LED => return Vec::new(),
             18 => (),
             _ => panic!("unexpected chip select"),

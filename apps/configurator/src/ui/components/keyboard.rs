@@ -20,6 +20,7 @@ pub struct ChordBadge {
 #[derive(Default)]
 pub struct Face {
     pub legend: Legend,
+    pub preview: bool,
     pub chord: Option<ChordBadge>,
     pub ring: Option<Color>,
     pub dimmed: bool,
@@ -156,7 +157,11 @@ fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f3
     }
     let (sin, cos) = rotation.sin_cos();
     let [cx, cy] = outline::centre(top);
-    let main_size = (12. * px).max(4.5);
+    let main_size = if face.preview && caption.is_empty() {
+        (22. * px).clamp(5., 10.)
+    } else {
+        (12. * px).max(4.5)
+    };
     let ink = LabelInk {
         fill: p.on_dark,
         outline: Some(((main_size * 0.055).max(0.75), p.key_outline)),
@@ -264,12 +269,22 @@ pub fn thumbnail(
     bounds: [f32; 2],
     source: Option<&crate::app::Keyboard>,
 ) -> El {
+    thumbnail_with(p, layout, bounds, |index| {
+        source.map_or_else(Face::default, |kb| preview_face(kb, index))
+    })
+}
+
+pub fn thumbnail_with(
+    p: &Palette,
+    layout: &keyboards::Keyboard,
+    bounds: [f32; 2],
+    face: impl Fn(usize) -> Face,
+) -> El {
     let unit = thumbnail_unit(layout, bounds);
     let mut board = el().size(layout.width * unit, layout.height * unit);
     for key in layout.keys {
-        let face = source.map_or_else(Face::default, |kb| preview_face(kb, layout.index(key)));
         board = board.child(
-            keycap(p, key, &face, unit)
+            keycap(p, key, &face(layout.index(key)), unit)
                 .absolute(key.x * unit, key.y * unit)
                 .rotate(key.r.to_radians()),
         );

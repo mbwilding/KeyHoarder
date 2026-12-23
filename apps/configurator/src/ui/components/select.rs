@@ -1,5 +1,6 @@
 //! The numbered selector in a page header: a box showing the current entry that opens a list.
 
+use super::{Icon, controls::Scroll};
 use crate::app::State;
 use crate::ui::theme::{self, Palette};
 use rune::{Align, El, Shape, Side, col, el, row, text};
@@ -29,7 +30,7 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El 
         .w_full()
         .h(42.0)
         .px(if tight { 6. } else { 10. })
-        .gap(if tight { 4. } else { 12. })
+        .gap(if tight { 4. } else { 8. })
         .items_center()
         .radius(theme::RADIUS)
         .hover_fill(p.surface_hover())
@@ -40,10 +41,7 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El 
                 s.ui.menu = true;
             }
         })
-        .children((!tight).then(|| {
-            el().w(30.)
-                .child(text(&number).font(theme::TOOL).color(p.muted))
-        }))
+        .children((!tight).then(|| number_badge(p, &number, false)))
         .child(
             col()
                 .grow(1.0)
@@ -67,11 +65,42 @@ pub fn menu(p: &Palette, anchor: &str, width: f32) -> El {
     col()
         .key("menu")
         .w(crate::ui::room().min(width))
-        .padding(4.0)
-        .radius(theme::RADIUS)
+        .padding(8.)
+        .radius(theme::CARD_RADIUS)
         .fill(p.raised)
         .border(1.0, p.line)
         .anchored(anchor, Side::Bottom, Align::Start, 6.0)
+}
+
+const ROW_HEIGHT: f32 = 40.;
+const GAP: f32 = 4.;
+
+pub fn list(p: &Palette, key: &str, height: f32, rows: Vec<El>) -> El {
+    let content = rows.len() as f32 * (ROW_HEIGHT + GAP) - GAP;
+    let list = col()
+        .key(key)
+        .max_h(height)
+        .gap(GAP)
+        .children(rows)
+        .vertical(p);
+    if content > height { list } else { list.pr(0.) }
+}
+
+pub fn menu_row() -> El {
+    row().h(ROW_HEIGHT).gap(GAP).items_center()
+}
+
+pub fn number_badge(p: &Palette, number: &str, current: bool) -> El {
+    let ink = if current {
+        p.on_selected
+    } else {
+        p.accent_soft
+    };
+    el().size(34., 24.)
+        .center()
+        .radius(5.)
+        .fill(ink.alpha(0.14))
+        .child(text(number).font(theme::TOOL).color(ink))
 }
 
 pub fn option(
@@ -85,13 +114,15 @@ pub fn option(
     row()
         .key(key)
         .role("option")
-        .label(label.clone())
+        .label(format!("#{} {label}", i + 1))
         .focusable(true)
         .grow(1.)
         .shrink()
-        .px(14.0)
+        .px(6.)
+        .h(ROW_HEIGHT)
+        .gap(6.)
         .items_center()
-        .radius(3.0)
+        .radius(theme::RADIUS)
         .fill(if current {
             p.selected
         } else {
@@ -102,21 +133,16 @@ pub fn option(
             s.close_selector();
             choose(s);
         })
+        .child(number_badge(p, &format!("#{}", i + 1), current))
         .child(
-            el().grow(1.0).shrink().child(
-                text(format!("#{}. {label}", i + 1))
-                    .font(theme::STRONG)
-                    .color(if current { p.text } else { p.soft })
-                    .truncate(),
-            ),
+            text(label)
+                .grow(1.)
+                .shrink()
+                .font(theme::STRONG)
+                .color(if current { p.on_selected } else { p.soft })
+                .truncate(),
         )
-        .child(el().size(16.0, 16.0).shape(if current {
-            Shape::new()
-                .stroke_svg("M3 8.5 6.5 12 13 4.5", 1.6, rune::LineCap::Round, p.text)
-                .view_box(16.0, 16.0)
-        } else {
-            Shape::new()
-        }))
+        .children(current.then(|| Icon::Check.draw(p.on_selected, 16.)))
 }
 
 const MENUS: rune::OverlayTarget = rune::OverlayTarget::new("menus");

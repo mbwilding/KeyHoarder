@@ -13,9 +13,10 @@ impl RadioLighting {
         &mut self.0[usize::from(side == Side::Right)]
     }
 
-    pub fn connected(&mut self, side: Side) {
+    pub fn connected(&mut self, side: Side, sleeping: bool) {
         let hand = self.hand(side);
         hand.start();
+        hand.set_sleep(sleeping);
         hand.sent(Update::Brightness);
     }
 

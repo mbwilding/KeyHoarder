@@ -45,8 +45,41 @@ fn save(directory: &Path, captures: &[Vec<u8>; 2]) -> Result<()> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if matches!(args.as_slice(), [arg] if arg == "--survey-pairing") {
+        let mut port = half_port::wait(PRODUCT, Duration::from_secs(5))?;
+        let report = receiver::survey(|op| match op {
+            Transfer::Write(bytes) => port.write_all(bytes),
+            Transfer::Read(bytes) => port.read_exact(bytes),
+        })?;
+        for (i, side) in ["Left", "Right"].iter().enumerate() {
+            let address = if report.present[i] {
+                "present"
+            } else {
+                "absent"
+            };
+            let tail = if report.blank_tail[i] {
+                "blank"
+            } else {
+                "occupied"
+            };
+            println!("{side} RF address {address}, remaining bytes {tail}");
+        }
+        if report.present == [true; 2] {
+            println!(
+                "Addresses {}",
+                if report.same_address {
+                    "match"
+                } else {
+                    "differ"
+                }
+            );
+        }
+        return Ok(());
+    }
     let [stock, output] = args.as_slice() else {
-        return Err("Expected a stock keyscanner.bin and a new output directory".into());
+        return Err(
+            "Expected --survey-pairing or a stock keyscanner.bin and a new output directory".into(),
+        );
     };
     let directory = Path::new(output);
     if directory.try_exists()? {

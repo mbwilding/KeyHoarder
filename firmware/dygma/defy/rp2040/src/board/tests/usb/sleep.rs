@@ -2,7 +2,7 @@ use super::*;
 use bus::KeyAck;
 use keyboard_settings::{Field, Model};
 
-fn idle(model: &mut Model) {
+pub(super) fn idle(model: &mut Model) {
     lighting::layers(model);
     for field in [Field::WirelessIdle, Field::SleepEnabled, Field::SleepDelay] {
         model.set(field, 1).unwrap();
@@ -152,5 +152,96 @@ fn delayed_wake_ack_keeps_overlapping_keys_in_order() {
             assert_eq!(states, expected, "{active} {reports:?}");
             check_lights(rig, false, true);
         });
+    }
+}
+
+#[test]
+fn radio_rejoins_preserve_idle_and_sleep_until_the_next_key() {
+    for active in 0..2 {
+        session(350, 5, idle, |io, rig, poll| {
+            let mut reports = Vec::new();
+            for now in START_MS..2600 {
+                if matches!(now, 1300 | 2200) {
+                    restart::restart(rig, active, now, true);
+                }
+                let mut rows = [[0; 5]; 2];
+                if (2500..2530).contains(&now) {
+                    rows[active] = DOWN[active];
+                }
+                rig.tick(now, 0, rows);
+                poll();
+                keyboard_reports(io, now, &mut reports);
+                match now {
+                    1200 | 1600 => check_lights(rig, false, false),
+                    2150 | 2499 => check_lights(rig, true, false),
+                    2599 => check_lights(rig, false, true),
+                    _ => (),
+                }
+            }
+            let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+            assert_eq!(reports, [(2504, m, k), (2534, 0, 0)]);
+        });
+    }
+}
+
+#[test]
+fn plugging_in_during_sleep_restores_typing_on_both_transports() {
+    for (delay, fragment) in REPLIES {
+        for mask in 1..=3 {
+            for during_switch in [false, true] {
+                let starts: &[u32] = if during_switch {
+                    &[2200, 2450, 2600, 2850]
+                } else {
+                    &[2450, 2850]
+                };
+                session(delay, fragment, idle, |io, rig, poll| {
+                    let mut reports = Vec::new();
+                    for now in START_MS..3000 {
+                        let mut rows = [[0; 5]; 2];
+                        for &start in starts {
+                            if (start..start + 80).contains(&now) {
+                                rows[0] = DOWN[0];
+                            }
+                            if (start + 30..start + 55).contains(&now) {
+                                rows[1] = DOWN[1];
+                            }
+                        }
+                        rig.tick(
+                            now,
+                            if (2200..2600).contains(&now) { mask } else { 0 },
+                            rows,
+                        );
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                        match now {
+                            2199 => check_lights(rig, true, false),
+                            2449 => {
+                                rig.connected(mask);
+                                check_lights(rig, false, true);
+                            }
+                            2849 | 2999 => {
+                                rig.connected(0);
+                                check_lights(rig, false, true);
+                            }
+                            _ => (),
+                        }
+                    }
+                    let states: Vec<_> = reports.iter().map(|&(_, m, k)| (m, k)).collect();
+                    assert_eq!(
+                        states,
+                        [(1, 0), (1, 8), (1, 0), (0, 0)].repeat(starts.len()),
+                        "{delay} {mask} {reports:?}"
+                    );
+                    for (&start, group) in starts.iter().zip(reports.as_chunks::<4>().0) {
+                        for ((at, _, _), offset) in group.iter().zip([0, 30, 55, 80]) {
+                            assert!(
+                                (start + offset..start + offset + 20).contains(at),
+                                "{mask} {delay} {reports:?}"
+                            );
+                        }
+                    }
+                });
+            }
+        }
     }
 }

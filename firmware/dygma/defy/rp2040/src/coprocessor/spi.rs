@@ -94,14 +94,36 @@ impl Link {
             submitted = self.send(&frame);
             submitted == Ok(true)
         });
-        if submitted? && let StartupState::WaitMs(limit) = state {
+        self.track_setup(now, submitted?, state);
+        Ok(state)
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(crate) fn probe(
+        &mut self,
+        now: u32,
+        startup: &mut super::Startup,
+    ) -> Result<StartupState, Error> {
+        let mut submitted = Ok(false);
+        let state = startup.advance(now, |frame| {
+            submitted = self.send(&frame);
+            submitted == Ok(true)
+        });
+        self.track_setup(now, submitted?, state);
+        Ok(state)
+    }
+
+    fn track_setup(&mut self, now: u32, submitted: bool, state: StartupState) {
+        if submitted && let StartupState::WaitMs(limit) = state {
             self.queued = Some(Queued {
                 since: now,
                 limit,
                 live: false,
             });
         }
-        Ok(state)
     }
 
     /// Submit after Radio::advance. Data and key reports take priority over telemetry.
@@ -136,6 +158,34 @@ impl Link {
             live: true,
         });
         Ok(())
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(crate) fn wired_battery(
+        &mut self,
+        now: u32,
+        half: &mut crate::Half,
+    ) -> Result<Option<u32>, Error> {
+        if self.step == Step::Blocked {
+            self.expire_queued(now);
+            half.age_battery(now);
+            return Ok(None);
+        }
+        if self.step != Step::Idle || self.decoder.waiting() {
+            return Ok(None);
+        }
+        if let Some(frame) = half.battery_request(now) {
+            self.send(&frame)?;
+            self.queued = Some(Queued {
+                since: now,
+                limit: crate::power::TIMEOUT_MS,
+                live: false,
+            });
+        }
+        Ok(Some(half.battery_wake_in_ms(now)))
     }
 
     /// Cancel unsent traffic when the cable takes over. Keep setup on the same link.

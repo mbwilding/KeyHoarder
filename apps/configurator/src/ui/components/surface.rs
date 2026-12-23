@@ -1,6 +1,6 @@
 //! Cards, section headings, dialogs and messages.
 
-use super::controls::Scroll;
+use super::{Icon, controls::Scroll};
 use crate::app::{State, Tone};
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
@@ -129,40 +129,32 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
         .fill(p.card);
     if !title.is_empty() {
         let mut head = row().gap(10.0).items_center();
-        if let Some(path) = icon(title) {
-            head = head.child(
-                el().size(22.0, 22.0).shape(
-                    rune::Shape::new()
-                        .stroke_svg(path, 1.5, rune::LineCap::Round, p.detail)
-                        .view_box(24.0, 24.0),
-                ),
-            );
+        if let Some(icon) = icon(title) {
+            head = head.child(icon.badge(p, 28.));
         }
         c = c.child(head.child(text(title).font(theme::HEADING).color(p.soft)));
     }
     c.child(body)
 }
 
-/// The line icon drawn beside a known card title.
-fn icon(title: &str) -> Option<&'static str> {
+fn icon(title: &str) -> Option<Icon> {
     Some(match title {
-        "Layers" => "M12 4 3 9l9 5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5",
-        "Tap and hold" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
-        "Auto shift" => "M12 3 4 12h4v8h8v-8h4z",
-        "Chords" => "M3 4h9v9H3zM12 11h9v9h-9z",
-        "Caps word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
-        "Mouse keys" => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
-        "Lighting effect" => {
-            "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"
-        }
-        "Battery" | "Battery level" => "M3 8h15v8H3zM18 10.5h3v3h-3M6 11v2M9 11v2",
-        "Wired" => "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-        "Restore a backup" => "M12 15V5M8 9l4-4 4 4M4 15v4h16v-4",
-        "Radio" | "Wireless" => {
-            "M4 10a12 12 0 0 1 16 0M7 13.5a7.5 7.5 0 0 1 10 0M10 17a3 3 0 0 1 4 0M12 20v.1"
-        }
-        "Other settings" => "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1M15 4v4M9 10v4M17 16v4",
-        "Save a backup" => "M12 4v10M8 10l4 4 4-4M4 15v4h16v-4",
+        "Layers" => Icon::Layers,
+        "Tap and hold" => Icon::TapHold,
+        "Auto shift" => Icon::Shift,
+        "Chords" => Icon::Chords,
+        "Caps word" => Icon::Caps,
+        "Mouse keys" => Icon::Mouse,
+        "Lighting" | "Lighting effect" => Icon::Lighting,
+        "Battery" | "Battery level" => Icon::Battery,
+        "Wired" => Icon::Wired,
+        "Factory defaults" => Icon::Reset,
+        "Restore a backup" => Icon::Restore,
+        "Radio" | "Wireless" => Icon::Wireless,
+        "Other settings" => Icon::Settings,
+        "Save a backup" => Icon::Backup,
+        "Installed firmware" => Icon::Firmware,
+        "Update" => Icon::Restore,
         _ => return None,
     })
 }
@@ -179,40 +171,28 @@ pub fn note(p: &Palette, line: impl Into<String>) -> El {
         .w_full()
 }
 
-/// An information box with an "i" badge, as at the top of an editor page.
 pub fn callout(p: &Palette, line: impl Into<String>) -> El {
     row()
         .w_full()
         .items_center()
+        .gap(10.)
+        .px(12.)
+        .py(8.)
+        .radius(theme::RADIUS)
+        .fill(p.accent_soft.alpha(0.07))
+        .child(Icon::Info.draw(p.accent_soft, 18.))
         .child(
-            el().size(32.0, 32.0)
-                .radius(16.0)
-                .fill(p.page)
-                .border(1.0, p.line)
-                .center()
-                .child(text("i").font(theme::HEADING).color(p.text)),
-        )
-        .child(
-            el().grow(1.0)
+            text(line.into())
+                .font(theme::BODY)
+                .color(p.soft)
+                .grow(1.)
                 .shrink()
-                .ml(-16.0)
-                .pl(28.0)
-                .pr(16.0)
-                .py(10.0)
-                .radius(4.0)
-                .border(1.0, p.line)
-                .child(
-                    text(line.into())
-                        .font(theme::BODY)
-                        .color(p.text)
-                        .wrap()
-                        .w_full(),
-                ),
+                .wrap(),
         )
 }
 
 /// A message filling the space where content would be.
-pub fn empty(p: &Palette, title: &str, line: &str) -> El {
+pub fn empty(p: &Palette, icon: Icon, title: &str, line: &str) -> El {
     col()
         .key("empty")
         .grow(1.0)
@@ -220,6 +200,7 @@ pub fn empty(p: &Palette, title: &str, line: &str) -> El {
         .center()
         .gap(8.0)
         .padding(40.0)
+        .child(icon.badge(p, 40.))
         .child(text(title).font(theme::HEADING).color(p.soft))
         .child(
             text(line)
@@ -242,29 +223,34 @@ pub fn tone_color(p: &Palette, tone: Tone) -> rune::Color {
 /// A centred dialog over a scrim. Clicking outside dismisses it.
 pub fn dialog(p: &Palette, height: f32, title: &str, body: El, dismiss: fn(&mut State)) -> El {
     let compact = crate::ui::room() < 440. || height < 540.;
+    let panel = col()
+        .padding(if compact { 14. } else { 24. })
+        .gap(16.0)
+        .child(text(title).font(theme::HEADING).color(p.text).wrap())
+        .child(if compact {
+            body.shrink().min_h(0.).vertical(p)
+        } else {
+            body
+        });
+    modal(p, [440., height], panel, dismiss)
+}
+
+pub fn modal(p: &Palette, [width, height]: [f32; 2], panel: El, dismiss: fn(&mut State)) -> El {
     el().key("dialog-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(p.scrim)
         .center()
         .on_press(dismiss)
         .child(
-            col()
+            panel
                 .key("dialog")
-                .w(crate::ui::room().min(440.))
+                .w(crate::ui::room().min(width))
                 .max_h(height)
-                .padding(if compact { 14. } else { 24. })
-                .gap(16.0)
                 .radius(theme::CARD_RADIUS)
                 .fill(p.card)
                 .border(1.0, p.line)
                 .modal(true, dismiss)
-                .on_press(|_: &mut State| {})
-                .child(text(title).font(theme::HEADING).color(p.text).wrap())
-                .child(if compact {
-                    body.shrink().min_h(0.).vertical(p)
-                } else {
-                    body
-                }),
+                .on_press(|_: &mut State| {}),
         )
 }
 

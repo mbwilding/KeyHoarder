@@ -18,12 +18,14 @@ use keyboard_settings::Configuration;
 use std::{pin::pin, vec};
 use usb_sim::{Io, MockDriver, drain};
 
+mod arm;
 mod backlog;
 mod bus;
 mod delivery;
 mod final_release;
 mod lighting;
 mod loss;
+mod mixed;
 mod restart;
 mod sleep;
 mod timing;
@@ -109,6 +111,10 @@ impl Rig<'_> {
                 rows[i],
             );
         }
+        self.step(now, pins);
+    }
+
+    fn step(&mut self, now: u32, pins: [bool; 2]) {
         let signals = Signals {
             rf_started: true,
             usb_ready: true,
@@ -145,6 +151,7 @@ impl Rig<'_> {
 struct Hand<'a> {
     driver: Driver<Model, Radio<'a>>,
     scheduler: idle::Scheduler,
+    detector: Option<idle::Detector>,
     index: usize,
 }
 
@@ -177,6 +184,7 @@ impl<'a> Hand<'a> {
         Self {
             driver: driver.switch(|setup| setup.finish().unwrap()),
             scheduler,
+            detector: None,
             index,
         }
     }
@@ -224,7 +232,9 @@ impl<'a> Hand<'a> {
         if start.wrapping_sub(regs.us.get()) < 1 << 31 {
             regs.us.set(start);
         }
-        self.cable(now, plugged);
+        if self.detector.is_none() {
+            self.cable(now, plugged);
+        }
         let regs = &mut self.driver.matrix.0.regs;
         let bus = regs.bus.as_mut().unwrap();
         bus.rows = rows;
@@ -260,18 +270,27 @@ impl<'a> Hand<'a> {
                 let len = bridge.response(port, &mut reply);
                 bus.cable = Some(reply[..len].to_vec());
             }
-            self.driver
-                .cycle(&mut self.scheduler)
-                .unwrap_or_else(|err| {
-                    panic!(
-                        "side {:?} at {now} wired {plugged}: {err:?}",
-                        SIDES[self.index]
-                    )
-                });
+            if self.detector.is_some() && !plugged && regs.selected != Some(NEURON) {
+                bus.cable = Some(vec![255; MAX_TRANSFER]);
+            }
+            if let Some(detector) = &mut self.detector {
+                self.driver.mixed_cycle(&mut self.scheduler, detector)
+            } else {
+                self.driver.cycle(&mut self.scheduler)
+            }
+            .unwrap_or_else(|err| {
+                panic!(
+                    "side {:?} at {now} wired {plugged}: {err:?}",
+                    SIDES[self.index]
+                )
+            });
             let bus = self.driver.matrix.0.regs.bus.as_mut().unwrap();
             if let Some(sent) = bus.sent.take() {
-                assert!(plugged);
-                bridge.transfer(port, now, &sent).unwrap();
+                if plugged {
+                    bridge.transfer(port, now, &sent).unwrap();
+                } else {
+                    assert!(self.detector.is_some());
+                }
             }
         }
         panic!("scanner did not settle at {now} ms")

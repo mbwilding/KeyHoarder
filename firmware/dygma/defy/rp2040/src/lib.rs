@@ -11,6 +11,8 @@ mod status;
 pub use status::{Battery, BluetoothSlot, Status};
 pub mod coprocessor;
 pub mod matrix;
+#[cfg(not(target_os = "none"))]
+pub mod pairing;
 pub mod power;
 pub mod radio;
 #[cfg(all(target_arch = "arm", target_os = "none"))]

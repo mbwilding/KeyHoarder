@@ -4,7 +4,7 @@ use crate::app::{
 };
 use crate::ui::{
     self,
-    components::{controls, picker::compact as touch_picker},
+    components::{Icon, controls, picker::compact as touch_picker},
     theme::{self, Palette},
 };
 use rune::{Color, El, col, el, row, text, text_input};
@@ -344,12 +344,19 @@ fn paint(s: &State, p: &Palette, kb: &Keyboard) -> El {
 }
 
 pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let heading = |title: &'static str, hint: &'static str| {
+    let heading = |icon: Icon, title: &'static str, hint: &'static str| {
         row()
             .items_center()
-            .justify_between()
-            .child(text(title).font(theme::STRONG).color(p.text))
-            .child(text(hint).font(theme::SMALL).color(p.muted))
+            .gap(6.)
+            .child(icon.draw(icon.ink(p), 18.))
+            .child(text(title).font(theme::STRONG).color(p.text).grow(1.))
+            .child(
+                text(hint)
+                    .font(theme::SMALL)
+                    .color(p.muted)
+                    .shrink()
+                    .truncate(),
+            )
     };
     let tablet = touch_picker() && ui::room() >= 566.;
     let palette = el()
@@ -377,9 +384,9 @@ pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .grow(1.)
                 .min_w(0.)
                 .gap(8.)
-                .child(heading("Palette", "Shared across layers"))
+                .child(heading(Icon::Colors, "Palette", "Shared across layers"))
                 .child(palette)
-                .child(heading("Paint", "Current layer").mt(4.))
+                .child(heading(Icon::Paint, "Paint", "Current layer").mt(4.))
                 .child(paint(s, p, kb))
                 .child(
                     text("Select a key or LED to paint it individually.")

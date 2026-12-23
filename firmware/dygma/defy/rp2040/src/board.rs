@@ -362,6 +362,10 @@ impl<R: Registers, H: Cable> Driver<R, H> {
             half.begin(now)?;
         }
         let result = half.advance(|bytes| self.matrix.0.transfer(NEURON, bytes));
+        #[cfg(any(test, feature = "mixed-budget"))]
+        if result.is_err() {
+            self.radio.wired_error = true;
+        }
         if result == Ok(false) {
             return result;
         }
@@ -451,23 +455,64 @@ mod hardware {
         }
 
         /// # Safety
-        /// Only on an uncabled bench half after clock and watchdog setup. Requires exclusive
+        /// Requires the same exclusive handoff, clocks and pin ownership as run_wired.
+        #[cfg(feature = "shared-spi")]
+        pub unsafe fn prepare_bench() -> Result<(), boot::StartupError> {
+            let attempt = boot::prepare(&mut Mmio)?;
+            boot::arm(&mut Mmio, attempt);
+            Ok(())
+        }
+
+        /// # Safety
+        /// Requires a cabled bench half with clock and watchdog setup, verified radio supply,
+        /// exclusive GPIO 24 input, alarm 0 and wake interrupts, and masked IRQs.
+        #[cfg(feature = "shared-spi")]
+        pub unsafe fn run_monitored(
+            self,
+            quiet_ms: u32,
+            timeout_ms: u32,
+        ) -> Result<core::convert::Infallible, Error> {
+            self.0
+                .try_switch(|half| {
+                    Ok(super::shared::Monitored {
+                        half,
+                        startup: crate::coprocessor::Startup::new(0, quiet_ms, timeout_ms),
+                    })
+                })?
+                .run()
+        }
+
+        /// # Safety
+        /// Start uncabled after clock and watchdog setup. Only mixed-budget may probe a Neuron.
+        /// Requires verified chip select isolation, exclusive
         /// GPIO 24 input, alarm 0 and wake interrupts, a verified radio supply and masked IRQs.
         #[cfg(feature = "shared-spi")]
         pub unsafe fn run_rf(
             self,
             address: [u8; 4],
+            #[cfg(feature = "mixed-budget")] identity: [u8; 6],
             quiet_ms: u32,
             timeout_ms: u32,
         ) -> Result<core::convert::Infallible, Error> {
             let mut half = Half::with_stored_address(self.0.half.side, address);
             let mut board = self.0.try_switch(|_| {
-                half.start_radio(0, quiet_ms, timeout_ms)
-                    .ok_or(Error::UnexpectedDevice)
+                #[cfg(feature = "mixed-budget")]
+                let setup = half.start_link(0, quiet_ms, timeout_ms);
+                #[cfg(not(feature = "mixed-budget"))]
+                let setup = half.start_radio(0, quiet_ms, timeout_ms);
+                let setup = setup.ok_or(Error::UnexpectedDevice)?;
+                #[cfg(feature = "mixed-budget")]
+                let setup = setup.with_identity(identity)?;
+                Ok(setup)
             })?;
             let mut scheduler = board.scheduler();
             let mut board = board.connect_rf(&mut scheduler)?;
+            #[cfg(feature = "mixed-budget")]
+            let mut detector = super::idle::Detector::default();
             loop {
+                #[cfg(feature = "mixed-budget")]
+                board.mixed_cycle(&mut scheduler, &mut detector)?;
+                #[cfg(not(feature = "mixed-budget"))]
                 board.cycle(&mut scheduler)?;
             }
         }

@@ -5,6 +5,10 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
+const KH_SURVEY: &str = "737f5caad5d616ae7da03f12a1235e7bb2690ea77d2660dfcae725309388ebff";
+const KH_SURVEY_CRC: &str = "C0002e000,00016a10,ee94635d#";
+const SURVEY: &str = "a267e4010ab49f46299e06b64f2299811b20ecb37afffd9f8317a7506902aa11";
+const SURVEY_CRC: &str = "C0002e000,00015620,a0f5e60a#";
 const TRIAL: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
 const INSTALLED: &str = "C0002e000,00017f38,0986121d#";
@@ -46,6 +50,9 @@ const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Mode {
     Trial,
+    Survey,
+    KhSurvey,
+    KhReturn,
     Settings,
     Persistence(&'static str),
     Reinstall(&'static str),
@@ -65,6 +72,9 @@ impl Mode {
     pub(super) fn digest(self) -> &'static str {
         match self {
             Self::Trial => TRIAL,
+            Self::Survey => SURVEY,
+            Self::KhSurvey => KH_SURVEY,
+            Self::KhReturn => RADIO_TRIAL,
             Self::Settings => SETTINGS,
             Self::Persistence(digest) | Self::Reinstall(digest) => digest,
             Self::Upgrade | Self::Return | Self::ExitRescue => UPGRADE,
@@ -122,6 +132,15 @@ fn parse<'a>(
         return Err(USAGE.into());
     };
     let (mode, elf, tail) = match (flag.to_str(), tail) {
+        (Some("--guarded-kh-survey"), [elf, rest @ ..]) => {
+            (Mode::KhSurvey, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-kh-return"), [elf, rest @ ..]) => {
+            (Mode::KhReturn, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-pairing-survey"), [elf, rest @ ..]) => {
+            (Mode::Survey, Some(Path::new(elf)), rest)
+        }
         (Some("--guarded-trial"), [elf, rest @ ..]) => (Mode::Trial, Some(Path::new(elf)), rest),
         (Some("--guarded-settings"), [elf, rest @ ..]) => {
             (Mode::Settings, Some(Path::new(elf)), rest)
@@ -252,7 +271,7 @@ impl<'a> Guard<'a> {
     /// The installed application each upgrade direction requires before erasing.
     pub(super) fn source(&self) -> Option<(String, &'static str)> {
         match self.mode {
-            Mode::Trial => Some((self.stock.crc_request(), "stock application")),
+            Mode::Trial | Mode::Survey => Some((self.stock.crc_request(), "stock application")),
             Mode::Settings => Some((INSTALLED.into(), "installed Rust RC application")),
             Mode::Persistence(_) => Some((FOURTH_TRIAL.into(), "fourth trial application")),
             Mode::Reinstall(_) => Some((
@@ -261,7 +280,8 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((
+            Mode::KhReturn => Some((KH_SURVEY_CRC.into(), "KeyHoarder survey application")),
+            Mode::KhSurvey | Mode::RadioReturn => Some((
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
@@ -295,13 +315,17 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            Mode::RadioTrial => Some(RADIO_TRIAL_CRC),
+            Mode::KhSurvey => Some(KH_SURVEY_CRC),
+            Mode::KhReturn | Mode::RadioTrial => Some(RADIO_TRIAL_CRC),
             Mode::UndoRescueUpdate => Some(PREVIOUS_RESCUE_CRC),
             Mode::Capture => Some(CAPTURE_CRC),
+            Mode::Survey => Some(SURVEY_CRC),
             _ => None,
         };
         let wrong_extent = match self.mode {
-            Mode::RadioTrial => plan.erase_end != 0x53000,
+            Mode::Survey => plan.erase_end != 0x44000,
+            Mode::KhSurvey => plan.erase_end != 0x45000,
+            Mode::KhReturn | Mode::RadioTrial => plan.erase_end != 0x53000,
             Mode::RadioReturn => plan.erase_end != 0x53000,
             _ => plan.erase_end > PERSISTENCE_ERASE_END,
         };
@@ -594,6 +618,15 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     );
     println!("Require historical N2 at 0x77000, matching MBR pointer and RF prefix CRC32.");
     match args.mode {
+        Mode::KhSurvey => println!(
+            "Require the slot cancellation build. Temporary pairing survey with no scanner or settings writes."
+        ),
+        Mode::KhReturn => println!(
+            "Require the temporary KeyHoarder pairing survey. Restore the slot cancellation build."
+        ),
+        Mode::Survey => println!(
+            "Require stock 2.6.0. Use physical recovery for entry and return. Stock software entry can erase settings. The pairing survey waits for a separate host request."
+        ),
         Mode::Trial => println!("Also require stock 2.6.0 application CRC32."),
         Mode::Settings => {
             println!("Also require installed Rust RC application CRC32 via {INSTALLED}.")
@@ -675,6 +708,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     let profile = match args.mode {
         Mode::Rollback => Profile::Stock,
         Mode::Upgrade
+        | Mode::Survey
+        | Mode::KhSurvey
+        | Mode::KhReturn
         | Mode::Capture
         | Mode::Return
         | Mode::Rescue
@@ -774,7 +810,22 @@ mod tests {
                 PREVIOUS_RESCUE,
                 RESCUE,
             ),
+            (
+                "--guarded-kh-survey release radio candidate",
+                KH_SURVEY,
+                RADIO_TRIAL,
+            ),
+            (
+                "--guarded-kh-return release radio candidate",
+                RADIO_TRIAL,
+                KH_SURVEY,
+            ),
             ("--guarded-trial release radio candidate", TRIAL, STOCK),
+            (
+                "--guarded-pairing-survey release radio candidate",
+                SURVEY,
+                STOCK,
+            ),
             (
                 "--guarded-settings release radio candidate",
                 SETTINGS,

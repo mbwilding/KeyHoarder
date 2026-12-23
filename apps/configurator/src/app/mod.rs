@@ -82,8 +82,9 @@ pub enum PrefsTab {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
-    ClearLayer,
-    CopyLayer,
+    ClearLayer(u8),
+    CopyLayer(u8),
+    RestoreDefaults,
 }
 
 /// What the Macro Editor's Configure pane adds.
@@ -116,7 +117,7 @@ pub struct Ui {
     pub selected: Option<usize>,
     pub picker: PickerTab,
     pub key_group: crate::ui::components::picker::KeyGroup,
-    pub dialog: Option<(Dialog, u8)>,
+    pub dialog: Option<Dialog>,
     pub renaming: Option<u8>,
     pub layer_name: TextEdit,
     pub custom_code: TextEdit,

@@ -59,9 +59,12 @@ const ROUND_TRIP: bool = matches!(
         | 146_240
         | 146_856
         | 146_472
+        | 149_136
         | 149_432
 );
-const OCCUPIED: bool = ROUND_TRIP || matches!(PRIOR.len(), 99_248 | 84_088);
+const SURVEY: bool = cfg!(feature = "stock-survey");
+const _: () = assert!(!SURVEY || PRIOR.is_empty());
+const OCCUPIED: bool = SURVEY || ROUND_TRIP || matches!(PRIOR.len(), 99_248 | 84_088);
 const RETURN: &[u8] = include_bytes!(concat!(env!("TRIAL_DIR"), "/prior.stream"));
 const PRIOR_END: usize = APP + PRIOR.len();
 
@@ -202,6 +205,11 @@ fn settings(limit: usize, saved: bool) {
     }
     // Occupied pages get a synthetic pattern; any content must survive install and rollback.
     let protected = dygma_device::defy::memory::APP_LIMIT as usize;
+    let limit = if SURVEY || PRIOR.len() == 149_136 {
+        0x77000
+    } else {
+        limit
+    };
     for addr in (protected..limit).step_by(4) {
         let offset = addr - protected;
         let word = if saved {
@@ -221,7 +229,7 @@ pub fn exercise(limit: usize) {
     write(STOP, u32::MAX);
     write(ACTIVE, 1);
     for saved in [false, true] {
-        if saved && !capture {
+        if saved && !capture && !SURVEY {
             continue;
         }
         settings(limit, saved);
@@ -255,7 +263,7 @@ pub fn exercise(limit: usize) {
         (STOCK, STOCK_END, super::wire::STOCK, false),
         (STOCK, STOCK_END, super::wire::STOCK, true),
     ] {
-        if stream.is_empty() || (saved && (!OCCUPIED || (image == RUST && !capture))) {
+        if stream.is_empty() || (saved && (!OCCUPIED || (image == RUST && !capture && !SURVEY))) {
             continue;
         }
         settings(limit, saved);
@@ -288,6 +296,8 @@ pub fn exercise(limit: usize) {
         let cuts = |end: usize| (end - APP).div_ceil(PAGE) + (end - APP).div_ceil(128);
         let extra = if capture {
             cuts(RUST_END) + 2 * cuts(PRIOR_END)
+        } else if SURVEY {
+            cuts(RUST_END)
         } else {
             0
         };

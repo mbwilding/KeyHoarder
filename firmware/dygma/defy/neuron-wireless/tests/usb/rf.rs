@@ -445,7 +445,7 @@ fn configuration_sees_rf_identity_samples_and_independent_disconnect_grace() {
         assert_eq!(turn(&mut pair, events, 1000), [Some(3), None]);
         assert_eq!(query("hardware.sideLeft\n"), b"0 ");
         assert_eq!(query("hardware.sideRight\n"), b"4 ");
-        assert_eq!(query("wireless.battery.left.level\n"), b"100 ");
+        assert_eq!(query("wireless.battery.left.level\n"), b"");
         turn(&mut pair, events, 3_000_999);
         gateway(&mut pair, Right, &[], Some(20));
         gateway(&mut pair, Right, &[], None);
@@ -931,5 +931,32 @@ fn radio_retries_rejected_writes_without_replaying_received_keys() {
             pipe.service(&mut radio).unwrap().unwrap().0,
             Receive::Accepted(release.len())
         );
+    });
+}
+
+#[test]
+fn unavailable_rf_level_clears_one_hid_reading_until_the_next_sample() {
+    session(|io, events, poll| {
+        let mut pair = Pair::default();
+        connect(&mut pair, events);
+        gateway(&mut pair, Left, &frame(Left, 40, &[63]), None);
+        gateway(&mut pair, Right, &frame(Right, 40, &[76]), None);
+        assert_eq!(turn(&mut pair, events, 10), [Some(40); 2]);
+        for (now, value, expected) in [
+            (20, dygma_protocol::BATTERY_UNAVAILABLE, &b""[..]),
+            (30, 63, b"63 "),
+        ] {
+            gateway(&mut pair, Left, &frame(Left, 40, &[value]), None);
+            assert_eq!(turn(&mut pair, events, now)[0], Some(40));
+            assert_eq!(
+                super::request(io, poll, "wireless.battery.left.level\n"),
+                expected
+            );
+            assert_eq!(
+                super::request(io, poll, "wireless.battery.right.level\n"),
+                b"76 "
+            );
+            assert_eq!(super::request(io, poll, "hardware.sideLeft\n"), b"3 ");
+        }
     });
 }

@@ -1416,3 +1416,35 @@ fn idle_status_is_negotiated_again_after_every_connection() {
         }
     }
 }
+
+#[test]
+fn only_awake_restarts_hold_the_frame_across_clock_wrap() {
+    for side in [Side::Left, Side::Right] {
+        for command in [None, Some(3), Some(4)] {
+            let mut half = radio_startup::paired(side);
+            let mut radio = connected(&mut half, side);
+            read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+            send(&mut radio, side, |p| assert_eq!(p.command, 2));
+            read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+            radio.advance(u32::MAX - 50, false, || [0; 5]);
+            read(&mut radio, side, &controller(side, 20, &[128, 128, 0, 0])).unwrap();
+            assert!(radio.repaint().is_some());
+            if let Some(cmd) = command {
+                read(&mut radio, side, &controller(side, cmd, &[])).unwrap();
+                assert!(radio.repaint().is_some());
+            }
+            radio
+                .receive(Frame {
+                    command: 0x4001,
+                    payload: &[],
+                })
+                .unwrap();
+            if command.is_none() {
+                radio.advance(98, false, || [0; 5]);
+                assert!(radio.repaint().is_none());
+                radio.advance(99, false, || [0; 5]);
+            }
+            assert!(radio.repaint().is_some());
+        }
+    }
+}

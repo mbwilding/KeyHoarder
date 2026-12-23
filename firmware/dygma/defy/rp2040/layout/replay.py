@@ -206,8 +206,14 @@ def loader_lighting(loader):
         writes.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 3)))
     execute(uc, 0x3C1E, 0x3C84)
     check(writes[:161] == [bytes([80, i, 0]) for i in range(1, 162)], "loader PWM")
-    check(writes[161:322] == [bytes([81, i, 255]) for i in range(1, 162)], "loader scaling")
-    check(writes[322:] == [b"\x52\x02\x80", b"\x52\x01\xff", b"\x52\x00\x29"], "loader settings")
+    check(
+        writes[161:322] == [bytes([81, i, 255]) for i in range(1, 162)],
+        "loader scaling",
+    )
+    check(
+        writes[322:] == [b"\x52\x02\x80", b"\x52\x01\xff", b"\x52\x00\x29"],
+        "loader settings",
+    )
 
     for command in (b"E", b"W"):
         uc = cpu()
@@ -324,6 +330,13 @@ def handoff(loader, package):
     read_region(uc, 0, package[:28])
     for offset in range(0, len(package), 256):
         read_region(uc, offset, package[offset : offset + 256])
+    sector = 0x101FF000
+    uc.mem_map(sector, 4096, UC_PROT_READ)
+    data = struct.pack("<1024I", *range(1024))
+    uc.mem_write(sector, data)
+    for offset in range(0, len(data), 256):
+        read_region(uc, sector - FLASH - 0x5000 + offset, data[offset : offset + 256])
+    print("Loader read all 16 simulated pairing pages")
     for damage in [12, 4096, None]:
         validate(uc, package, damage)
     jump(uc, info[6], 0x4EC)
@@ -548,7 +561,10 @@ def stock_brightness(package):
         execute(uc, 0x15418, 0x5000, 400)
         factors = struct.unpack("<ff", uc.mem_read(RAM + 0x29A4, 8))
         for actual, expected in zip(factors, (keys * 0.8 / 255, strip * 0.5 / 255)):
-            check(abs(actual - expected) < 1e-7, f"stock brightness {keys=} {strip=} {actual=}")
+            check(
+                abs(actual - expected) < 1e-7,
+                f"stock brightness {keys=} {strip=} {actual=}",
+            )
     print("Stock brightness command passed all 256 levels, keys 80%, strip 50%")
 
 
@@ -647,6 +663,12 @@ def stock_open_pipe(package, pipe):
         check(word(uc, settings) == expected, "stock address shadow")
         check(word(uc, 0x20002E4C) == expected, "stock boot address")
 
+    uc.mem_write(sector, b"\xff" * 4096)
+    for count in range(5):
+        partial = struct.pack("<I", 0x12345678)[:count] + b"\xff" * (4 - count)
+        uc.mem_write(sector, partial)
+        load_address(int.from_bytes(partial, "little"))
+    uc.mem_write(sector + 4, b"\xa5" * 4092)
     put(sector, 0xAABBCCDD)
     load_address(0xAABBCCDD)
     for address, changed in [(0, False), (0x12345678, True), (0x12345678, False)]:
@@ -658,6 +680,8 @@ def stock_open_pipe(package, pipe):
         uc.reg_write(UC_ARM_REG_R1, msg)
         uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
         execute(uc, 0x5000 + 0x14C44, 0, 500)
+        if changed:
+            check(uc.mem_read(sector + 4, 4092) == b"\xff" * 4092, "stock erase tail")
         check(word(uc, sector) == (address or previous), "stock address in flash model")
         check(writes == ([0x5904, 0x5984] if changed else []), "stock address writes")
         check(word(uc, stage) == (0xB01 if address else 0), "stock address queue")
@@ -730,20 +754,43 @@ def stock_cable_return(uc, pipe, queue, out):
     cable, relay, reconfigure = RAM + 0xB6EF, RAM + 0xB6F0, RAM + 0xB6F1
     incoming, msg = RAM + 0x33000, RAM + 0x34000
 
+    spi = RAM + 0x35000
+    callback = word(uc, base + 0x16420)
+    check(callback == base + 0x1610D, "stock cable callback address")
+
     def stub(uc, addr, size, _):
         offset = addr - base
-        if offset == 0x16AC:
+        if offset == 0x12DBC and uc.reg_read(UC_ARM_REG_R0) == spi:
+            return
+        if offset == 0x32EC:
+            check(uc.reg_read(UC_ARM_REG_R2) == 2, "cable header length")
+            uc.mem_write(uc.reg_read(UC_ARM_REG_R1), bytes([2, status]))
+        elif offset in (0x31B8, 0x31FC):
+            uc.reg_write(UC_ARM_REG_R0, 0)
+        elif offset == 0x3794:
+            uc.reg_write(UC_ARM_REG_R0, int(expired))
+        elif offset == 0x16AC:
             uc.reg_write(UC_ARM_REG_R0, incoming)
         elif offset == 0xA964:
             uc.mem_write(uc.reg_read(UC_ARM_REG_R0), bytes(uc.reg_read(UC_ARM_REG_R2)))
         uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
 
-    for offset in (0x16AC, 0xA964, 0x33D4, 0xD644, 0x12DBC, 0xFF50):
+    for offset in (
+        0x16AC,
+        0xA964,
+        0x33D4,
+        0xD644,
+        0x12DBC,
+        0xFF50,
+        0x31B8,
+        0x31FC,
+        0x32EC,
+        0x3794,
+    ):
         uc.hook_add(UC_HOOK_CODE, stub, begin=base + offset, end=base + offset)
 
-    def call(offset, arg=0, event=0):
+    def call(offset, arg=0):
         uc.reg_write(UC_ARM_REG_R0, arg)
-        uc.reg_write(UC_ARM_REG_R1, event)
         uc.reg_write(UC_ARM_REG_LR, FLASH + 1)
         execute(uc, 0x5000 + offset, 0, 4000)
 
@@ -752,6 +799,32 @@ def stock_cable_return(uc, pipe, queue, out):
 
     check(byte(stage + 0x16) == 1 and byte(link) == 1, "active radio")
     uc.mem_write(RAM + 0x1E60, bytes(8))
+    for i in range(4):
+        buf = spi + 0x200 * (i + 1)
+        uc.mem_write(spi + 0x10 + i * 4, struct.pack("<I", buf))
+        uc.mem_write(buf, ring(buf + 32, 0))
+    uc.mem_write(spi + 0x30, struct.pack("<II", 100, 1000))
+    uc.mem_write(spi + 0x48, struct.pack("<I", callback))
+    uc.mem_write(spi, bytes([13, 0]))
+    uc.mem_write(cable, bytes(1))
+    expired = False
+    status = 0x82
+    call(0x12DBC, spi)
+    check(not byte(cable) and byte(spi) == 13, "early stock cable retry")
+    for state in (2, 13):
+        for status in range(256):
+            uc.mem_write(spi, bytes([state, 0]))
+            uc.mem_write(cable, bytes(1))
+            expired = state == 13
+            call(0x12DBC, spi)
+            attached = 0 < status < 255
+            check(
+                byte(cable) == byte(spi + 1) == attached,
+                f"stock cable {state} {status}",
+            )
+            check(byte(spi) == (1 if attached else state), "stock cable state")
+    uc.mem_write(cable, bytes(1))
+    uc.mem_write(spi, bytes([2, 0]))
     snapshot = bytes(uc.mem_read(RAM, 0x40000))
     for sender, enabled, connected in (
         (5, True, True),
@@ -770,12 +843,23 @@ def stock_cable_return(uc, pipe, queue, out):
         uc.mem_write(incoming, ring(incoming + 32, 32))
         uc.mem_write(incoming + 32, slot(1, sender)[2:])
         uc.mem_write(queue, ring(out, 0))
-        call(0x1610C, event=1)
+        uc.mem_write(cable, bytes(1))
+        expired = False
+        status = 0x82
+        call(0x12DBC, spi)
         check(byte(cable) == 1, "stock cable attached")
         call(0x15C80, msg)
         check(byte(msg) == 1 and not byte(reconfigure), "stock cable sender")
         check(byte(role) == 1 + switched and byte(relay) == switched, "cable role")
-        call(0x1610C, event=2)
+        uc.mem_write(spi + 0x2C, bytes([1]))
+        call(0x12DBC, spi)
+        check(byte(spi) == 9, "stock cable poll")
+        status = 0xFF
+        call(0x12DBC, spi)
+        check(byte(spi) == 9 and byte(cable), "premature cable loss")
+        expired = True
+        call(0x12DBC, spi)
+        check(byte(spi) == 13, "stock cable retry")
         restart = switched or not enabled
         check(byte(cable) == 0 and byte(role) == 1, "stock cable detached")
         check(byte(reconfigure) == restart, "radio reconfiguration flag")
@@ -802,6 +886,7 @@ def stock_frames(package):
     for pipe in (1, 2):
         stock_open_pipe(package, pipe)
         stock_pipe_events(package, pipe)
+    print("Stock SPI cable detection matched all 1,024 status cases")
     print(
         "Stock cable return retained enabled RF in eight cases and requested reconfiguration in four"
     )
@@ -845,6 +930,8 @@ def stock_frames(package):
 
 
 class Replay:
+    wait_sites = 1
+
     def __init__(self, mask, fault, right, keys_only=False):
         self.keys_only = keys_only
         self.fault = fault
@@ -878,14 +965,22 @@ class Replay:
         self.press = 15000
         self.switches = None
         self.limit = None
+        self.paused_alarm = None
         self.slept = self.wakes = self.scans = self.longest = 0
         self.dma_end = None
         self.dma_wakes = 0
         self.sleep_case = False
         self.edges = []
         self.idle_headers = 0
+        self.ready_at = None
+        self.ready_enabled = False
+        self.stop_at_feed = 2
+        self.max_alarm = 8000
 
     def expire(self, loader, fault):
+        return self.watchdog_restart(loader, Replay(MASK, fault, self.right))
+
+    def watchdog_restart(self, loader, restart):
         check(self.reg[WD] == 0x47000000, "watchdog not armed")
         check(self.reg[0x40012008] == 0x1FFFC, "watchdog reset selection")
         check(self.reg[WD + 4] // 2 == 2000000, "watchdog timeout")
@@ -896,7 +991,7 @@ class Replay:
             "retry marker",
         )
         loader_decision(loader, self.package, 200000)
-        restart = Replay(MASK, fault, self.right)
+        check(restart.right == self.right, "watchdog changed hand")
         restart.reg[WD + 8] = 1
         restart.reg[WD + 0x1C] = marker
         return restart
@@ -981,6 +1076,14 @@ class Replay:
             return 1 << 24
         return self.reg[addr]
 
+    def advance(self, end):
+        self.limit = end
+        self.uc.emu_start(self.pc, self.halt - 1, count=200000)
+        self.pc = self.uc.reg_read(UC_ARM_REG_PC) | 1
+        check(
+            self.ticks == end, f"stalled at {self.pc:#x} tick {self.ticks} wanted {end}"
+        )
+
     def wait(self, uc, address, size, _):
         check(uc.reg_read(UC_ARM_REG_PRIMASK) == 1, "wait interrupts unmasked")
         check(word(uc, 0xE000E100) == 0x2801, "wake sources")
@@ -989,7 +1092,12 @@ class Replay:
             "idle bus and timer",
         )
         delay = (self.reg[0x40054010] + 18000 - self.ticks) & 0xFFFFFFFF
-        check(0 < delay <= 8000, f"missed alarm {delay}")
+        at_boundary = self.paused_alarm == (address, self.ticks)
+        self.paused_alarm = None
+        check(
+            (delay > 0 or at_boundary) and delay <= self.max_alarm,
+            f"missed alarm {delay}",
+        )
         wake = self.ticks + delay
         if self.reg[0x40014100]:
             check(self.reg[0x40014100] == 0x11111111, "column level IRQs")
@@ -1005,7 +1113,11 @@ class Replay:
                 self.dma_end is not None and self.reg[DMA + 0x404] == 2, "PWM interrupt"
             )
             wake = min(wake, self.dma_end)
+        if self.ready_at is not None and self.ready_enabled and self.ready_at <= wake:
+            wake = max(self.ticks, self.ready_at)
         if self.limit and self.limit <= wake:
+            if self.limit == self.ticks + delay:
+                self.paused_alarm = (address, self.limit)
             self.slept += self.limit - self.ticks
             self.ticks = self.limit
             uc.emu_stop()
@@ -1029,9 +1141,14 @@ class Replay:
                 check(not value & (3 << 13), "strip pins driven")
             check(base != PIO, "strip PIO enabled")
         if addr == SIO + 20 and value & (1 << 14):
-            check(self.outputs & (1 << 14) and not self.pins & (1 << 14), "strip power order")
-            check(self.reg[0x40014004 + 8 * 13] == 6 and self.reg[PIO] == 1,
-                  "strip powered before PIO setup")
+            check(
+                self.outputs & (1 << 14) and not self.pins & (1 << 14),
+                "strip power order",
+            )
+            check(
+                self.reg[0x40014004 + 8 * 13] == 6 and self.reg[PIO] == 1,
+                "strip powered before PIO setup",
+            )
             self.strip_start = self.ticks
         if self.keys_only:
             if addr == SIO + 20:
@@ -1077,7 +1194,7 @@ class Replay:
         elif addr == WD + 4:
             check(value == 4000000, "watchdog load")
             self.loads.append(self.ticks)
-            if len(self.loads) == 2:
+            if len(self.loads) == self.stop_at_feed:
                 uc.emu_stop()
         elif addr == SIO + 24:
             self.scans += int(value == 256)
@@ -1103,9 +1220,15 @@ class Replay:
                 self.dma_end = self.ticks + 800
                 self.tx.extend(uc.mem_read(self.reg[channel], 200))
             elif channel == DMA + 128:
-                check(self.strip_start is not None and self.ticks - self.strip_start >= 1000,
-                      "strip power delay")
-                check(count == 53 and self.reg[channel + 4] == PIO + 16, "strip DMA target")
+                check(
+                    self.strip_start is not None
+                    and self.ticks - self.strip_start >= 1000,
+                    "strip power delay",
+                )
+                check(
+                    count == 53 and self.reg[channel + 4] == PIO + 16,
+                    "strip DMA target",
+                )
                 frame = bytes(uc.mem_read(self.reg[channel], 4 * count))
                 check(max(frame) <= self.strip_limit // 2, "strip brightness exceeded")
                 self.strips.append(frame)
@@ -1157,9 +1280,12 @@ class Replay:
         self.package = build(elf, metadata, current, strip)
         validate(uc, self.package)
         wait = bytes.fromhex("bff34f8f30bf")
-        check(self.package.count(wait) == 1, "one DSB WFI sequence")
-        wfi = FLASH + 0x5000 + self.package.index(wait) + 4
-        uc.hook_add(UC_HOOK_CODE, self.wait, begin=wfi, end=wfi)
+        check(self.package.count(wait) == self.wait_sites, "unexpected DSB WFI count")
+        offset = 0
+        for _ in range(self.wait_sites):
+            offset = self.package.index(wait, offset) + 4
+            wfi = FLASH + 0x5000 + offset
+            uc.hook_add(UC_HOOK_CODE, self.wait, begin=wfi, end=wfi)
         uc.mem_map(0xE000E000, 4096)
         uc.mem_map(RESET + 0x2000, 4096)
         uc.reg_write(UC_ARM_REG_SP, RAM + 0x41000)
@@ -1186,7 +1312,8 @@ class Replay:
         uc.emu_start(entry, branch, count=startup_limit)
         check(uc.reg_read(UC_ARM_REG_PC) == branch, "startup loop")
         check(
-            (uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)) == (current, strip),
+            (uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1))
+            == (current, strip),
             "packaged LED settings",
         )
         check(uc.reg_read(UC_ARM_REG_SP) == RAM + 0x40000, "startup SP")
@@ -1261,13 +1388,18 @@ class Replay:
             check(bool(self.strips) == bool(strip), "strip selection")
             current = key_current(strip)
             startup = [
-                b"\x52\x00\x28", b"\x52\x02\xb3", bytes([0x52, 1, current]),
-                b"\x51\x01" + bytes([255]) * 198, b"\x50\x01" + bytes(198),
+                b"\x52\x00\x28",
+                b"\x52\x02\xb3",
+                bytes([0x52, 1, current]),
+                b"\x51\x01" + bytes([255]) * 198,
+                b"\x50\x01" + bytes(198),
                 b"\x52\x00\x29",
             ]
             check(self.pages[:6] == startup, "key LED cold start")
-            check(all(p[:2] == b"\x50\x01" and len(p) == 200 for p in self.pages[6:]),
-                  "unexpected register writes after startup")
+            check(
+                all(p[:2] == b"\x50\x01" and len(p) == 200 for p in self.pages[6:]),
+                "unexpected register writes after startup",
+            )
         if inject:
             self.exceptions(uc, halt, panic)
         stack = uc.mem_read(0x2003C000, 16384)
@@ -1408,14 +1540,6 @@ class PairedHalf(Replay):
         if addr == TIMER and self.ticks >= self.limit:
             uc.emu_stop()
         return value
-
-    def advance(self, end):
-        self.limit = end
-        self.uc.emu_start(self.pc, self.halt - 1, count=200000)
-        self.pc = self.uc.reg_read(UC_ARM_REG_PC) | 1
-        check(
-            self.ticks == end, f"stalled at {self.pc:#x} tick {self.ticks} wanted {end}"
-        )
 
     def finish(self):
         if self.selected == 19:
@@ -1560,7 +1684,9 @@ def keys_test(loader, elf, binary):
                 check(board.package == image, "different keys test image")
         matrix_sweep(loader, elf, right)
         paired(loader, elf, binary, 0, right, keys_only=True)
-    print(f"Keys test package {len(image)} bytes SHA256 {hashlib.sha256(image).hexdigest()}")
+    print(
+        f"Keys test package {len(image)} bytes SHA256 {hashlib.sha256(image).hexdigest()}"
+    )
     return image
 
 
@@ -1592,11 +1718,17 @@ if __name__ == "__main__":
     wired = build(elf, metadata_for(elf), KEY_LED_CURRENT, 0)
     lit = build(elf, metadata_for(elf), KEY_LED_CURRENT, STRIP_LIMIT)
     check(len(lit) == len(wired) == 15872, "scanner trial window")
-    check(lit[28:4545] == wired[28:4545] and lit[4546:] == wired[4546:],
-          "only the strip limit and seal may change")
+    check(
+        lit[28:4545] == wired[28:4545] and lit[4546:] == wired[4546:],
+        "only the strip limit and seal may change",
+    )
     bright = build(elf, metadata_for(elf), key_current(FULL), FULL)
-    check(bright[28:4544] == lit[28:4544] and bright[4546:] == lit[4546:]
-          and bright[4544:4546] == bytes([255, 255]), "stock levels and seal only")
+    check(
+        bright[28:4544] == lit[28:4544]
+        and bright[4546:] == lit[4546:]
+        and bright[4544:4546] == bytes([255, 255]),
+        "stock levels and seal only",
+    )
     interrupted_seal(loader, bright)
     loader_decision(loader, bright, 200000)
     loader_decision(loader, bright, 50000, begin=True, finish_at=90000000)
@@ -1650,7 +1782,10 @@ if __name__ == "__main__":
                     board = Replay(start, None, right)
                     board.run(loader, elf, 0, inject=True, strip=strip, command=command)
                     if strip == FULL:
-                        check(board.package == bright, "bright package differs from replay")
+                        check(
+                            board.package == bright,
+                            "bright package differs from replay",
+                        )
                     if strip == STRIP_LIMIT:
                         check(board.package == lit, "strip package differs from replay")
                     handler_count += board.handler_count
@@ -1680,8 +1815,12 @@ if __name__ == "__main__":
     print(
         f"Wired test package {len(wired)} bytes SHA256 {hashlib.sha256(wired).hexdigest()}"
     )
-    print(f"Strip test package {len(lit)} bytes SHA256 {hashlib.sha256(lit).hexdigest()}")
-    print(f"Stock levels package {len(bright)} bytes SHA256 {hashlib.sha256(bright).hexdigest()}")
+    print(
+        f"Strip test package {len(lit)} bytes SHA256 {hashlib.sha256(lit).hexdigest()}"
+    )
+    print(
+        f"Stock levels package {len(bright)} bytes SHA256 {hashlib.sha256(bright).hexdigest()}"
+    )
     if len(sys.argv) in (6, 8, 9, 10):
         for right in [False, True]:
             matrix_sweep(loader, elf, right, STRIP_LIMIT)
@@ -1690,7 +1829,9 @@ if __name__ == "__main__":
             for active in [False, True]:
                 paired(loader, elf, sys.argv[5], strip, active)
     if len(sys.argv) in (8, 9, 10):
-        export(sys.argv[7], keys_test(loader, Path(sys.argv[6]).read_bytes(), sys.argv[5]))
+        export(
+            sys.argv[7], keys_test(loader, Path(sys.argv[6]).read_bytes(), sys.argv[5])
+        )
     if len(sys.argv) == 10:
         export(sys.argv[9], bright)
     if len(sys.argv) in (9, 10):

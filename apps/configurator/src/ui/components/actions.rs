@@ -172,13 +172,11 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                 row()
                     .gap(8.0)
                     .items_center()
-                    .child(
-                        el().size(18.0, 18.0).shape(
-                            rune::Shape::new()
-                                .stroke_svg(ICONS[i], 1.4, rune::LineCap::Round, p.soft)
-                                .view_box(24.0, 24.0),
-                        ),
-                    )
+                    .child(super::icons::line(
+                        ICONS[i],
+                        if on { p.accent_soft } else { p.soft },
+                        18.,
+                    ))
                     .child(text(TITLES[i]).font(theme::SMALL).color(p.soft)),
             )
             .child(value);

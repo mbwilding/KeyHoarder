@@ -13,12 +13,18 @@ mod lint;
 mod rearm;
 mod trial;
 
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode},
+};
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "cargo xtask keyboards
+cargo xtask screenshots
 cargo xtask web-firmware [previous-manifest.json]
+cargo xtask scanner-budget [--replay | --monitor]
 cargo xtask firmware [<vendor>[/<model>[/<board>]]]
 cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
 cargo xtask links [--rewrite <moves.tsv>]
@@ -32,6 +38,8 @@ cargo xtask connection
 cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
+cargo xtask trial --keyhoarder-survey
+cargo xtask trial --pairing-survey
 cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe | --half-capture | --half-recovery | --recovery-update | --radio-trial] (--upgrade | --review-sha256 <hex>)]
 cargo xtask rc [--half-probe | --half-capture | --half-recovery]
 cargo xtask alarm [--first-save | --entry legacy|key]";
@@ -43,6 +51,24 @@ fn root() -> PathBuf {
         .nth(2)
         .expect("xtask lives at tools/xtask")
         .to_path_buf()
+}
+
+fn screenshots(root: &Path) -> Result<()> {
+    let output = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(root)
+        .args(["run", "--locked", "--quiet", "-p", "configurator"])
+        .args(["--example", "screenshots"])
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "Screenshot generation failed ({})\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    print!("{}", String::from_utf8_lossy(&output.stdout));
+    Ok(())
 }
 
 fn run(args: &[String]) -> Result<()> {
@@ -78,6 +104,12 @@ fn run(args: &[String]) -> Result<()> {
         ["lint-cfg"] => lint::target_os(&root),
         ["check-guests"] => guests::check(&root),
         ["keyboards"] => firmware::list(),
+        ["screenshots" | "screenshot"] => screenshots(&root),
+        ["scanner-budget"] => trial::scanner_budget(&root, trial::ScannerCheck::Size),
+        ["scanner-budget", "--replay"] => trial::scanner_budget(&root, trial::ScannerCheck::Replay),
+        ["scanner-budget", "--monitor"] => {
+            trial::scanner_budget(&root, trial::ScannerCheck::Monitor)
+        }
         ["web-firmware"] => firmware::web(&root, None),
         ["web-firmware", path] => firmware::web(&root, Some(path.as_ref())),
         ["firmware"] => firmware::build(&root, None, &[]),

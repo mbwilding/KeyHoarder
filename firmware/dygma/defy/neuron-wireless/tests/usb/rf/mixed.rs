@@ -228,7 +228,7 @@ fn alternating_status_samples_share_one_filter_and_a_cable_sample_cancels_rf_ref
             turn(&mut pair, events, 12000);
             assert_eq!(request(io, poll, &level), b"72 ");
             bridge.tick(1011, [false, false]);
-            assert_eq!(request(io, poll, &level), b"100 ");
+            assert_eq!(request(io, poll, &level), b"");
             turn(&mut pair, events, 1_600_000);
             for hand in SIDES {
                 gateway(&mut pair, hand, &[], None);

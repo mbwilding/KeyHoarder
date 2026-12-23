@@ -1,6 +1,6 @@
 use super::{Error, IO, Pins, Port, RADIO_CS, Registers};
 use crate::coprocessor::{
-    Frame, MAX_FRAME,
+    Frame, MAX_FRAME, RESTARTED, Startup, StartupState,
     spi::{Link, Transfer},
 };
 use crate::radio::{Pipe, Radio, RadioStartup};
@@ -28,6 +28,43 @@ impl<R, H> super::Driver<R, H> {
             displayed: self.displayed,
             radio: self.radio,
         })
+    }
+}
+
+pub(super) struct Monitored {
+    pub(super) half: crate::Half,
+    pub(super) startup: Startup,
+}
+
+impl super::Cable for Monitored {
+    fn cable(&mut self) -> &mut crate::Half {
+        &mut self.half
+    }
+
+    fn watch_ready(&self, now: u32) -> bool {
+        !self.startup.quiet(now)
+            && matches!(self.startup.outcome(), None | Some(StartupState::Ready))
+    }
+
+    fn radio_event(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
+        if frame.command == RESTARTED {
+            self.startup.accept(now, frame)?;
+            self.half.clear_battery();
+            return Ok(());
+        }
+        if self.startup.outcome() == Some(StartupState::Ready) {
+            self.half.battery_event(frame)
+        } else {
+            self.startup.accept(now, frame)
+        }
+    }
+
+    fn schedule_radio(&mut self, now: u32, link: &mut Link) -> Result<Option<u32>, Error> {
+        match link.probe(now, &mut self.startup)? {
+            StartupState::Ready => link.wired_battery(now, &mut self.half),
+            StartupState::WaitMs(delay) => Ok(Some(delay)),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -79,7 +116,7 @@ impl<R, H: super::Cable> super::Driver<R, H> {
 
 impl super::Cable for Radio<'_> {
     fn watch_ready(&self, now: u32) -> bool {
-        !self.quiet(now)
+        self.paired() && !self.quiet(now)
     }
 
     fn wireless<R: super::idle::Wait>(
@@ -102,11 +139,16 @@ impl super::Cable for Radio<'_> {
             link.offer_setup(now, self)?;
             return Ok(self.recovery_wake(now));
         }
+        if self.parked && matches!(self.pipe(), Pipe::Up | Pipe::Down) {
+            return link.wired_battery(now, self.cable());
+        }
         Ok(None)
     }
 }
 
 pub(super) struct Bus {
+    #[cfg(any(test, feature = "mixed-budget"))]
+    pub(super) wired_error: bool,
     pub(super) link: Link,
     watching: bool,
     bytes: [u8; MAX_FRAME],
@@ -116,6 +158,8 @@ pub(super) struct Bus {
 impl Default for Bus {
     fn default() -> Self {
         Self {
+            #[cfg(any(test, feature = "mixed-budget"))]
+            wired_error: false,
             link: Link::default(),
             watching: false,
             bytes: [0; MAX_FRAME],
@@ -139,6 +183,11 @@ impl Bus {
             }
             self.link.observe_ready((flags & READY_HIGH != 0, rising));
         }
+    }
+
+    #[cfg(any(test, feature = "mixed-budget"))]
+    pub(super) fn floating(&self) -> bool {
+        self.bytes[..2] == [255; 2]
     }
 
     pub(super) fn active(&self) -> bool {

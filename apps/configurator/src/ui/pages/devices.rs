@@ -104,7 +104,11 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                 .gap(8.)
                 .child(
                     text(label)
-                        .font(theme::TITLE)
+                        .font(if width < 360. {
+                            theme::HEADING
+                        } else {
+                            theme::TITLE
+                        })
                         .color(p.text)
                         .grow(1.)
                         .shrink()
@@ -197,47 +201,59 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
 }
 
 pub fn tools(s: &State, p: &Palette) -> El {
-    let choosing = s.ui.choosing_virtual;
-    let mut tools = row().items_center().gap(10.).flex_wrap();
-    if choosing {
-        tools = tools.child(controls::outline(p, "virtual-back", "Back", true, |s| {
+    if s.ui.choosing_virtual {
+        return controls::outline(p, "virtual-back", "Back", true, |s| {
             s.ui.virtual_search = rune::TextEdit::new("");
             if s.ui.virtual_brand.take().is_none() {
                 s.ui.choosing_virtual = false;
             }
-        }));
-    } else {
-        if device::supported() {
-            tools = tools.child(controls::primary(
-                p,
-                "connect-keyboard",
-                if cfg!(target_arch = "wasm32") {
-                    "Connect USB"
-                } else {
-                    "Rescan"
-                },
-                true,
-                State::connect,
-            ));
-        }
-        if s.ready().is_none() {
-            tools = tools.child(controls::outline(
-                p,
-                "nav/Firmware",
-                "Install firmware",
-                true,
-                |s| s.go(crate::app::Page::Firmware),
-            ));
-        }
-        tools = tools.child(controls::outline(
-            p,
-            "add-virtual",
-            "Add virtual",
-            true,
-            |s| s.ui.choosing_virtual = true,
-        ));
+        });
     }
-    tools
+    let usb = device::supported();
+    let connect = usb.then(|| {
+        controls::primary(
+            p,
+            "connect-keyboard",
+            if cfg!(target_arch = "wasm32") {
+                "Connect USB"
+            } else {
+                "Rescan"
+            },
+            true,
+            State::connect,
+        )
+    });
+    let install = s.ready().is_none().then(|| {
+        controls::outline(p, "nav/Firmware", "Install firmware", true, |s| {
+            s.go(crate::app::Page::Firmware)
+        })
+    });
+    let add = controls::button(p, "add-virtual", "Add virtual", true, !usb)
+        .on_press(|s: &mut State| s.ui.choosing_virtual = true);
+    if crate::ui::narrow() {
+        let pair = |first: El, add: El| {
+            el().w_full()
+                .equal_columns(2)
+                .gap(8.)
+                .child(first.px(4.))
+                .child(add.px(4.))
+        };
+        return match (connect, install) {
+            (connect, Some(install)) => col()
+                .w_full()
+                .gap(8.)
+                .children(connect)
+                .child(pair(install, add)),
+            (Some(connect), None) => pair(connect, add),
+            _ => add.w_full(),
+        };
+    }
+    row()
+        .items_center()
+        .gap(10.)
+        .children(connect)
+        .children(install)
+        .child(add)
 }
 
 fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
@@ -256,7 +272,11 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
         |s| &mut s.ui.virtual_search,
         |_| {},
     );
-    let mut list = list.child(search);
+    let mut list = list.child(if crate::ui::narrow() {
+        search.h(42.)
+    } else {
+        search
+    });
     if vendor.is_none() && query.is_empty() {
         list = list.child(text("Choose a brand").font(theme::STRONG).color(p.soft));
         for models in keyboards::ALL.chunk_by(|a, b| a.vendor == b.vendor) {
@@ -330,7 +350,11 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     let narrow = crate::ui::narrow();
     let mut list = col().w_full().gap(12.);
     if s.ready().is_none() {
-        let heading = if narrow { col() } else { row().items_center() };
+        let heading = if narrow && !choosing {
+            col()
+        } else {
+            row().items_center()
+        };
         list = list.child(
             heading
                 .w_full()
@@ -340,14 +364,21 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                         .items_center()
                         .gap(10.)
                         .grow(1.)
-                        .child(crate::ui::components::nav::logo(p, 36.))
+                        .children(
+                            (!choosing || crate::ui::room() >= 350.)
+                                .then(|| crate::ui::components::nav::logo(p, 36.)),
+                        )
                         .child(
                             text(if choosing {
                                 "Virtual keyboards"
                             } else {
                                 "KeyHoarder"
                             })
-                            .font(theme::BIG)
+                            .font(if choosing && narrow {
+                                theme::HEADING
+                            } else {
+                                theme::BIG
+                            })
                             .color(p.text),
                         ),
                 )
@@ -357,8 +388,13 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         list = list.child(tools(s, p));
     }
     if s.ready().is_none() && !choosing {
-        list = list.child(
+        let theme_row = if narrow {
+            row().justify_between()
+        } else {
             row()
+        };
+        list = list.child(
+            theme_row
                 .gap(10.)
                 .items_center()
                 .child(surface::heading(p, "Theme"))
@@ -373,7 +409,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     }
     let width = (crate::ui::room() - 2. * controls::GUTTER).min(960.);
     let total = s.sessions().count();
-    let columns = if width >= 740. && total > 1 { 2 } else { 1 };
+    let columns = if width >= 630. && total > 1 { 2 } else { 1 };
     let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
     if total > 0 {
         if total == 1 && width >= 860. && s.ready().is_some() {
@@ -428,7 +464,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         ));
     }
     if s.ready().is_some() && (total > 1 || width < 860.) {
-        list = list.child(details(s, p, "Selected keyboard", width >= 740.));
+        list = list.child(details(s, p, "Selected keyboard", width >= 630.));
     }
     if total > 0 || extra {
         return list;
@@ -436,7 +472,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     let (title, hint) = if !device::supported() {
         (
             "USB unavailable",
-            "Add a virtual keyboard or open this page in Chrome or Edge on a secure connection.",
+            "Try a virtual keyboard here. For USB, open this page in desktop Chrome or Edge over HTTPS.",
         )
     } else if cfg!(target_arch = "wasm32") {
         (

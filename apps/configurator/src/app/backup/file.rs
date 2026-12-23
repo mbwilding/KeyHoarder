@@ -223,7 +223,7 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
             .map_err(|_| "Invalid keymap.")?;
         model
             .set_colors(i * layer.colours.len(), &layer.colours)
-            .map_err(|_| "Invalid layer colours.")?;
+            .map_err(|_| "Invalid layer colors.")?;
     }
     while model.remap_step() {}
     Ok(model)

@@ -17,6 +17,10 @@ pub struct Space {
 }
 
 const HEADER: f32 = 64.0;
+const COMPACT_HEADER: f32 = 1120.;
+const INLINE_HEADER: f32 = 672.;
+const SMALL_HEADER: f32 = 860.;
+const TWO_ROWS: f32 = 336.;
 const TOOLS_INLINE: f32 = 1260.0;
 const MARGIN: f32 = 16.0;
 const SIDE: f32 = 42.0;
@@ -37,32 +41,43 @@ pub fn narrow() -> bool {
 }
 
 /// The header: navigation, the page's own selectors, then the keyboard's state and the save.
-pub fn header(s: &State, p: &Palette, tools: El) -> El {
-    let compact = room() < 360.;
-    let inset = if compact { 8. } else { 16. };
+fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32) {
+    let touch = room() < COMPACT_HEADER;
+    let compact = room() < SMALL_HEADER;
+    let inset = if touch { 8. } else { 16. };
     let mut right = row()
         .gap(if compact { 6. } else { 12. })
         .items_center()
         .flex_wrap()
         .max_w(room() - 2. * inset);
     // Reserve space for the progress label while idle.
-    right = right.children((!compact).then(|| {
-        text(if narrow() { "…" } else { "Working" })
-            .font(theme::SMALL)
-            .color(if s.pending > 0 {
-                p.muted
-            } else {
-                p.muted.alpha(0.0)
-            })
+    right = right.children((!touch).then(|| {
+        text("Working").font(theme::SMALL).color(if s.pending > 0 {
+            p.muted
+        } else {
+            p.muted.alpha(0.0)
+        })
     }));
     right = right.child(nav::status(s, p));
+    let separate = touch && room() < INLINE_HEADER && tools.is_some();
+    let short_labels = touch && !(separate && room() >= 480.);
     if let Some(kb) = s.ready() {
-        let size = |button: El| if compact { button.px(6.) } else { button };
+        let size = |button: El| {
+            if separate {
+                button.flex_basis(0.).grow(1.).px(4.)
+            } else if compact {
+                button.px(6.)
+            } else if touch {
+                button.px(12.)
+            } else {
+                button
+            }
+        };
         right = right
             .child(size(controls::outline(
                 p,
                 "discard",
-                if narrow() {
+                if short_labels {
                     "Discard"
                 } else {
                     "Discard changes"
@@ -74,7 +89,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 size(controls::primary(
                     p,
                     "save",
-                    match (s.saving, narrow()) {
+                    match (s.saving, short_labels) {
                         (true, _) => "Saving",
                         (false, true) => "Save",
                         (false, false) => "Save changes",
@@ -82,6 +97,7 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                     kb.dirty && !s.saving && !s.discarding && !s.pending_chord_result(),
                     State::save,
                 ))
+                .min_w(if touch { 60. } else { 0. })
                 .help(if s.pending_chord_result() {
                     "Apply or cancel the chord result before saving."
                 } else {
@@ -89,25 +105,68 @@ pub fn header(s: &State, p: &Palette, tools: El) -> El {
                 }),
             );
     }
-    p.header()
-        .w_full()
-        .min_h(HEADER)
-        .px(inset)
-        .py(10.0)
-        .gap(10.)
-        .flex_wrap()
-        .items_center()
-        .radius(theme::RADIUS)
-        .child(nav::bar(s, p))
-        .child(
-            row()
-                .grow(1.0)
-                .shrink()
-                .gap(10.0)
+    if touch {
+        let width = if room() < TWO_ROWS {
+            room() - 2. * inset
+        } else if tools.is_none() {
+            (room() - 290.).min(360.)
+        } else {
+            let remaining = if separate { room() } else { room() - 280. };
+            (remaining * 0.5 + 66.).min(360.)
+        };
+        let nav = nav::bar(s, p, available, width);
+        let top = row().w_full().items_center().gap(6.).justify_between();
+        let rows = col().w_full().gap(6.);
+        let (rows, height) = if separate && room() < TWO_ROWS {
+            (
+                rows.child(nav.w_full())
+                    .children(tools)
+                    .child(right.w_full()),
+                154.,
+            )
+        } else {
+            let top = top.child(nav.w(width)).children(
+                tools.map(|selector| selector.flex_basis(0.).grow(1.).min_w(0.).max_w(240.)),
+            );
+            if separate {
+                (rows.child(top).child(right.w_full()), 108.)
+            } else {
+                (rows.child(top.child(right)), 60.)
+            }
+        };
+        return (
+            p.header()
+                .w_full()
+                .h(height)
+                .padding(8.)
                 .items_center()
-                .child(tools),
-        )
-        .child(right)
+                .radius(theme::RADIUS)
+                .child(rows),
+            height,
+        );
+    }
+    (
+        p.header()
+            .w_full()
+            .min_h(HEADER)
+            .px(inset)
+            .py(10.0)
+            .gap(10.)
+            .flex_wrap()
+            .items_center()
+            .radius(theme::RADIUS)
+            .child(nav::bar(s, p, available, room()))
+            .child(
+                row()
+                    .grow(1.0)
+                    .shrink()
+                    .gap(10.0)
+                    .items_center()
+                    .children(tools),
+            )
+            .child(right),
+        HEADER,
+    )
 }
 
 fn installing(s: &State) -> bool {
@@ -180,14 +239,18 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     };
     let title = if s.page == Page::Devices && s.ui.choosing_virtual {
         "Virtual keyboards".into()
-    } else if s.page != Page::Devices && s.ready().is_some() {
+    } else if s.page != Page::Devices && s.ready().is_some() && width >= 520. {
         format!("{}  ·  {}", s.page.title(), s.session_name())
     } else {
         s.page.title().into()
     };
     let mut header = row().items_center().gap(10.).child(
         text(title)
-            .font(theme::TITLE)
+            .font(if width < 420. {
+                theme::HEADING
+            } else {
+                theme::TITLE
+            })
             .color(p.text)
             .grow(1.)
             .shrink()
@@ -230,12 +293,18 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let p = s.manager.appearance.palette(cx.system_dark());
     #[cfg(target_arch = "wasm32")]
     p.update_browser();
-    let side = if s.ui.expanded || cx.window_width() < NARROW {
+    let side = if s.ui.expanded || cx.window_width() < 1024. {
         12.0
     } else {
         SIDE
     };
-    let top = if s.ui.expanded { 12. } else { TOP };
+    let top = if s.ui.expanded {
+        12.
+    } else if cx.window_width() < 1024. {
+        10.
+    } else {
+        TOP
+    };
     let space = Space {
         width: cx.window_width() - 2.0 * side,
         height: cx.window_height() - 2.0 * top,
@@ -268,7 +337,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     if let Some(dialog) = overlay(s, &p, &space) {
         root = root.child(dialog);
     }
-    if let Some(dialog) = pages::layout::dialog(s, &p) {
+    if let Some(dialog) = pages::layout::dialog(s, &p, space.height) {
         root = root.child(dialog);
     }
     root.child(components::notice::view(s, &p, space.width))

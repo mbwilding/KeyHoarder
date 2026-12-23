@@ -186,7 +186,7 @@ pub const fn setting(field: Field) -> Setting {
         Field::CapsWordEnabled => (
             CapsWord,
             "Caps word",
-            "Capitalise one word, then turn off by itself.",
+            "Capitalize one word, then turn off by itself.",
             Control::Toggle,
         ),
         Field::CapsWordIdleTimeout => (

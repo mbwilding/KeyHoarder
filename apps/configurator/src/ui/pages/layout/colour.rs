@@ -4,7 +4,7 @@ use crate::app::{
 };
 use crate::ui::{
     self,
-    components::controls,
+    components::{controls, picker::compact as touch_picker},
     theme::{self, Palette},
 };
 use rune::{Color, El, col, el, row, text, text_input};
@@ -79,7 +79,13 @@ fn slider(s: &State, name: &'static str, i: usize) -> El {
         .range(0.0..=max)
         .step(1.)
         .keyboard_step(1.)
-        .content(row().grow(1.).h(26.).items_center().child(track))
+        .content(
+            row()
+                .grow(1.)
+                .h(if touch_picker() { 38. } else { 26. })
+                .items_center()
+                .child(track),
+        )
         .on_change(move |s: &mut State, value, done| {
             s.drag_colour(|editor| editor.channel(i, value as u16));
             if done {
@@ -92,9 +98,12 @@ fn slider(s: &State, name: &'static str, i: usize) -> El {
 
 fn picker(s: &State, p: &Palette, white: bool) -> El {
     let wide = ui::room() >= 1024.;
-    let compact = !wide && !ui::narrow();
-    let width = if ui::narrow() {
-        (ui::room() - 48.).min(350.)
+    let stacked = ui::room() < 566.;
+    let compact = !wide && !touch_picker();
+    let width = if stacked {
+        ui::room() - 32.
+    } else if touch_picker() {
+        (ui::room() * 0.41).max(250.)
     } else {
         250.
     };
@@ -130,7 +139,13 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
     if wide {
         controls = controls.h(height + 24.).justify_between();
     }
-    let h = if compact { 26. } else { 34. };
+    let h = if compact {
+        26.
+    } else if touch_picker() {
+        40.
+    } else {
+        34.
+    };
     for (i, name) in channels
         .into_iter()
         .take(if white { 4 } else { 3 })
@@ -233,7 +248,10 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
 
 fn swatch(p: &Palette, [r, g, b]: [u8; 3], selected: bool) -> El {
     let fill = Color::srgb_u8(r, g, b);
-    let base = el().h(32.).radius(theme::RADIUS).fill(fill);
+    let base = el()
+        .h(if touch_picker() { 42. } else { 32. })
+        .radius(theme::RADIUS)
+        .fill(fill);
     if !selected {
         return base.border(1., p.line);
     }
@@ -267,7 +285,7 @@ fn target(
             colours.push(rgb);
         }
     }
-    let compact = !ui::narrow() && ui::room() < 850.;
+    let compact = (566. ..652.).contains(&ui::room());
     let sample = row()
         .size(if compact { 18. } else { 28. }, 18.)
         .radius(5.)
@@ -280,10 +298,10 @@ fn target(
         );
     let button = controls::tile(p, key, label, sample, false, true, action)
         .min_w(0.)
-        .min_h(40.)
+        .min_h(if touch_picker() { 48. } else { 40. })
         .hover_border(p.accent_soft)
         .help(format!(
-            "Paint {label} with the selected colour on this layer"
+            "Paint {label} with the selected color on this layer"
         ));
     if compact {
         button.px(5.).gap(5.)
@@ -333,24 +351,25 @@ pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(text(title).font(theme::STRONG).color(p.text))
             .child(text(hint).font(theme::SMALL).color(p.muted))
     };
+    let tablet = touch_picker() && ui::room() >= 566.;
     let palette = el()
         .w_full()
-        .equal_columns(if ui::room() < 328. { 4 } else { 8 })
+        .equal_columns(if ui::room() < 328. || tablet { 4 } else { 8 })
         .gap(6.)
         .children((0..kb.palette_len() as u8).map(|entry| {
             let selected = entry == s.ui.color;
             swatch(p, kb.shown(entry), selected)
                 .key(format!("color/{entry}"))
                 .role("button")
-                .label(format!("Colour {}", entry + 1))
+                .label(format!("Color {}", entry + 1))
                 .checked(selected)
                 .focusable(true)
                 .hover_border(p.text)
                 .on_press(move |s: &mut State| s.choose_color(entry))
         }));
-    super::stack()
+    (if ui::room() < 566. { col() } else { row() })
         .key("colors")
-        .gap(20.)
+        .gap(if ui::narrow() { 14. } else { 20. })
         .px(10.)
         .child(picker(s, p, kb.white()))
         .child(
@@ -363,7 +382,7 @@ pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .child(heading("Paint", "Current layer").mt(4.))
                 .child(paint(s, p, kb))
                 .child(
-                    text("Click any key or LED to paint it individually.")
+                    text("Select a key or LED to paint it individually.")
                         .font(theme::SMALL)
                         .color(p.soft)
                         .wrap(),

@@ -179,7 +179,7 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
         let stroke = |path: &str| controls::line_icon(p, path, selected);
         let (name, icon) = match Effect::standard(mode, 0) {
             Effect::Layer(_) => (
-                "Layer colours",
+                "Layer colors",
                 stroke("M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"),
             ),
             Effect::Rainbow { wave: true } => (
@@ -250,7 +250,7 @@ fn backups(s: &State, p: &Palette) -> El {
         )
     };
     col().gap(14.)
-        .child(card("Save a backup", "Export the layout, macros, colours and settings to a TOML file. This includes unsaved edits.", save))
+        .child(card("Save a backup", "Export the layout, macros, colors and settings to a TOML file. This includes unsaved edits.", save))
         .child(card("Restore a backup", if s.supports_flash() {
             "Choose a KeyHoarder TOML or a Bazecor JSON backup for this keyboard. Restoring replaces live edits. Review the layout, then select Save changes to keep it."
         } else {
@@ -261,9 +261,14 @@ fn backups(s: &State, p: &Palette) -> El {
 pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let Some(kb) = s.ready() else { return el() };
     let features = kb.features();
+    let narrow = crate::ui::narrow() || height < 510.;
     let options = [
         (PrefsTab::Keys, "Keyboard", true),
-        (PrefsTab::Mouse, "Mouse keys", features.mouse),
+        (
+            PrefsTab::Mouse,
+            if narrow { "Mouse" } else { "Mouse keys" },
+            features.mouse,
+        ),
         (PrefsTab::Lighting, "Lighting", features.lighting),
         (PrefsTab::Battery, "Battery", kb.has_battery()),
         (PrefsTab::Radio, "Radio", kb.has_radio()),
@@ -281,9 +286,14 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             .child(text(line.to_owned()).font(theme::SMALL).color(p.muted))
             .child(el().w_full().h(1.0).fill(p.line))
     };
-    let narrow = crate::ui::narrow();
     let mut tabs = if narrow {
-        row().w_full().gap(6.).flex_wrap()
+        let count = options.iter().filter(|item| item.2).count();
+        let columns = if crate::ui::room() >= 92. * count as f32 {
+            count
+        } else {
+            count.div_ceil(2)
+        };
+        el().w_full().equal_columns(columns).gap(6.)
     } else {
         p.sidebar_card(col())
             .w_full()
@@ -331,7 +341,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                     move |s: &mut State| s.ui.prefs = tab,
                 )
                 .px(4.)
-                .w((crate::ui::room() + 6.) / if crate::ui::room() < 284. { 2. } else { 3. } - 6.)
+                .h(40.)
                 .center(),
             );
             continue;
@@ -400,7 +410,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             let wired = section(p, kb, Section::Wired);
             let wireless = section(p, kb, Section::Wireless);
             match (wired, wireless) {
-                (Some(left), Some(right)) if crate::ui::room() >= 890. => {
+                (Some(left), Some(right)) if crate::ui::room() >= if narrow { 640. } else { 890. } => {
                     list = list.child(
                         row()
                             .w_full()

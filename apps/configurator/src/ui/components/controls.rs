@@ -220,6 +220,43 @@ pub fn appearance(s: &State, p: &Palette) -> El {
     super::select::dropdown(trigger, menu, |s| s.ui.theme_menu = false)
 }
 
+pub fn compact_tab(
+    p: &Palette,
+    key: String,
+    title: &str,
+    short: &str,
+    icon: El,
+    active: bool,
+    width: f32,
+) -> El {
+    let stacked = width < 98.;
+    let base = if stacked {
+        col().gap(2.).h(46.)
+    } else {
+        row().gap(5.).h(42.)
+    };
+    base.key(key)
+        .role("tab")
+        .label(title)
+        .focusable(true)
+        .checked(active)
+        .min_w(0.)
+        .center()
+        .radius(theme::RADIUS)
+        .fill(if active { p.selected } else { p.chip })
+        .hover_fill(p.option_hover(active))
+        .child(icon)
+        .child(
+            text(short)
+                .font(if width < 70. {
+                    theme::TINY
+                } else {
+                    theme::SMALL
+                })
+                .color(if active { p.on_selected } else { p.soft }),
+        )
+}
+
 pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: El) -> El {
     row()
         .key(key)
@@ -325,8 +362,13 @@ pub fn row_tool(
     label: &str,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
+    let size = if crate::ui::room() < crate::ui::COMPACT_HEADER {
+        38.
+    } else {
+        32.
+    };
     tool(p, key, icon, true, action)
-        .size(32., 32.)
+        .size(size, size)
         .label(label)
         .help(label)
         .fill(p.tool.alpha(0.))
@@ -385,6 +427,28 @@ pub fn check_with(
 }
 
 /// A selectable chip, as used for options and key choices.
+pub fn layer_grid(count: u8, gap: f32) -> El {
+    if !crate::ui::narrow() {
+        return row().gap(gap).items_center().flex_wrap().shrink();
+    }
+    let count = usize::from(count).max(1);
+    let columns = if count > 5 && crate::ui::room() < 500. {
+        count.div_ceil(2)
+    } else {
+        count
+    };
+    el().w_full().equal_columns(columns).gap(gap)
+}
+
+pub fn layer_button(chip: El) -> El {
+    let chip = chip.px(0.).py(0.).center();
+    if crate::ui::narrow() {
+        chip.h(40.)
+    } else {
+        chip.size(34., 34.)
+    }
+}
+
 pub fn chip(
     p: &Palette,
     key: impl Into<String>,
@@ -439,13 +503,14 @@ pub fn switch(
     on: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
+    let size = if crate::ui::room() < 960. { 22. } else { 16. };
     let knob = el()
-        .size(16.0, 16.0)
-        .radius(8.0)
+        .size(size, size)
+        .radius(size / 2.)
         .fill(if on { p.tick } else { p.faint });
     pressable(row(), key.into(), label, true)
-        .size(40.0, 22.0)
-        .radius(11.0)
+        .size(size + 24., size + 6.)
+        .radius((size + 6.) / 2.)
         .padding(3.0)
         .fill(if on { p.primary } else { p.line })
         .border(1., if on { p.accent } else { p.line })
@@ -486,8 +551,8 @@ pub fn slider(
         .focusable(true)
         .range_value(f64::from(fraction), 0.0, 1.0)
         .grow(1.0)
-        .min_w(120.0)
-        .h(22.0)
+        .min_w(96.)
+        .h(if crate::ui::room() < 960. { 34. } else { 22. })
         .items_center()
         .on_drag(
             move |s: &mut State, drag: &mut rune::Drag, _: &mut rune::Tx| {

@@ -1485,6 +1485,21 @@ fn user_agents_name_their_system() {
 }
 
 #[test]
+fn small_pointer_movements_select_the_key_without_starting_a_swap() {
+    let mut rt = runtime(connected());
+    let (x, y) = rt.find("key/18").unwrap();
+    let near = x + rune::drag_out::DRAG_THRESHOLD + 1.;
+    rt.pointer_down(x, y);
+    rt.pointer_move(near, y);
+    settle(&mut rt);
+    assert!(rt.state.ui.key_drag.is_none());
+    rt.pointer_up(near, y);
+    settle(&mut rt);
+    assert_eq!(rt.state.ui.selected, Some(18));
+    assert!(!rt.state.ready().unwrap().dirty);
+}
+
+#[test]
 fn drag_preview_follows_the_pointer_without_committing_a_swap() {
     use crate::ui::{components::keyboard::Face, theme::Theme};
 
@@ -2937,21 +2952,55 @@ fn both_full_battery_readings_fit_beside_save_while_saving() {
         level: Some(100),
         status: Some(1),
     };
-    for theme in [
-        crate::ui::theme::Theme::Dark,
-        crate::ui::theme::Theme::Light,
+    for (width, height) in [
+        (320., 700.),
+        (360., 780.),
+        (390., 844.),
+        (568., 320.),
+        (676., 375.),
+        (696., 920.),
+        (720., 900.),
+        (724., 375.),
+        (768., 1024.),
+        (844., 390.),
+        (884., 412.),
+        (984., 650.),
+        (1024., 768.),
     ] {
-        let mut s = connected();
-        s.manager.appearance = theme;
-        s.device_event(protocol::Event::Battery([reading; 2]));
-        s.saving = true;
-        let rt = sized(s, (320., 700.));
-        let ([x, y, w, h], _) = rt.presented("battery-status").unwrap();
-        let ([dx, dy, dw, dh], _) = rt.presented("discard").unwrap();
-        let ([sx, sy, sw, sh], _) = rt.presented("save").unwrap();
-        assert_eq!((y, h), (dy, dh));
-        assert_eq!((y, h), (sy, sh));
-        assert!(x >= 12. && x + w <= dx && dx + dw <= sx && sx + sw <= 308.);
+        for theme in [
+            crate::ui::theme::Theme::Dark,
+            crate::ui::theme::Theme::Light,
+        ] {
+            let mut s = connected();
+            s.manager.appearance = theme;
+            s.device_event(protocol::Event::Battery([reading; 2]));
+            s.saving = true;
+            let rt = sized(s, (width, height));
+            let ([x, y, w, h], _) = rt.presented("battery-status").unwrap();
+            let ([dx, dy, dw, dh], _) = rt.presented("discard").unwrap();
+            let ([sx, sy, sw, sh], _) = rt.presented("save").unwrap();
+            assert_eq!((y, h), (dy, dh));
+            assert_eq!((y, h), (sy, sh), "{width}");
+            assert!(
+                x >= 12. && x + w <= dx && dx + dw <= sx && sx + sw <= width - 12.,
+                "{width}: {x} {w} {dx} {dw} {sx} {sw}"
+            );
+            let [left, top, ew, eh] = rt.presented("expand").unwrap().0;
+            assert!(left + ew <= x || top + eh <= y, "{width} expand");
+            let [lx, ly, lw, lh] = rt.presented("layer-select").unwrap().0;
+            if width >= 696. {
+                assert!((ly + lh / 2. - y - h / 2.).abs() < 1.);
+                assert!(
+                    left + ew <= lx && lw >= 100. && lx + lw <= x,
+                    "{width} layers"
+                );
+            } else if width >= 360. && height > width {
+                assert!(
+                    left + ew <= lx && lw >= 74. && ly + lh <= y,
+                    "{width} layers"
+                );
+            }
+        }
     }
 }
 
@@ -3189,7 +3238,16 @@ fn picker_layout_rearranges_choices_without_editing_the_keyboard() {
 
 #[test]
 fn dialogs_keep_their_controls_inside_the_window() {
-    for size in [(360., 740.), (760., 650.), (1360., 768.), (3840., 2160.)] {
+    for size in [
+        (320., 700.),
+        (360., 740.),
+        (568., 320.),
+        (844., 390.),
+        (768., 1024.),
+        (760., 650.),
+        (1360., 768.),
+        (3840., 2160.),
+    ] {
         let mut rt = sized(connected(), size);
         for (page, key) in [
             (Page::Devices, "add-virtual"),
@@ -3210,6 +3268,100 @@ fn dialogs_keep_their_controls_inside_the_window() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn layer_dialogs_fit_and_scroll_on_small_screens() {
+    for (width, height) in [(320., 568.), (568., 320.), (844., 390.)] {
+        let mut rt = sized(connected(), (width, height));
+        for action in ["copy", "clear"] {
+            click(&mut rt, "layer-select");
+            click(&mut rt, &format!("layer-{action}/0"));
+            let [x, y, w, h] = rt.presented("dialog").unwrap().0;
+            assert!(x >= 0. && x + w <= width && y >= 0. && y + h <= height);
+            rt.wheel(x + w / 2., y + h / 2., -1500.);
+            settle(&mut rt);
+            let [cx, cy, cw, ch] = rt.presented("dialog-cancel").unwrap().0;
+            assert!(
+                cx >= x && cy >= y && cx + cw <= x + w && cy + ch <= y + h,
+                "{width} {action}: {cy} {ch} in {y} {h}"
+            );
+            click(&mut rt, "dialog-cancel");
+            assert!(rt.state.ui.dialog.is_none());
+        }
+        assert!(!rt.state.ready().unwrap().dirty);
+    }
+}
+
+#[test]
+fn compact_keyboard_groups_offer_all_keys_without_sideways_scrolling() {
+    use crate::app::panel::PickerLayout;
+    let expected: Vec<_> = (4..=49)
+        .chain(51..=99)
+        .chain([101])
+        .chain(104..=115)
+        .chain(224..=231)
+        .collect();
+    for layout in PickerLayout::ALL {
+        let mut s = connected();
+        s.manager.picker_layout = layout;
+        let mut rt = sized(s, (320., 980.));
+        click(&mut rt, "key/17");
+        let mut available = Vec::new();
+        for group in ["Letters", "Symbols", "Function", "Navigation", "Numpad"] {
+            click(&mut rt, &format!("key-group/{group}"));
+            for &usage in &expected {
+                if let Some(([x, _, w, _], _)) = rt.presented(&format!("pick/{usage}")) {
+                    assert!(
+                        x >= 12. && x + w <= 308. && w >= 23.,
+                        "{group} {usage} {x} {w}"
+                    );
+                    available.push(usage);
+                }
+            }
+        }
+        available.sort_unstable();
+        assert_eq!(available, expected, "{}", layout.name);
+        click(&mut rt, "pick/88");
+        assert_eq!(rt.state.ready().unwrap().key(0, 17), 88);
+    }
+}
+
+#[test]
+fn tablet_header_stays_in_one_row_when_switching_to_macros() {
+    let mut rt = sized(connected(), (720., 900.));
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Battery(
+            [protocol::Battery {
+                connected: true,
+                level: None,
+                status: None,
+            }; 2],
+        ));
+        s.kb.as_mut().unwrap().layer_names[0] = "Long layer name".into();
+    });
+    let save = rt.presented("save").unwrap().0;
+    let layer = rt.presented("layer-select").unwrap().0;
+    assert!((save[1] - layer[1]).abs() < 1.);
+    change(&mut rt, State::new_macro);
+    assert_eq!(rt.presented("macro-select").unwrap().0, layer);
+    assert_eq!(rt.presented("save").unwrap().0, save);
+}
+
+#[test]
+fn landscape_phones_show_the_keyboard_beside_the_picker() {
+    for size in [(568., 320.), (667., 375.), (844., 390.), (915., 412.)] {
+        let mut rt = sized(connected(), size);
+        let [x, y, w, h] = rt.presented("keyboard").unwrap().0;
+        let [left, ..] = rt.presented("picker").unwrap().0;
+        assert!(
+            w >= 190. && x + w <= left && y + h <= size.1,
+            "{size:?} {x} {y} {w} {h} {left}"
+        );
+        click(&mut rt, "picker-tab/Colors");
+        assert!(rt.presented("colors").is_some());
+        assert_eq!(rt.presented("keyboard").unwrap().0, [x, y, w, h]);
     }
 }
 

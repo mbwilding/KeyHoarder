@@ -12,13 +12,13 @@ pub fn first_install(s: &State, p: &Palette) -> El {
     let heading = row()
         .items_center()
         .gap(12.)
-        .child(crate::ui::components::nav::logo(
-            p,
-            if narrow { 28. } else { 36. },
-        ))
+        .children(
+            (!narrow || !cancel)
+                .then(|| crate::ui::components::nav::logo(p, if narrow { 28. } else { 36. })),
+        )
         .child(
             text("Install firmware")
-                .font(if narrow { theme::TITLE } else { theme::BIG })
+                .font(if narrow { theme::HEADING } else { theme::BIG })
                 .color(p.text)
                 .grow(1.)
                 .shrink()
@@ -58,7 +58,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
                 .child(keyboard::thumbnail(p, target.keyboard, [90., 44.], None))
                 .child(
                     text(target.keyboard.name)
-                        .font(theme::TITLE)
+                        .font(if narrow { theme::HEADING } else { theme::TITLE })
                         .color(p.text)
                         .shrink()
                         .wrap(),
@@ -98,7 +98,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     }
     let scanner = s.picking_scanner();
     let paired = target.profile.scanner_artifact.is_some();
-    let mut actions = row().gap(10.).flex_wrap();
+    let mut actions = super::actions();
     let hosted = Package::hosted() && !scanner && (!s.install.resume || s.resuming_hosted());
     if hosted {
         actions = actions.child(controls::primary(
@@ -292,14 +292,14 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         }
         Install::Ready(_, Some(why)) => content
             .child(surface::alert(p, "Nothing was written", why))
-            .child(row().gap(10.).flex_wrap()
+            .child(super::actions()
                 .child(action(p, "Retry installation"))
                 .child(pick("Change backup", false))),
         Install::Ready(_, None) => content
             .child(title(p, "Backup loaded"))
             .child(surface::note(p, "We’ll check your backup, install wired firmware on both halves and the Neuron, then restore supported settings."))
             .child(caution(p, "Settings may be erased. Keep your backup and stay connected until the restore finishes."))
-            .child(row().gap(10.).flex_wrap()
+            .child(super::actions()
                 .child(action(p, "Start installation"))
                 .child(pick("Change backup", false))),
         Install::Progress(step) => match step {
@@ -334,7 +334,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 content = content.child(surface::alert(p, "Restore incomplete", why));
             }
             content.child(title(p, "Reconnect the same keyboard to restore settings."))
-                .child(surface::note(p, "Cancelling clears the temporary backup."))
+                .child(surface::note(p, "Canceling clears the temporary backup."))
                 .child(row().child(action(p, "Connect and restore")))
         }
         _ => content,
@@ -417,7 +417,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
             } else {
                 "Open keyhoarder.com in desktop Chrome or Edge to edit your layout."
             };
-            let mut buttons = row().gap(10.).flex_wrap();
+            let mut buttons = super::actions();
             if crate::device::supported() {
                 buttons = buttons.child(controls::primary(
                     p,

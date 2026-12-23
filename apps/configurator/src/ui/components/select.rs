@@ -15,18 +15,21 @@ pub(super) fn chevrons(p: &Palette) -> El {
 
 /// The closed box. `key` names it for the list to anchor to.
 fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El {
+    let tight = crate::ui::room() < crate::ui::SMALL_HEADER;
+    let number = if number == 0 {
+        "#".into()
+    } else {
+        format!("#{number}")
+    };
     row()
         .key(key)
         .role("button")
         .label(kind)
         .focusable(true)
-        .w(match crate::ui::room() {
-            room if room < crate::ui::TOOLS_INLINE => room.min(240.),
-            room => (168.0 + room - crate::ui::TOOLS_INLINE).min(240.0),
-        })
+        .w_full()
         .h(42.0)
-        .px(if crate::ui::room() < 360. { 4. } else { 10. })
-        .gap(if crate::ui::room() < 360. { 2. } else { 12. })
+        .px(if tight { 6. } else { 10. })
+        .gap(if tight { 4. } else { 12. })
         .items_center()
         .radius(theme::RADIUS)
         .hover_fill(p.surface_hover())
@@ -37,23 +40,24 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El 
                 s.ui.menu = true;
             }
         })
-        .child(
-            el().w(if crate::ui::room() < 360. { 24. } else { 30. })
-                .child(
-                    text(if number == 0 {
-                        "#".into()
-                    } else {
-                        format!("#{number}")
-                    })
-                    .font(theme::TOOL)
-                    .color(p.muted),
-                ),
-        )
+        .children((!tight).then(|| {
+            el().w(30.)
+                .child(text(&number).font(theme::TOOL).color(p.muted))
+        }))
         .child(
             col()
                 .grow(1.0)
                 .shrink()
-                .child(text(kind).font(theme::TINY).color(p.muted))
+                .child(
+                    text(if tight {
+                        format!("{number}  {kind}")
+                    } else {
+                        kind.to_owned()
+                    })
+                    .font(theme::TINY)
+                    .color(p.muted)
+                    .truncate(),
+                )
                 .child(text(name).font(theme::TOOL).color(p.text).truncate()),
         )
         .child(chevrons(p))
@@ -142,15 +146,28 @@ pub fn selector(
     (number, name): (usize, &str),
     items: Option<El>,
 ) -> El {
-    row()
-        .h(44.0)
+    let room = crate::ui::room();
+    let base = if room < crate::ui::COMPACT_HEADER {
+        row().w_full()
+    } else {
+        let width = if room < crate::ui::TOOLS_INLINE {
+            240.
+        } else {
+            (168. + room - crate::ui::TOOLS_INLINE).min(240.)
+        };
+        row().w(width + 2.)
+    };
+    base.h(44.0)
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.sidebar.alpha(0.2))
         .border(1.0, if items.is_some() { p.accent } else { p.line })
-        .child(dropdown(
-            trigger(p, key, number, kind, name),
-            items,
-            State::close_selector,
-        ))
+        .child(
+            dropdown(
+                trigger(p, key, number, kind, name),
+                items,
+                State::close_selector,
+            )
+            .w_full(),
+        )
 }

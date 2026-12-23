@@ -6,11 +6,12 @@ use crate::model::{
     keycode::{self as kc, Action},
     multi_actions::ACTION_NAMES,
 };
-use crate::ui::components::controls::Scroll;
+
 use crate::ui::theme::{self, Palette};
 use rune::{El, el, row, text};
 
 pub const HEIGHT: f32 = 62.0;
+pub const COMPACT_HEIGHT: f32 = 52.;
 
 const TITLES: [&str; 5] = [
     "Tap",
@@ -40,7 +41,74 @@ const HINTS: [&str; 5] = [
 /// One card per action. `slots` holds a key code per action with 0 for none; `shared` is how
 /// many other keys use the same actions.
 pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared: usize) -> El {
-    let narrow = crate::ui::narrow();
+    let narrow = super::picker::compact();
+    if narrow {
+        let mut cards = el().key("actions").w_full().equal_columns(5).gap(4.);
+        let short = ["Tap", "Hold", "Tap hold", "2 taps", "2x hold"];
+        for (i, title) in short.into_iter().enumerate() {
+            let code = slots.map_or(kc::NO_KEY, |s| s[i]);
+            let active = slots.is_some() && chosen == Some(i);
+            let value = if code == kc::NO_KEY {
+                if i == 0 {
+                    "No key".into()
+                } else {
+                    "Unset".into()
+                }
+            } else {
+                kc::describe(code).compact()
+            };
+            let mut card = p
+                .action_card(active, slots.is_some())
+                .key(format!("action/{i}"))
+                .role("button")
+                .label(format!("{} · {}", TITLES[i], kc::action_label(code)))
+                .help(format!("{} {}", HINTS[i], kc::action_label(code)))
+                .focusable(slots.is_some())
+                .h(COMPACT_HEIGHT)
+                .min_w(0.)
+                .px(3.)
+                .gap(4.)
+                .justify_center()
+                .radius(theme::RADIUS)
+                .child(
+                    text(if crate::ui::room() >= 590. {
+                        TITLES[i]
+                    } else {
+                        title
+                    })
+                    .font(if crate::ui::room() < 360. {
+                        theme::TINY
+                    } else {
+                        theme::SMALL
+                    })
+                    .color(if active { p.text } else { p.soft })
+                    .align(rune::Align::Center),
+                )
+                .child(
+                    text(value)
+                        .font(theme::SMALL)
+                        .color(if code == kc::NO_KEY { p.muted } else { p.text })
+                        .truncate()
+                        .align(rune::Align::Center),
+                );
+            if slots.is_some() {
+                card = card.on_press(move |s: &mut State| s.select_slot(i));
+            }
+            cards = cards.child(card);
+        }
+        if shared > 0 {
+            return rune::col().gap(4.).child(cards).child(
+                text(format!(
+                    "Shared with {shared} other key{}",
+                    if shared == 1 { "" } else { "s" }
+                ))
+                .key("actions-shared")
+                .font(theme::SMALL)
+                .color(p.muted),
+            );
+        }
+        return cards;
+    }
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
 
     for i in 0..TITLES.len() {
@@ -86,7 +154,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .focusable(slots.is_some())
             .grow(1.0)
             .flex_basis(0.0)
-            .min_w(if narrow { 150.0 } else { 0.0 })
+            .min_w(0.)
             .h_full()
             .px(14.0)
             .py(7.0)
@@ -124,9 +192,5 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             ),
         );
     }
-    if narrow {
-        cards.h(HEIGHT + 12.).horizontal(p)
-    } else {
-        cards
-    }
+    cards
 }

@@ -31,6 +31,7 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
     };
     let color = tone_color(p, *tone);
     let width = WIDTH.min(room);
+    let inset = if room < WIDTH + 16. { 12. } else { 20. };
     let mut body = row()
         .gap(12.0)
         .px(14.0)
@@ -53,7 +54,7 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
                 .label("Dismiss")
                 .focusable(true)
                 .px(8.0)
-                .py(4.0)
+                .py(if crate::ui::narrow() { 10. } else { 4. })
                 .radius(4.0)
                 .hover_fill(p.chip_hover)
                 .on_press(State::dismiss_notice)
@@ -63,7 +64,7 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
     el().key("notice")
         .raise()
         .modal_exempt(true)
-        .pin(None, None, Some(20.0), Some(20.0))
+        .pin(None, None, Some(inset), Some(inset))
         .transition(Transition::offset(0.0, 10.0).combined(Transition::opacity()))
         .child(
             col()

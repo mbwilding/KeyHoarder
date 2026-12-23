@@ -1,5 +1,6 @@
 //! Cards, section headings, dialogs and messages.
 
+use super::controls::Scroll;
 use crate::app::{State, Tone};
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
@@ -28,13 +29,23 @@ pub fn keyboard_entry(
         .fill(p.card)
         .hover_fill(p.surface_hover())
         .on_press(run);
-    if !narrow && let Some(layout) = board {
+    if crate::ui::room() >= 520.
+        && let Some(layout) = board
+    {
         item = item.child(
-            el().size(180., 88.)
-                .center()
-                .radius(8.)
-                .fill(p.well)
-                .child(super::keyboard::thumbnail(p, layout, [148., 72.], None)),
+            el().size(
+                if narrow { 118. } else { 180. },
+                if narrow { 62. } else { 88. },
+            )
+            .center()
+            .radius(8.)
+            .fill(p.well)
+            .child(super::keyboard::thumbnail(
+                p,
+                layout,
+                if narrow { [106., 52.] } else { [148., 72.] },
+                None,
+            )),
         );
     }
     item.child(
@@ -229,7 +240,8 @@ pub fn tone_color(p: &Palette, tone: Tone) -> rune::Color {
 }
 
 /// A centred dialog over a scrim. Clicking outside dismisses it.
-pub fn dialog(p: &Palette, title: &str, body: El, dismiss: fn(&mut State)) -> El {
+pub fn dialog(p: &Palette, height: f32, title: &str, body: El, dismiss: fn(&mut State)) -> El {
+    let compact = crate::ui::room() < 440. || height < 540.;
     el().key("dialog-scrim")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .fill(p.scrim)
@@ -238,16 +250,21 @@ pub fn dialog(p: &Palette, title: &str, body: El, dismiss: fn(&mut State)) -> El
         .child(
             col()
                 .key("dialog")
-                .w(440.0)
-                .padding(24.0)
+                .w(crate::ui::room().min(440.))
+                .max_h(height)
+                .padding(if compact { 14. } else { 24. })
                 .gap(16.0)
                 .radius(theme::CARD_RADIUS)
                 .fill(p.card)
                 .border(1.0, p.line)
                 .modal(true, dismiss)
                 .on_press(|_: &mut State| {})
-                .child(text(title).font(theme::HEADING).color(p.text))
-                .child(body),
+                .child(text(title).font(theme::HEADING).color(p.text).wrap())
+                .child(if compact {
+                    body.shrink().min_h(0.).vertical(p)
+                } else {
+                    body
+                }),
         )
 }
 
@@ -259,10 +276,13 @@ pub fn slider_row(
     ends: (&str, &str),
     control: El,
 ) -> El {
-    let mut name = row()
-        .gap(8.0)
-        .items_center()
-        .child(text(label).font(theme::STRONG).color(p.soft));
+    let mut name = row().shrink().gap(8.0).items_center().child(
+        text(label)
+            .font(theme::STRONG)
+            .color(p.soft)
+            .wrap()
+            .shrink(),
+    );
     if !hint.is_empty() {
         name = name.child(
             el().size(18.0, 18.0)
@@ -304,13 +324,13 @@ pub fn slider_row(
 }
 
 pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: El) -> El {
-    let mut texts = col()
+    let label_box = if crate::ui::narrow() {
+        col().w_full()
+    } else {
+        col().w(216.)
+    };
+    let mut texts = label_box
         .gap(3.0)
-        .w(if crate::ui::narrow() {
-            crate::ui::room() - 44.0
-        } else {
-            216.0
-        })
         .child(text(label).font(theme::STRONG).color(p.text));
     if !hint.is_empty() {
         texts = texts.child(text(hint).font(theme::SMALL).color(p.muted).wrap().w_full());

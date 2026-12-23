@@ -11,7 +11,7 @@ use crate::ui::components::{
     picker, select, surface,
 };
 use crate::ui::theme::Palette;
-use crate::ui::{HEADER, MARGIN, Space, TOOLS_INLINE, header};
+use crate::ui::{self, MARGIN, Space, TOOLS_INLINE, header};
 use rune::{El, col, el, row};
 
 /// Layer chips shared with the chord editor.
@@ -22,22 +22,18 @@ pub fn layer_chips(
     prefix: &str,
     choose: impl Fn(&mut State, u8) + Clone + 'static,
 ) -> El {
-    let mut chips = row().gap(4.0).items_center().flex_wrap().shrink();
+    let mut chips = controls::layer_grid(kb.layers(), 4.);
     for layer in 0..kb.layers() {
         let choose = choose.clone();
         chips = chips.child(
-            controls::chip(
+            controls::layer_button(controls::chip(
                 p,
                 format!("{prefix}/{layer}"),
                 &(u16::from(layer) + 1).to_string(),
                 layer == selected,
                 true,
                 move |s: &mut State| choose(s, layer),
-            )
-            .size(34.0, 34.0)
-            .px(0.0)
-            .py(0.0)
-            .center()
+            ))
             .help(kb.layer_title(layer)),
         );
     }
@@ -309,7 +305,10 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
 
 /// The chords, shown in place of the key picker: keys pressed together that produce another.
 fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let mut list = col().w_full().max_w(250.0).gap(6.0);
+    let mut list = col()
+        .w_full()
+        .max_w(if ui::narrow() { ui::room() } else { 250. })
+        .gap(6.0);
     for (i, chord) in kb.chords.iter().enumerate() {
         let what = if chord.action == 0 {
             "no result".to_owned()
@@ -325,9 +324,28 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
             move |s: &mut State| s.choose_chord(i),
         ));
     }
-    list = list.child(
+    let can_delete = s.ui.chord < kb.chords.len();
+    list = list.child(if ui::narrow() {
+        el().w_full()
+            .equal_columns(2)
+            .gap(8.)
+            .child(controls::primary(
+                p,
+                "chord-new",
+                "New chord",
+                true,
+                State::add_chord,
+            ))
+            .child(controls::danger(
+                p,
+                "chord-delete".into(),
+                "Delete",
+                can_delete,
+                State::delete_chord,
+            ))
+    } else {
         row()
-            .gap(8.0)
+            .gap(8.)
             .child(controls::tool(
                 p,
                 "chord-new",
@@ -339,13 +357,13 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 p,
                 "chord-delete",
                 "Delete",
-                s.ui.chord < kb.chords.len(),
+                can_delete,
                 State::delete_chord,
-            )),
-    );
+            ))
+    });
     let Some(chord) = kb.chords.get(s.ui.chord) else {
         return stack().key("chords").gap(28.0).px(10.0).child(list).child(
-            rune::text("Press New, click the keys to press together, then pick the result.")
+            rune::text("Choose New, select two or more keys, then choose a result.")
                 .font(crate::ui::theme::BODY)
                 .color(p.soft)
                 .wrap(),
@@ -376,7 +394,7 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         line = line.child(slot(member_name(kb, chord.layer, position), true));
     }
     if chord.keys.is_empty() {
-        line = line.child(slot("Click keys above".into(), false));
+        line = line.child(slot("Select keys".into(), false));
     }
     line = line.child(sign("=")).child(
         slot(
@@ -394,31 +412,48 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .hover_brightness(1.2)
         .on_press(State::pick_chord_result),
     );
-    let mut detail = col().grow(1.0).min_w(0.0).gap(14.0).child(line).child(
+    let layers = layer_chips(p, kb, chord.layer, "chord-layer", |s, layer| {
+        s.set_chord_layer(layer);
+        s.ui.layer = layer;
+    });
+    let enabled = row()
+        .gap(8.)
+        .items_center()
+        .child(surface::heading(p, "Enabled"))
+        .child(controls::switch(
+            p,
+            "chord-enabled",
+            "Enabled",
+            chord.enabled,
+            State::toggle_chord,
+        ));
+    let label = surface::heading(p, "On layer");
+    let settings = if ui::narrow() {
+        col()
+            .gap(8.)
+            .child(
+                row()
+                    .items_center()
+                    .justify_between()
+                    .child(label)
+                    .child(enabled),
+            )
+            .child(layers)
+    } else {
         row()
-            .gap(16.0)
+            .gap(16.)
             .items_center()
             .flex_wrap()
-            .child(surface::heading(p, "On layer"))
-            .child(layer_chips(
-                p,
-                kb,
-                chord.layer,
-                "chord-layer",
-                |s: &mut State, layer| {
-                    s.set_chord_layer(layer);
-                    s.ui.layer = layer;
-                },
-            ))
-            .child(surface::heading(p, "Enabled"))
-            .child(controls::switch(
-                p,
-                "chord-enabled",
-                "Enabled",
-                chord.enabled,
-                State::toggle_chord,
-            )),
-    );
+            .child(label)
+            .child(layers)
+            .child(enabled)
+    };
+    let mut detail = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(14.0)
+        .child(line)
+        .child(settings);
     if !chord.complete() {
         detail = detail.child(
             rune::text("A chord needs at least two keys and a result.")
@@ -429,14 +464,14 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         );
     }
     detail = detail.child(
-        rune::text(format!("Press the keys marked #{} together. Click a key to add or remove it, or click the result to change it.", s.ui.chord + 1))
+        rune::text(format!("Press the keys marked #{} together. Select a key to add or remove it, or select the result to change it.", s.ui.chord + 1))
             .font(crate::ui::theme::SMALL)
             .color(p.soft)
             .wrap(),
     );
     stack()
         .key("chords")
-        .gap(28.0)
+        .gap(if ui::narrow() { 12. } else { 28. })
         .px(10.0)
         .child(list)
         .child(detail)
@@ -484,80 +519,127 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         tools(s, p, kb, space.height)
     };
-    let wide = space.width >= TOOLS_INLINE;
-    let mut page = col().grow(1.0).min_h(0.0).gap(16.0);
-    if wide {
-        page = page.child(header(s, p, tools));
+    let touch = space.width < ui::COMPACT_HEADER;
+    let split = touch && space.height < 510. && space.width >= 544.;
+    let separate = if touch {
+        split && space.width < ui::INLINE_HEADER
     } else {
-        page = page
-            .child(header(s, p, el()))
-            .child(row().key("tools").min_h(44.0).items_center().child(tools));
+        space.width < TOOLS_INLINE
+    };
+    let mut tools = Some(tools);
+    let (bar, bar_height) = header(
+        s,
+        p,
+        if separate { None } else { tools.take() },
+        space.height,
+    );
+    let gap = if touch { 10. } else { MARGIN };
+    let mut page = col().grow(1.).min_h(0.).gap(gap).child(bar);
+    let board = |unit: f32| {
+        let board = lit_board(s, p, kb, unit.max(1.));
+        if s.picking_result() {
+            board.inert()
+        } else {
+            board
+        }
+    };
+    let editor = |width: f32, gestures: bool| {
+        let old = ui::ROOM.replace((width - 2. * controls::GUTTER).max(1.));
+        let panel = if macros {
+            super::macros::panel(s, p, kb)
+        } else {
+            super::scrolling(p, "layout-body", lower(s, p, kb, gestures)).grow(1.)
+        };
+        ui::ROOM.set(old);
+        col().w(width).pl(controls::GUTTER).min_h(0.).child(panel)
+    };
+    if split {
+        let left = (space.width * 0.45).min(space.width - 312.);
+        let gestures = !macros && kb.features().multi && left >= 295.;
+        let reserved = if separate { 54. } else { 0. }
+            + if gestures {
+                actions::COMPACT_HEIGHT + gap
+            } else {
+                0.
+            };
+        let unit = (left / width).min((space.height - bar_height - gap - reserved) / height);
+        let mut keyboard = col().w(left).gap(gap).items_center().children(tools);
+        keyboard = keyboard.child(el().grow(1.).center().child(board(unit)));
+        if gestures {
+            let old = ui::ROOM.replace(left);
+            keyboard = keyboard.child(action_strip(s, p, kb));
+            ui::ROOM.set(old);
+        }
+        return page.child(
+            row()
+                .grow(1.)
+                .min_h(0.)
+                .child(keyboard)
+                .child(editor(space.width - left, !gestures)),
+        );
     }
-    let bar = if wide { 0.0 } else { 44.0 + MARGIN };
-    let available = (space.height - HEADER - bar - 2. * MARGIN).max(1.);
+    if let Some(tools) = tools {
+        page = page.child(row().key("tools").h(44.).items_center().child(tools));
+    }
+    let bar = if separate { 44. + gap } else { 0. };
+    let available = (space.height - bar_height - bar - 2. * gap).max(1.);
+    let panel_width = space.width.min(picker::WIDTH + 2. * controls::GUTTER);
+    let compact = panel_width - 2. * controls::GUTTER < picker::MIN_WIDTH;
+    let limit = space.width.max(1.) / width * height;
     let action_height = if kb.features().multi {
-        actions::HEIGHT + MARGIN + if crate::ui::narrow() { 12. } else { 0. }
+        actions::HEIGHT + MARGIN
     } else {
         0.
     };
-    let preferred = action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. };
-    let preferred = if macros {
-        preferred.max(super::macros::preferred_height())
-    } else if crate::ui::narrow() {
-        preferred.min(available * 0.6)
+    let preferred = if compact && macros {
+        (available - limit).clamp(420., 540.)
+    } else if compact {
+        (available - limit).max(available * 0.6).min(540.)
+    } else if macros {
+        (action_height + picker::COMPACT).max(super::macros::PREFERRED_HEIGHT)
     } else {
-        preferred
+        action_height + picker::COMPACT
     };
-    let limit = space.width.max(1.) / width * height;
     let minimum = (available * 0.25)
         .min(height * if macros { 12. } else { 16. })
         .min(limit);
     let board_height = (available - preferred).clamp(minimum, limit);
     let unit = (board_height / height).max(1.);
-    let board = lit_board(s, p, kb, unit);
-    let board = if s.picking_result() {
-        board.inert()
-    } else {
-        board
-    };
-    let old = crate::ui::ROOM.replace((space.width - 2. * controls::GUTTER).max(1.));
-    let panel = if macros {
-        super::macros::panel(s, p, kb)
-    } else {
-        super::scrolling(p, "layout-body", lower(s, p, kb)).grow(1.)
-    };
-    crate::ui::ROOM.set(old);
-    let lower = col()
-        .w(space.width.min(picker::WIDTH + 2. * controls::GUTTER))
-        .max_h(preferred + MARGIN)
-        .pl(controls::GUTTER)
+    let lower = editor(panel_width, true)
+        .max_h(preferred + gap)
         .self_center()
         .grow(1.)
-        .min_h(0.)
-        .pt(MARGIN)
-        .child(panel);
+        .pt(gap);
     page.child(
         col()
             .grow(1.)
             .min_h(0.)
             .justify_center()
-            .child(board)
+            .child(board(unit))
             .child(lower),
     )
 }
 
 /// The selected key's actions and the picker.
-fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
+fn action_strip(s: &State, p: &Palette, kb: &Keyboard) -> El {
+    let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
+    let shared = code.map_or(0, |c| match kc::decode(c) {
+        kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
+        _ => 0,
+    });
+    let chosen = (!s.picking_result()).then_some(s.ui.slot);
+    actions::strip(p, code.map(|c| kb.slots(c)), chosen, shared)
+}
+
+fn lower(s: &State, p: &Palette, kb: &Keyboard, gestures: bool) -> El {
     let features = kb.features();
-    let mut panel = col().gap(MARGIN);
-    if features.multi {
-        let code = s.ui.selected.map(|i| kb.key(s.ui.layer, i));
-        let shared = code.map_or(0, |c| match kc::decode(c) {
-            kc::Action::MultiAction(_) => kb.uses(c).saturating_sub(1),
-            _ => 0,
-        });
-        let chosen = (!s.picking_result()).then_some(s.ui.slot);
-        panel = panel.child(actions::strip(p, code.map(|c| kb.slots(c)), chosen, shared));
+    let compact = picker::compact();
+    let mut panel = col().gap(if compact { 8. } else { MARGIN });
+    if gestures
+        && features.multi
+        && !(compact && (s.coloring() || s.editing_chord() || s.picking_result()))
+    {
+        panel = panel.child(action_strip(s, p, kb));
     }
     panel.child(picker::with_extras(
         s,
@@ -577,7 +659,7 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
 }
 
 /// The open dialog of the layout editor, drawn over the whole window.
-pub fn dialog(s: &State, p: &Palette) -> Option<El> {
+pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
     let kb = s.ready()?;
     let close: fn(&mut State) = |s| s.ui.dialog = None;
     let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
@@ -588,17 +670,21 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
         Dialog::CopyLayer => {
             let mut list = col().gap(6.0);
             for layer in (0..kb.layers()).filter(|&l| l != target) {
-                list = list.child(controls::chip(
-                    p,
-                    format!("copy-from/{layer}"),
-                    &format!("{}  {}", u16::from(layer) + 1, kb.layer_title(layer)),
-                    false,
-                    true,
-                    move |s: &mut State| s.copy_layer(layer),
-                ));
+                list = list.child(
+                    controls::chip(
+                        p,
+                        format!("copy-from/{layer}"),
+                        &format!("{}  {}", u16::from(layer) + 1, kb.layer_title(layer)),
+                        false,
+                        true,
+                        move |s: &mut State| s.copy_layer(layer),
+                    )
+                    .min_h(if ui::narrow() { 40. } else { 30. }),
+                );
             }
             surface::dialog(
                 p,
+                height,
                 &format!("Copy another layer over {title}"),
                 col()
                     .gap(16.0)
@@ -609,39 +695,44 @@ pub fn dialog(s: &State, p: &Palette) -> Option<El> {
         }
         Dialog::ClearLayer => surface::dialog(
             p,
+            height,
             &format!("Clear {title}"),
             col()
                 .gap(16.0)
-                .child(surface::note(p, "Fill every key of this layer with:"))
+                .child(surface::note(p, "Choose what each key should do."))
                 .child(
-                    row()
-                        .gap(10.0)
-                        .child(controls::chip(
+                    (if ui::room() < 440. {
+                        col()
+                    } else {
+                        row().flex_wrap()
+                    })
+                    .gap(10.0)
+                    .child(controls::chip(
+                        p,
+                        "clear/none",
+                        "No key",
+                        false,
+                        true,
+                        |s: &mut State| s.clear_layer(kc::NO_KEY),
+                    ))
+                    .child(controls::chip(
+                        p,
+                        "clear/transparent",
+                        "Transparent",
+                        false,
+                        true,
+                        |s: &mut State| s.clear_layer(kc::TRANSPARENT),
+                    ))
+                    .children(s.factory_layer().map(|factory| {
+                        controls::chip(
                             p,
-                            "clear/none",
-                            "No key",
+                            "clear/factory",
+                            &format!("Factory {}", factory.name),
                             false,
                             true,
-                            |s: &mut State| s.clear_layer(kc::NO_KEY),
-                        ))
-                        .child(controls::chip(
-                            p,
-                            "clear/transparent",
-                            "Transparent",
-                            false,
-                            true,
-                            |s: &mut State| s.clear_layer(kc::TRANSPARENT),
-                        ))
-                        .children(s.factory_layer().map(|factory| {
-                            controls::chip(
-                                p,
-                                "clear/factory",
-                                &format!("Factory {}", factory.name),
-                                false,
-                                true,
-                                |s: &mut State| s.restore_factory_layer(),
-                            )
-                        })),
+                            |s: &mut State| s.restore_factory_layer(),
+                        )
+                    })),
                 )
                 .child(row().justify_end().child(cancel)),
             close,

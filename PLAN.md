@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Responsive Configurator, 23 December 2026.** The [editor](apps/configurator/README.md#workspace) fits the keyboard selector, navigation, layer or macro selector, battery readings and save controls on one row at 720 pixels. Smaller screens use larger buttons and grouped keys. The picker offers the same keys in all four layouts. Raised the key swap drag threshold by three points. Verified 224 dark snapshots, simulated touch and 168 Configurator tests. Next, check touch gestures and rotation on physical devices.
+
 **Corne Mini QWERTY, 23 December 2026.** The [virtual Corne Mini Choc](apps/configurator/README.md#workspace) now follows the KeyboardHoarders Mini QWERTY layout with home row modifiers. Verified 180 assignments and both thumb orders. Next, compare with a physical Mini before assuming the controller and display variants match.
 
 **Live colours and Paint, 23 December 2026.** The [Configurator](apps/configurator/README.md#workspace) previews sliders and the colour square on the keyboard while dragging. Paint groups the controls by target and shows each target's colours. Chrome confirmed the preview during a drag on a virtual Defy. A delayed Voyager simulation skipped intermediate writes and kept the release value. Passed 163 Configurator tests with three ignored, desktop and web builds, both Clippy checks and formatting. No physical writes. Next, check LED response and Escape on a cabled keyboard.

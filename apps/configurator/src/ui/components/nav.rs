@@ -25,6 +25,9 @@ fn icon(page: Page, color: Color) -> El {
     )
 }
 
+const TOUCH_ICON: f32 = 40.;
+const LOGO: f32 = 36.;
+
 fn command(
     p: &Palette,
     key: String,
@@ -32,7 +35,12 @@ fn command(
     image: El,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
-    el().size(36., 36.)
+    let size = if crate::ui::room() < crate::ui::COMPACT_HEADER {
+        TOUCH_ICON
+    } else {
+        36.
+    };
+    el().size(size, size)
         .hover_fill(p.surface_hover())
         .key(key)
         .role("button")
@@ -55,24 +63,79 @@ fn item(p: &Palette, page: Page) -> El {
     )
 }
 
-fn selector(s: &State, p: &Palette) -> El {
+fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
     use super::select;
     let multiple = s.sessions().count() > 1;
+    let room = crate::ui::room();
+    let touch = room < crate::ui::COMPACT_HEADER;
+    let tight = touch && width < 124.;
+    let font = if !touch {
+        theme::STRONG
+    } else if width < 90. {
+        theme::SMALL
+    } else {
+        theme::TOOL
+    };
+    let arrow = || {
+        el().size(14., 14.).shape(
+            Shape::new()
+                .stroke_svg("M2 4l5 5 5-5", 1.5, rune::LineCap::Round, p.soft)
+                .view_box(14., 14.),
+        )
+    };
+    let mut label = col().grow(1.).shrink();
+    let name = if touch {
+        if tight || s.simulated() {
+            label = label.child(
+                row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        text(if s.simulated() { "Virtual" } else { "USB" })
+                            .font(theme::TINY)
+                            .color(p.muted),
+                    )
+                    .children(tight.then(arrow)),
+            );
+        }
+        let limit = width - if tight { 6. } else { 42. };
+        let fits = |label: &str| rune::text::measure(label, &[], font, None).0 <= limit;
+        let board = s.ready().and_then(|kb| kb.layout);
+        board
+            .map_or("Keyboard", |board| {
+                if fits(board.name) {
+                    return board.name;
+                }
+                let mut model = board
+                    .name
+                    .strip_prefix(board.brand)
+                    .unwrap_or(board.name)
+                    .trim();
+                while !fits(model) {
+                    let Some((shorter, _)) = model.rsplit_once(' ') else {
+                        break;
+                    };
+                    model = shorter;
+                }
+                model
+            })
+            .to_owned()
+    } else {
+        s.session_name()
+    };
+    let label = label.child(text(name).font(font).color(p.text).truncate());
     let trigger = p
         .frame(row(), p.line)
         .key("keyboard-select")
         .role("button")
         .focusable(true)
         .label("Choose keyboard")
-        .w(if crate::ui::narrow() {
-            (crate::ui::room() - 184.).clamp(100., 142.)
-        } else {
-            198.
-        })
+        .help(s.session_name())
+        .w_full()
         .h(40.)
-        .px(10.)
+        .px(if tight { 3. } else { 10. })
         .items_center()
-        .gap(8.)
+        .gap(if tight { 3. } else { 8. })
         .radius(theme::RADIUS)
         .fill(if p.dark {
             p.sidebar.alpha(0.25)
@@ -81,21 +144,8 @@ fn selector(s: &State, p: &Palette) -> El {
         })
         .hover_fill(if p.dark { p.raised } else { p.tool_hover })
         .hover_border(p.accent)
-        .child(
-            text(s.session_name())
-                .font(theme::STRONG)
-                .color(p.text)
-                .grow(1.)
-                .shrink()
-                .truncate(),
-        )
-        .child(
-            el().size(14., 14.).shape(
-                Shape::new()
-                    .stroke_svg("M2 4l5 5 5-5", 1.5, rune::LineCap::Round, p.soft)
-                    .view_box(14., 14.),
-            ),
-        )
+        .child(label)
+        .children((!tight).then(arrow))
         .on_press(move |s: &mut State| {
             if multiple {
                 s.manager.menu = !s.manager.menu
@@ -107,7 +157,7 @@ fn selector(s: &State, p: &Palette) -> El {
         let mut list = col()
             .key("keyboard-list")
             .w(246.)
-            .max_h(330.)
+            .max_h((height - 72.).clamp(80., 330.))
             .padding(5.)
             .gap(3.)
             .fill(p.raised)
@@ -156,7 +206,12 @@ fn selector(s: &State, p: &Palette) -> El {
         ))
         .vertical(p)
     });
-    select::dropdown(trigger, menu, |s| s.manager.menu = false)
+    let dropdown = select::dropdown(trigger, menu, |s| s.manager.menu = false);
+    if touch {
+        dropdown.flex_basis(0.).grow(1.).min_w(0.)
+    } else {
+        dropdown.w(198.)
+    }
 }
 
 /// Whether a keyboard is connected, or its battery levels once they are known.
@@ -167,7 +222,7 @@ pub fn status(s: &State, p: &Palette) -> El {
         Link::Connected(_) => (p.good, "Connected"),
         Link::Failed(_) => (p.bad, "Failed"),
     };
-    let compact = crate::ui::room() < 360.;
+    let compact = crate::ui::room() < crate::ui::SMALL_HEADER;
     let group = p
         .frame(row(), p.line)
         .h(p.button_height())
@@ -265,7 +320,7 @@ pub fn logo(p: &Palette, size: f32) -> El {
         )
 }
 
-pub fn bar(s: &State, p: &Palette) -> El {
+pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     let mut firmware = item(p, Page::Firmware);
     if let Some(version) = s.available_update() {
         let title = format!("Firmware {version} available");
@@ -276,11 +331,21 @@ pub fn bar(s: &State, p: &Palette) -> El {
                 .inert(),
         );
     }
+    let gap = if width < 244. {
+        0.
+    } else if width < 260. {
+        2.
+    } else if crate::ui::room() < crate::ui::COMPACT_HEADER {
+        4.
+    } else {
+        6.
+    };
+    let selector_width = width - LOGO - 3. * TOUCH_ICON - 4. * gap;
     row()
         .items_center()
-        .gap(6.)
+        .gap(gap)
         .child(
-            logo(p, 36.)
+            logo(p, LOGO)
                 .key("nav/Devices")
                 .role("button")
                 .label("Keyboard Manager")
@@ -288,7 +353,7 @@ pub fn bar(s: &State, p: &Palette) -> El {
                 .focusable(true)
                 .on_press(|s: &mut State| s.go(Page::Devices)),
         )
-        .child(selector(s, p))
+        .child(selector(s, p, height, selector_width))
         .child(item(p, Page::Preferences))
         .child(firmware)
         .child(command(

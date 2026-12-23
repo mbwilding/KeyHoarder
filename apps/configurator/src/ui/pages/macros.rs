@@ -16,14 +16,7 @@ use rune::{El, col, el, row, text};
 
 const TIMELINE: f32 = 86.;
 
-pub fn preferred_height() -> f32 {
-    let base = TIMELINE + 16. + 1. + 240.;
-    if crate::ui::narrow() {
-        base + 52. + 48.
-    } else {
-        base
-    }
-}
+pub const PREFERRED_HEIGHT: f32 = TIMELINE + 16. + 1. + 240.;
 
 fn step_text(step: &Step) -> (&'static str, String) {
     let key = |code: u16| kc::describe(code).compact();
@@ -138,7 +131,7 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
 }
 
 fn back(p: &Palette) -> El {
-    let label = if crate::ui::narrow() {
+    let label = if picker::compact() {
         "Back"
     } else {
         "Back to keys"
@@ -183,7 +176,10 @@ fn tile_tool(
         .help(label)
         .focusable(enabled)
         .disabled(!enabled)
-        .size(20.0, 20.0)
+        .size(
+            if picker::compact() { 32. } else { 20. },
+            if picker::compact() { 30. } else { 20. },
+        )
         .center()
         .radius(3.0)
         .child(
@@ -214,7 +210,7 @@ fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(us
         .help(label)
         .focusable(to.is_some())
         .disabled(to.is_none())
-        .w(if crate::ui::narrow() { 26. } else { 48. })
+        .w(if picker::compact() { 38. } else { 48. })
         .h(TIMELINE)
         .center()
         .radius(theme::RADIUS)
@@ -385,9 +381,9 @@ fn sidebar_width() -> f32 {
 }
 
 fn actions(s: &State, p: &Palette) -> El {
-    let narrow = crate::ui::narrow();
+    let narrow = picker::compact();
     let mut list = if narrow {
-        row().w_full().padding(6.)
+        el().w_full().equal_columns(5).padding(4.)
     } else {
         col().w(sidebar_width()).padding(12.)
     }
@@ -403,24 +399,24 @@ fn actions(s: &State, p: &Palette) -> El {
         let key = format!("macro-action/{action:?}");
         let icon = icon(p, action, on);
         let tab = if narrow {
-            row()
-                .key(key)
-                .role("tab")
-                .label(title)
-                .focusable(true)
-                .checked(on)
-                .grow(1.)
-                .flex_basis(0.)
-                .center()
-                .help(title)
-                .radius(theme::RADIUS)
-                .fill(if on { p.selected } else { p.card })
-                .hover_fill(p.chip)
-                .child(icon)
+            let label = if action == MacroAction::Record {
+                "Record"
+            } else {
+                title
+            };
+            controls::compact_tab(
+                p,
+                key,
+                title,
+                label,
+                icon,
+                on,
+                (crate::ui::room() - 8.) / 5.,
+            )
         } else {
-            controls::tab(p, key, title, on, icon).w_full()
+            controls::tab(p, key, title, on, icon).w_full().h(40.)
         };
-        list = list.child(tab.h(40.).on_press(move |s: &mut State| {
+        list = list.child(tab.on_press(move |s: &mut State| {
             if action != MacroAction::Record {
                 s.ui.macro_recording = false;
             }
@@ -439,7 +435,7 @@ fn configure(s: &State, p: &Palette) -> El {
     };
     let (hint, pane) = match s.ui.macro_action {
         MacroAction::Record => (
-            "Type in this window while recording. Each key is added as a tap with the modifiers held with it; timing and separate presses are not recorded. Escape stops.",
+            "Record taps and modifiers from a keyboard. Timing and separate presses are skipped. Escape stops recording.",
             col()
                 .gap(14.0)
                 .child(
@@ -474,7 +470,7 @@ fn configure(s: &State, p: &Palette) -> El {
                 ),
         ),
         MacroAction::Text => (
-            "Type text and the macro gets every key press needed to write it.",
+            "The macro types this text one key at a time.",
             col()
                 .gap(14.0)
                 .child(text("Text").font(theme::HEADING).color(p.soft))
@@ -490,7 +486,7 @@ fn configure(s: &State, p: &Palette) -> El {
                 .child(add("macro-text-add", State::add_text)),
         ),
         MacroAction::Delay => (
-            "A delay makes the macro wait before its next step.",
+            "Pause before the next step.",
             col()
                 .gap(14.0)
                 .child(text("Delay, in ms").font(theme::HEADING).color(p.soft))
@@ -516,74 +512,83 @@ fn configure(s: &State, p: &Palette) -> El {
             picker::scoped(s, p, Some(kc::NO_KEY), Scope::Special),
         ),
     };
-    (if crate::ui::narrow() {
+    (if picker::compact() {
         col().w_full()
     } else {
         col().grow(1.).shrink()
     })
     .min_w(0.0)
-    .padding(12.0)
+    .padding(if picker::compact() { 6. } else { 12. })
     .gap(12.0)
     .children(
-        (!matches!(s.ui.macro_action, MacroAction::Keys | MacroAction::Special))
+        (!matches!(s.ui.macro_action, MacroAction::Keys | MacroAction::Special)
+            && (!picker::compact() || s.ui.macro_action == MacroAction::Record))
             .then(|| surface::callout(p, hint)),
     )
     .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
 
 fn editor(s: &State, p: &Palette, program: &Macro) -> El {
-    let stack = || if crate::ui::narrow() { col() } else { row() };
-    let narrow = crate::ui::narrow();
-    let side = col()
-        .w(if narrow { 116. } else { sidebar_width() })
-        .px(if narrow { 4. } else { 12. })
-        .py(6.)
-        .gap(4.)
-        .child(back(p))
-        .child(
-            row()
-                .gap(6.)
-                .child(
-                    controls::outline(
-                        p,
-                        "macro-clear",
-                        "Clear",
-                        !program.is_empty(),
-                        State::clear_macro,
-                    )
-                    .px(4.)
-                    .h(34.)
-                    .grow(1.)
-                    .help("Clear macro"),
+    let stack = || if picker::compact() { col() } else { row() };
+    let narrow = picker::compact();
+    let phone = crate::ui::room() < 470.;
+    let side = (if phone {
+        row().w_full().items_center()
+    } else {
+        col().w(if narrow { 116. } else { sidebar_width() })
+    })
+    .px(if narrow { 4. } else { 12. })
+    .py(6.)
+    .gap(4.)
+    .child(if phone { back(p).grow(1.) } else { back(p) })
+    .child(
+        row()
+            .grow(1.)
+            .gap(6.)
+            .child(
+                controls::outline(
+                    p,
+                    "macro-clear",
+                    "Clear",
+                    !program.is_empty(),
+                    State::clear_macro,
                 )
-                .child(
-                    controls::outline(
-                        p,
-                        "macro-play",
-                        "Run",
-                        !program.is_empty(),
-                        State::play_macro,
-                    )
-                    .px(4.)
-                    .h(34.)
-                    .grow(1.)
-                    .help("Run on keyboard"),
-                ),
-        );
+                .px(4.)
+                .h(if phone { 38. } else { 34. })
+                .grow(1.)
+                .help("Clear macro"),
+            )
+            .child(
+                controls::outline(
+                    p,
+                    "macro-play",
+                    "Run",
+                    !program.is_empty(),
+                    State::play_macro,
+                )
+                .px(4.)
+                .h(if phone { 38. } else { 34. })
+                .grow(1.)
+                .help("Run on keyboard"),
+            ),
+    );
     col()
         .key("editor")
         .w_full()
         .radius(theme::CARD_RADIUS)
         .fill(p.card)
         .child(
-            row().w_full().items_center().child(side).child(
-                col()
-                    .grow(1.)
-                    .flex_basis(0.)
-                    .min_w(0.0)
-                    .padding(8.0)
+            (if phone { col() } else { row().items_center() })
+                .w_full()
+                .child(side)
+                .child(
+                    (if phone {
+                        col().w_full().px(4.).pb(4.)
+                    } else {
+                        col().grow(1.).flex_basis(0.).min_w(0.).padding(8.)
+                    })
                     .child(timeline(s, p, program)),
-            ),
+                ),
         )
         .child(el().w_full().h(1.0).fill(p.line))
         .child(

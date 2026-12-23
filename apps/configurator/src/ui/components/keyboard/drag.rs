@@ -78,6 +78,7 @@ pub(super) fn draggable(cap: El, index: usize, key: &'static keyboards::Key, uni
             unit,
         }))
     })
+    .drag_threshold(rune::drag_out::DRAG_THRESHOLD + 3.)
     .drag_preview_opacity(0.)
     .on_payload_hover(move |s: &mut State, hover, _| KeyDrag::hover(s, hover, Some(index)))
     .on_payload_drag_end(|s: &mut State, _, _| s.ui.key_drag = None)

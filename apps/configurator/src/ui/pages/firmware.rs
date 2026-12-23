@@ -36,6 +36,15 @@ fn bar(p: &Palette, done: usize, total: usize) -> El {
         .child(el().w_frac(fraction).h(8.0).radius(4.0).fill(p.accent))
 }
 
+fn actions() -> El {
+    if crate::ui::room() < 430. {
+        col().w_full()
+    } else {
+        row().flex_wrap()
+    }
+    .gap(10.)
+}
+
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
     if s.dfu_target().is_some() {
@@ -97,7 +106,7 @@ fn update(s: &State, p: &Palette) -> El {
                 return card.child(note("Save or discard your changes before updating."));
             }
             let online = firmware_installer::Package::hosted();
-            let mut actions = row().gap(10.).flex_wrap();
+            let mut actions = actions();
             if online {
                 actions = actions.child(controls::primary(
                     p,

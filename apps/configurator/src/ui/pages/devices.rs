@@ -366,7 +366,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                         .grow(1.)
                         .children(
                             (!choosing || crate::ui::room() >= 350.)
-                                .then(|| crate::ui::components::nav::logo(p, 36.)),
+                                .then(|| crate::ui::components::nav::logo(p, 36., choosing)),
                         )
                         .child(
                             text(if choosing {

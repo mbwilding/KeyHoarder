@@ -53,6 +53,19 @@ impl State {
         }
     }
 
+    pub fn go_home(&mut self) {
+        if self.flash.busy() {
+            return;
+        }
+        self.go(Page::Devices);
+        if self.ready().is_some() {
+            let mut home = self.new_session();
+            home.manager = std::mem::take(&mut self.manager);
+            let current = std::mem::replace(self, home);
+            self.manager.others.insert(0, current);
+        }
+    }
+
     pub fn edit_session(&mut self, id: usize) {
         if self.flash.busy() {
             return;

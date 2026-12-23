@@ -48,6 +48,15 @@ fn choose_virtual(rt: &mut Runtime<State>, board: &keyboards::Keyboard) {
     click_visible(rt, &format!("virtual/{}/{}", board.vendor, board.model));
 }
 
+fn open_manager(rt: &mut Runtime<State>) {
+    click(rt, "keyboard-select");
+    assert_eq!(rt.state.page, Page::Layout);
+    assert!(rt.find("workspace-dialog").is_none());
+    assert!(rt.find(&format!("switch/{}", rt.state.id)).is_some());
+    click(rt, "manage-keyboards");
+    assert_eq!(rt.state.page, Page::Devices);
+}
+
 fn click_visible(rt: &mut Runtime<State>, id: &str) {
     let ([x, y, w, h], _) = rt.presented("page-body").unwrap();
     let (_, centre) = rt.find(id).unwrap();
@@ -630,7 +639,7 @@ fn layer_selection_and_events_stay_in_sync_through_reload_and_dialogs() {
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
     change(&mut rt, State::reload);
     assert_eq!(rt.state.ui.layer, 2);
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     assert!(rt.find("home-preview").is_some());
     change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
     assert_eq!(rt.state.ui.layer, 1);
@@ -1256,7 +1265,7 @@ fn a_rejected_change_is_reported() {
 #[test]
 fn disconnecting_returns_to_the_keyboard_manager() {
     let mut rt = runtime(connected());
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     click(&mut rt, "disconnect");
     assert_eq!(rt.state.link, Link::Idle);
     assert!(rt.state.kb.is_none() && !rt.state.port.is_open());
@@ -2671,7 +2680,7 @@ fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
     };
     check_card(&rt);
     click(&mut rt, "nav/Layout");
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     check_card(&rt);
 }
 
@@ -3167,7 +3176,7 @@ fn update_badges_open_the_right_keyboard_and_preserve_other_edits() {
     s.set_key(0, 17, 4);
     let mut rt = runtime(s);
     assert!(rt.find("firmware-badge").is_none());
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     assert!(rt.find("session-update").is_none());
     click(&mut rt, &format!("session-update/{a}"));
     assert_eq!(rt.state.id, a);
@@ -3177,12 +3186,66 @@ fn update_badges_open_the_right_keyboard_and_preserve_other_edits() {
     click(&mut rt, "firmware-badge");
     assert_eq!(rt.state.page, Page::Firmware);
     click(&mut rt, "nav/Layout");
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     click(&mut rt, "session-update");
     assert_eq!(rt.state.page, Page::Firmware);
     rt.state.edit_session(b);
     assert!(rt.state.ready().unwrap().dirty);
     assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
+}
+
+#[test]
+fn logo_returns_home_without_losing_sessions_or_edits() {
+    for size in [(390., 720.), (820., 690.), (1360., 900.)] {
+        let mut s = connected();
+        let id = s.id;
+        s.set_key(0, 17, 4);
+        let mut rt = sized(s, size);
+        open_manager(&mut rt);
+        assert!(rt.find("workspace-dialog").is_some());
+        assert!(rt.find("keyboard").is_some());
+        click(&mut rt, "nav/Layout");
+        click(&mut rt, "nav/Home");
+        assert!(rt.find("workspace-dialog").is_none());
+        assert!(rt.find("keyboard").is_none());
+        assert!(rt.find("appearance").is_some());
+        assert!(rt.find("nav/Firmware").is_some());
+        assert_eq!(rt.state.sessions().count(), 1);
+        change(&mut rt, |s| {
+            s.route(id, |s| s.device_event(protocol::Event::Layer(1)))
+        });
+        click_visible(&mut rt, &format!("edit-device/{id}"));
+        assert_eq!(rt.state.id, id);
+        assert_eq!(rt.state.ui.layer, 1);
+        assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
+        assert!(rt.state.ready().unwrap().dirty);
+        assert!(rt.state.manager.others.is_empty());
+
+        change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER));
+        let second = rt.state.id;
+        click(&mut rt, "nav/Home");
+        assert_eq!(rt.state.sessions().count(), 2);
+        for session in [id, second] {
+            assert!(rt.find(&format!("edit-device/{session}")).is_some());
+        }
+        click_visible(&mut rt, &format!("edit-device/{second}"));
+        assert_eq!(rt.state.id, second);
+        open_manager(&mut rt);
+        assert!(rt.find("workspace-dialog").is_some());
+        assert!(rt.find(&format!("edit-device/{id}")).is_some());
+    }
+}
+
+#[test]
+fn home_leaves_virtual_selection_and_firmware_setup() {
+    let mut rt = runtime(State::new());
+    for key in ["add-virtual", "nav/Firmware"] {
+        click(&mut rt, key);
+        click(&mut rt, "nav/Home");
+        assert!(rt.find("appearance").is_some());
+        assert!(rt.find("nav/Home").is_none());
+        assert_eq!(rt.state.sessions().count(), 0);
+    }
 }
 
 #[test]
@@ -3202,7 +3265,7 @@ fn switching_sessions_keeps_edits_and_routes_background_events() {
     assert_eq!(kb.active_layer, Some(1));
     assert_eq!(kb.key(0, 17), 4);
     assert!(kb.dirty);
-    click(&mut rt, "nav/Devices");
+    open_manager(&mut rt);
     assert!(rt.find("add-virtual").is_some());
     assert!(rt.find(&format!("home-preview/{b}")).is_some());
     click(&mut rt, &format!("edit-device/{b}"));
@@ -3407,7 +3470,8 @@ fn choose_a_picker_layout_before_selecting_any_key() {
 fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
     let mut rt = runtime(connected());
     for (button, target) in [
-        ("nav/Devices", "add-virtual"),
+        ("keyboard-select", "manage-keyboards"),
+        ("manage-keyboards", "add-virtual"),
         ("add-virtual", "brand/zsa"),
         ("brand/zsa", "virtual/zsa/voyager"),
         ("virtual-back", "brand/zsa"),

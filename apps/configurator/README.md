@@ -20,7 +20,7 @@ The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keybo
 
 To assign the [Flash key](../../docs/keyboards.md#flash-key), select a physical key and choose **Media & LED → System → Flash (enter bootloader)**. Save your changes before pressing it. Entering the loader pauses typing. Installing an image is a separate step.
 
-The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Use the logo to manage keyboards. With several sessions open, use the keyboard name to switch between them. Each session keeps its own edits, active layer and live events. The manager shows the colors of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
+The Layout Editor stays open behind Keyboard Manager, Settings and Firmware Update. Select the keyboard name to switch keyboards or choose **Manage keyboards**. The menu is available even with just one keyboard. Select the logo to return to the KeyHoarder home screen without disconnecting. Each session keeps its own edits, active layer and live events. The manager shows the colors of each active layer. A virtual keyboard lasts until you remove it or close the app. Export a backup to keep its edits.
 
 Drag a key to swap its assignment and color with another key. A small movement still selects the key. Once the drag starts, the keycap follows the pointer. The arrows show when you can drop, and the original position previews the key that will move back. Press Escape or release away from a key to cancel.
 

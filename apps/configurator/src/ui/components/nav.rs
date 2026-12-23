@@ -65,7 +65,6 @@ fn item(p: &Palette, page: Page) -> El {
 
 fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
     use super::select;
-    let multiple = s.sessions().count() > 1;
     let room = crate::ui::room();
     let touch = room < crate::ui::COMPACT_HEADER;
     let tight = touch && width < 124.;
@@ -146,13 +145,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .hover_border(p.accent)
         .child(label)
         .children((!tight).then(arrow))
-        .on_press(move |s: &mut State| {
-            if multiple {
-                s.manager.menu = !s.manager.menu
-            } else {
-                s.go(Page::Devices)
-            }
-        });
+        .on_press(|s: &mut State| s.manager.menu = !s.manager.menu);
     let menu = s.manager.menu.then(|| {
         let mut list = col()
             .key("keyboard-list")
@@ -289,10 +282,11 @@ pub fn status(s: &State, p: &Palette) -> El {
     group
 }
 
-pub fn logo(p: &Palette, size: f32) -> El {
+pub fn logo(p: &Palette, size: f32, home: bool) -> El {
     let g = p.gradient;
     let u = size / 52.0;
-    el().size(size, size)
+    let mark = el()
+        .size(size, size)
         .radius(13.0 * u)
         .gradient(g.start, g.end)
         .child(
@@ -317,7 +311,16 @@ pub fn logo(p: &Palette, size: f32) -> El {
                     )
                     .view_box(52.0, 52.0),
             ),
-        )
+        );
+    if !home {
+        return mark;
+    }
+    mark.key("nav/Home")
+        .role("button")
+        .label("Home")
+        .help("KeyHoarder home")
+        .focusable(true)
+        .on_press(State::go_home)
 }
 
 pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
@@ -344,15 +347,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     row()
         .items_center()
         .gap(gap)
-        .child(
-            logo(p, LOGO)
-                .key("nav/Devices")
-                .role("button")
-                .label("Keyboard Manager")
-                .help("KeyHoarder · Manage keyboards")
-                .focusable(true)
-                .on_press(|s: &mut State| s.go(Page::Devices)),
-        )
+        .child(logo(p, LOGO, true))
         .child(selector(s, p, height, selector_width))
         .child(item(p, Page::Preferences))
         .child(firmware)

@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Home navigation, 23 December 2026.** The [editor](apps/configurator/README.md#workspace) keeps open sessions and edits when the logo returns home. The single keyboard dropdown now offers the same manager action as the multiple keyboard menu. Passed 171 Configurator tests. Next, check the menu and session cards on a physical phone.
+
 **Moonlander DFU and Android USB, 23 December 2026.** The [installer](docs/hosted-firmware.md#zsa-dfu) cleared the attached Moonlander’s initial error and read all 128 pages without flashing. The WebUSB chooser checks the interface after device selection. Passed 186 tests and simulated both flows in Chrome. The physical Android result remains open. Next, verify Android USB discovery with a direct cable and check the Moonlander restart after an approved install.
 
 **Automatic Defy migration, 23 December 2026.** The [first installer](docs/hosted-firmware.md#defy-first-install-preview) reads the custom layout from stock Focus twice and verifies temporary restore data before activating the upgrade. A simulated Chrome install restored the settings with one save and no file prompts. Passed 184 Configurator and installer tests. Closing the app or tab during installation can lose the settings. Next, verify live capture and restore on a spare cabled Defy.

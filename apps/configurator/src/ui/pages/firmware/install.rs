@@ -12,10 +12,13 @@ pub fn first_install(s: &State, p: &Palette) -> El {
     let heading = row()
         .items_center()
         .gap(12.)
-        .children(
-            (!narrow || !cancel)
-                .then(|| crate::ui::components::nav::logo(p, if narrow { 28. } else { 36. })),
-        )
+        .children((!narrow || !cancel).then(|| {
+            crate::ui::components::nav::logo(
+                p,
+                if narrow { 28. } else { 36. },
+                !cancel && !s.flash.busy(),
+            )
+        }))
         .child(
             text("Install firmware")
                 .font(if narrow { theme::HEADING } else { theme::BIG })

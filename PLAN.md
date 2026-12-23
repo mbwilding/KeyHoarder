@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Mouse settings, 23 December 2026.** The Mouse label now matches across window sizes. Refreshed 51 screenshots and verified the [Settings view](docs/images/settings-mouse.png). Nine settings tests and formatting passed. Physical touch input remains unverified. Next, check the tab on a phone.
+
 **Defy gateway comparison, 23 December 2026.** Both wired halves [matched the Neuron](docs/defy-power.md#read-only-pairing-survey) on diagnostic `55225360`. The new report exposes only comparison flags. Both tails were blank. No pairing or scanner writes. Checked 768 gateway vectors against the original ARM instructions, all 256 report flag combinations, six USB tests per variant, 54 installer tests, both previews, 288 startup cases, 6,314 recovery states per limit, host and ARM Clippy and formatting. RF reception and battery power are unverified. Restored `cd99466d` after the first return prompt expired. Both links were active without expiry, overflow or rejection. Two reads matched all 2,324 original settings bytes. Private archive `~/Documents/Dygma/defy-2026-12-23-gateway-LjmXqx`. Next, confirm typing and layer colours and rehearse discovery using the existing address without writing pairing storage.
 
 **Layer menus and macro editor, 23 December 2026.** The [Configurator](apps/configurator/README.md#workspace) uses shared coloured icons, aligned layer numbers, a clearer choice of reset actions and desktop previews when copying keys. Add to timeline stays with its field. Tests cover even margins, scrolling, unsaved copy sources, unchanged destination colours, factory availability and macro input placement.

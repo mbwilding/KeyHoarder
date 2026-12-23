@@ -144,7 +144,7 @@ fn icon(title: &str) -> Option<Icon> {
         "Auto shift" => Icon::Shift,
         "Chords" => Icon::Chords,
         "Caps word" => Icon::Caps,
-        "Mouse keys" => Icon::Mouse,
+        "Mouse" => Icon::Mouse,
         "Lighting" | "Lighting effect" => Icon::Lighting,
         "Battery" | "Battery level" => Icon::Battery,
         "Wired" => Icon::Wired,

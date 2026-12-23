@@ -22,7 +22,7 @@ impl Section {
             Self::AutoShift => "Auto shift",
             Self::Chords => "Chords",
             Self::CapsWord => "Caps word",
-            Self::Mouse => "Mouse keys",
+            Self::Mouse => "Mouse",
             Self::Wired => "Wired",
             Self::Wireless => "Wireless",
             Self::Lighting => "Lighting",

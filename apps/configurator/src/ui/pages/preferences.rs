@@ -301,11 +301,7 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let narrow = crate::ui::narrow() || height < 510.;
     let options = [
         (PrefsTab::Keys, "Keyboard", true),
-        (
-            PrefsTab::Mouse,
-            if narrow { "Mouse" } else { "Mouse keys" },
-            features.mouse,
-        ),
+        (PrefsTab::Mouse, Section::Mouse.title(), features.mouse),
         (PrefsTab::Lighting, "Lighting", features.lighting),
         (PrefsTab::Battery, "Battery", kb.has_battery()),
         (PrefsTab::Radio, "Radio", kb.has_radio()),

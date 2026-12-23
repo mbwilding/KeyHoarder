@@ -32,6 +32,22 @@ fn volatile_restore_and_wired_typing() {
             (rows, map[index] as usize)
         });
         assert!(keys[0].1 != keys[1].1);
+        if entries.contains(&("auto_shift.enabled", "1")) {
+            for (side, (rows, usage)) in keys.iter().enumerate() {
+                let mut hands = [[0; 5]; 2];
+                hands[side] = *rows;
+                staggered_keys(halves, poll, &[&hands[0]], &[&hands[1]], side);
+                assert!(io.recv(0x81).is_none());
+                staggered_keys(halves, poll, &[&[0; 5]], &[&[0; 5]], side);
+                let mut report = [0; 30];
+                report[0] = 1;
+                report[2 + usage / 8] = 1 << (usage % 8);
+                assert!(io.recv(0x81).as_deref() == Some(&report[..]));
+                report[2 + usage / 8] = 0;
+                assert!(io.recv(0x81).as_deref() == Some(&report[..]));
+            }
+            crate::request(io, poll, "auto_shift.enabled 0\n");
+        }
         for late in 0..2 {
             for release in 0..2 {
                 let mut held = [false; 2];

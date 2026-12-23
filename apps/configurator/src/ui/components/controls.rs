@@ -691,14 +691,18 @@ pub fn tile(
         .radius(theme::RADIUS)
         .fill(if selected { p.selected } else { p.well })
         .border(1., if selected { p.accent } else { p.line })
-        .child(icon)
-        .child(
+        .child(icon);
+    let b = if label.is_empty() {
+        b.justify_center()
+    } else {
+        b.child(
             text(label)
                 .font(if compact { theme::SMALL } else { theme::TOOL })
                 .color(ink)
                 .shrink()
                 .wrap(),
-        );
+        )
+    };
     if enabled {
         b.hover_fill(if selected { p.selected } else { p.chip_hover })
             .on_press(action)

@@ -8,16 +8,17 @@ pub enum Mode {
     Ble = 2,
     Pair = 3,
     Devices = 4,
+    Bluetooth = 5,
 }
 
 impl Mode {
     pub fn typing(self) -> bool {
-        matches!(self, Self::Pair | Self::Devices)
+        matches!(self, Self::Pair | Self::Devices | Self::Bluetooth)
     }
 
     pub fn deadline(self) -> u32 {
         match self {
-            Self::Devices => typing::DEADLINE + typing::MENU_SECONDS,
+            Self::Devices | Self::Bluetooth => typing::DEVICE_DEADLINE,
             Self::Pair => typing::DEADLINE,
             Self::Rf | Self::Ble => 15,
         }
@@ -31,7 +32,9 @@ pub mod typing {
     pub const REPORTS: u32 = (1 << 14) - 1;
     pub const CORNERS: u32 = 1 << 14;
     pub const EXPIRED: u32 = 1 << 15;
-    const _: () = assert!(DEADLINE + MENU_SECONDS < 512);
+    // The menu restarts after each of at most five removals.
+    pub const DEVICE_DEADLINE: u32 = DEADLINE + 6 * MENU_SECONDS;
+    const _: () = assert!(DEVICE_DEADLINE < 512);
 }
 
 pub mod storage {
@@ -171,6 +174,7 @@ impl Report {
             2 => Mode::Ble,
             3 => Mode::Pair,
             4 => Mode::Devices,
+            5 => Mode::Bluetooth,
             _ => return None,
         };
         (1..=Stage::HID.0).contains(&stage).then_some(Self {
@@ -209,6 +213,7 @@ impl Mail {
             [2, 0, 0, 0] => Some(Self::Run(Mode::Ble)),
             [3, 0, 0, 0] => Some(Self::Run(Mode::Pair)),
             [4, 0, 0, 0] => Some(Self::Run(Mode::Devices)),
+            [5, 0, 0, 0] => Some(Self::Run(Mode::Bluetooth)),
             data => Report::decode(data).map(Self::Result),
         }
     }
@@ -219,7 +224,13 @@ mod tests {
     use super::*;
     #[test]
     fn a_torn_request_or_result_cannot_start_a_trial() {
-        for mode in [Mode::Rf, Mode::Ble, Mode::Pair, Mode::Devices] {
+        for mode in [
+            Mode::Rf,
+            Mode::Ble,
+            Mode::Pair,
+            Mode::Devices,
+            Mode::Bluetooth,
+        ] {
             let report = Report {
                 mode,
                 stage: Stage::COMPLETE,

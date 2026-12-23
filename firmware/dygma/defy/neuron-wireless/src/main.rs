@@ -186,11 +186,14 @@ async fn main(_spawner: Spawner) {
     }
     #[cfg(feature = "half-recovery")]
     {
-        Timer::after_millis(250).await;
         #[cfg(feature = "radio-trial")]
         if let Some(mode) = events.maintenance.radio_requested() {
+            if mode != dygma_device::defy::trial::Mode::Bluetooth {
+                Timer::after_millis(250).await;
+            }
             radio_trial::restart(radio_trial::Mail::Run(mode));
         }
+        Timer::after_millis(250).await;
         if let Some(target) = events.maintenance.recovery_requested() {
             let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
             half_probe::capture(

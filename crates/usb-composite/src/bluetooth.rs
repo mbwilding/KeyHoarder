@@ -43,6 +43,10 @@ impl<'a> Endpoint<'a> {
         Self(events)
     }
 
+    pub fn reborrow(&mut self) -> Endpoint<'_> {
+        Endpoint(self.0)
+    }
+
     pub fn events(&self) -> &'a Events {
         self.0
     }

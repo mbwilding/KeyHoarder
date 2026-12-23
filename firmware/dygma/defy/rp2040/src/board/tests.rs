@@ -70,19 +70,6 @@ struct Model {
     rx_armed: bool,
 }
 
-impl<H> Driver<Model, H> {
-    fn switch<T>(self, change: impl FnOnce(H) -> T) -> Driver<Model, T> {
-        Driver {
-            half: change(self.half),
-            matrix: self.matrix,
-            pending: self.pending,
-            due: self.due,
-            displayed: self.displayed,
-            radio: self.radio,
-        }
-    }
-}
-
 impl Model {
     fn new(peer: Rc<RefCell<Peer>>, right: bool) -> Self {
         Self {

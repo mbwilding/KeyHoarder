@@ -656,7 +656,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     events
                         .maintenance
                         .radio
-                        .set(Some(dygma_device::defy::trial::Mode::Devices));
+                        .set(Some(dygma_device::defy::trial::Mode::Bluetooth));
                     events.maintenance.stop.signal(());
                     core::future::pending::<()>().await;
                 }

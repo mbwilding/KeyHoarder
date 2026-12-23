@@ -225,3 +225,42 @@ fn delayed_right_scanner_accepts_all_four_digits_and_delete_on_either_socket() {
         );
     }
 }
+
+#[test]
+fn top_left_bluetooth_key_reopens_the_menu_then_exits_on_a_second_tap() {
+    use dygma_neuron_wireless::bluetooth::Endpoint;
+    use keyboard_engine::geometry::KEYS;
+    let mut events = Events::new();
+    let mut map = [0; KEYS];
+    map[0] = hid_reports::names::BLUETOOTH_PAIRING;
+    events.keyboard.borrow_mut().configure_keymap(&map);
+    let mut endpoint = Endpoint::new(&mut events);
+    let pad = Keypad::mapped();
+    let bridge = Bridge::pairing(endpoint.events(), &pad);
+    let mut halves = [Side::Left, Side::Right].map(Half::new);
+    let mut scan = |now, down| {
+        bridge.tick(now, [true; 2]);
+        for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
+            let mut cable = Cable(Some(&bridge), port, now);
+            let rows = [u8::from(i == 0 && down), 0, 0, 0, 0];
+            halves[i].scan(&mut cable, now, rows).unwrap();
+        }
+    };
+    for saved in [true, false] {
+        let connection = endpoint.reborrow().encrypted();
+        assert!(pad.resume());
+        let start = if saved { 0 } else { 200 };
+        for t in 0..100 {
+            scan(start + t, (50..80).contains(&t));
+        }
+        assert!(poll_once(pad.wait_for_usb()).is_ready());
+        assert!(pad.reopen());
+        drop(connection);
+        let mut menu = core::pin::pin!(pad.choose([saved; 5]));
+        assert!(poll_once(menu.as_mut()).is_pending());
+        for t in 100..200 {
+            scan(start + t, (140..170).contains(&t));
+        }
+        assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Exit));
+    }
+}

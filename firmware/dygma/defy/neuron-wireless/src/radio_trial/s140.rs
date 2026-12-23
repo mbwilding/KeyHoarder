@@ -17,6 +17,7 @@ use embassy_nrf::{
 };
 
 pub(super) static PAIRING: AtomicBool = AtomicBool::new(false);
+pub(super) static CONTINUOUS: AtomicBool = AtomicBool::new(false);
 pub(super) static DEVICES: AtomicBool = AtomicBool::new(false);
 
 fn typing_mode() -> Mode {

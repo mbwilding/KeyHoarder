@@ -17,14 +17,14 @@ firmware/dygma/defy/rp2040/layout/test.sh
 sha256sum target/half/defy-{wired,keys,strip,bright}-lab.bin
 ```
 
-The build with immediate layer changes produced these files on 22 December. Compare each downloaded or rebuilt file before use.
+The Bluetooth number pad build produced these files on 23 December. Compare each downloaded or rebuilt file before use.
 
 | File in `target/half` | Bytes | SHA256 |
 | --- | ---: | --- |
-| `defy-keys-lab.bin` | 14,848 | `c6acda4e720eddadf5b16735cb131d955773568016a8a27417d5710e01c7383a` |
-| `defy-wired-lab.bin` | 15,872 | `725be36e8d2e777b923d0f3c43acc0baf5f91ffd1e96e1a4d9eca664b79bc07e` |
-| `defy-strip-lab.bin` | 15,872 | `7b06cb746a60caad45116cc1b5d8e42bad450df29cabbe9c9137c6f8ad4959ef` |
-| `defy-bright-lab.bin` | 15,872 | `aa30b20369b21ced664fa61edeeb28fcf79bb93ba60d649f6649e7ffc7f22e9b` |
+| `defy-keys-lab.bin` | 15,104 | `ce4bcfec3487f005f1389a239f73f5a4912c9d61c8d22e22dbabe0ca6f9ad819` |
+| `defy-wired-lab.bin` | 15,872 | `98da8d5abb03f596d25bd81d5c16675b1d55af525c287b4cac11fc953eb67051` |
+| `defy-strip-lab.bin` | 15,872 | `bf594cc6f1b5fd2db866efddde2a35f93e9cc29370bc6f454136388fa5a4b166` |
+| `defy-bright-lab.bin` | 15,872 | `30d1996b1e08a466879da9b14e609022a31ea8ac29d4eb3fe5f042a8bff89c66` |
 
 The 16,384 byte write window includes a 4,096 byte seal page and 512 bytes before the code. The lit build uses 11,108 of the remaining 11,776 bytes, leaving 668 bytes spare. BSS is 416 bytes. The lit package needs 62 writes. The last 512 bytes of the four sector window stay erased and are checked on readback.
 
@@ -90,6 +90,8 @@ To check the exact scanner package built by [Pages](hosted-firmware.md#building-
 ```sh
 node --experimental-vm-modules firmware/dygma/defy/tests/bazecor.mjs target/web-firmware/dygma-defy-neuron-wireless-keyscanner.bin
 ```
+
+The number pad package `30d1996b` passed the offline Bazecor replay on 23 December. Normal installation wrote 62 blocks per half. Normal restoration wrote all 863 stock blocks per half. Interrupted cases still needed forced restoration.
 
 On 23 December the simulated Bazecor update installed `aa30b203` in 62 blocks per half. A normal update then restored all 863 stock blocks on each half and both programs validated. This assumes the stock Neuron reached the scanner loaders. In four ARM replays of the same build the left scanner set row zero bit zero on press and cleared it on release. The [stock upgrade handler](https://github.com/Dygmalab/KaleidoscopePluginKeyScannerUpgrade/blob/c6af0e86c28c59ee8061fa55f5dbd284c51723d1/src/Upgrade.cpp#L389-L427) checks row zero and column zero. The owner’s recovery report did not specify whether Bazecor requested this key press.
 
@@ -170,7 +172,7 @@ The host and Neuron check the entire source before installing keys. They reject 
 
 The Neuron checks the 16 KiB staged image against the selected digest before reset. The host must separately confirm after reading the current bytes. The Neuron then completes programming and loader validation without further host input while power remains available. It checks each write CRC, verifies the body before writing the seal and requires successful loader validation. Both ends check the full result before reporting success. A missing reply after confirmation leaves the result unknown. Recheck the installed image before starting another trial.
 
-The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of the four erases and each write halfway through and after completion before acknowledgement. It covers 58 writes for keys only, 59 for the previous keys build, 62 for lit builds and 64 for stock recovery. On 22 December all 4,194 interrupted installs and restores recovered, including updates from the installed `19844701…2763` build on both halves. Each successful update checked the erased tail and the unchanged bytes outside the window. Crossed sessions rejected the greeting before either reset line moved.
+The [paired USB test](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) interrupts each of the four erases and each write halfway through and after completion before acknowledgement. It covers 59 writes for each keys only build, 62 for lit builds and 64 for stock recovery. On 22 December all 4,194 interrupted installs and restores recovered, including updates from the installed `19844701…2763` build on both halves. Each successful update checked the erased tail and the unchanged bytes outside the window. Crossed sessions rejected the greeting before either reset line moved.
 
 Run the ignored tests with `target/half/defy-keys-verified.bin`, the [first lab packages](neuron-flash.md#right-underglow-trial) at `target/half/defy-{keys,wired,strip}-first.bin`, `defy-strip-spi.bin` and `defy-bright-{levels,rejoin,retry}.bin` in the same directory. The retry input is the installed `17bccf53…8605` scanner. Recovery assumes the loader remains reachable and no other sectors change. There were no intentional power cuts on the owner's keyboard.
 

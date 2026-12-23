@@ -427,6 +427,17 @@ fn converting_an_imported_s_and_right_ctrl_survives_save_and_reload() {
 }
 
 #[test]
+fn the_bluetooth_icon_assigns_the_device_menu() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "key/17");
+    click(&mut rt, "picker-tab/Wireless");
+    let code = hid_reports::names::BLUETOOTH_PAIRING;
+    click(&mut rt, &format!("pick/code/{code}"));
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), code);
+    assert_eq!(kc::action_label(code), "Bluetooth");
+}
+
+#[test]
 fn a_hold_action_makes_a_tap_hold_key() {
     let mut rt = runtime(connected());
     assert!(rt.find("action/1").is_some());

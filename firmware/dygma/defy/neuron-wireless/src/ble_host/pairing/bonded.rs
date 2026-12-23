@@ -38,6 +38,17 @@ fn stable(address: &[u8]) -> bool {
     }
 }
 
+pub fn local_address(mut base: [u8; 7], slot: u8) -> Option<[u8; 7]> {
+    if usize::from(slot) >= COUNT || base[0] != 2 || !stable(&base) {
+        return None;
+    }
+    base[1] ^= slot;
+    if !stable(&base) {
+        base[1] ^= 0x80;
+    }
+    Some(base)
+}
+
 impl Bonding {
     pub fn connected(mut self, handle: u16, data: &[u8]) -> Option<Self> {
         if self.pairing.handle.is_some()
@@ -218,6 +229,7 @@ impl<'a> Peer<'a> {
         Some(Reconnect {
             handle: link.handle,
             peer: self,
+            resolved: connected[8] & 1 != 0,
             state: State::Waiting,
         })
     }
@@ -231,12 +243,13 @@ enum State {
     Waiting,
     Replied,
     Encrypted,
-    Rejected,
+    Rejected(u8),
 }
 
 pub struct Reconnect<'a> {
     handle: u16,
     peer: &'a Peer<'a>,
+    resolved: bool,
     state: State,
 }
 
@@ -244,16 +257,22 @@ impl Reconnect<'_> {
     pub fn receive(&mut self, data: &[u8], reply: impl FnOnce(u16, &[u8; 17]) -> bool) -> Step {
         if event(self.handle, data) && matches!(self.state, State::Waiting | State::Replied) {
             match word(data, 0) {
-                Some(0x14)
-                    if matches!(self.state, State::Waiting)
-                        && data.len() >= 27
-                        && self.peer.matches(&data[8..15])
-                        && data[16..26] == [0; 10]
-                        && data[26] == 1
-                        && reply(self.handle, self.peer.encryption) =>
-                {
-                    self.state = State::Replied;
-                    return Step::Waiting;
+                Some(0x14) if matches!(self.state, State::Waiting) && data.len() >= 27 => {
+                    // S140 DRGN-10340 can report the private address on this same handle.
+                    let private = self.resolved && data[8] >> 1 == 2 && data[14] >> 6 == 1;
+                    self.state = if !private && !self.peer.matches(&data[8..15]) {
+                        State::Rejected(1)
+                    } else if data[16..26] != [0; 10] {
+                        State::Rejected(2)
+                    } else if data[26] & 0b111 != 1 {
+                        State::Rejected(3)
+                    } else if !reply(self.handle, self.peer.encryption) {
+                        State::Rejected(4)
+                    } else {
+                        self.state = State::Replied;
+                        return Step::Waiting;
+                    };
+                    return Step::Reject;
                 }
                 Some(super::super::SECURITY)
                     if matches!(self.state, State::Replied)
@@ -262,12 +281,22 @@ impl Reconnect<'_> {
                     self.state = State::Encrypted;
                     return Step::Ready;
                 }
-                Some(0x21 | 0x23 | 0x52 | super::super::MTU_REQUEST) => return Step::Forward,
+                Some(0x12 | 0x21..=0x24 | 0x39 | super::super::MTU_REQUEST) => {
+                    return Step::Forward;
+                }
                 _ => (),
             }
         }
-        self.state = State::Rejected;
+        self.state = State::Rejected(0);
         Step::Reject
+    }
+
+    pub fn rejection_detail(&self, event: u8) -> u32 {
+        let reason = match self.state {
+            State::Rejected(reason) => reason,
+            _ => 0,
+        };
+        u32::from(event) | (u32::from(reason) << 8)
     }
 
     pub fn authorise(self, mut link: Link) -> Option<Link> {

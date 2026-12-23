@@ -168,9 +168,9 @@ pub const BATTERY: &[Special] = &[special(54108, "Batt", "Level", "Show battery 
 
 pub const WIRELESS: &[Special] = &[special(
     hid_reports::names::BLUETOOTH_PAIRING,
-    "BT",
-    "Pair",
-    "Bluetooth pairing mode",
+    "",
+    "Bluetooth",
+    "Bluetooth",
 )];
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
@@ -695,6 +695,9 @@ mod tests {
 
     #[test]
     fn legends_and_names() {
+        let bluetooth = describe(hid_reports::names::BLUETOOTH_PAIRING);
+        assert_eq!(bluetooth.caption(), "");
+        assert_eq!(bluetooth.compact(), "Bluetooth");
         assert_eq!(describe(0), Legend::default());
         assert_eq!(describe(4).label, "A");
         assert_eq!(describe(42).label, "Backspace");

@@ -37,10 +37,10 @@ const PREVIOUS_RESCUE: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e51
 const PREVIOUS_RESCUE_CRC: &str = "C0002e000,00019550,4689216f#";
 const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b24c260e";
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
-const PRIOR_RADIO: &str = "d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd";
-const PRIOR_RADIO_CRC: &str = "C0002e000,000232b0,4d3b093e#";
-const RADIO_TRIAL: &str = "5f34a2c225e2426ab5b7f34b7b71b094cb27d0e1c6fd55edb9b80f763f9ed07e";
-const RADIO_TRIAL_CRC: &str = "C0002e000,00023698,95b31226#";
+const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
+const PRIOR_RADIO_CRC: &str = "C0002e000,000247b8,6b605211#";
+const RADIO_TRIAL: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
+const RADIO_TRIAL_CRC: &str = "C0002e000,00024690,cd99466d#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -261,8 +261,11 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
-            Mode::RadioReturn => Some((RADIO_TRIAL_CRC.into(), "saved host trial application")),
-            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "scanner window trial application")),
+            Mode::RadioReturn => Some((
+                RADIO_TRIAL_CRC.into(),
+                "slot cancellation trial application",
+            )),
+            Mode::RadioTrial => Some((PRIOR_RADIO_CRC.into(), "Bluetooth menu trial application")),
             Mode::ExitRescue | Mode::UndoRescueUpdate => {
                 Some((RESCUE_CRC.into(), "stock brightness recovery application"))
             }
@@ -298,8 +301,8 @@ impl<'a> Guard<'a> {
             _ => None,
         };
         let wrong_extent = match self.mode {
-            Mode::RadioTrial => plan.erase_end != 0x52000,
-            Mode::RadioReturn => plan.erase_end != 0x52000,
+            Mode::RadioTrial => plan.erase_end != 0x53000,
+            Mode::RadioReturn => plan.erase_end != 0x53000,
             _ => plan.erase_end > PERSISTENCE_ERASE_END,
         };
         if let Some(crc) = target
@@ -446,8 +449,12 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
             "first coordinated update trial",
             Profile::Hid,
         ),
-        (PRIOR_RADIO_CRC.into(), "scanner window trial", Profile::Hid),
-        (RADIO_TRIAL_CRC.into(), "saved host trial", Profile::Hid),
+        (PRIOR_RADIO_CRC.into(), "Bluetooth menu trial", Profile::Hid),
+        (
+            RADIO_TRIAL_CRC.into(),
+            "slot cancellation trial",
+            Profile::Hid,
+        ),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
     ]
 }
@@ -609,12 +616,14 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         Mode::Rescue => println!(
             "Require the sixth HID build via {UPGRADED}. Recovery requires a separate host request and key confirmation."
         ),
-        Mode::RadioTrial => println!(
-            "Require scanner window trial via {PRIOR_RADIO_CRC}. Install the saved host trial."
-        ),
+        Mode::RadioTrial => {
+            println!(
+                "Require Bluetooth menu trial via {PRIOR_RADIO_CRC}. Install the slot cancellation trial."
+            )
+        }
         Mode::RadioReturn => {
             println!(
-                "Require saved host trial via {RADIO_TRIAL_CRC}. Restore the scanner window trial."
+                "Require slot cancellation trial via {RADIO_TRIAL_CRC}. Restore Bluetooth menu trial."
             )
         }
         Mode::UpdateRescue => {

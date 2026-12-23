@@ -16,8 +16,7 @@ use zeroize::Zeroizing;
 #[path = "saved.rs"]
 pub(crate) mod saved;
 
-const NAME: &[u8; 10] = b"Defy Trial";
-static mut ADVERT: [u8; 23] = *b"\x02\x01\x06\x03\x03\x12\x18\x03\x19\xc1\x03\x0b\x09Defy Trial";
+static mut ADVERT: [u8; 31] = [0; 31];
 
 // S140 retains pointers into these buffers until authentication finishes or the chip resets.
 static mut LOCAL: [u32; 16] = [0; 16];
@@ -43,13 +42,18 @@ async fn cable_clock() -> Result<(), Failure> {
     Err((Stage::RESOURCES, 0xffff_0003, 0x44))
 }
 
-fn discoverable(filter: u32) -> Result<u8, Failure> {
-    let data = [(&raw mut ADVERT) as u32, 23, 0, 0];
+fn advertise(filter: u32, slot: Option<u8>) -> Result<u8, Failure> {
+    let packet = keyboards::DYGMA_DEFY.bluetooth_advertisement(slot, filter == 0);
+    unsafe { ADVERT = packet.data };
+    let start = (&raw mut ADVERT) as u32;
+    let offset = keyboards::Advertisement::NAME_OFFSET as u32;
+    let len = packet.len as u32;
+    let data = [start, len, 0, 0];
     let params = [1u32, 0, 160, 6000, 0, (1 << 8) | filter];
     let mut handle = 0xffu8;
     check::<0x7c>(
         Stage::ADVERTISING,
-        [address(&0u8), address(NAME), NAME.len() as u32, 0],
+        [address(&0u8), start + offset, len - offset, 0],
     )?;
     check::<0x78>(Stage::ADVERTISING, [0x03c1, 0, 0, 0])?;
     check::<0x72>(
@@ -198,6 +202,14 @@ fn management(handle: u16, data: &[u8]) -> Result<(), Failure> {
     match data[0] {
         0x21 => check::<0x8f>(Stage::CONNECT, [handle.into(), address(&[0u8; 2]), 0, 0]),
         0x23 => check::<0x90>(Stage::CONNECT, [handle.into(), 0, 0, 0]),
+        0x39 => match data.get(10..16) {
+            Some([_, _, 1, ..]) => Ok(()),
+            Some([lo, hi, 2, ..]) => check::<0xa4>(
+                Stage::CONNECT,
+                [handle.into(), u16::from_le_bytes([*lo, *hi]).into(), 0, 0],
+            ),
+            _ => Err((Stage::RECEIVE, 3, 0x39)),
+        },
         0x52 => check::<0xb1>(Stage::CONNECT, [handle.into(), 0, 0, 0]),
         _ => Ok(()),
     }
@@ -307,7 +319,7 @@ async fn type_keys(
         mtu,
         |conn, attr, data| match notify(conn, attr, data) {
             Ok(()) => {
-                sent.set(sent.get() + 1);
+                sent.set(sent.get().saturating_add(1));
                 Ok(())
             }
             Err(19) => Err(NotifyError::Busy),
@@ -319,16 +331,23 @@ async fn type_keys(
     );
     #[cfg(feature = "spi-diagnostics")]
     let initial = connections();
-    let end = match with_timeout(
-        Duration::from_secs(typing::SECONDS.into()),
-        select(task, keypad.wait_for_usb()),
-    )
-    .await
-    {
-        Ok(Either::First(Err(_))) => return Err((Stage::HID, 3, 0)),
-        Ok(Either::First(Ok(()))) => 0,
-        Ok(Either::Second(())) => typing::CORNERS,
-        Err(_) => typing::EXPIRED,
+    let mut typing_session = core::pin::pin!(select(task, keypad.wait_for_usb()));
+    let end = loop {
+        if CONTINUOUS.load(Ordering::Acquire) {
+            embassy_nrf::pac::RTC2.tasks_clear().write_value(1);
+        }
+        match with_timeout(
+            Duration::from_secs(typing::SECONDS.into()),
+            typing_session.as_mut(),
+        )
+        .await
+        {
+            Ok(Either::First(Err(_))) => return Err((Stage::HID, 3, 0)),
+            Ok(Either::First(Ok(()))) => break 0,
+            Ok(Either::Second(())) => break typing::CORNERS,
+            Err(_) if CONTINUOUS.load(Ordering::Acquire) => continue,
+            Err(_) => break typing::EXPIRED,
+        }
     };
     if let Some(error) = failure.get() {
         return Err(error);
@@ -355,11 +374,12 @@ async fn connect(
     rx: &mut Receiver,
     keypad: &Keypad,
     filter: u32,
+    slot: Option<u8>,
 ) -> Result<(u16, Packet), Failure> {
     with_timeout(Duration::from_secs(3), keypad.wait_ready())
         .await
         .map_err(|_| (Stage::PASSKEY, 7, u32::from(keypad.missing())))?;
-    let advert = discoverable(filter)?;
+    let advert = advertise(filter, slot)?;
     timeout_report(typing_mode(), 0x73);
     let packet = with_timeout(Duration::from_secs(61), rx.next())
         .await
@@ -397,7 +417,7 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     cable_clock().await?;
     let secret = prepare_exchange().await?;
     let mut rx = Receiver { ready: false };
-    let (handle, _) = connect(&mut rx, keypad, 0).await?;
+    let (handle, _) = connect(&mut rx, keypad, 0, None).await?;
     #[cfg(feature = "spi-diagnostics")]
     let initial = connections();
     let link = with_timeout(

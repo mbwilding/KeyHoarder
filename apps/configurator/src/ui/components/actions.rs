@@ -84,13 +84,19 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                     .color(if active { p.text } else { p.soft })
                     .align(rune::Align::Center),
                 )
-                .child(
+                .child(if code == hid_reports::names::BLUETOOTH_PAIRING {
+                    row().justify_center().child(super::controls::line_icon(
+                        p,
+                        super::BLUETOOTH_ICON,
+                        false,
+                    ))
+                } else {
                     text(value)
                         .font(theme::SMALL)
                         .color(if code == kc::NO_KEY { p.muted } else { p.text })
                         .truncate()
-                        .align(rune::Align::Center),
-                );
+                        .align(rune::Align::Center)
+                });
             if slots.is_some() {
                 card = card.on_press(move |s: &mut State| s.select_slot(i));
             }
@@ -127,6 +133,8 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             text(if i == 0 { "No key" } else { "Not set" })
                 .font(theme::BODY)
                 .color(p.faint)
+        } else if code == hid_reports::names::BLUETOOTH_PAIRING {
+            super::controls::line_icon(p, super::BLUETOOTH_ICON, false)
         } else {
             text(what).font(theme::STRONG).color(p.text)
         });
@@ -149,8 +157,8 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .action_card(on, slots.is_some())
             .key(format!("action/{i}"))
             .role("button")
-            .label(ACTION_NAMES[i])
-            .help(HINTS[i])
+            .label(format!("{} · {}", ACTION_NAMES[i], kc::action_label(code)))
+            .help(format!("{} {}", HINTS[i], kc::action_label(code)))
             .focusable(slots.is_some())
             .grow(1.0)
             .flex_basis(0.0)

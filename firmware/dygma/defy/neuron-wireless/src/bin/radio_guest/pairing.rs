@@ -16,6 +16,7 @@ use embassy_futures::poll_once;
 #[path = "saved.rs"]
 pub(crate) mod saved;
 
+static INDICATION: AtomicU32 = AtomicU32::new(0);
 static PHASE: AtomicU32 = AtomicU32::new(0);
 static PUBLIC: AtomicU32 = AtomicU32::new(0);
 static SENT: AtomicU32 = AtomicU32::new(0);
@@ -97,8 +98,29 @@ pub fn run() -> ! {
         connect(&bridge, Two);
     }
     bridge.tick(1, [true; 2]);
-    for (port, bit) in [(Two, 1), (Two, 2), (Two, 3), (One, 6), (One, 5), (One, 3)] {
-        send(&bridge, port, HAS_KEYS, &[1 << bit, 0, 0, 0, 0]);
+    let keys = if scenario() == 11 {
+        [
+            (One, 3, 4),
+            (One, 3, 3),
+            (One, 3, 2),
+            (One, 1, 4),
+            (One, 1, 3),
+            (One, 2, 1),
+        ]
+    } else {
+        [
+            (Two, 0, 1),
+            (Two, 0, 2),
+            (Two, 0, 3),
+            (One, 0, 6),
+            (One, 0, 5),
+            (One, 0, 3),
+        ]
+    };
+    for (port, row, bit) in keys {
+        let mut rows = [0; 5];
+        rows[row] = 1 << bit;
+        send(&bridge, port, HAS_KEYS, &rows);
         if scenario() == 12 && port == Two && bit == 1 {
             connect(&bridge, One);
         }
@@ -146,6 +168,9 @@ pub fn run() -> ! {
 }
 
 fn packet(a: u32, b: u32) -> u32 {
+    if saved::cancelling() {
+        return 5;
+    }
     let n = PHASE.load(Ordering::Relaxed);
     let mut data = [0; 48];
     data[4] = 3;
@@ -163,6 +188,15 @@ fn packet(a: u32, b: u32) -> u32 {
             data[24] = 2;
             (0x10, 44)
         }
+        1 if resumed
+            && scenario() == 18
+            && INDICATION
+                .compare_exchange(0, 1, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok() =>
+        {
+            data[10..16].copy_from_slice(&[42, 0, 2, 0, 4, 0]);
+            (0x39, 20)
+        }
         1 => {
             data[6] = 247;
             (0x55, 8)
@@ -171,6 +205,10 @@ fn packet(a: u32, b: u32) -> u32 {
             data[8..15].copy_from_slice(&saved::ADDRESS);
             data[9] ^= u8::from(scenario() == 20);
             data[26] = 1;
+            if scenario() == 18 {
+                data[8..15].copy_from_slice(&[4, 7, 8, 9, 10, 11, 0x4c]);
+                data[26] = 0xf9;
+            }
             (if scenario() == 27 { 0x13 } else { 0x14 }, 28)
         }
         3 if resumed => {
@@ -180,7 +218,7 @@ fn packet(a: u32, b: u32) -> u32 {
         4 if resumed => return 5,
         2 => {
             data[8..13].copy_from_slice(&[if scenario() == 8 { 0x41 } else { 0x45 }, 0, 16, 0, 0]);
-            if (18..31).contains(&scenario()) {
+            if scenario() >= 18 && scenario() != 31 {
                 data[11] = 2;
             }
             (0x13, 13)
@@ -218,7 +256,9 @@ fn packet(a: u32, b: u32) -> u32 {
     data[2] = len as u8;
     write(a, data);
     write(b, len);
-    PHASE.store(n + 1, Ordering::Relaxed);
+    if id != 0x39 {
+        PHASE.store(n + 1, Ordering::Relaxed);
+    }
     0
 }
 
@@ -247,18 +287,36 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!(b, 8);
             write(a, [1u8; 8]);
         }
+        0xa4 => {
+            assert_eq!((scenario(), a, b), (18, 3, 42));
+            assert_eq!(INDICATION.swap(2, Ordering::Relaxed), 1);
+        }
         0x7c => {
             assert_eq!(CLOCK.load(Ordering::Relaxed), 3);
-            assert_eq!(bytes::<10>(b), *b"Defy Trial");
-            assert_eq!(c, 10);
+            assert_eq!(bytes::<10>(b), *b"Dygma Defy");
+            assert_eq!(c, if scenario() >= 18 { 12 } else { 10 });
+            if c == 12 {
+                assert_eq!(bytes::<2>(b + 10), [b' ', b'1' + (scenario() % 5) as u8]);
+            }
         }
         0x78 => assert_eq!(a, 0x03c1),
         0x72 => {
-            assert_eq!((read(b + 4), read(c), read(c + 12)), (23, 1, 6000));
             assert_eq!(
-                bytes::<23>(read(b)),
-                *b"\x02\x01\x06\x03\x03\x12\x18\x03\x19\xc1\x03\x0b\x09Defy Trial"
+                (read(b + 4), read(c), read(c + 12)),
+                (if scenario() >= 18 { 25 } else { 23 }, 1, 6000)
             );
+            let mut expected = *b"\x02\x01\x06\x03\x03\x12\x18\x03\x19\xc1\x03\x0b\x09Dygma Defy";
+            if scenario() >= 18 {
+                expected[11] = 13;
+                assert_eq!(
+                    bytes::<2>(read(b) + 23),
+                    [b' ', b'1' + (scenario() % 5) as u8]
+                );
+            }
+            if saved::resumed() {
+                expected[2] = 0x04;
+            }
+            assert_eq!(bytes::<23>(read(b)), expected);
             write(a, 2u8);
         }
         0x73 => {

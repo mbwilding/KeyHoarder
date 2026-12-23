@@ -59,6 +59,7 @@ impl Half {
 }
 
 const GREEN: [u8; 4] = [0, 255, 0, 0];
+const NUMBER_PAD: u8 = 0x80;
 const BLUE: [u8; 4] = [0, 0, 255, 0];
 const OFF: [u8; 4] = [0; 4];
 
@@ -72,14 +73,14 @@ impl Status {
             paired @ 0..=31,
             connected @ 0..=5,
             advertising @ (0..=4 | 6),
-            _,
+            entry,
             erased @ 0..=1,
         ] = data
         else {
             return Err(Error::InvalidLength);
         };
         Ok(Self::Pairing {
-            paired,
+            paired: paired | ((entry & 1) * NUMBER_PAD),
             connected: BluetoothSlot::from_index(connected),
             advertising: BluetoothSlot::from_index(advertising),
             erased: erased != 0,
@@ -134,6 +135,14 @@ impl Status {
                 if index >= 35 && advertising != BluetoothSlot::Inactive {
                     let head = (ms / 40 % 53) as usize;
                     return if index - 35 == head || index - 35 == (head + 1) % 53 {
+                        BLUE
+                    } else {
+                        OFF
+                    };
+                }
+                if right && paired & NUMBER_PAD != 0 {
+                    const DIGITS: u32 = (7 << 9) | (15 << 15) | (7 << 23);
+                    return if index < 27 && DIGITS & (1 << index) != 0 {
                         BLUE
                     } else {
                         OFF
@@ -250,6 +259,27 @@ mod tests {
         }
         h.set_battery(None);
         assert_eq!(h.lights.key_buffer(), [0; 198]);
+    }
+
+    #[test]
+    fn only_the_right_keycaps_change_when_the_host_requests_a_code() {
+        let waiting = Status::pairing(&[1, 5, 1, 0, 0]).unwrap();
+        let entry = Status::pairing(&[1, 5, 1, 1, 0]).unwrap();
+        assert_eq!(waiting.colour(12, true, None, 0), [255, 0, 0, 0]);
+        for index in 0..88 {
+            assert_eq!(
+                entry.colour(index, false, None, 80),
+                waiting.colour(index, false, None, 80)
+            );
+            let expected = if index >= 35 {
+                waiting.colour(index, true, None, 80)
+            } else if [11, 10, 9, 18, 17, 16, 15, 25, 24, 23].contains(&index) {
+                BLUE
+            } else {
+                OFF
+            };
+            assert_eq!(entry.colour(index, true, None, 80), expected);
+        }
     }
 
     #[test]

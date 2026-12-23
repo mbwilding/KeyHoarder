@@ -1071,7 +1071,7 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
         ("Mouse", "Right") | ("Scroll", "Right") => "M14 6l6 6-6 6M19 12H4",
         ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
-        ("BT", "Pair") => "M5 6l14 12-7 4V2l7 4L5 18",
+        ("", "Bluetooth") => super::BLUETOOTH_ICON,
         _ => return el(),
     };
     super::controls::line_icon(p, path, selected)
@@ -1084,7 +1084,7 @@ fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16
         let label = match (special.top, special.label) {
             ("", "Flash") => "Flash",
             ("Batt", "Level") => "Battery level",
-            ("BT", "Pair") => "Pair Bluetooth",
+            ("", "Bluetooth") => "",
             ("Screen", "Dim") => "Dim screen",
             ("Screen", "Bright") => "Brighten screen",
             _ => special.name,

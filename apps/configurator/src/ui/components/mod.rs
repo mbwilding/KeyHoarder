@@ -51,6 +51,8 @@ impl LabelInk {
     }
 }
 
+pub const BLUETOOTH_ICON: &str = "M5 6l14 12-7 4V2l7 4L5 18";
+
 /// A key label with distinct punctuation and arrows at small sizes.
 pub fn key_label(label: &str, font: TextStyle, ink: impl Into<LabelInk>) -> El {
     let ink = ink.into();

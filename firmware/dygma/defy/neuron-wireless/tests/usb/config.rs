@@ -817,7 +817,7 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         poll();
         assert_eq!(
             events.maintenance.radio_requested(),
-            (!edited).then_some(Mode::Devices)
+            (!edited).then_some(Mode::Bluetooth)
         );
         assert_eq!(io.pullup(), edited);
     }

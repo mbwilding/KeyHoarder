@@ -10,6 +10,27 @@ const PROC0_INTE3: usize = IO + 0x10c;
 const READY_RISE: u32 = 1 << 3;
 const READY_HIGH: u32 = 1 << 1;
 
+impl<R, H> super::Driver<R, H> {
+    #[cfg(test)]
+    pub(super) fn switch<T>(self, change: impl FnOnce(H) -> T) -> super::Driver<R, T> {
+        self.try_switch(|half| Ok(change(half))).unwrap()
+    }
+
+    pub(super) fn try_switch<T>(
+        self,
+        change: impl FnOnce(H) -> Result<T, Error>,
+    ) -> Result<super::Driver<R, T>, Error> {
+        Ok(super::Driver {
+            half: change(self.half)?,
+            matrix: self.matrix,
+            pending: self.pending,
+            due: self.due,
+            displayed: self.displayed,
+            radio: self.radio,
+        })
+    }
+}
+
 impl super::Cable for RadioStartup<'_> {
     fn watch_ready(&self, now: u32) -> bool {
         !self.quiet(now)

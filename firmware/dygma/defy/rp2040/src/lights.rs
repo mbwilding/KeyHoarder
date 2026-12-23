@@ -46,6 +46,14 @@ impl Lights {
         if old == self.status() {
             return false;
         }
+        if let (
+            Some(Status::Pairing { advertising: a, .. }),
+            Some(Status::Pairing { advertising: b, .. }),
+        ) = (old, self.status())
+            && a == b
+        {
+            return true;
+        }
         self.since = self.now;
         self.frame = self.now;
         true

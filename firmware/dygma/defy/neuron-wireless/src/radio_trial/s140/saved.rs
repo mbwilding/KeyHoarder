@@ -77,7 +77,7 @@ async fn rejoin(
     peer: &Peer<'_>,
     connected: &[u8],
 ) -> Result<Link, Failure> {
-    let error = (Stage::SECURITY, 4, 0x14);
+    let error = (Stage::SECURITY, 4, 0x10);
     let mut link = Link::new(handle, startup::MTU).ok_or(error)?;
     let mut reconnect = peer.reconnect(&link, connected).ok_or(error)?;
     let attributes = peer.attributes();
@@ -100,18 +100,23 @@ async fn rejoin(
     loop {
         let packet = rx.next().await?;
         let bytes = packet.as_ref();
-        match reconnect.receive(bytes, |conn, key| {
-            check::<0x86>(Stage::SECURITY, [conn.into(), address(key), 0, 0]).is_ok()
-        }) {
+        let error = (Stage::SECURITY, 4, u32::from(bytes[0]));
+        let mut reply = Ok(());
+        let step = reconnect.receive(bytes, |conn, key| {
+            reply = check::<0x86>(Stage::SECURITY, [conn.into(), address(key), 0, 0]);
+            reply.is_ok()
+        });
+        reply?;
+        match step {
             Step::Ready => return reconnect.authorise(link).ok_or(error),
             Step::Waiting => (),
             Step::Forward => {
-                if bytes[0] == 0x52 || link.receive(service, bytes, mtu) == Action::Close {
+                if link.receive(service, bytes, mtu) == Action::Close {
                     return Err(error);
                 }
                 management(handle, bytes)?;
             }
-            _ => return Err(error),
+            _ => return Err((Stage::SECURITY, 4, reconnect.rejection_detail(bytes[0]))),
         }
     }
 }
@@ -137,12 +142,18 @@ async fn session(
     slot: u8,
 ) -> Result<Completed, Failure> {
     let service = register()?;
+    if slot != 0 {
+        let mut base = [0u8; 7];
+        check::<0x6d>(Stage::ADVERTISING, [output(&mut base), 0, 0, 0])?;
+        let local = bonded::local_address(base, slot).ok_or((Stage::ADVERTISING, 1, 0x6d))?;
+        check::<0x6c>(Stage::ADVERTISING, [address(&local), 0, 0, 0])?;
+    }
     cable_clock().await?;
     let mut rx = Receiver { ready: false };
     let (handle, session, pending) = if store.occupied().get(usize::from(slot)) == Some(&true) {
         let peer = Peer::at(store, slot).map_err(|_| (Stage::SECURITY, 5, 0))?;
         restrict_to(&peer)?;
-        let (handle, event) = connect(&mut rx, keypad, 2).await?;
+        let (handle, event) = connect(&mut rx, keypad, 2, Some(slot)).await?;
         let link = with_timeout(
             Duration::from_secs(28),
             rejoin(&mut rx, &service, handle, &peer, event.as_ref()),
@@ -164,7 +175,7 @@ async fn session(
     } else {
         let pairing = Bonding::start(store, slot).map_err(|_| (Stage::SECURITY, 5, 0))?;
         let secret = prepare_exchange().await?;
-        let (handle, event) = connect(&mut rx, keypad, 0).await?;
+        let (handle, event) = connect(&mut rx, keypad, 0, Some(slot)).await?;
         let pairing = pairing
             .connected(handle, event.as_ref())
             .ok_or((Stage::CONNECT, 1, 0x10))?;
@@ -208,13 +219,21 @@ pub(crate) async fn run(
     keypad: &Keypad,
     store: &Bonds,
     slot: u8,
-) -> Result<(Completed, Resources), Failure> {
+) -> Result<(Option<Completed>, Resources), Failure> {
     require_disabled()?;
     clear_keys();
     let enabled = resources
         .start(Stack::default(), Storage::Pages(BONDS), nvic)
         .map_err(startup_failure)?;
-    let result = session(endpoint, keypad, store, slot).await;
+    let result = match select(
+        keypad.wait_for_cancel(),
+        session(endpoint, keypad, store, slot),
+    )
+    .await
+    {
+        Either::First(()) => Ok(None),
+        Either::Second(outcome) => outcome.map(Some),
+    };
     let resources = enabled.stop(|_| {
         check::<0x11>(Stage::STOP, [0; 4])?;
         require_disabled()

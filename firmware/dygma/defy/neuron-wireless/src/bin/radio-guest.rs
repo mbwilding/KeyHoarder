@@ -36,6 +36,7 @@ fn timeout_report(mode: Mode, detail: u32) {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    s140::CONTINUOUS.store(scenario() == 31, Ordering::Relaxed);
     if scenario() >= 18 {
         pairing::saved::run();
     }
@@ -218,6 +219,14 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 #[path = "radio_guest/pairing.rs"]
 mod pairing;
 
-async fn with_timeout<F: Future>(_: embassy_time::Duration, f: F) -> Result<F::Output, ()> {
+async fn with_timeout<F: Future>(duration: embassy_time::Duration, f: F) -> Result<F::Output, ()> {
+    static RENEWALS: AtomicU32 = AtomicU32::new(0);
+    if scenario() == 31
+        && duration.as_secs() == u64::from(dygma_device::defy::trial::typing::SECONDS)
+        && RENEWALS.fetch_add(1, Ordering::Relaxed) < 2
+    {
+        assert!(embassy_futures::poll_once(core::pin::pin!(f)).is_pending());
+        return Err(());
+    }
     Ok(f.await)
 }

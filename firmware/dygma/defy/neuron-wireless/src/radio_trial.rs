@@ -118,7 +118,11 @@ fn deadline(mode: Mode) {
 }
 
 pub async fn run(mode: Mode, p: Peripherals) -> ! {
-    s140::DEVICES.store(mode == Mode::Devices, Ordering::Release);
+    s140::DEVICES.store(
+        matches!(mode, Mode::Devices | Mode::Bluetooth),
+        Ordering::Release,
+    );
+    s140::CONTINUOUS.store(mode == Mode::Bluetooth, Ordering::Release);
     s140::PAIRING.store(mode.typing(), Ordering::Release);
     let outcome = match preflight() {
         Err(e) => Err(e),
@@ -127,7 +131,7 @@ pub async fn run(mode: Mode, p: Peripherals) -> ! {
             match mode {
                 Mode::Rf => rf(p, &mut api),
                 Mode::Ble => s140::test(p),
-                Mode::Pair | Mode::Devices => pair(p, mode).await,
+                Mode::Pair | Mode::Devices | Mode::Bluetooth => pair(p, mode).await,
             }
         }
     };
@@ -170,7 +174,9 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
         return Err((Stage::SETTINGS, 2, 0));
     }
     let endpoint = Endpoint::new(&mut events);
-    let keypad = if mode == Mode::Devices {
+    let keypad = if mode == Mode::Bluetooth {
+        Keypad::mapped()
+    } else if mode == Mode::Devices {
         Keypad::default()
     } else {
         Keypad::temporary()
@@ -199,7 +205,7 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
     });
     let radio = async {
         let resources = s140::resources!(p);
-        if mode == Mode::Devices {
+        if matches!(mode, Mode::Devices | Mode::Bluetooth) {
             devices(resources, endpoint, &keypad).await
         } else {
             s140::peer::run(resources, endpoint, &keypad).await
@@ -214,7 +220,7 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
 #[cfg(feature = "first-save")]
 async fn devices(
     mut resources: dygma_neuron_wireless::ble_host::startup::Resources,
-    endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
+    mut endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
     keypad: &dygma_neuron_wireless::ble_host::pairing::Keypad,
 ) -> Trial {
     use dygma_device::defy::trial::typing;
@@ -238,49 +244,73 @@ async fn devices(
             return Err((Stage::SETTINGS, 4, 0));
         }
     }
-    // S140 is still off during selection. Keep scanner wakeup latency low.
-    pac::POWER.tasks_constlat().write_value(1);
-    #[cfg(feature = "spi-diagnostics")]
-    let initial = s140::peer::connections();
-    let choice = with_timeout(
-        Duration::from_secs(typing::MENU_SECONDS.into()),
-        keypad.choose(store.occupied()),
-    )
-    .await;
-    pac::POWER.tasks_lowpwr().write_value(1);
-    let choice = choice.map_err(|_| {
-        let detail = keypad.menu_detail();
-        #[cfg(feature = "spi-diagnostics")]
-        let detail = dygma_device::defy::trial::with_reconnects(
-            detail | dygma_device::defy::trial::entry::COUNTERS,
-            initial,
-            s140::peer::connections(),
-        );
-        (Stage::TIMEOUT, 7, detail)
-    })?;
-    let slot = match choice {
-        Choice::Exit => return Ok(0),
-        Choice::Forget(slot) => {
-            s140::require_disabled()?;
-            let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).map_err(blocked)?;
-            store
-                .clear(&mut flash.pages(), slot)
-                .await
-                .map_err(|_| (Stage::SETTINGS, 5, 0))?;
-            return Ok((u32::from(slot) + 1) << 16);
-        }
-        Choice::Pair(slot) | Choice::Reconnect(slot) => slot,
-    };
     let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
-    let (complete, resources) =
-        s140::peer::saved::run(resources, &core.NVIC, endpoint, keypad, &store, slot).await?;
-    let detail = complete.detail;
-    let mut flash = BondFlash::open(Nvmc::new(resources.nvmc)).map_err(blocked)?;
-    complete
-        .save(&mut store, &mut flash.pages())
-        .await
-        .map_err(|_| (Stage::SETTINGS, 6, 0))?;
-    Ok(detail)
+    loop {
+        let mut removed = 0;
+        let slot = loop {
+            // S140 is still off during selection. Keep scanner wakeup latency low.
+            pac::POWER.tasks_constlat().write_value(1);
+            #[cfg(feature = "spi-diagnostics")]
+            let initial = s140::peer::connections();
+            let choice = with_timeout(
+                Duration::from_secs(typing::MENU_SECONDS.into()),
+                keypad.choose(store.occupied()),
+            )
+            .await;
+            pac::POWER.tasks_lowpwr().write_value(1);
+            if choice.is_err() && removed != 0 {
+                return Ok(removed);
+            }
+            let choice = choice.map_err(|_| {
+                let detail = keypad.menu_detail();
+                #[cfg(feature = "spi-diagnostics")]
+                let detail = dygma_device::defy::trial::with_reconnects(
+                    detail | dygma_device::defy::trial::entry::COUNTERS,
+                    initial,
+                    s140::peer::connections(),
+                );
+                (Stage::TIMEOUT, 7, detail)
+            })?;
+            match choice {
+                Choice::Exit => return Ok(removed),
+                Choice::Forget(slot) => {
+                    s140::require_disabled()?;
+                    let mut flash =
+                        BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
+                    store
+                        .clear(&mut flash.pages(), slot)
+                        .await
+                        .map_err(|_| (Stage::SETTINGS, 5, 0))?;
+                    removed = (u32::from(slot) + 1) << 16;
+                }
+                Choice::Pair(slot) | Choice::Reconnect(slot) => break slot,
+            };
+        };
+        let (complete, returned) = s140::peer::saved::run(
+            resources,
+            &core.NVIC,
+            endpoint.reborrow(),
+            keypad,
+            &store,
+            slot,
+        )
+        .await?;
+        resources = returned;
+        let Some(complete) = complete else {
+            pac::RTC2.tasks_clear().write_value(1);
+            continue;
+        };
+        let detail = complete.detail;
+        let mut flash = BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
+        complete
+            .save(&mut store, &mut flash.pages())
+            .await
+            .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+        if !keypad.reopen() {
+            return Ok(detail);
+        }
+        pac::RTC2.tasks_clear().write_value(1);
+    }
 }
 
 fn preflight() -> Result<Api, Failure> {

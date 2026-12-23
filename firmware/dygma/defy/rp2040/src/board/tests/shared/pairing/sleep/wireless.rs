@@ -1,21 +1,6 @@
 use super::*;
 use dygma_protocol::HAS_KEYS;
 
-fn finish_startup<'a>(
-    mut board: Driver<Model, RadioStartup<'a>>,
-    scheduler: &mut idle::Scheduler,
-) -> Driver<Model, Radio<'a>> {
-    for _ in 0..5000 {
-        board.cycle(scheduler).unwrap();
-        if board.half.outcome().is_some() {
-            break;
-        }
-    }
-    assert_eq!(board.half.outcome(), Some(Ready));
-    assert!(board.matrix.0.regs.radio.is_empty());
-    board.switch(|setup| setup.finish().unwrap())
-}
-
 fn expect_output(regs: &mut Model, side: Side, command: u8, payload: &[u8], ready: bool) {
     let write = if side == Side::Left { 0x17 } else { 0x18 };
     let pipe = if side == Side::Left { 1 } else { 2 };
@@ -55,7 +40,7 @@ fn connected<'a>(half: &'a mut Half) -> (Driver<Model, Radio<'a>>, idle::Schedul
             &[0x78, 0x56, 0x34, 0x12],
         );
     }
-    let mut board = finish_startup(board, &mut scheduler);
+    let mut board = board.connect_rf(&mut scheduler).unwrap();
     let regs = &mut board.matrix.0.regs;
     let read = Frame::read_pipe(side).command;
     regs.expect_write(&wire(read, &[]));
@@ -130,11 +115,23 @@ fn unplugging_during_disable_keeps_the_decoder_and_stops_cable_checks() {
         for step in 0..6 {
             expect_step(regs, pipe, step, &ADDRESS);
         }
-        let board = finish_startup(board, &mut scheduler);
+        let board = board.connect_rf(&mut scheduler).unwrap();
         assert_eq!(board.half.pipe(), Pipe::Up);
         assert!(!board.half.parked);
         assert_eq!(board.matrix.0.regs.last, Some(last));
     }
+}
+
+#[test]
+fn rf_startup_requires_the_cable_to_release_the_matrix() {
+    let (_, [board, _]) = pair();
+    let mut half = Half::with_stored_address(Side::Left, ADDRESS);
+    let mut board = board.switch(|_| half.start_radio(14, 8, 200).unwrap());
+    let mut scheduler = return_cable(&mut board);
+    assert!(matches!(
+        board.connect_rf(&mut scheduler),
+        Err(Error::UnexpectedCommand)
+    ));
 }
 
 #[test]

@@ -11,6 +11,30 @@ const DH: [u8; 13] = [0x18, 0, 13, 0, 3, 0, 0, 0, 0, 0, 1, 32, 0];
 const STATUS: [u8; 14] = [0x19, 0, 14, 0, 3, 0, 0, 0, 0, 8, 15, 0, 0, 0];
 const SECURITY: [u8; 10] = [0x1a, 0, 10, 0, 3, 0, 0, 0, 0x41, 16];
 
+#[test]
+fn saved_slots_have_distinct_static_addresses_and_preserve_the_first() {
+    for fill in [0, 0xff, 0x55] {
+        for low in 0..=255 {
+            let base = [2, low, fill, fill, fill, fill, fill | 0xc0];
+            if (fill == 0 || fill == 0xff) && low == fill {
+                assert!(bonded::local_address(base, 1).is_none());
+                continue;
+            }
+            let slots: [_; 5] =
+                core::array::from_fn(|i| bonded::local_address(base, i as u8).unwrap());
+            assert_eq!(slots[0], base);
+            for (i, addr) in slots.iter().enumerate() {
+                assert!(!slots[..i].contains(addr));
+                assert_eq!(addr[6] & 0xc0, 0xc0);
+                assert_ne!(&addr[1..], &[0, 0, 0, 0, 0, 0xc0]);
+                assert_ne!(&addr[1..], &[0xff; 6]);
+            }
+            assert!(bonded::local_address(base, 5).is_none());
+        }
+    }
+    assert!(bonded::local_address([0, 1, 2, 3, 4, 5, 6], 1).is_none());
+}
+
 fn begin(link: &Link) -> Pairing {
     let mut p = Pairing::default();
     assert_eq!(p.receive(link, &PARAMS), Step::Parameters);
@@ -181,8 +205,52 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             assert_eq!(attempt.receive(&SECURITY, |_, _| panic!()), Step::Reject);
             assert!(attempt.authorise(link()).is_none());
         }
+        let mut private = info;
+        private[8..15].copy_from_slice(&[4, 1, 2, 3, 4, 5, 0x46]);
+        let mut resolved = start();
+        assert_eq!(
+            resolved.receive(&private, |handle, _| handle == 3),
+            Step::Waiting
+        );
+        assert_eq!(resolved.receive(&SECURITY, |_, _| panic!()), Step::Ready);
+        assert!(resolved.authorise(link()).is_some());
+        let mut direct = connected;
+        direct[8] = 0;
+        let mut unresolved = peer.reconnect(&link(), &direct).unwrap();
+        assert_eq!(unresolved.receive(&private, |_, _| panic!()), Step::Reject);
+        for offset in [4, 8, 14] {
+            let mut invalid = private;
+            invalid[offset] ^= 0x40;
+            assert_eq!(start().receive(&invalid, |_, _| panic!()), Step::Reject);
+        }
+        for flags in 0..=u8::MAX {
+            let mut request = info;
+            request[26] = flags;
+            let mut attempt = start();
+            let valid = flags & 7 == 1;
+            let step = attempt.receive(&request, |_, _| {
+                assert!(valid);
+                true
+            });
+            if valid {
+                assert_eq!(step, Step::Waiting);
+            } else {
+                assert_eq!(step, Step::Reject);
+                assert_eq!(attempt.rejection_detail(0x14), 0x314);
+            }
+            assert!(attempt.authorise(link()).is_none());
+        }
         assert_eq!(start().receive(&SECURITY, |_, _| panic!()), Step::Reject);
         assert_eq!(start().receive(&info, |_, _| false), Step::Reject);
+        for id in [0x12, 0x21, 0x22, 0x23, 0x24, 0x39, 0x55] {
+            let update = [id, 0, 8, 0, 3, 0, 0, 0];
+            let mut resume = start();
+            assert_eq!(resume.receive(&update, |_, _| panic!()), Step::Forward);
+            assert_eq!(resume.receive(&info, |_, _| true), Step::Waiting);
+            assert_eq!(resume.receive(&update, |_, _| panic!()), Step::Forward);
+            assert_eq!(resume.receive(&SECURITY, |_, _| panic!()), Step::Ready);
+            assert!(resume.authorise(link()).is_some());
+        }
         for level in [0x21, 0x31, LEVEL] {
             let mut resume = start();
             assert_eq!(
@@ -538,17 +606,32 @@ fn returning_to_usb_requires_a_continuous_hold_then_a_clean_release() {
 }
 
 #[test]
-fn every_top_digit_can_be_repeated_without_leaking_into_the_session() {
-    for (digit, column) in b"1234567890"
+fn both_digit_sets_can_be_repeated_without_leaking_into_the_session() {
+    let top = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12].map(|column| (0, column));
+    let right = [
+        (3, 11),
+        (3, 12),
+        (3, 13),
+        (2, 11),
+        (2, 12),
+        (2, 13),
+        (1, 11),
+        (1, 12),
+        (1, 13),
+        (2, 14),
+    ];
+    for (digit, (row, column)) in b"1234567890"
         .iter()
         .copied()
-        .zip([1, 2, 3, 4, 5, 6, 9, 10, 11, 12])
+        .cycle()
+        .zip(top.into_iter().chain(right))
     {
         let pad = Keypad::default();
         pad.request();
         for i in 0..6 {
             pad.filter([0; 5], u16::MAX, 0);
-            let held = [1 << column, 0, 0, 0, 0];
+            let mut held = [0; 5];
+            held[row] = 1 << column;
             assert_eq!(pad.filter(held, u16::MAX, 0), [0; 5]);
             assert_eq!(pad.filter(held, u16::MAX, 0), [0; 5]);
             pad.filter([0; 5], u16::MAX, 0);
@@ -561,6 +644,31 @@ fn every_top_digit_can_be_repeated_without_leaking_into_the_session() {
             Poll::Ready(Ok(Zeroizing::new([digit; 6])))
         );
     }
+}
+
+#[test]
+fn mixed_pad_entry_corrects_and_ignores_simultaneous_presses() {
+    let pad = Keypad::default();
+    pad.request();
+    let tap = |rows| {
+        assert_eq!(pad.filter(rows, u16::MAX, 0), [0; 5]);
+        assert_eq!(pad.filter([0; 5], u16::MAX, 0), [0; 5]);
+    };
+    tap([0; 5]);
+    tap([2, 1 << 11, 0, 0, 0]);
+    tap([0, 0, 1 << 14, 0, 0]);
+    tap([1 << 15, 0, 0, 0, 0]);
+    tap([0, 1 << 11, 0, 0, 0]);
+    tap([1 << 2, 0, 0, 0, 0]);
+    tap([0, 0, 1 << 11, 0, 0]);
+    tap([0, 0, 0, 1 << 13, 0]);
+    tap([1 << 6, 0, 0, 0, 0]);
+    assert!(poll_once(pad.answer()).is_pending());
+    tap([0, 0, 1 << 14, 0, 0]);
+    assert_eq!(
+        poll_once(pad.answer()),
+        Poll::Ready(Ok(Zeroizing::new(*b"724360")))
+    );
 }
 
 #[test]
@@ -644,6 +752,16 @@ fn pairing_lights(restart: Option<usize>) {
                 assert_eq!(halves[i].lights().rgbw(35), [255, 0, 0, 0]);
                 assert_eq!(halves[i].lights().layer(), Some(0));
             }
+        }
+        if now == 60 || now == 100 {
+            let lit = |i: usize| {
+                (0..35)
+                    .filter(|&key| halves[i].lights().rgbw(key) != [0; 4])
+                    .count()
+            };
+            assert_eq!(lit(0), 6);
+            assert_eq!(lit(1), if now == 60 { 6 } else { 10 });
+            assert_eq!(halves[1].lights().rgbw(18) != [0; 4], now == 100);
         }
         if (16..2220).contains(&now) {
             let [left, right] = halves
@@ -737,4 +855,70 @@ fn the_scanner_menu_requires_a_clean_gesture_before_removing_a_device() {
     }
     assert_eq!(keypad.filter(down, u16::MAX, 9900), [0; 5]);
     assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Forget(1)));
+    let mut refreshed = core::pin::pin!(keypad.choose([false, false, false, false, true]));
+    assert!(poll_once(refreshed.as_mut()).is_pending());
+    assert_eq!(keypad.advertising().unwrap().paired, 1 << 4);
+    for (time, rows) in [
+        (9901, down),
+        (13000, down),
+        (13001, [0; 5]),
+        (13002, [1 << 2, 0, 0, 0, 0]),
+    ] {
+        assert_eq!(keypad.filter(rows, u16::MAX, time), [0; 5]);
+        assert!(poll_once(refreshed.as_mut()).is_pending());
+    }
+    keypad.filter([0; 5], u16::MAX, 13003);
+    assert_eq!(poll_once(refreshed.as_mut()), Poll::Ready(Choice::Pair(1)));
+}
+
+#[test]
+fn mapped_bluetooth_reopens_after_release_and_can_switch_then_exit() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::mapped();
+    let top = [1, 0, 0, 0, 0];
+    for (pos, expected) in [(0, Choice::Reconnect(1)), (17, Choice::Exit)] {
+        assert!(pad.resume());
+        pad.filter([0; 5], u16::MAX, 0);
+        let mut key = [0; 5];
+        key[pos / 16] = 1 << (pos % 16);
+        assert_eq!(pad.filter_mapped(key, u16::MAX, 1, |p| p == pos), [0; 5]);
+        assert!(poll_once(pad.wait_for_usb()).is_pending());
+        pad.filter([0; 5], u16::MAX, 2);
+        assert!(poll_once(pad.wait_for_usb()).is_ready());
+        assert!(pad.reopen());
+        let mut menu = core::pin::pin!(pad.choose([true, true, false, false, false]));
+        assert!(poll_once(menu.as_mut()).is_pending());
+        assert!(!pad.reopen());
+        pad.filter(top, u16::MAX, 3);
+        assert!(poll_once(menu.as_mut()).is_pending());
+        pad.filter([0; 5], u16::MAX, 4);
+        pad.filter(if pos == 0 { [4, 0, 0, 0, 0] } else { top }, u16::MAX, 5);
+        pad.filter([0; 5], u16::MAX, 6);
+        assert_eq!(poll_once(menu.as_mut()), Poll::Ready(expected));
+    }
+}
+
+#[test]
+fn cancelling_during_passkey_entry_allows_a_fresh_slot_selection() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::mapped();
+    let sample = |top| assert_eq!(pad.filter([top, 0, 0, 0, 0], u16::MAX, 0), [0; 5]);
+    for (key, expected) in [(8, Choice::Pair(2)), (2, Choice::Reconnect(0))] {
+        let mut menu = core::pin::pin!(pad.choose([true, false, false, false, false]));
+        assert!(poll_once(menu.as_mut()).is_pending());
+        sample(0);
+        sample(key);
+        sample(0);
+        assert_eq!(poll_once(menu.as_mut()), Poll::Ready(expected));
+        assert!(poll_once(pad.wait_for_cancel()).is_pending());
+        if key == 8 {
+            pad.request();
+            sample(4);
+            sample(0);
+            sample(1);
+            assert!(poll_once(pad.wait_for_cancel()).is_ready());
+            sample(0);
+        }
+    }
+    assert!(pad.resume());
 }

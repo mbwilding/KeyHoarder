@@ -10,6 +10,7 @@ const PAIRING: u32 = 0x1f808ed4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PairingLights {
     pub paired: u8,
+    pub entering_code: bool,
     pub selected: Option<u8>,
 }
 
@@ -31,7 +32,7 @@ pub(crate) fn advertising_slot(
         lights.paired & 31,
         5,
         channel,
-        0,
+        u8::from(lights.entering_code),
         0,
     ];
     payload[..4].copy_from_slice(&PAIRING.to_le_bytes());

@@ -47,11 +47,19 @@ pub(super) fn distribute_keys(d: u32) {
     }
 }
 
+pub(super) fn cancelling() -> bool {
+    scenario() == 32 || (scenario() == 33 && resumed())
+}
+
 fn attempt(store: &Bonds) -> Result<Completed, Failure> {
     let p = unsafe { Peripherals::steal() };
     let core = unsafe { cortex_m::Peripherals::steal() };
     let mut events = Events::new();
-    let keypad = Keypad::default();
+    let keypad = if cancelling() {
+        Keypad::mapped()
+    } else {
+        Keypad::default()
+    };
     let endpoint = Endpoint::new(&mut events);
     let bridge = Bridge::pairing(endpoint.events(), &keypad);
     bridge.tick(0, [true; 2]);
@@ -87,9 +95,26 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
         slot
     ));
     if let Poll::Ready(result) = poll_once(task.as_mut()) {
-        return result.map(|r| r.0);
+        return result.map(|r| r.0.unwrap());
     }
     bridge.tick(1, [true; 2]);
+    if cancelling() {
+        assert_eq!(PHASE.load(Ordering::Relaxed), 0);
+        send(&bridge, Two, HAS_KEYS, &[1, 0, 0, 0, 0]);
+        let Poll::Ready(Ok((None, _))) = poll_once(task.as_mut()) else {
+            panic!()
+        };
+        assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
+        assert_eq!(store.occupied()[slot as usize], resumed());
+        let mut again = pin!(keypad.choose(store.occupied()));
+        assert!(poll_once(again.as_mut()).is_pending());
+        bridge.tick(2, [true; 2]);
+        assert!(poll_once(again.as_mut()).is_pending());
+        send(&bridge, Two, HAS_KEYS, &[0; 5]);
+        send(&bridge, Two, HAS_KEYS, &[1, 0, 0, 0, 0]);
+        assert_eq!(poll_once(again.as_mut()), Poll::Ready(Choice::Exit));
+        exit(0);
+    }
     if resumed() {
         assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 6);
         assert_eq!(PHASE.load(Ordering::Relaxed), 4);
@@ -101,7 +126,7 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
             send(&bridge, port, HAS_KEYS, &[0; 5]);
         }
         if let Poll::Ready(result) = poll_once(task.as_mut()) {
-            return result.map(|r| r.0);
+            return result.map(|r| r.0.unwrap());
         }
     }
     bridge.tick(2, [true; 2]);
@@ -126,7 +151,7 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
     let Poll::Ready(result) = poll_once(task.as_mut()) else {
         panic!()
     };
-    result.map(|r| r.0)
+    result.map(|r| r.0.unwrap())
 }
 
 #[inline(never)]
@@ -166,7 +191,11 @@ pub(crate) fn run() -> ! {
     assert_eq!(Peer::load(&reloaded).unwrap().attributes(), ATTRIBUTES);
     let next = attempt(&reloaded);
     let failure = match scenario() {
-        19 | 20 | 21 | 26 | 27 => Some((Stage::SECURITY, 4, 0x14)),
+        19 => Some((Stage::SECURITY, 4, 0x10)),
+        20 => Some((Stage::SECURITY, 4, 0x114)),
+        21 => Some((Stage::SECURITY, 4, 0x1a)),
+        26 => Some((Stage::SECURITY, 8, 0x86)),
+        27 => Some((Stage::SECURITY, 4, 0x13)),
         22 => Some((Stage::CONNECT, 11, 0xb1)),
         23 => Some((Stage::HID, 5, 0xad)),
         _ => None,
@@ -191,7 +220,18 @@ pub(crate) fn run() -> ! {
 }
 
 pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
+    static LOCAL_SLOT: AtomicU32 = AtomicU32::new(0);
+    let slot = scenario() % 5;
     match id {
+        0x6d => {
+            assert_ne!(slot, 0);
+            write(a, [2u8, 42, 3, 4, 5, 6, 0xc1]);
+        }
+        0x6c => {
+            assert_ne!(slot, 0);
+            assert_eq!(bytes::<7>(a), [2, 42 ^ slot as u8, 3, 4, 5, 6, 0xc1]);
+            assert_eq!(LOCAL_SLOT.swap(slot, Ordering::Relaxed), 0);
+        }
         0x6f => {
             assert!(resumed());
             assert_eq!(FILTER.fetch_add(1, Ordering::Relaxed), 0);
@@ -207,6 +247,7 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             assert_eq!(bytes::<7>(read(a)), ADDRESS);
         }
         0x72 => {
+            assert_eq!(LOCAL_SLOT.swap(0, Ordering::Relaxed), slot);
             assert_eq!(
                 FILTER.load(Ordering::Relaxed),
                 if resumed() { 2 } else { 0 }
@@ -223,6 +264,9 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             }
         }
         0x86 => {
+            if scenario() == 18 {
+                assert_eq!(INDICATION.load(Ordering::Relaxed), 2);
+            }
             assert!(resumed());
             assert!(!matches!(scenario(), 19 | 20 | 27));
             assert_eq!((a, c, d), (3, 0, 0));

@@ -546,6 +546,11 @@ impl Keyboard {
     }
 
     #[cfg(feature = "pairing-key")]
+    pub fn is_pairing_key(&self, position: usize) -> bool {
+        position < POSITIONS && self.map.lookup(position) == hid_reports::names::BLUETOOTH_PAIRING
+    }
+
+    #[cfg(feature = "pairing-key")]
     pub fn take_pairing_press(&mut self) -> Option<usize> {
         self.pairing_press.take().map(usize::from)
     }

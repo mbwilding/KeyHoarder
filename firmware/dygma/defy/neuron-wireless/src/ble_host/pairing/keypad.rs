@@ -41,6 +41,7 @@ struct Entry {
     last: Rows,
     missing_since: [Option<u32>; 2],
     corners_since: Option<u32>,
+    reopen: bool,
     digits: Zeroizing<[u8; 6]>,
     count: usize,
     flags: u32,
@@ -48,14 +49,27 @@ struct Entry {
 
 #[derive(Default)]
 pub struct Keypad {
+    mapped: bool,
     state: RefCell<Entry>,
     choice: Signal<NoopRawMutex, Choice>,
     ready: Signal<NoopRawMutex, ()>,
     changed: Signal<NoopRawMutex, ()>,
     usb: Signal<NoopRawMutex, ()>,
+    cancelled: Signal<NoopRawMutex, ()>,
 }
 
 impl Keypad {
+    pub fn mapped() -> Self {
+        Self {
+            mapped: true,
+            ..Self::default()
+        }
+    }
+
+    pub fn reopen(&self) -> bool {
+        self.state.borrow().reopen
+    }
+
     pub fn temporary() -> Self {
         let mut keypad = Self::default();
         keypad.state.get_mut().slot = Some(0);
@@ -65,6 +79,15 @@ impl Keypad {
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
         {
             let mut state = self.state.borrow_mut();
+            if matches!(
+                state.phase,
+                Phase::Returning | Phase::Cancel(Cancel::Escape)
+            ) {
+                *state = Entry::default();
+                self.usb.reset();
+                self.cancelled.reset();
+                self.changed.reset();
+            }
             state.menu_flags = 0;
             state.slot = None;
             state.paired = occupied
@@ -85,6 +108,10 @@ impl Keypad {
             let state = self.state.borrow();
             PairingLights {
                 paired: state.paired,
+                entering_code: matches!(
+                    state.phase,
+                    Phase::Start | Phase::Collect | Phase::Submitted
+                ),
                 selected: state.slot,
             }
         })
@@ -165,11 +192,26 @@ impl Keypad {
         true
     }
 
+    pub async fn wait_for_cancel(&self) {
+        self.cancelled.wait().await;
+    }
+
     pub async fn wait_for_usb(&self) {
         self.usb.wait().await;
     }
 
-    pub(crate) fn filter(&self, mut rows: Rows, columns: u16, now_ms: u32) -> Rows {
+    #[cfg(test)]
+    pub(crate) fn filter(&self, rows: Rows, columns: u16, now_ms: u32) -> Rows {
+        self.filter_mapped(rows, columns, now_ms, |_| false)
+    }
+
+    pub(crate) fn filter_mapped(
+        &self,
+        mut rows: Rows,
+        columns: u16,
+        now_ms: u32,
+        is_menu: impl Fn(usize) -> bool,
+    ) -> Rows {
         let mut entry = self.state.borrow_mut();
         let both = columns == u16::MAX;
         if matches!(entry.phase, Phase::Typing) {
@@ -177,11 +219,32 @@ impl Keypad {
             if both && rows == [CORNERS, 0, 0, 0, 0] {
                 let since = *entry.corners_since.get_or_insert(now_ms);
                 if now_ms.wrapping_sub(since) >= 1000 {
+                    entry.reopen = false;
                     entry.phase = Phase::Returning;
                 }
                 return [0; ROWS];
             }
             entry.corners_since = None;
+            if self.mapped && both {
+                for (row, &pressed) in rows.iter().enumerate() {
+                    let mut down = pressed & !entry.last[row];
+                    while down != 0 {
+                        let position = row * 16 + down.trailing_zeros() as usize;
+                        if is_menu(position) {
+                            entry.reopen = true;
+                        }
+                        down &= down - 1;
+                    }
+                }
+                if entry.reopen {
+                    if rows == [0; ROWS] {
+                        entry.phase = Phase::Returning;
+                        self.usb.signal(());
+                    }
+                    return [0; ROWS];
+                }
+            }
+            entry.last = rows;
             rows[0] &= !CORNERS;
             return rows;
         }
@@ -216,6 +279,16 @@ impl Keypad {
             }
             return [0; ROWS];
         }
+        if self.mapped
+            && entry.slot.is_some()
+            && matches!(entry.phase, Phase::Locked | Phase::Start | Phase::Collect)
+            && rows[0] & columns & 1 != 0
+        {
+            entry.phase = Phase::Cancel(Cancel::Escape);
+            entry.digits.zeroize();
+            self.cancelled.signal(());
+            return [0; ROWS];
+        }
         if matches!(entry.phase, Phase::Locked) {
             let ready = both && rows == [0; ROWS];
             if ready && !entry.ready {
@@ -229,6 +302,7 @@ impl Keypad {
         }
         if matches!(entry.phase, Phase::Drain) {
             if both && rows == [0; ROWS] {
+                entry.last = rows;
                 entry.phase = Phase::Typing;
             }
             return [0; ROWS];
@@ -276,25 +350,37 @@ impl Keypad {
 
 impl Entry {
     fn press(&mut self, rows: Rows) {
-        let top = rows[0] & !self.last[0];
-        if rows[1..].iter().any(|&row| row != 0) || top.count_ones() > 1 {
-            self.flags |= entry::IGNORED;
+        const KEYS: [&[u8; 16]; ROWS] = [
+            b".123456..7890..D",
+            b"...........789..",
+            b"...........4560.",
+            b"...........123..",
+            b"................",
+        ];
+        let mut key = None;
+        for ((row, last), keys) in rows.into_iter().zip(self.last).zip(KEYS) {
+            let pressed = row & !last;
+            if pressed == 0 {
+                continue;
+            }
+            if key.is_some() || !pressed.is_power_of_two() {
+                self.flags |= entry::IGNORED;
+                return;
+            }
+            key = Some(keys[pressed.trailing_zeros() as usize]);
         }
-        if top == 1 << 15 && self.count != 0 {
-            self.count -= 1;
-            self.digits[self.count] = 0;
-            self.flags |= entry::CORRECTED;
-        } else if top.is_power_of_two() && self.count < 6 {
-            self.digits[self.count] = match top.trailing_zeros() as u8 {
-                n @ 1..=6 => b'0' + n,
-                n @ 9..=11 => b'0' + n - 2,
-                12 => b'0',
-                _ => {
-                    self.flags |= entry::IGNORED;
-                    return;
-                }
-            };
-            self.count += 1;
+        match key {
+            Some(b'D') if self.count != 0 => {
+                self.count -= 1;
+                self.digits[self.count] = 0;
+                self.flags |= entry::CORRECTED;
+            }
+            Some(digit @ b'0'..=b'9') if self.count < 6 => {
+                self.digits[self.count] = digit;
+                self.count += 1;
+            }
+            Some(b'.') => self.flags |= entry::IGNORED,
+            _ => (),
         }
     }
 }

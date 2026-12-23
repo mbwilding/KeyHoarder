@@ -195,6 +195,8 @@ The [register tests](../firmware/dygma/defy/rp2040/src/board/tests/shared/pairin
 
 The model supplies cable transitions, the stored address, the quiet interval and coprocessor responses. The hardware entry still runs only the wired driver. The tests do not establish the installed loader timing or prove physical RF, cable detection or power consumption.
 
+The optional `shared-spi` [bench entry](../firmware/dygma/defy/rp2040/src/board.rs) takes the stored RF address and measured startup delays from its caller. It keeps one scheduler and SPI decoder through startup and scanning. The driver refuses to transfer matrix ownership while the cable owns it. The [register tests](../firmware/dygma/defy/rp2040/src/board/tests/shared/pairing/sleep/wireless.rs) exercise that transition on both hands. The installed image still calls `run_wired`. No production cable detector, radio power sequence or automatic selection is enabled.
+
 ### Scheduled halves on USB
 
 The [USB tests](../firmware/dygma/defy/rp2040/src/board/tests/usb.rs) connect both RP2040 register models to the Neuron bridge, RF selector and USB keyboard. The [coprocessor model](../firmware/dygma/defy/rp2040/src/board/tests/usb/bus.rs) answers the SPI commands, queues replies and signals ready. It uses delays of 0, 100 and 350 µs with at most 72, 11 and 5 bytes per read respectively. The gateway runs once per simulated millisecond. Within each interval a sleeping half waits for a deadline, DMA, ready or column event. The model supplies cable presence, a failed transfer on unplug and matching addresses. It does not measure airtime or model a physical connector.

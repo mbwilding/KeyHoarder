@@ -353,13 +353,13 @@ fn test_radio(device: &str, mut client: Client<Hidraw>, action: Maintenance) -> 
     println!("{mode:?} trial acknowledged. Waiting for wired mode.");
     if mode == Mode::Devices {
         println!(
-            "Within {} seconds, tap a top row slot on the left. Skip the outer corner, then count 1 to 5. Empty slots pair and save. Occupied slots reconnect. To forget a device, hold the key below its slot for three seconds. Tap the outer left corner to cancel.",
+            "Within {} seconds, tap a top row slot on the left. Skip the outer corner, then count 1 to 5. Empty slots pair and save. Occupied slots reconnect. To forget a device, hold the key below its slot for three seconds. Release it, then choose another slot or tap the outer left corner to exit.",
             typing::MENU_SECONDS
         );
     }
     if mode.typing() {
         println!(
-            "For a new pairing choose Defy Trial within 60 seconds. Type the six digits privately within 28 seconds of connecting. Use the physical top row without a layer key.\nCancel  1  2  3  4  5  6     7  8  9  0  .  .  Delete\nRelease the sixth digit to submit. To return to USB, hold both outer top corners for one second and release. USB returns automatically after {} seconds of typing.",
+            "For a new pairing choose the keyboard within 60 seconds. Saved device mode adds the selected slot number to its name. Type the six digits privately within 28 seconds of connecting. Use the top row or right number pad without a layer key.\nCancel  1  2  3  4  5  6     7  8  9  0  .  .  Delete\n                             .  .  7  8  9  .  .\n                             .  .  4  5  6  0  .\n                                .  1  2  3  .  .\nRelease the sixth digit to submit. To return to USB, hold both outer top corners for one second and release. USB returns automatically after {} seconds of typing.",
             typing::SECONDS
         );
     }
@@ -426,13 +426,13 @@ fn radio_report(
             "Bluetooth HID registration and advertising completed. S140 reported RAM base {:#010x}. Pairing was disabled.",
             report.detail
         ),
-        Mode::Devices if report.detail == 0 => {
+        Mode::Bluetooth | Mode::Devices if report.detail == 0 => {
             println!("Exited the device menu without changing a slot.")
         }
-        Mode::Devices if report.detail & 0xffff == 0 => {
+        Mode::Bluetooth | Mode::Devices if report.detail & 0xffff == 0 => {
             println!("Forgot Bluetooth device {}.", report.detail >> 16)
         }
-        Mode::Pair | Mode::Devices => println!(
+        Mode::Pair | Mode::Devices | Mode::Bluetooth => println!(
             "Authenticated Bluetooth session ended {}. S140 accepted {} HID reports (capped at {}). Scanner reconnects during typing on sockets 1 and 2 were {} and {} (capped at 255). {}",
             match report.detail & (typing::CORNERS | typing::EXPIRED) {
                 typing::CORNERS => "by the two corner keys",
@@ -443,7 +443,7 @@ fn radio_report(
             typing::REPORTS,
             (report.detail >> 16) & 0xff,
             report.detail >> 24,
-            if report.mode == Mode::Devices {
+            if matches!(report.mode, Mode::Devices | Mode::Bluetooth) {
                 "Device slot saved."
             } else {
                 "No bond was saved."
@@ -558,6 +558,9 @@ fn trial_hint(report: dygma_device::defy::trial::Report) -> &'static str {
         (Stage::SETTINGS, 6, 0) => {
             " Saving could not be verified. The host may need to forget this keyboard."
         }
+        (Stage::SECURITY, 4, 0x114) => " The key request did not match the saved device identity.",
+        (Stage::SECURITY, 4, 0x214) => " The host requested a different key identifier.",
+        (Stage::SECURITY, 4, 0x314) => " The host requested unsupported security information.",
         (Stage::SECURITY, 4, 0x14) => " The host did not authenticate with the selected slot.",
         (Stage::CONNECT, 1, 0x26) => " Advertising ended before a host connected.",
         (Stage::PASSKEY, 3, 0) => " The top left key cancelled entry.",

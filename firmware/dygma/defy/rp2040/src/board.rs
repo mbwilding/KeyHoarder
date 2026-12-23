@@ -451,6 +451,28 @@ mod hardware {
         }
 
         /// # Safety
+        /// Only on an uncabled bench half after clock and watchdog setup. Requires exclusive
+        /// GPIO 24 input, alarm 0 and wake interrupts, a verified radio supply and masked IRQs.
+        #[cfg(feature = "shared-spi")]
+        pub unsafe fn run_rf(
+            self,
+            address: [u8; 4],
+            quiet_ms: u32,
+            timeout_ms: u32,
+        ) -> Result<core::convert::Infallible, Error> {
+            let mut half = Half::with_stored_address(self.0.half.side, address);
+            let mut board = self.0.try_switch(|_| {
+                half.start_radio(0, quiet_ms, timeout_ms)
+                    .ok_or(Error::UnexpectedDevice)
+            })?;
+            let mut scheduler = board.scheduler();
+            let mut board = board.connect_rf(&mut scheduler)?;
+            loop {
+                board.cycle(&mut scheduler)?;
+            }
+        }
+
+        /// # Safety
         /// Requires exclusive ownership of Defy half pins, SPI0 and the entire DMA controller, initialised IO and pads,
         /// a running microsecond timer, 48 MHz peripheral clock and a verified LED current limit.
         pub unsafe fn initialise(current: u8) -> Result<Self, Error> {

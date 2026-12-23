@@ -212,7 +212,20 @@ impl<R: Wait, H: Cable> Driver<R, H> {
 }
 
 #[cfg(any(test, feature = "shared-spi"))]
-impl<R: Wait> Driver<R, crate::radio::RadioStartup<'_>> {
+impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
+    pub(super) fn connect_rf(
+        mut self,
+        scheduler: &mut Scheduler,
+    ) -> Result<Driver<R, crate::radio::Radio<'a>>, Error> {
+        if self.half.on_cable() {
+            return Err(Error::UnexpectedCommand);
+        }
+        while self.half.outcome().is_none() {
+            self.startup_cycle(scheduler)?;
+        }
+        self.try_switch(|setup| setup.finish().ok_or(Error::UnexpectedDevice))
+    }
+
     pub(super) fn startup_cycle(&mut self, scheduler: &mut Scheduler) -> Result<(), Error> {
         use crate::coprocessor::StartupState;
 

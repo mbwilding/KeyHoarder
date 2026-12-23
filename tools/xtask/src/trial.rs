@@ -35,7 +35,7 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const PRIOR_RADIO: &str = "d701a6c2a21a49f1d8bdb3d7a953888ea90d234eea7e4665e0acc172bdedb7cd";
+const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
 const INSTALLED_HID: &str = "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const TRIAL_SETTINGS: &str = "b9bce5ef9bad43994af219579c1c36bb537d182ae637f3558d19bfa0d7420a8a";
@@ -513,7 +513,7 @@ impl Trial {
             .join("release/radio-guest");
         let vectors = self.p("radio-vectors.bin");
         fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
-        for case in 0..32 {
+        for case in 0..34 {
             Guest {
                 machine: "mps2-an386",
                 kernel: &guest,
@@ -526,7 +526,7 @@ impl Trial {
             .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
         }
         println!(
-            "S140 SVC rehearsal passed 32 simulated cases including pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
+            "S140 SVC rehearsal passed 34 simulated cases including cancellation, pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
         );
         Ok(())
     }

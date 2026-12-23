@@ -30,6 +30,14 @@ pub struct Face {
 }
 
 fn legend_line(label: &str, size: f32, room: f32, ink: LabelInk) -> El {
+    if label == "Bluetooth" {
+        return ink.icon(
+            super::BLUETOOTH_ICON,
+            [24., 24.],
+            (size * 1.4).min(room),
+            Some(2.),
+        );
+    }
     let mut font = TextStyle::new(size, 600.0);
     if let Some(icon) = super::modifier(label, font, ink) {
         return icon;

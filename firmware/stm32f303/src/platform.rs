@@ -23,7 +23,7 @@ impl<F: NorFlash> Platform for Controller<F> {
             vendor: BOARD.vendor,
             model: BOARD.model,
             board: "stm32f303",
-            version: env!("CARGO_PKG_VERSION"),
+            version: keyboards::VERSION,
             rows: BOARD.rows,
             columns: BOARD.columns,
         }

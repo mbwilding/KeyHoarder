@@ -73,6 +73,15 @@ fn selected(filter: Option<&str>) -> Result<Vec<(&'static Keyboard, &'static Fir
 }
 
 pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
+    build_version(root, filter, extra, None)
+}
+
+fn build_version(
+    root: &Path,
+    filter: Option<&str>,
+    extra: &[&str],
+    run: Option<u64>,
+) -> Result<()> {
     for (keyboard, firmware) in selected(filter)? {
         println!(
             "Building {}/{}/{}",
@@ -82,6 +91,7 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
             .map_or_else(|| root.join("target"), |dir| root.join(dir));
         let release = target.join(firmware.target).join("release");
         let mut cargo = controller_command(root);
+        cargo.envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())));
         cargo
             .env(
                 "KEYBOARD",
@@ -116,68 +126,88 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
     Ok(())
 }
 
-pub fn web(root: &Path) -> Result<()> {
-    use crate::{harness::sha256, image::application_image, trial::web_controller};
+pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
+    use crate::{image::application_image, trial::web_controller};
+    use firmware_manifest::Manifest;
     let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
     let out = target.join("web-firmware");
     fs::create_dir_all(&out)?;
-    let mut sums = String::new();
+    let mut release = Manifest::current();
+    let previous = previous
+        .map(fs::read)
+        .transpose()?
+        .map(|json| Manifest::parse(&json))
+        .transpose()?;
+    let mut publish =
+        |artifact: &str, build: &mut dyn FnMut(Option<u64>) -> Result<Vec<u8>>| -> Result<()> {
+            let bytes = release.build_image(artifact, previous.as_ref(), build)?;
+            let image = release.image(artifact)?;
+            println!("{}  {}  {}", image.version, image.sha256, image.name);
+            fs::write(out.join(&image.name), bytes)?;
+            Ok(())
+        };
     for (keyboard, firmware) in selected(None)? {
         let Some(install) = firmware.first_install else {
             continue;
         };
         let id = format!("{}/{}", keyboard.vendor, keyboard.model);
         let artifact = firmware.artifact;
-        let controller = match install.driver {
+        match install.driver {
             keyboards::InstallDriver::Stm32Dfu => {
-                build(root, Some(&format!("{id}/{}", firmware.board)), &[])?;
-                application_image(&fs::read(
-                    target.join(firmware.target).join("release").join(artifact),
-                )?)?
+                publish(artifact, &mut |run| {
+                    build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
+                    application_image(&fs::read(
+                        target.join(firmware.target).join("release").join(artifact),
+                    )?)
+                })?;
             }
             keyboards::InstallDriver::FocusN2 => {
-                let status = controller_command(root)
-                    .env("KEYBOARD", &id)
-                    .env("RUSTFLAGS", "-Zemit-stack-sizes")
-                    .args([
-                        "-p",
-                        "defy-half",
-                        "--features",
-                        "layout",
-                        "--bin",
-                        "half-layout",
-                        "--target",
-                        "thumbv6m-none-eabi",
-                    ])
-                    .status()?;
-                if !status.success() {
-                    return Err("Scanner build failed".into());
-                }
-                let scanner = format!(
-                    "{}.bin",
-                    install.scanner_artifact.ok_or("Missing scanner profile")?
-                );
-                let status = Command::new("python3")
-                    .arg(root.join("firmware/dygma/defy/rp2040/layout/package.py"))
-                    .arg(target.join("thumbv6m-none-eabi/release/half-layout"))
-                    .arg(out.join(&scanner))
-                    .status()?;
-                if !status.success() {
-                    return Err("Scanner packaging failed".into());
-                }
-                sums.push_str(&format!(
-                    "{}  {scanner}\n",
-                    sha256(&fs::read(out.join(&scanner))?)
-                ));
-                web_controller(root, &id)?
+                let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
+                publish(scanner, &mut |run| build_scanner(root, &target, &id, run))?;
+                publish(artifact, &mut |run| web_controller(root, &id, run))?;
             }
-        };
-        fs::write(out.join(format!("{artifact}.bin")), &controller)?;
-        sums.push_str(&format!("{}  {artifact}.bin\n", sha256(&controller)));
+        }
     }
-    print!("{sums}");
-    fs::write(out.join("SHA256SUMS"), sums)?;
+    if let Some(previous) = previous {
+        release.check_release(&previous)?;
+    }
+    println!("Firmware release {}", release.version);
+    for (name, contents) in release.metadata() {
+        fs::write(out.join(name), contents)?;
+    }
     Ok(())
+}
+
+fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Result<Vec<u8>> {
+    let status = controller_command(root)
+        .envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())))
+        .env("KEYBOARD", id)
+        .env("RUSTFLAGS", "-Zemit-stack-sizes")
+        .args([
+            "-p",
+            "defy-half",
+            "--features",
+            "layout",
+            "--bin",
+            "half-layout",
+            "--target",
+            "thumbv6m-none-eabi",
+        ])
+        .status()?;
+    if !status.success() {
+        return Err("Scanner build failed".into());
+    }
+    let elf = target.join("thumbv6m-none-eabi/release/half-layout");
+    let bin = elf.with_extension("bin");
+    let status = Command::new("python3")
+        .arg(root.join("firmware/dygma/defy/rp2040/layout/package.py"))
+        .arg(elf)
+        .arg(&bin)
+        .status()?;
+    if !status.success() {
+        return Err("Scanner packaging failed".into());
+    }
+    Ok(fs::read(bin)?)
 }
 
 #[cfg(test)]

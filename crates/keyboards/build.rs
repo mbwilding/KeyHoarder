@@ -17,6 +17,23 @@ fn directories(path: &PathBuf) -> Vec<PathBuf> {
 }
 
 fn main() {
+    println!("cargo::rerun-if-env-changed=GITHUB_RUN_NUMBER");
+    let version = match env::var("GITHUB_RUN_NUMBER") {
+        Ok(id) => {
+            let run = id
+                .parse::<std::num::NonZeroU64>()
+                .expect("invalid GITHUB_RUN_NUMBER");
+            assert_eq!(id, run.to_string(), "invalid GITHUB_RUN_NUMBER");
+            format!(
+                "{}.{}.{run}",
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                env!("CARGO_PKG_VERSION_MINOR")
+            )
+        }
+        Err(env::VarError::NotPresent) => env!("CARGO_PKG_VERSION").to_owned(),
+        Err(e) => panic!("invalid GITHUB_RUN_NUMBER: {e}"),
+    };
+    println!("cargo::rustc-env=KEYHOARDER_VERSION={version}");
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../keyboards");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut out = String::new();

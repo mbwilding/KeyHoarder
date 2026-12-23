@@ -1,6 +1,6 @@
 //! Firmware Update: what is running, and installing an image through the loader.
 
-use crate::app::{Flash, State};
+use crate::app::{FirmwareStatus, Flash, State};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
 use neuron_loader::Stage;
@@ -178,6 +178,43 @@ fn update(s: &State, p: &Palette) -> El {
     card
 }
 
+fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
+    let (message, ink) = match status {
+        FirmwareStatus::Unavailable => return None,
+        FirmwareStatus::Checking => ("Checking for updates…".into(), p.muted),
+        FirmwareStatus::Current => ("Up to date".into(), p.good),
+        FirmwareStatus::Update(version) => (format!("Update available · {version}"), p.accent_soft),
+        FirmwareStatus::Newer(version) => {
+            (format!("Installed version is newer than {version}"), p.soft)
+        }
+        FirmwareStatus::Unknown(version) => (format!("Hosted version {version}"), p.soft),
+        FirmwareStatus::Failed => {
+            return Some(
+                row()
+                    .items_center()
+                    .gap(8.)
+                    .flex_wrap()
+                    .child(surface::note(p, "Could not check for updates.").color(p.warn))
+                    .child(controls::outline(
+                        p,
+                        "retry-update",
+                        "Retry",
+                        true,
+                        State::check_firmware,
+                    )),
+            );
+        }
+    };
+    Some(
+        text(message)
+            .key("firmware-status")
+            .font(theme::STRONG)
+            .color(ink)
+            .wrap()
+            .w_full(),
+    )
+}
+
 pub fn view(s: &State, p: &Palette) -> El {
     let running = match s.ready() {
         Some(kb) => col()
@@ -188,6 +225,7 @@ pub fn view(s: &State, p: &Palette) -> El {
                     .font(theme::BIG)
                     .color(p.text),
             )
+            .children(status(p, &kb.firmware_status))
             .child(surface::note(
                 p,
                 format!(

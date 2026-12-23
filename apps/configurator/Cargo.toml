@@ -1,6 +1,6 @@
 [package]
 name = "configurator"
-version = "0.1.0"
+version.workspace = true
 edition = "2024"
 publish = false
 description = "KeyHoarder configurator for desktop and browser."
@@ -13,14 +13,17 @@ name = "configurator"
 path = "src/main.rs"
 
 [features]
+default = ["hosted-firmware"]
+hosted-firmware = ["firmware-installer/hosted-firmware"]
 hot = ["rune/hot"]
 
 [dependencies]
+semver = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 serde_json.workspace = true
-firmware-installer = { path = "../../crates/firmware-installer" }
+firmware-installer = { path = "../../crates/firmware-installer", default-features = false }
 hid-reports.workspace = true
 keycap-geometry.workspace = true
 keyboard-lighting = { path = "../../crates/keyboard-lighting" }

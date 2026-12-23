@@ -1,5 +1,11 @@
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
+#[cfg(target_os = "none")]
+#[used]
+#[unsafe(link_section = ".rodata.release")]
+static RELEASE: [u8; keyboards::VERSION.len()] =
+    *keyboards::VERSION.as_bytes().first_chunk().unwrap();
+
 #[cfg(not(target_os = "none"))]
 fn main() {}
 

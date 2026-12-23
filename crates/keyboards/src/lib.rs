@@ -4,6 +4,8 @@
 //! Every keyboard described by a `keyboard.toml` under `keyboards/<vendor>/<model>/`, validated
 //! and turned into constants at build time. Adding a directory with a manifest adds a keyboard.
 
+pub const VERSION: &str = env!("KEYHOARDER_VERSION");
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Special {
     pub code: u16,

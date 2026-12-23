@@ -52,6 +52,7 @@ pub enum HalfDiagnostic {
 
 #[derive(Default, Clone)]
 pub struct Options {
+    pub release_run: Option<u64>,
     pub candidate: bool,
     pub historical: bool,
     pub bounded_clocks: bool,
@@ -472,6 +473,11 @@ impl Trial {
 
     fn build_neuron_for(&self, target: &Path, args: &[&str], keyboard: &str) -> Result<()> {
         let status = crate::firmware::controller_command(&self.root)
+            .envs(
+                self.o
+                    .release_run
+                    .map(|n| ("GITHUB_RUN_NUMBER", n.to_string())),
+            )
             .env("KEYBOARD", keyboard)
             .args([
                 "--offline",
@@ -1097,11 +1103,12 @@ impl Trial {
     }
 }
 
-pub fn web_controller(root: &Path, keyboard: &str) -> Result<Vec<u8>> {
+pub fn web_controller(root: &Path, keyboard: &str, release_run: Option<u64>) -> Result<Vec<u8>> {
     let trial = Trial {
         root: root.to_owned(),
         out: fresh(root, "web-controller")?,
         o: Options {
+            release_run,
             rc_trial: true,
             n2_reboot: true,
             first_save: true,

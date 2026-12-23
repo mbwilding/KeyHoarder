@@ -96,19 +96,10 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     if let Some(why) = error {
         content = content.child(surface::alert(p, "Firmware unavailable", why));
     }
-    if s.resuming_hosted() {
-        return content.child(row().child(controls::primary(
-            p,
-            "retry-hosted",
-            "Retry download",
-            true,
-            State::download_package,
-        )));
-    }
     let scanner = s.picking_scanner();
     let paired = target.profile.scanner_artifact.is_some();
     let mut actions = row().gap(10.).flex_wrap();
-    let hosted = Package::hosted() && !scanner && !s.install.resume;
+    let hosted = Package::hosted() && !scanner && (!s.install.resume || s.resuming_hosted());
     if hosted {
         actions = actions.child(controls::primary(
             p,

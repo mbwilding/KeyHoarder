@@ -110,6 +110,24 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                         .shrink()
                         .truncate(),
                 )
+                .children(session.available_update().map(|version| {
+                    let title = format!("Update {label} to firmware {version}");
+                    el().key(key("session-update"))
+                        .size(30., 30.)
+                        .center()
+                        .role("button")
+                        .label(title.clone())
+                        .help(title)
+                        .focusable(true)
+                        .hover_brightness(1.15)
+                        .child(controls::update_badge(p, 24.))
+                        .on_press(move |s: &mut State| {
+                            s.edit_session(id);
+                            if s.id == id {
+                                s.go(crate::app::Page::Firmware);
+                            }
+                        })
+                }))
                 .child(
                     text(if virtual_board { "Virtual" } else { "USB" })
                         .font(theme::SMALL)

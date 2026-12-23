@@ -18,7 +18,7 @@ use std::{env, path::PathBuf, process::ExitCode};
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "cargo xtask keyboards
-cargo xtask web-firmware
+cargo xtask web-firmware [previous-manifest.json]
 cargo xtask firmware [<vendor>[/<model>[/<board>]]]
 cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
 cargo xtask links [--rewrite <moves.tsv>]
@@ -78,7 +78,8 @@ fn run(args: &[String]) -> Result<()> {
         ["lint-cfg"] => lint::target_os(&root),
         ["check-guests"] => guests::check(&root),
         ["keyboards"] => firmware::list(),
-        ["web-firmware"] => firmware::web(&root),
+        ["web-firmware"] => firmware::web(&root, None),
+        ["web-firmware", path] => firmware::web(&root, Some(path.as_ref())),
         ["firmware"] => firmware::build(&root, None, &[]),
         ["firmware", filter, extra @ ..] => firmware::build(&root, Some(filter), extra),
         ["all", rest @ ..] => all::run(&root, rest),

@@ -5,6 +5,28 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
 use rune_kit::{ScrollBar, ScrollBarStyle};
 
+pub fn badge(p: &Palette, size: f32) -> El {
+    row()
+        .h(size)
+        .min_w(size)
+        .center()
+        .radius(size / 2.)
+        .linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0., p.gradient.start), (1., p.gradient.end)],
+        )
+        .border(1.5, p.page)
+}
+
+pub fn update_badge(p: &Palette, size: f32) -> El {
+    badge(p, size).child(super::LabelInk::from(p.gradient.ink).icon(
+        "M12 20V4M5 11L12 4L19 11",
+        [24., 24.],
+        size * 0.72,
+        Some(3.),
+    ))
+}
+
 fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
     base.key(key)
         .role("button")

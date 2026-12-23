@@ -275,6 +275,7 @@ dependencies = [
  "rune-kit",
  "rune-svg",
  "rustix",
+ "semver 1.0.28",
  "serde",
  "serde_json",
  "toml 0.9.12+spec-1.1.0",
@@ -287,10 +288,9 @@ dependencies = [
 name = "configurator-xtask"
 version = "0.1.0"
 dependencies = [
- "keyboards",
+ "firmware-manifest",
  "png",
  "rune-svg",
- "sha2",
  "wasm-bindgen-cli-support",
 ]
 
@@ -1106,6 +1106,7 @@ dependencies = [
  "defy-half-loader",
  "dygma-device",
  "embassy-futures",
+ "firmware-manifest",
  "js-sys",
  "keyboard-settings",
  "keyboards",
@@ -1119,6 +1120,17 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+]
+
+[[package]]
+name = "firmware-manifest"
+version = "0.1.0"
+dependencies = [
+ "keyboards",
+ "semver 1.0.28",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -2893,6 +2905,10 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+dependencies = [
+ "serde",
+ "serde_core",
+]
 
 [[package]]
 name = "semver-parser"
@@ -3794,6 +3810,7 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "firmware-manifest",
  "keyboards",
  "neuron-inspect",
  "object",

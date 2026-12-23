@@ -80,12 +80,7 @@ fn describe_reports_the_model_shape() {
         assert_eq!(d.protocol, protocol::VERSION);
         assert_eq!(
             (d.vendor, d.model, d.board, d.version),
-            (
-                "dygma",
-                "defy",
-                "neuron-wireless",
-                env!("CARGO_PKG_VERSION")
-            )
+            ("dygma", "defy", "neuron-wireless", keyboards::VERSION)
         );
         assert_eq!((d.rows, d.columns, d.layers), (5, 16, 10));
         assert_eq!(d.tables, [1600, 1548, 578, 2048, 64, 1780]);

@@ -14,10 +14,10 @@ Close other flashing tools and connect only the keyboard being installed. On the
 
 Select the model and revision before selecting a source.
 
-* **Use hosted firmware** downloads the current KeyHoarder release for this target. The desktop app reads [the published checksums](https://keyhoarder.com/firmware/SHA256SUMS) over HTTPS and checks each download. The [web build](#building-the-web-app) pins its own digests. Neither flow contacts the keyboard until the package passes verification.
+* **Use hosted firmware** downloads the current KeyHoarder release for this target. Desktop and local web builds read the published manifest over HTTPS. The [packaged web app](#building-the-web-app) pins the manifest from its own release. Neither flow contacts the keyboard until the package passes verification.
 * **Choose local .bin** uses a local KeyHoarder build without downloading firmware. On a stock Defy, choose the Neuron first, then the matching sealed keyscanner image for both halves. For ZSA choose one application binary for the selected board. The installer checks the image format and target. A local file has no proof of origin. Only use trusted builds. To build matching files, run `cargo xtask web-firmware` and use `target/web-firmware/`.
 
-Keep the installer open until verification finishes. On desktop, temporary restore data lives in memory and closing the app loses it. If the browser is refreshed at the Neuron loader after using local files, reselect the same pair. The installer compares the fingerprints of both files before continuing.
+Keep the installer open until verification finishes. On desktop, temporary restore data lives in memory and closing the app loses it. After a refresh at the Neuron loader the installer checks the exact pair of files used for the two halves. It can fetch the same pair again or use matching local copies. Changes to other keyboards do not affect a pending restore.
 
 ## Defy first install preview
 
@@ -69,23 +69,49 @@ Voyager requires `3297:0791` and 124 pages of 2 KiB starting at `0x08002000`. Th
 
 Close KeyHoarder, enter bootloader mode using the left half’s reset button and flash the matching layout in Oryx. The owner verified [this procedure on both ZSA models](../README.md#return-to-stock-with-oryx).
 
+## Firmware versions
+
+When a supported keyboard connects, the Configurator compares its reported version with the version of its controller image. A newer image adds an arrow to the Firmware button and the keyboard card in Keyboard Manager. Click either to see the installed and available versions. Installation always requires your choice. Virtual keyboards skip the check. A failed check leaves the editor and local file picker available.
+
+The [Release workflow](../.github/workflows/release.yml) reads the major and minor numbers from the root [workspace version](../Cargo.toml) and uses the [GitHub Actions run number](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) for the patch. With workspace version `0.1.0`, run 42 publishes release `0.1.42`. Local builds use the workspace version when `GITHUB_RUN_NUMBER` is absent.
+
+The workflow rebuilds every target, including after changes to shared code. Within a major and minor series, it first builds each image with its previous version. An exact size and SHA256 match retains that version. A new or changed image gets the current release version. Changing the major or minor starts a new series. Compiler and linker changes can affect the bytes too.
+
+After Pages deploys, the workflow tags the deployed commit, for example `v0.1.42`. The annotated tag contains the same manifest as the website. The next run reads it from this repository. A repeated run can reuse the tag only for the same commit and manifest. To reproduce the comparison locally, save the previous manifest outside the output directory and run `GITHUB_RUN_NUMBER=43 cargo xtask web-firmware previous-manifest.json`.
+
+The top level `version` in `firmware/manifest.json` identifies the deployment. Each entry in `images` gives a file name, version, byte count and SHA256 digest. The Defy Neuron and keyscanner are independent images. The connected Defy reports the Neuron version. A scanner change alone does not prompt a Neuron update. Use the [coordinated updater](neuron-flash.md#coordinated-defy-update) to check both halves.
+
+## Settings across updates
+
+Save changes and export a TOML backup before flashing. Editing depends on the [configuration protocol](config-protocol.md) and recognised setting definitions. An older release with compatible settings remains editable. An unsupported protocol or unrecognised field definition stops loading. Use a matching Configurator to export settings before updating.
+
+[Stored settings](settings-store.md#record) have stable field IDs. New fields start at their defaults. Normal updates keep the existing settings area. After a Neuron update the Configurator compares the reloaded settings with the saved state held in memory and warns if they differ. ZSA updates preserve and verify the settings pages. Automatic conversion and restore currently applies only to [installing from stock Defy firmware](#defy-first-install-preview).
+
 ## Building the web app
 
-The [Pages workflow](../.github/workflows/pages.yml) builds the current revision before compiling WebAssembly. Install Python 3, Rust with `rust-src` and the targets `wasm32-unknown-unknown`, `thumbv7em-none-eabihf` and `thumbv6m-none-eabi`. Run these commands from the repository root.
+The [Release workflow](../.github/workflows/release.yml) builds the current revision before compiling WebAssembly. Install Python 3, Rust with `rust-src` and the targets `wasm32-unknown-unknown`, `thumbv7em-none-eabihf` and `thumbv6m-none-eabi`. Run these commands from the repository root.
 
 ```sh
 cargo fetch --locked
 cargo xtask web-firmware
 export KEYHOARDER_WEB_FIRMWARE="$PWD/target/web-firmware"
-cargo test --locked -p firmware-installer -p neuron-loader
+cargo test --locked -p firmware-manifest -p firmware-installer -p neuron-loader
 cargo config-web build
 ```
 
-Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app offers local files only. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
+Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app uses `https://keyhoarder.com/firmware/manifest.json`, just like desktop. If the service still only publishes [checksums](https://keyhoarder.com/firmware/SHA256SUMS), downloads remain available without update badges. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
 
-The [web build](../apps/configurator/xtask/src/main.rs) publishes the declared binaries and `SHA256SUMS` from `target/web-firmware/` to `target/web/firmware/`. Pages serves them under `https://keyhoarder.com/firmware/`. The [installer build](../crates/firmware-installer/build.rs) puts filenames, lengths and SHA256 digests in WebAssembly. Missing or altered images fail the build.
+The [web build](../apps/configurator/xtask/src/main.rs) publishes the declared binaries, `manifest.json` and `SHA256SUMS` from `target/web-firmware/` to `target/web/firmware/`. Pages serves them under `https://keyhoarder.com/firmware/`. The [installer build](../crates/firmware-installer/build.rs) includes only the manifest in WebAssembly. Missing or altered images fail the build.
 
-Opening the app or browsing the catalogue downloads no firmware. Choosing hosted firmware downloads only the files for the selected keyboard. The [installer](../crates/firmware-installer/src/package.rs) checks the size, full digest and hardware format of every required image before offering USB access. It keeps the verified bytes in memory through the install. Resuming at the Neuron loader after a refresh requires the same build and fresh verification. A failed download can be retried before flashing. The checksums identify the build outputs and do not attest to a hardware test or independent approval.
+To disable update checks and hosted downloads at build time, omit the default `hosted-firmware` feature. Local file installation remains available. A fork can also remove `hosted-firmware` from the default feature list in the [Configurator manifest](../apps/configurator/Cargo.toml).
+
+```sh
+cargo build -p configurator --no-default-features
+cargo config-web build --no-default-features
+cargo config-web serve --no-default-features
+```
+
+Opening the app or browsing the catalogue downloads no firmware images. Choosing hosted firmware downloads only the files for the selected keyboard. The [installer](../crates/firmware-installer/src/package.rs) checks the size, full digest and hardware format of every required image before offering USB access. It keeps the verified bytes in memory through the install. Resuming at the Neuron loader after a refresh requires fresh verification of the controller and scanner images. A failed download can be retried before flashing. The checksums identify the build outputs and do not attest to a hardware test or independent approval.
 
 The Defy Wireless Neuron uses `dygma-defy-neuron-wireless.bin` and both cabled halves use `dygma-defy-neuron-wireless-keyscanner.bin`. The name identifies the controller hardware even when it is connected by cable. The wired Neuron is a separate hardware variant and has no build here.
 

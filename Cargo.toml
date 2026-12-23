@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 exclude = ["official"]
-members = ["apps/configurator", "apps/configurator/xtask", "crates/keyboard-lighting", "crates/defy-half-loader", "crates/firmware-installer", "firmware/dygma/defy/rp2040", "crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-rf-gateway", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keycap-geometry", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/keyboards", "firmware/dygma/defy/neuron-wireless", "firmware/stm32f303", "qemu/connection-guest", "qemu/replay-guests", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
-default-members = ["crates/keyboard-lighting", "crates/defy-half-loader", "crates/firmware-installer", "firmware/dygma/defy/rp2040", "crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-rf-gateway", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keycap-geometry", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/keyboards", "firmware/dygma/defy/neuron-wireless", "firmware/stm32f303", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+members = ["apps/configurator", "apps/configurator/xtask", "crates/keyboard-lighting", "crates/defy-half-loader", "crates/firmware-installer", "crates/firmware-manifest", "firmware/dygma/defy/rp2040", "crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-rf-gateway", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keycap-geometry", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/keyboards", "firmware/dygma/defy/neuron-wireless", "firmware/stm32f303", "qemu/connection-guest", "qemu/replay-guests", "qemu/trial-guest", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
+default-members = ["crates/keyboard-lighting", "crates/defy-half-loader", "crates/firmware-installer", "crates/firmware-manifest", "firmware/dygma/defy/rp2040", "crates/config-client", "crates/config-protocol", "crates/dygma-connection", "crates/dygma-rf-gateway", "crates/dygma-device", "crates/dygma-protocol", "crates/dygma-split-link", "crates/hid-reports", "crates/keyboard-engine", "crates/keyboard-manifest", "crates/keycap-geometry", "crates/keyboard-settings", "crates/neuron-loader", "crates/settings-store", "crates/split-matrix", "crates/usb-composite", "crates/usb-sim", "crates/keyboards", "firmware/dygma/defy/neuron-wireless", "firmware/stm32f303", "tools/neuron-inspect", "tools/qemu-trace", "tools/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,6 +10,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+firmware-manifest = { path = "crates/firmware-manifest" }
 dygma-rf-gateway = { path = "crates/dygma-rf-gateway" }
 keyboard-lighting = { path = "crates/keyboard-lighting" }
 defy-half-loader = { path = "crates/defy-half-loader" }

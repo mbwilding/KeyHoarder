@@ -20,7 +20,7 @@ pub struct Pending {
     artifact: String,
     bundle: [u8; 32],
     #[serde(default)]
-    pub(crate) local: Option<[u8; 32]>,
+    local: Option<[u8; 32]>,
     chip: [u32; 2],
     settings: Vec<u8>,
 }
@@ -30,20 +30,22 @@ impl Pending {
         Ok(Self {
             phase: Phase::Scanners,
             artifact: target.firmware.artifact.into(),
-            bundle: crate::package::BUNDLE,
+            bundle: [0; 32],
             local: None,
             chip,
             settings: record(model).map_err(|e| e.to_string())?,
         })
     }
-    pub fn same_bundle(&self) -> bool {
-        self.bundle == crate::package::BUNDLE
+    pub(crate) fn bind(&mut self, package: &crate::Package) {
+        self.bundle = package.digest;
+        self.local = package.local.then_some(package.digest);
     }
     pub fn needs_files(&self) -> bool {
         self.local.is_some()
     }
     pub fn matches(&self, package: &crate::Package) -> bool {
-        self.local == package.local && (self.needs_files() || self.same_bundle())
+        self.artifact == package.target.firmware.artifact
+            && self.local.unwrap_or(self.bundle) == package.digest
     }
     pub fn target(&self) -> Option<Target> {
         crate::targets()

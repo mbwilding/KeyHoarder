@@ -36,7 +36,7 @@ impl Bridge for Focus<'_> {
 
     fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String> {
         let mut pending = Pending::new(backup.target, chip, &backup.model)?;
-        pending.local = self.package.local;
+        pending.bind(self.package);
         (self.checkpoint)(&pending)?;
         self.pending = Some(pending);
         Ok(())

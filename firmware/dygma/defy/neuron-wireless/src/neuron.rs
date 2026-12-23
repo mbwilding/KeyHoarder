@@ -63,7 +63,7 @@ impl Platform for Neuron<'_> {
             vendor: KEYBOARD.vendor,
             model: KEYBOARD.model,
             board: "neuron-wireless",
-            version: env!("CARGO_PKG_VERSION"),
+            version: keyboards::VERSION,
             rows: KEYBOARD.rows,
             columns: KEYBOARD.columns,
         }

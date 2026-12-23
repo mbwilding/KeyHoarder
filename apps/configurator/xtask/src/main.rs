@@ -41,8 +41,7 @@ fn build() -> Result<PathBuf> {
         ])
         .args(
             std::env::args()
-                .any(|a| a == "--offline")
-                .then_some("--offline"),
+                .filter(|a| matches!(a.as_str(), "--offline" | "--no-default-features")),
         )
         .status()?;
     if !status.success() {
@@ -80,34 +79,19 @@ fn build() -> Result<PathBuf> {
 }
 
 fn publish_firmware(source: &Path, out: &Path) -> Result<()> {
-    use sha2::{Digest, Sha256};
-    use std::fmt::Write as _;
-
-    let expected = fs::read_to_string(source.join("SHA256SUMS"))?;
+    let release = firmware_manifest::Manifest::verify_directory(source)?;
     fs::create_dir(out)?;
-    let mut sums = String::new();
-    for artifact in keyboards::install_artifacts() {
-        let name = format!("{artifact}.bin");
-        let bytes = fs::read(source.join(&name))?;
-        let mut line = String::new();
-        for b in Sha256::digest(&bytes) {
-            write!(line, "{b:02x}")?;
-        }
-        write!(line, "  {name}")?;
-        if !expected.lines().any(|entry| entry == line) {
-            return Err(format!("Firmware changed during build. Check {name}.").into());
-        }
-        fs::write(out.join(name), bytes)?;
-        sums.push_str(&line);
-        sums.push('\n');
+    for name in release.files() {
+        fs::copy(source.join(name), out.join(name))?;
     }
-    fs::write(out.join("SHA256SUMS"), sums)?;
+    firmware_manifest::Manifest::verify_directory(out)?;
     Ok(())
 }
 
 fn mime(path: &Path) -> &'static str {
     match path.extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
+        Some("json") => "application/json",
         Some("js") => "text/javascript",
         Some("wasm") => "application/wasm",
         Some("css") => "text/css",
@@ -171,7 +155,7 @@ fn serve(dir: &Path, port: u16) -> Result<()> {
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args()
         .skip(1)
-        .filter(|a| a != "--offline")
+        .filter(|a| !matches!(a.as_str(), "--offline" | "--no-default-features"))
         .collect();
     match args
         .iter()
@@ -183,7 +167,7 @@ fn main() -> Result<()> {
         ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
         _ => {
-            Err("usage: cargo config-web build | cargo config-web serve [port] [--offline]".into())
+            Err("usage: cargo config-web build | cargo config-web serve [port] [--offline] [--no-default-features]".into())
         }
     }
 }

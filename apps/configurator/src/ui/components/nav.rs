@@ -266,6 +266,16 @@ pub fn logo(p: &Palette, size: f32) -> El {
 }
 
 pub fn bar(s: &State, p: &Palette) -> El {
+    let mut firmware = item(p, Page::Firmware);
+    if let Some(version) = s.available_update() {
+        let title = format!("Firmware {version} available");
+        firmware = firmware.label(title.clone()).help(title).child(
+            super::controls::update_badge(p, 18.)
+                .key("firmware-badge")
+                .absolute(21., -2.)
+                .inert(),
+        );
+    }
     row()
         .items_center()
         .gap(6.)
@@ -280,7 +290,7 @@ pub fn bar(s: &State, p: &Palette) -> El {
         )
         .child(selector(s, p))
         .child(item(p, Page::Preferences))
-        .child(item(p, Page::Firmware))
+        .child(firmware)
         .child(command(
             p,
             "expand".into(),

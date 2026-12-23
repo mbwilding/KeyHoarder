@@ -285,18 +285,21 @@ impl State {
                         .into(),
                 )
             }
-            Phase::Loader if pending.needs_files() || pending.same_bundle() => {
+            Phase::Loader => {
                 if let Some(target) = self.install.target {
                     self.select_install(target, true);
-                    if !pending.needs_files() {
+                    if Package::hosted() && !pending.needs_files() {
                         self.download_package();
                     }
                 }
                 return;
             }
-            Phase::Loader | Phase::Programming => {
+            Phase::Programming => {
                 clear();
-                Stage::Recovery("Controller installation was interrupted or the firmware package changed. Check the loader before recovery.".into())
+                Stage::Recovery(
+                    "Controller installation was interrupted. Check the loader before recovery."
+                        .into(),
+                )
             }
             Phase::Restore => Stage::Reconnect(None),
         };

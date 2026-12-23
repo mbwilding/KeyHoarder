@@ -6,6 +6,7 @@ use crate::device::{Port, loader};
 use config_protocol::{LoaderState, LoaderStep, Request, Response};
 use neuron_loader::{Image, Stage};
 use rune::{FileDialogOptions, FileHandle, Tx};
+use semver::Version;
 use std::sync::Arc;
 
 /// Status polls while waiting for the key, about thirty seconds of round trips.
@@ -54,7 +55,75 @@ impl Flash {
     }
 }
 
+#[derive(Debug, Default, PartialEq, Eq)]
+pub enum FirmwareStatus {
+    #[default]
+    Unavailable,
+    Checking,
+    Current,
+    Update(Version),
+    Newer(Version),
+    Unknown(Version),
+    Failed,
+}
+
+impl FirmwareStatus {
+    pub fn compare(installed: &str, hosted: &str) -> Self {
+        let Ok(hosted) = Version::parse(hosted) else {
+            return Self::Failed;
+        };
+        let Ok(installed) = Version::parse(installed) else {
+            return Self::Unknown(hosted);
+        };
+        match installed.cmp_precedence(&hosted) {
+            std::cmp::Ordering::Less => Self::Update(hosted),
+            std::cmp::Ordering::Equal => Self::Current,
+            std::cmp::Ordering::Greater => Self::Newer(hosted),
+        }
+    }
+}
+
 impl State {
+    pub fn available_update(&self) -> Option<&Version> {
+        match &self.ready()?.firmware_status {
+            FirmwareStatus::Update(version) => Some(version),
+            _ => None,
+        }
+    }
+
+    pub fn check_firmware(&mut self) {
+        use firmware_installer::Package;
+        if self.simulated() || !Package::hosted() {
+            return;
+        }
+        let Some(target) = self.focus_target().or_else(|| self.dfu_target()) else {
+            return;
+        };
+        let (Some(handle), Some(kb)) = (self.handle.clone(), self.kb.as_mut()) else {
+            return;
+        };
+        if kb.firmware_status == FirmwareStatus::Checking {
+            return;
+        }
+        kb.firmware_status = FirmwareStatus::Checking;
+        let id = self.id;
+        super::install::run(move || async move {
+            let version = Package::hosted_version(target).await;
+            handle.update(move |s, _| {
+                s.route(id, move |s| {
+                    let Some(kb) = &mut s.kb else { return };
+                    if kb.firmware_status == FirmwareStatus::Checking {
+                        kb.firmware_status = match version {
+                            Ok(None) => FirmwareStatus::Unavailable,
+                            Ok(Some(v)) => FirmwareStatus::compare(&kb.device.version, &v),
+                            Err(_) => FirmwareStatus::Failed,
+                        };
+                    }
+                })
+            });
+        });
+    }
+
     pub fn hosted_update(&mut self) {
         let (Some(handle), Some(target)) = (self.handle.clone(), self.focus_target()) else {
             return;

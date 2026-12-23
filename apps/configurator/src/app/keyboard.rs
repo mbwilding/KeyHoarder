@@ -13,6 +13,7 @@ use keyboard_settings::{Field, Settings};
 
 pub struct Keyboard {
     pub device: Device,
+    pub firmware_status: super::FirmwareStatus,
     /// Physical layout from the keyboard's manifest, when this build knows the model.
     pub layout: Option<&'static keyboards::Keyboard>,
     /// Raw tables in protocol order, filled while loading and kept for backups.
@@ -46,6 +47,7 @@ impl Keyboard {
             settings: Settings::default(),
             layer_names: vec![String::new(); layers],
             device,
+            firmware_status: super::FirmwareStatus::default(),
             layout,
             tables,
             keys: Vec::new(),

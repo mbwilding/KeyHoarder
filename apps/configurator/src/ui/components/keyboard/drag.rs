@@ -1,7 +1,8 @@
 use super::{Face, LabelInk, keycap};
 use crate::app::{Keyboard, State};
+use crate::ui::components::controls;
 use crate::ui::theme::{self, Palette};
-use rune::{DragPayload, El, PayloadHover, PointerPress, el, row, text};
+use rune::{DragPayload, El, PayloadHover, PointerPress, el, text};
 
 #[derive(Clone, Copy)]
 struct DraggedKey {
@@ -129,19 +130,10 @@ pub fn drag_preview(s: &State, p: &Palette, window_width: f32) -> Option<El> {
                 .shadow(5., 12., p.shadow.alpha(0.48)),
         );
     if swapping || across_layers {
-        let mut badge = row()
+        let mut badge = controls::badge(p, 22.)
             .absolute((width + w) / 2. - 15., (height + h.min(unit)) / 2. - 15.)
-            .h(22.)
-            .min_w(22.)
             .px(if across_layers { 6. } else { 3. })
-            .gap(3.)
-            .center()
-            .radius(11.)
-            .linear_gradient(
-                std::f32::consts::FRAC_PI_2,
-                [(0., p.gradient.start), (1., p.gradient.end)],
-            )
-            .border(1.5, p.page);
+            .gap(3.);
         if across_layers {
             badge = badge.child(
                 text(format!("#{}", source.layer + 1))

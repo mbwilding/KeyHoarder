@@ -237,7 +237,7 @@ impl Sim {
                 vendor: self.board.vendor,
                 model: self.board.model,
                 board: "simulated",
-                version: env!("CARGO_PKG_VERSION"),
+                version: keyboards::VERSION,
                 rows: self.board.rows,
                 columns: self.board.columns,
                 layers: LAYER_NAMES_COUNT as u8,

@@ -436,5 +436,6 @@ impl State {
         }
         self.send(&Request::WatchKeys { on: true }, |_, _| {});
         self.settle_flash();
+        self.check_firmware();
     }
 }

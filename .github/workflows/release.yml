@@ -1,0 +1,109 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/configurator/**
+      - crates/**
+      - keyboards/**
+      - firmware/**
+      - tools/xtask/**
+      - fixtures/**
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/config.toml
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+  pages: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    outputs:
+      version: ${{ steps.firmware.outputs.version }}
+      manifest: ${{ steps.firmware.outputs.manifest }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown, thumbv7em-none-eabihf, thumbv6m-none-eabi
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+      - name: Build firmware from the keyboard manifests
+        id: firmware
+        run: |
+          cargo fetch --locked
+          previous=$(git ls-remote --refs --tags origin 'v*' |
+            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print $2}' | sort -V | tail -1)
+          if [[ -n "$previous" ]]; then
+            git fetch --no-tags --depth=1 origin "$previous:$previous"
+            git for-each-ref --format='%(contents)' "$previous" > "$RUNNER_TEMP/previous.json"
+            cargo xtask web-firmware "$RUNNER_TEMP/previous.json"
+          else
+            cargo xtask web-firmware
+          fi
+          version=$(jq -er '.version' target/web-firmware/manifest.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.${GITHUB_RUN_NUMBER}$ ]]
+          manifest=$(jq -c . target/web-firmware/manifest.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "KEYHOARDER_WEB_FIRMWARE=$GITHUB_WORKSPACE/target/web-firmware" >> "$GITHUB_ENV"
+      - name: Verify the firmware packages and install drivers
+        run: cargo test --locked -p firmware-manifest -p firmware-installer -p neuron-loader
+      - name: Build KeyHoarder and verify the published firmware
+        run: |
+          cargo config-web build
+          cd target/web/firmware
+          sha256sum --check ../../web-firmware/SHA256SUMS
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/web
+
+  deploy:
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: https://keyhoarder.com/
+    steps:
+      - uses: actions/deploy-pages@v5
+
+  tag:
+    needs: [build, deploy]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the deployed commit
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
+        run: |
+          ref="refs/tags/v$VERSION"
+          existing=$(git ls-remote --refs origin "$ref")
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref:$ref"
+            [[ "$(git rev-parse "$ref^{commit}")" == "$GITHUB_SHA" ]]
+            [[ "$(git for-each-ref --format='%(contents)' "$ref")" == "$MANIFEST" ]]
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -a "v$VERSION" "$GITHUB_SHA" -m "$MANIFEST"
+          git push origin "$ref"

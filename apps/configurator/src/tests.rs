@@ -273,7 +273,10 @@ fn editor_pages_need_a_keyboard() {
     for target in firmware_installer::targets() {
         let key = format!("stock-{}", target.firmware.artifact);
         click_visible(&mut rt, &key);
-        assert!(rt.find("hosted-firmware").is_some());
+        assert_eq!(
+            rt.find("hosted-firmware").is_some(),
+            cfg!(feature = "hosted-firmware")
+        );
         assert!(rt.find("local-firmware").is_some());
         click(&mut rt, "stock-back");
     }
@@ -2730,6 +2733,54 @@ fn light_keyboard_selector_and_manager_highlight_actions_on_hover() {
     hovered(&mut rt, "edit-device");
     click(&mut rt, "edit-device");
     assert_eq!(rt.state.page, Page::Layout);
+}
+
+#[test]
+fn only_newer_firmware_shows_an_update() {
+    use crate::app::FirmwareStatus as Status;
+    let mut s = connected();
+    assert!(s.available_update().is_none());
+    for (running, hosted, update) in [
+        ("0.1.9", "0.1.10", true),
+        ("0.1.10", "0.1.9", false),
+        ("0.1.10", "0.1.10", false),
+        ("1.1.9", "1.2.1", true),
+        ("1.1.9", "2.0.1", true),
+        ("0.1.10+local", "0.1.10", false),
+        ("invalid", "0.1.10", false),
+        ("0.1.9", "invalid", false),
+    ] {
+        s.kb.as_mut().unwrap().firmware_status = Status::compare(running, hosted);
+        assert_eq!(s.available_update().is_some(), update);
+    }
+}
+
+#[test]
+fn update_badges_open_the_right_keyboard_and_preserve_other_edits() {
+    let mut s = connected();
+    let a = s.id;
+    s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::compare("0.1.9", "0.1.10");
+    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    let b = s.id;
+    s.set_key(0, 17, 4);
+    let mut rt = runtime(s);
+    assert!(rt.find("firmware-badge").is_none());
+    click(&mut rt, "nav/Devices");
+    assert!(rt.find("session-update").is_none());
+    click(&mut rt, &format!("session-update/{a}"));
+    assert_eq!(rt.state.id, a);
+    assert_eq!(rt.state.page, Page::Firmware);
+    assert!(rt.find("firmware-status").is_some());
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "firmware-badge");
+    assert_eq!(rt.state.page, Page::Firmware);
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "nav/Devices");
+    click(&mut rt, "session-update");
+    assert_eq!(rt.state.page, Page::Firmware);
+    rt.state.edit_session(b);
+    assert!(rt.state.ready().unwrap().dirty);
+    assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
 }
 
 #[test]

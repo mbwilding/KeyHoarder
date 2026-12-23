@@ -77,7 +77,7 @@ impl Platform for NoPlatform {
             vendor: "none",
             model: "none",
             board: "none",
-            version: env!("CARGO_PKG_VERSION"),
+            version: keyboards::VERSION,
             rows: 5,
             columns: 16,
         }

@@ -10,7 +10,7 @@ MEMORY {
     STACK (rw) : ORIGIN = 0x2003c000, LENGTH = 16K
 }
 SECTIONS {
-    .text : { KEEP(*(.text.exception .text.panic_stop)) *(.text .text.*) *(.rodata .rodata.*) . = ALIGN(4); } > FLASH :code
+    .text : { KEEP(*(.text.exception .text.panic_stop)) *(.text .text.*) KEEP(*(.rodata.release)) *(.rodata .rodata.*) . = ALIGN(4); } > FLASH :code
     .data : { *(.data .data.*) } > RAM :ram
     .bss (NOLOAD) : { __bss_start = .; *(.bss .bss.*) . = ALIGN(8); __bss_end = .; } > RAM :ram
     .stack (NOLOAD) : { . += LENGTH(STACK); __stack_top = .; } > STACK :stack

@@ -649,7 +649,9 @@ impl Manifest {
         }
         self.palette()?;
         if !self.macros.is_empty()
-            && (!self.features.macros || self.macros.len() > 2048 || !self.macros.ends_with(&[0, 0]))
+            && (!self.features.macros
+                || self.macros.len() > 2048
+                || !self.macros.ends_with(&[0, 0]))
         {
             return Err(Error::Macros);
         }
@@ -763,7 +765,12 @@ impl Manifest {
                         layer: layer.name.clone(),
                         cell: cell.into(),
                     })?;
-                if !keyed[i] && !matches!(code, hid_reports::names::NONE | hid_reports::names::TRANSPARENT) {
+                if !keyed[i]
+                    && !matches!(
+                        code,
+                        hid_reports::names::NONE | hid_reports::names::TRANSPARENT
+                    )
+                {
                     return Err(Error::NoKey {
                         layer: layer.name.clone(),
                         at: [(i / columns) as u8, (i % columns) as u8],
@@ -820,7 +827,10 @@ impl Manifest {
                 KeyColors::All(value) => leds.fill(entry(*value)?),
                 KeyColors::Each(text) => {
                     if text.len() != leds.len() || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-                        return Err(Error::Grid { layer: layer.name.clone(), what: "strip colors" });
+                        return Err(Error::Grid {
+                            layer: layer.name.clone(),
+                            what: "strip colors",
+                        });
                     }
                     for (led, digit) in leds.iter_mut().zip(text.chars()) {
                         *led = entry(digit.to_digit(16).unwrap() as u8)?;
@@ -1122,6 +1132,18 @@ mod tests {
     }
 
     #[test]
+    fn factory_macros_need_space_and_a_terminator() {
+        let mut m = Manifest::parse(DEFY).unwrap();
+        m.features.macros = false;
+        assert!(matches!(m.validate(), Err(Error::Macros)));
+        m.features.macros = true;
+        m.macros.pop();
+        assert!(matches!(m.validate(), Err(Error::Macros)));
+        m.macros.resize(2049, 0);
+        assert!(matches!(m.validate(), Err(Error::Macros)));
+    }
+
+    #[test]
     fn the_defy_layers_and_lighting_resolve() {
         let m = Manifest::parse(DEFY).unwrap();
         assert_eq!((m.leds.count, m.palette().unwrap().len()), (178, 16));
@@ -1242,8 +1264,8 @@ keys = """
         assert_eq!(m.layer_keys(0).unwrap(), [4, 0x442b, 0, 0]);
         assert_eq!(m.layer_colors(0).unwrap(), [1, 0, 1, 1]);
         for bad in ["0", "000", "0g", "02"] {
-            assert!(layer("Trans", &format!(r#"[layers.colors]
-strips = ["{bad}"]"#)).is_err());
+            let colors = format!("[layers.colors]\nstrips = [\"{bad}\"]");
+            assert!(layer("Trans", &colors).is_err());
         }
         assert!(matches!(
             layer("A B", ""),

@@ -41,7 +41,10 @@ impl Model {
         let mut i = 0;
         while i < layers.len() {
             let name = layers[i].name.as_bytes();
-            layer_names[i].split_at_mut(name.len()).0.copy_from_slice(name);
+            layer_names[i]
+                .split_at_mut(name.len())
+                .0
+                .copy_from_slice(name);
             i += 1;
         }
         Self {
@@ -49,7 +52,7 @@ impl Model {
             tables: Tables::new(),
             lighting: LightingEdits::new(),
             custom: keyboard_engine::layout::default_keys(),
-            transparency: Transparency::new(),
+            transparency: Transparency::FACTORY,
             default_layer: 0,
             chord_dirty: false,
             entry_map_dirty: false,

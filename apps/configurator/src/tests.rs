@@ -34,8 +34,15 @@ fn without_factory_actions() -> State {
     let mut s = connected();
     s.set_key(0, 64, 0);
     s.set_key(0, 79, 0);
-    for (table, len) in [(Table::Macros, keyboards::DYGMA_DEFY.macros.len()), (Table::MultiActions, 12)] {
-        s.write(&Request::WriteTable { table, offset: 0, data: &vec![0; len] });
+    for (table, len) in [
+        (Table::Macros, keyboards::DYGMA_DEFY.macros.len()),
+        (Table::MultiActions, 12),
+    ] {
+        s.write(&Request::WriteTable {
+            table,
+            offset: 0,
+            data: &vec![0; len],
+        });
     }
     s.reload();
     s
@@ -753,12 +760,35 @@ fn expanded_keyboard_fits_all_boards_and_leaves_the_exit_clear() {
 }
 
 #[test]
+fn restoring_defy_base_keeps_custom_actions_and_reuses_the_factory_ones() {
+    let mut s = without_factory_actions();
+    s.add_macro();
+    s.add_steps(vec![macros::Step::Tap(4)]);
+    s.ui.selected = Some(17);
+    s.ui.slot = 3;
+    s.pick(5);
+    let custom = s.ready().unwrap().multi_actions[0];
+    for _ in 0..2 {
+        s.restore_factory_layer();
+        s.reload();
+        let kb = s.ready().unwrap();
+        assert_eq!(kb.key(0, 64), kc::MULTI_ACTION + 1);
+        assert_eq!(kb.key(0, 79), kc::MACRO + 1);
+        assert_eq!(kb.multi_actions, [custom, [262, 281, 2329, 283, 1]]);
+        assert_eq!(kb.macros.len(), 2);
+        assert_eq!(kb.macros[0], [macros::Step::Tap(4)]);
+        assert_eq!(kb.macros[1], macros::parse(keyboards::DYGMA_DEFY.macros)[0]);
+    }
+}
+
+#[test]
 fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     let mut rt = runtime(connected());
     let before = rt.state.ready().unwrap().active_layer;
     click(&mut rt, "key/17");
     click(&mut rt, "layer-select");
     click(&mut rt, "layer-copy/2");
+    assert!(rt.find("copy-from/3").is_none());
     click(&mut rt, "copy-from/0");
     assert!(rt.state.ui.dialog.is_none());
     let words = device_words(&mut rt.state, Table::Keys, 800);
@@ -774,7 +804,10 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     click(&mut rt, "layer-select");
     click(&mut rt, "layer-clear/2");
     click(&mut rt, "clear/factory");
-    assert_eq!(device_words(&mut rt.state, Table::Keys, 800)[160..240], *keyboards::DYGMA_DEFY.layers[2].keys);
+    assert_eq!(
+        device_words(&mut rt.state, Table::Keys, 800)[160..240],
+        *keyboards::DYGMA_DEFY.layers[2].keys
+    );
     click(&mut rt, "layer-select");
     click(&mut rt, "layer-clear/1");
     click(&mut rt, "clear/none");
@@ -2715,10 +2748,31 @@ fn dismissing_a_notice_above_a_modal_keeps_the_dialog_open() {
 }
 
 #[test]
+fn the_layer_menu_keeps_unnamed_edits_and_the_active_layer_visible() {
+    let mut s = connected();
+    s.set_key(4, 17, 4);
+    s.show_layer(6);
+    s.choose_color(3);
+    s.paint_led(0);
+    s.select_layer(8);
+    let mut rt = runtime(s);
+    click(&mut rt, "layer-select");
+    for layer in 0..10 {
+        assert_eq!(
+            rt.find(&format!("layer/{layer}")).is_some(),
+            matches!(layer, 0..=2 | 4 | 6 | 8),
+            "layer {layer}"
+        );
+    }
+}
+
+#[test]
 fn layer_menu_scrolls_to_the_last_row_in_small_windows() {
     for size in [(320., 540.), (880., 470.), (1360., 480.)] {
         let mut rt = sized(connected(), size);
         click(&mut rt, "layer-select");
+        assert!(rt.find("layer/2").is_some() && rt.find("layer/3").is_none());
+        click(&mut rt, "show-unused-layers");
         let [x, y, w, h] = rt.presented("menu").unwrap().0;
         assert!(x >= 0. && x + w <= size.0 && y + h <= size.1);
         rt.wheel(x + w / 2., y + h / 2., -600.);

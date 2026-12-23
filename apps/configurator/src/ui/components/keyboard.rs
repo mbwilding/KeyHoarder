@@ -604,7 +604,10 @@ mod tests {
         assert_eq!(face.led, Some([239, 219, 255]));
         assert!(!face.marked);
         s.device_event(config_protocol::Event::Layer(0));
-        assert_eq!(preview_face(s.ready().unwrap(), 18).led, Some([0, 254, 234]));
+        assert_eq!(
+            preview_face(s.ready().unwrap(), 18).led,
+            Some([0, 254, 234])
+        );
     }
 
     #[test]

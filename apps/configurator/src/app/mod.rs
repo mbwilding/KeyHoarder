@@ -143,6 +143,7 @@ pub struct Ui {
     pub prefs: PrefsTab,
     /// Whether the header selector's list is open.
     pub menu: bool,
+    pub show_unused_layers: bool,
 }
 
 impl Default for Ui {
@@ -180,6 +181,7 @@ impl Default for Ui {
             chord_result: None,
             prefs: PrefsTab::default(),
             menu: false,
+            show_unused_layers: false,
         }
     }
 }
@@ -249,6 +251,7 @@ impl State {
 
     pub fn close_selector(&mut self) {
         self.ui.menu = false;
+        self.ui.show_unused_layers = false;
         self.ui.renaming = None;
     }
 

@@ -68,11 +68,11 @@ pub(super) fn name(kb: &Keyboard) -> String {
     format!("{stem}-{}.toml", Local::now().format("%Y-%m-%d-%H-%M-%S"))
 }
 
-fn trim_padding<T: Copy + PartialEq>(data: &[T], defaults: &[T]) -> Vec<T> {
+fn trim_padding<T: Copy + PartialEq + Default>(data: &[T], defaults: &[T]) -> Vec<T> {
     let used = data
         .iter()
         .enumerate()
-        .rposition(|(i, v)| defaults.get(i) != Some(v))
+        .rposition(|(i, v)| defaults.get(i).copied().unwrap_or_default() != *v)
         .map_or(0, |i| i + 1);
     data[..used].to_vec()
 }
@@ -133,12 +133,9 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
         settings: settings_group(kb, &kb.settings),
         layers,
         tables: Tables {
-            multi_actions: trim_padding(
-                &words(table(Table::MultiActions)),
-                defaults.multi_actions(),
-            ),
+            multi_actions: trim_padding(&words(table(Table::MultiActions)), &[]),
             chords: trim_padding(&words(table(Table::Chords)), defaults.chords()),
-            macros: trim_padding(table(Table::Macros), defaults.macros()),
+            macros: trim_padding(table(Table::Macros), &[]),
         },
     };
     toml::to_string(&backup)
@@ -158,7 +155,7 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
         return Err("Choose a KeyHoarder backup for this keyboard model.".into());
     }
     let size = |id: Table| kb.tables[id as usize].len();
-    let table = &file.tables;
+    let mut table = file.tables;
     let lighting = kb.layout.is_none_or(|b| b.features.lighting);
     let colours = if lighting { size(Table::Colors) } else { 0 };
     if file.layers.len() != kb.layer_names.len()
@@ -177,6 +174,8 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     {
         return Err("The backup does not match this keyboard’s layout or settings.".into());
     }
+    table.multi_actions.resize(size(Table::MultiActions) / 2, 0);
+    table.macros.resize(size(Table::Macros), 0);
     let mut model = Model::default();
     for &field in kb.fields.iter().flatten() {
         let name = field.name();
@@ -302,6 +301,22 @@ mod tests {
             assert_eq!(target.ready().unwrap().tables, kb.tables, "{}", board.name);
             assert_eq!(target.record(), state.record(), "{}", board.name);
         }
+    }
+
+    #[test]
+    fn trimmed_tables_never_import_factory_actions() {
+        let mut state = State::new();
+        state.connect_demo();
+        let kb = state.ready().unwrap();
+        let mut file: Backup = toml::from_slice(&encode(kb).unwrap()).unwrap();
+        assert_eq!(file.tables.multi_actions, [262, 281, 2329, 283, 1]);
+        assert_eq!(file.tables.macros, &keyboards::DYGMA_DEFY.macros[..32]);
+        file.tables.multi_actions.clear();
+        file.tables.macros = vec![8, 4];
+        let model = decode(kb, toml::to_string(&file).unwrap().as_bytes()).unwrap();
+        assert!(model.multi_actions().iter().all(|&word| word == 0));
+        assert_eq!(&model.macros()[..2], &[8, 4]);
+        assert!(model.macros()[2..].iter().all(|&byte| byte == 0));
     }
 
     #[test]

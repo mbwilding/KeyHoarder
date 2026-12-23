@@ -4,7 +4,9 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
-**Defy factory layout, 23 December 2026.** The [Defy manifest](keyboards/dygma/defy/keyboard.toml) includes factory macros, colours and five action slots. The Configurator and firmware use the updated defaults. The commit check passed for whitespace. The full suite was not rerun for this snapshot. Next, verify factory reset and macro playback against the Bazecor layout.
+**Defy factory layout, 23 December 2026.** The [three populated layers](docs/keyboards.md#factory-layers) matched Bazecor `9ec3931` in both the Wireless Defy reset file and the virtual keyboard. Checked 240 key positions, 534 LED assignments, 16 RGBW colours, five action slots, 34 macro bytes and the LED indices of all 70 switches. The layer menu hides unused slots until requested. Restoring Base reuses or adds its actions without replacing custom macros. A live edit keeps transparent keys working on Navigation.
+
+Passed 813 default tests with 13 ignored and 175 Configurator tests with three ignored. Checked the greeting and editing shortcuts in simulated HID reports, layer switching, TOML restore, the desktop preview, host and WebAssembly Clippy, scoped formatting, local links and all four firmware builds. Workspace formatting also flagged concurrent scanner edits. No hardware writes. Next, verify the keys and RGBW output on a spare Defy with factory settings. Existing saved settings take precedence.
 
 **Defy slot cancellation, 23 December 2026.** [Candidate](docs/connection.md#bluetooth-peer-storage) `cd99466d` handles top left during a mapped slot wait and code entry. Cancellation stops S140 before reusing the menu and skips bond writes. The USB diagnostic commands retain their workflow. Archive `~/Documents/Dygma/defy-2026-12-23-wireless-9Kz6ot/cancel`. Both links active and 2,324 live settings bytes matched `6b605211` before the prompt.
 

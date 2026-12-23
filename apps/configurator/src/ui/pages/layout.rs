@@ -101,7 +101,16 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
             .key("layer-list")
             .max_h((height - 196.).max(82.))
             .gap(2.);
+        let mut hidden = false;
         for layer in 0..kb.layers() {
+            if !s.ui.show_unused_layers
+                && layer != active
+                && s.ui.renaming != Some(layer)
+                && kb.unused_layer(layer)
+            {
+                hidden = true;
+                continue;
+            }
             let title = kb.layer_title(layer);
             let number = layer + 1;
             let item = if s.ui.renaming == Some(layer) {
@@ -145,6 +154,19 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     ))
             };
             rows = rows.child(item.key(format!("layer-row/{layer}")));
+        }
+        if hidden {
+            rows = rows.child(
+                controls::chip(
+                    p,
+                    "show-unused-layers",
+                    "Show unused layers",
+                    false,
+                    true,
+                    |s| s.ui.show_unused_layers = true,
+                )
+                .h(36.),
+            );
         }
         select::menu(p, "layer-select", 350.).child(rows.vertical(p))
     });
@@ -669,7 +691,7 @@ pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
     Some(match dialog {
         Dialog::CopyLayer => {
             let mut list = col().gap(6.0);
-            for layer in (0..kb.layers()).filter(|&l| l != target) {
+            for layer in (0..kb.layers()).filter(|&l| l != target && !kb.unused_layer(l)) {
                 list = list.child(
                     controls::chip(
                         p,

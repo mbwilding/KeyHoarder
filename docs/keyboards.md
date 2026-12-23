@@ -153,7 +153,9 @@ For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to 
 
 ### Factory layers
 
-Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows with `__` in the gaps remain valid.
+Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows allow `__` or `Trans` in the gaps. Set `keys = "Trans"` to make every position transparent.
+
+The [Defy](../keyboards/dygma/defy/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/hardware-virtual/DefyWireless.ts). The right thumb can select Navigation for one key. Hold the left layer key for FKeys. The other seven slots start unnamed with their lights off. Existing saved settings take precedence.
 
 The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#workspace) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
@@ -172,9 +174,11 @@ strips = [7, 7, 7]
 
 A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them.
 
-With `multi = true`, a pair of ordinary keyboard keys such as `Equal/Esc` generates a shared entry for the tap and hold. Identical pairs reuse one of the 70 slots. With `audio = true`, use `AudioToggle`, `MusicToggle` and `MusicMode` for the onboard speaker.
+With `multi = true`, separate up to five assignments with slashes in the order tap, hold, tap then hold, double tap and double tap then hold. The Defy uses `Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X` on its left thumb. Identical entries reuse one of the 70 slots. With `audio = true`, use `AudioToggle`, `MusicToggle` and `MusicMode` for the onboard speaker.
 
-`[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. `strips` has one entry per strip. Anything left out uses palette entry 0.
+To supply factory macros, enable `macros` under `[features]` and set the top level `macros` array to the encoded macro bytes. Include the two final zero bytes within the 2,048 byte limit. Restoring a layer reuses identical programs and actions and allocates new slots for missing ones.
+
+`[layers.colors]` lights the layer. `keys` is one palette entry for every key, or a block shaped like the layer's keys with one hexadecimal palette entry per position. Each entry in `strips` can be a palette index for the whole strip or a string with one hexadecimal digit per LED in wiring order. For example, `strips = [3, 3, "37"]` lights both Defy halves with palette entry 3 and the two Neuron LEDs with entries 3 and 7. Anything left out of a declared layer uses palette entry 0.
 
 The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. KeyHoarder offers the same layer in the Clear layer dialog.
 

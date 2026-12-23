@@ -187,6 +187,22 @@ impl Keyboard {
             .is_some_and(|(byte, mask)| self.held[byte] & mask != 0)
     }
 
+    pub fn unused_layer(&self, layer: u8) -> bool {
+        let Some(board) = self.layout else {
+            return false;
+        };
+        let i = usize::from(layer);
+        let blank = board.blank_color();
+        i >= board.layers.len()
+            && self.active_layer != Some(layer)
+            && self.default_layer != layer
+            && self.layer_names.get(i).is_some_and(String::is_empty)
+            && !self.chords.iter().any(|chord| chord.layer == layer)
+            && (0..self.positions()).all(|pos| self.key(layer, pos) == keycode::NO_KEY)
+            && (!board.features.lighting
+                || (0..board.leds).all(|led| self.led_entry(layer, led) == Some(blank)))
+    }
+
     pub fn layer_title(&self, layer: u8) -> String {
         match self.layer_names.get(usize::from(layer)) {
             Some(name) if !name.is_empty() => name.clone(),

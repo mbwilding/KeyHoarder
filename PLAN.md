@@ -37,7 +37,9 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
-**Defy factory layout, 23 December 2026.** The [Defy manifest](keyboards/dygma/defy/keyboard.toml) includes factory macros, colours and five action slots. The Configurator and firmware use the updated defaults. The commit check passed for whitespace. The full suite was not rerun for this snapshot. Next, verify factory reset and macro playback against the Bazecor layout.
+**Defy factory layout, 23 December 2026.** [Base, Navigation and FKeys](docs/keyboards.md#factory-layers) match all 240 key positions, 534 LED assignments and 64 palette bytes in both Bazecor sources at `9ec3931`. The other seven slots remain available through **Show unused layers**. Verified the four editing gestures, greeting macro, one shot and momentary layer switching, transparent keys during edits and factory restore with custom macros.
+
+Passed 813 default tests and 175 Configurator tests with 16 ignored in total, all four firmware builds, host and WebAssembly Clippy, scoped formatting and local links. Reviewed the desktop preview. No device writes. Next, compare the physical key lighting, underglow and Neuron LEDs on a spare Defy using factory settings.
 
 **Defy slot cancellation, 23 December 2026.** [Bluetooth menu](docs/connection.md#bluetooth-peer-storage) candidate `cd99466d` cancels a pending connection or code with top left. A second tap exits. The simulator covered empty and saved slots, a held cancel key and a fresh selection. Installed the Neuron with verified CRC. The owner confirmed slot 3 cancellation. USB returned with both links and unchanged settings. Next, verify the saved Android reconnect.
 

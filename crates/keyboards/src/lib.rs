@@ -161,7 +161,10 @@ pub struct Keyboard {
 impl Keyboard {
     pub const fn factory_macros(&self) -> [u8; 2048] {
         let mut bytes = [0; 2048];
-        bytes.split_at_mut(self.macros.len()).0.copy_from_slice(self.macros);
+        bytes
+            .split_at_mut(self.macros.len())
+            .0
+            .copy_from_slice(self.macros);
         bytes
     }
 

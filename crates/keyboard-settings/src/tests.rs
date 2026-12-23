@@ -230,6 +230,85 @@ fn a_saved_chord_window_overrides_the_factory_default() {
 }
 
 #[test]
+fn defy_factory_thumb_keys_send_the_greeting_and_editing_shortcuts() {
+    fn reports(column: usize, held: impl Fn(u32) -> bool) -> Vec<(u8, usize)> {
+        let mut keyboard = Keyboard::default();
+        Configuration::new().apply_keyboard(&mut keyboard);
+        let mut strokes = Vec::new();
+        for now in 0..600 {
+            keyboard.tick(now);
+            let mut rows = [0; 5];
+            if held(now) {
+                rows[4] = 1 << column;
+            }
+            keyboard.scan_rows(
+                rows,
+                || {},
+                |event| {
+                    if let Output::Keyboard(report) = event {
+                        for (i, &bits) in report[2..].iter().enumerate() {
+                            if bits != 0 {
+                                strokes.push((report[1], i * 8 + bits.trailing_zeros() as usize));
+                            }
+                        }
+                    }
+                },
+            );
+        }
+        strokes
+    }
+    assert_eq!(reports(0, |t| t < 20), [(1, 6)]);
+    assert_eq!(reports(0, |t| t < 300), [(1, 25)]);
+    assert_eq!(reports(0, |t| t < 20 || (50..350).contains(&t)), [(3, 25)]);
+    assert_eq!(reports(0, |t| t < 20 || (50..70).contains(&t)), [(1, 27)]);
+    assert_eq!(
+        reports(15, |t| t < 20),
+        [
+            (32, 11),
+            (0, 8),
+            (0, 28),
+            (0, 54),
+            (0, 44),
+            (32, 7),
+            (0, 28),
+            (0, 10),
+            (0, 16),
+            (0, 4),
+            (0, 23),
+            (0, 8)
+        ]
+    );
+}
+
+#[test]
+fn defy_navigation_is_one_shot_and_fkeys_is_momentary() {
+    let mut keyboard = Keyboard::default();
+    let mut scan = |time, second_row, thumbs| {
+        keyboard.tick(time);
+        keyboard.scan_rows([0, second_row, 0, 0, thumbs], || {}, |_| {});
+        keyboard.top_layer()
+    };
+    assert_eq!(scan(0, 0, 1 << 12), 1);
+    assert_eq!(scan(10, 0, 0), 1);
+    assert_eq!(scan(50, 1 << 3, 0), 0);
+    assert_eq!(scan(60, 0, 0), 0);
+    assert_eq!(scan(100, 0, 2), 2);
+    assert_eq!(scan(110, 0, 0), 0);
+}
+
+#[test]
+fn a_live_edit_keeps_factory_fallthrough_on_navigation() {
+    let mut keyboard = Keyboard::default();
+    keyboard.activate(1, |_| {});
+    let mut model = Model::default();
+    model.set_keys(1, &[4]).unwrap();
+    model.apply_keymap(&mut keyboard);
+    let mut events = Vec::new();
+    keyboard.scan_rows([0, 0, 0, 0, 4], || {}, |event| events.push(event));
+    assert!(matches!(events.as_slice(), [Output::Keyboard(report)] if report[7] == 16));
+}
+
+#[test]
 fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
     let settings = model.settings();

@@ -86,11 +86,21 @@ impl Default for Transparency {
 }
 
 impl Transparency {
+    pub const FACTORY: Self = {
+        let mut mask = Self::new();
+        let mut i = 0;
+        while i < KEYS {
+            mask.set(i, default_code(i));
+            i += 1;
+        }
+        mask
+    };
+
     pub const fn new() -> Self {
         Self([0; 50])
     }
 
-    pub fn set(&mut self, index: usize, code: u16) {
+    pub const fn set(&mut self, index: usize, code: u16) {
         let bit = 1 << (index % 16);
         let row = &mut self.0[index / 16];
         if code == Action::Trans.code() {
@@ -119,7 +129,7 @@ struct Keymap {
 impl Default for Keymap {
     fn default() -> Self {
         Self {
-            transparency: Transparency::default(),
+            transparency: Transparency::FACTORY,
             frozen: None,
             custom: None,
             order: [0; LAYERS],

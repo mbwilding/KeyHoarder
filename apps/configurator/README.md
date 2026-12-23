@@ -58,7 +58,9 @@ Choose **System**, **Dark** or **Light** in Keyboard Manager before connecting o
 
 The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
 
-Open **Layers** and click the pencil on any row to rename it in place. Press Enter or click the tick to apply the name. The cross cancels the edit. Both leave the list open at the same scroll position. Press Escape or click outside to close it. The copy button fills that row from another layer. The bin offers clear and factory reset options. Only selecting a layer by name switches the typing layer.
+Open **Layers** to see the factory layers and any layers you have edited. Choose **Show unused layers** to reach the remaining slots. A new Defy starts with Base, Navigation and FKeys. The keyboard still has room for ten layers.
+
+Click the pencil on any row to rename it in place. Press Enter or click the tick to apply the name. The cross cancels the edit. Both leave the list open at the same scroll position. Press Escape or click outside to close it. The copy button fills that row from another layer. The bin offers clear and factory reset options. Only selecting a layer by name switches the typing layer.
 
 In the macro editor, open the **Macros** dropdown to create a macro, check memory use or clone or delete a particular row. Choose **Back to keys** beside the timeline, select a key and assign the macro under **Macros**. Creating a macro leaves your keys unchanged. Editing a macro affects every key that uses it. Clone it first to make a separate version.
 

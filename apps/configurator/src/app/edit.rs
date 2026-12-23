@@ -249,22 +249,46 @@ impl State {
         };
         let Some(kb) = self.ready() else { return };
         let Some(board) = kb.layout else { return };
+        fn slot<T: PartialEq + Clone>(entries: &mut Vec<T>, entry: &T) -> u16 {
+            entries
+                .iter()
+                .position(|item| item == entry)
+                .unwrap_or_else(|| {
+                    entries.push(entry.clone());
+                    entries.len() - 1
+                }) as u16
+        }
+
         let mut keys = factory.keys.to_vec();
         let mut actions = kb.multi_actions.clone();
+        let mut programs = kb.macros.clone();
+        let defaults = macros::parse(board.macros);
         for key in &mut keys {
-            let keycode::Action::MultiAction(index) = keycode::decode(*key) else {
-                continue;
-            };
-            let Some(&entry) = board.multi_actions.get(usize::from(index)) else {
-                continue;
-            };
-            let slot = actions.iter().position(|a| *a == entry).unwrap_or_else(|| {
-                actions.push(entry);
-                actions.len() - 1
-            });
-            *key = keycode::MULTI_ACTION + slot as u16;
+            match keycode::decode(*key) {
+                keycode::Action::MultiAction(index) => {
+                    if let Some(entry) = board.multi_actions.get(usize::from(index)) {
+                        *key = keycode::MULTI_ACTION + slot(&mut actions, entry);
+                    }
+                }
+                keycode::Action::Macro(index) => {
+                    if let Some(program) = defaults.get(usize::from(index)) {
+                        *key = keycode::MACRO + slot(&mut programs, program);
+                    }
+                }
+                _ => {}
+            }
         }
-        if actions != kb.multi_actions && !self.edit_multi_actions(|current| *current = actions) {
+        if actions.len() > kb.multi_action_capacity() {
+            return self.notify(Tone::Bad, "All multi-action keys are in use.");
+        }
+        if programs.len() > usize::from(keycode::MACROS) {
+            return self.notify(Tone::Bad, "All 128 macros are in use.");
+        }
+        let update_actions = actions != kb.multi_actions;
+        if programs != kb.macros && !self.edit_macros(|current| *current = programs) {
+            return;
+        }
+        if update_actions && !self.edit_multi_actions(|current| *current = actions) {
             return;
         }
         if let Some(kb) = &mut self.kb

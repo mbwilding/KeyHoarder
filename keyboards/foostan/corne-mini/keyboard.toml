@@ -4,7 +4,7 @@ schema = 1
 vendor = "foostan"
 model = "corne-mini"
 name = "Corne Mini Choc"
-flash_instructions = "In ZMK, hold Enter and Delete together and press the inner home row key on the half you want to update."
+flash_instructions = "Use the ZMK firmware for each half. Follow your controller’s reset instructions to install it."
 
 [usb]
 vendor_id = 0x1d50
@@ -55,52 +55,52 @@ keys = [
 Bt1 = { code = 0xf00d, top = "BT", label = "1", description = "Bluetooth profile 1" }
 Bt2 = { code = 0xf00e, top = "BT", label = "2", description = "Bluetooth profile 2" }
 Bt3 = { code = 0xf00f, top = "BT", label = "3", description = "Bluetooth profile 3" }
-Bt4 = { code = 0xf010, top = "BT", label = "4", description = "Bluetooth profile 4" }
 BtClear = { code = 0xf011, top = "BT", label = "Clear", description = "Clear current Bluetooth pairing" }
-Reset = { code = 0xf012, top = "System", label = "Reset", description = "Reset controller" }
+BtClearAll = { code = 0xf013, top = "BT", label = "Clear all", description = "Clear all Bluetooth pairings" }
+StudioUnlock = { code = 0xf014, top = "Studio", label = "Unlock", description = "Unlock ZMK Studio" }
 
+# https://github.com/KeyboardHoarders/zmk-config-cornemini2/blob/HEAD/config/corne.keymap
 [[layers]]
 name = "Base"
 keys = """
-Quote      Comma    Dot     P   Y      F    G    C       R       L
-A/LCtrl    O/LGui   E/LAlt  U   I      D    H    T/LAlt  N/LGui  S/LCtrl
-Semicolon  Q        J       K   X      B    M    W       V       Z
-Tab  Space/LShift  Backspace           Esc  Enter/Momentary(2)  Delete/Momentary(3)
+Q       W         E       R        T    Y  U        I       O         P
+A/LGui  S/LShift  D/LAlt  F/LCtrl  G    H  J/RCtrl  K/RAlt  L/RShift  Semicolon/RGui
+Z       X         C       V        B    N  M        Comma   Dot       Slash
+LGui  Momentary(2)  Space    Enter  Tab/Momentary(3)  Backspace
 """
 
 [[layers]]
-name = "Sym"
+name = "NavNum"
 keys = """
-Grave  Shift+1          Shift+Slash  Shift+2      LBracket        RBracket        No           No       No       Right
-Equal  Shift+Backslash  Shift+6      Shift+Minus  Shift+9         Shift+0         Left         Shift+4  Shift+7  Minus
-Slash  Shift+3          Down         Up           Shift+LBracket  Shift+RBracket  Shift+Equal  Shift+5  Shift+8  Backslash
+Esc     Trans     Trans    End           Home        6      7        8       9         0
+A/LGui  S/LShift  Up/LAlt  Delete/LCtrl  PageUp      0      4/RCtrl  5/RAlt  6/RShift  PageUp/RGui
+Delete  Left      Down     Right         PageDown    Trans  1        2       3         Delete
+LGui  Trans  Space    Enter  Momentary(4)  Trans
+"""
+
+[[layers]]
+name = "Symbols"
+keys = """
+Shift+1  Shift+2  Shift+3  Shift+4      Shift+5        Shift+6      Shift+7      Shift+8         Shift+9          Shift+0
+Trans    Trans    Up/LAlt  Quote/LCtrl  Grave          Minus        Equal/RCtrl  LBracket/RAlt   RBracket/RShift  Backslash/RGui
+Trans    Left     Down     Right        Shift+Grave    Shift+Minus  Shift+Equal  Shift+LBracket  Shift+RBracket   Shift+Backslash
+LGui  Momentary(4)  Space    Enter  Trans  Trans
+"""
+
+[[layers]]
+name = "System"
+keys = """
+F1        F2          F3     F4       F5              F6     F7     F8     F9     F10
+F11/LGui  F12/LShift  Trans  Trans    StudioUnlock    Trans  Trans  Trans  Trans  Trans
+Bt1       Bt2         Bt3    BtClear  BtClearAll      Trans  Trans  Trans  Trans  Bootloader
 Trans  Trans  Trans    Trans  Trans  Trans
 """
 
 [[layers]]
-name = "Num"
+name = "Extra"
 keys = """
-F1  F2   F3   F4   No    No  7  8  9  Comma
-F5  F6   F7   F8   No    No  4  5  6  0
-F9  F10  F11  F12  No    No  1  2  3  Dot
-Trans  Trans  Trans    Trans  Trans  Trans
-"""
-
-[[layers]]
-name = "Sys"
-while_held = [2, 3]
-keys = """
-Bt1   Bt2       Bt3   Bt4  BtClear       No          No    No  No      Right
-Home  PageDown  No    No   Bootloader    Bootloader  Left  No  PageUp  End
-No    No        Down  Up   Reset         Reset       No    No  No      Insert
-Trans  Trans  Trans    Trans  Trans  Trans
-"""
-
-[[layers]]
-name = "Mouse"
-keys = """
-No  No  No  No  No    No         WheelDown  MouseUp      WheelUp     No
-No  No  No  No  No    WheelLeft  MouseLeft  MouseDown    MouseRight  WheelRight
-No  No  No  No  No    No         LeftClick  MiddleClick  RightClick  No
+Trans  Trans      Trans      Trans       WheelUp      Trans  Trans      Trans       Trans  Trans
+Trans  Trans      MouseUp    Trans       WheelDown    Trans  LeftClick  RightClick  Trans  Trans
+Trans  MouseLeft  MouseDown  MouseRight  Trans        Trans  Trans      Trans       Trans  Trans
 Trans  Trans  Trans    Trans  Trans  Trans
 """

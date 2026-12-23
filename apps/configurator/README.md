@@ -10,9 +10,11 @@ On the Defy, connect the Neuron to the computer by USB to configure it. The [Blu
 
 The build discovers [keyboard manifests](../../docs/keyboards.md#add-a-keyboard) automatically. Rebuild after adding a manifest. In **Keyboard Manager → Add virtual**, choose a brand and then a model, or search across brands. Each board has a preview scene such as `foostan/corne-mini`.
 
-Choose **Keyboard Manager → Add virtual → Foostan → Corne Mini Choc** for the 36 key [Corne layout](../../keyboards/foostan/corne-mini/keyboard.toml). The five layers follow [the ZMK keymap](https://github.com/mbwilding/zmk-config/blob/HEAD/config/corne.keymap). Hold Enter and Delete together for Sys. Bluetooth profile numbers 1 to 4 correspond to ZMK slots 0 to 3. Select Mouse manually. The simulator previews the assignments without reproducing ZMK timing or sending device commands.
+Choose **Keyboard Manager → Add virtual → Foostan → Corne Mini Choc** for the 36 key [Corne layout](../../keyboards/foostan/corne-mini/keyboard.toml). The preview follows the five layers of the [KeyboardHoarders Mini ZMK keymap](https://github.com/KeyboardHoarders/zmk-config-cornemini2/blob/HEAD/config/corne.keymap). The six unused outer positions are omitted.
 
-The physical Corne uses [separate ZMK builds](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) for its two nice!nano v2 controllers and e-paper displays. Virtual edits stay in KeyHoarder. Live configuration and firmware installation are unavailable for this board.
+Tap home row letters to type. Hold S or L for Shift, F or J for Ctrl, D or K for Alt, and A or semicolon for Super. The middle left thumb opens NavNum. The middle right thumb taps Tab and holds Symbols. Hold both for System. Select Extra manually to preview the mouse controls. The preview shows the assignments without emulating ZMK timing, chords or device commands.
+
+The [Mini ZMK build](https://github.com/KeyboardHoarders/zmk-config-cornemini2/blob/HEAD/build.yaml) targets separate nice!nano v2 controllers with nice!view displays. Check your hardware before choosing firmware. Virtual edits stay in KeyHoarder. Live configuration and firmware installation are unavailable for this board.
 
 The [ZSA Moonlander Mark I](../../docs/moonlander.md) is available under **Keyboard Manager → Add virtual → ZSA** with all three Oryx default layers. Use [STM32 DFU](../../README.md#zsa-moonlander) to install revision A firmware.
 

@@ -115,4 +115,4 @@ Opening the app or browsing the catalogue downloads no firmware images. Selectin
 
 The Defy Wireless Neuron uses `dygma-defy-neuron-wireless.bin` and both cabled halves use `dygma-defy-neuron-wireless-keyscanner.bin`. The name identifies the controller hardware even when it is connected by cable. The wired Neuron is a separate hardware variant and has no build here.
 
-The Corne Mini has no native firmware target. Its [ZMK build](https://github.com/mbwilding/zmk-config/blob/HEAD/build.yaml) produces separate UF2 files for the two nice!nano v2 controllers. Check the display variant, enter the bootloader on each side and [copy the matching UF2](https://zmk.dev/docs/user-setup) to the mounted drive.
+The Corne Mini has no native firmware target. Its [ZMK build](https://github.com/KeyboardHoarders/zmk-config-cornemini2/blob/HEAD/build.yaml) produces separate UF2 files for the two nice!nano v2 controllers. Check the display variant, enter the bootloader on each side and [copy the matching UF2](https://zmk.dev/docs/user-setup) to the mounted drive.

@@ -2090,25 +2090,45 @@ fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
 }
 
 #[test]
-fn corne_mini_shows_only_fitted_switches_across_five_layers() {
+fn corne_mini_previews_the_keyboard_hoarders_zmk_layout() {
     let mut rt = runtime(State::new());
     click(&mut rt, "add-virtual");
     choose_virtual(&mut rt, &keyboards::FOOSTAN_CORNE_MINI);
     let kb = rt.state.ready().unwrap();
     let board = kb.layout.unwrap();
     assert_eq!((board.keys.len(), board.leds), (36, 0));
-    assert_eq!(&kb.layer_names[..5], ["Base", "Sym", "Num", "Sys", "Mouse"]);
+    assert_eq!(
+        &kb.layer_names[..5],
+        ["Base", "NavNum", "Symbols", "System", "Extra"]
+    );
     for (layer, factory) in board.layers.iter().enumerate() {
         for (pos, &code) in factory.keys.iter().enumerate() {
             assert_eq!(kb.key(layer as u8, pos), code);
             assert!(!matches!(kc::decode(code), kc::Action::Unknown(_)));
         }
     }
-    assert_eq!(kb.key(0, 1), hid_reports::names::code("Quote").unwrap());
-    assert_eq!(kb.key(0, 10), hid_reports::names::code("L").unwrap());
-    assert_eq!(kb.key(0, 39), hid_reports::names::code("Tab").unwrap());
-    assert_eq!(kb.key(3, 17), hid_reports::names::BOOTLOADER);
-    assert_eq!(kb.key(3, 18), hid_reports::names::BOOTLOADER);
+    for (layer, pos, name) in [
+        (0, 1, "Q"),
+        (0, 10, "P"),
+        (0, 14, "S/LShift"),
+        (0, 21, "L/RShift"),
+        (0, 22, "Semicolon/RGui"),
+        (0, 39, "LGui"),
+        (0, 40, "Momentary(2)"),
+        (0, 41, "Space"),
+        (0, 42, "Enter"),
+        (0, 43, "Tab/Momentary(3)"),
+        (0, 44, "Backspace"),
+        (1, 1, "Esc"),
+        (1, 19, "4/RCtrl"),
+        (2, 1, "Shift+1"),
+        (2, 34, "Shift+Backslash"),
+        (3, 34, "Bootloader"),
+        (4, 19, "LeftClick"),
+    ] {
+        assert_eq!(kb.key(layer, pos), hid_reports::names::code(name).unwrap());
+    }
+    assert_eq!(kb.key(3, 17), 0xf014);
     for pos in 0..48 {
         let visible = if pos < 36 {
             (1..=10).contains(&(pos % 12))
@@ -2124,17 +2144,17 @@ fn corne_mini_shows_only_fitted_switches_across_five_layers() {
 }
 
 #[test]
-fn corne_sys_follows_both_thumb_holds() {
+fn corne_middle_thumbs_reach_system_in_either_order() {
     let mut state = State::new();
     state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI);
     for (key, layer) in [
-        (43, 1),
-        (44, 3),
-        (43, 2),
-        (44, 0),
-        (44, 2),
+        (40, 1),
         (43, 3),
-        (44, 1),
+        (43, 1),
+        (40, 0),
+        (43, 2),
+        (40, 3),
+        (40, 2),
         (43, 0),
     ] {
         state.simulate_key(key);

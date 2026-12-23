@@ -155,7 +155,7 @@ For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to 
 
 Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows with `__` in the gaps remain valid.
 
-The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Its five layers each contain 36 entries. In the virtual keyboard, `while_held = [2, 3]` on Sys activates it while Sym and Num are both held. Layer numbers start at one and must refer to two distinct earlier layers.
+The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#workspace) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
 ```toml
 [[layers]]

@@ -15,6 +15,8 @@ const END: u32 = 0x08040000;
 const DOWNLOAD: u8 = 1;
 const UPLOAD: u8 = 2;
 const STATUS: u8 = 3;
+const CLEAR_STATUS: u8 = 4;
+const DFU_ERROR: u8 = 10;
 const ABORT: u8 = 6;
 const ADDRESS: u8 = 0x21;
 const ERASE: u8 = 0x41;
@@ -131,6 +133,21 @@ pub enum Step {
     Restart,
 }
 
+fn parse_status(reply: &[u8]) -> Result<(u8, u32), String> {
+    let [code, lo, mid, hi, state, _] = *reply else {
+        return Err(format!(
+            "Expected 6 DFU status bytes, received {}.",
+            reply.len()
+        ));
+    };
+    if code != 0 || state == DFU_ERROR {
+        return Err(format!(
+            "The bootloader reported DFU error 0x{code:02X} in state {state}."
+        ));
+    }
+    Ok((state, u32::from_le_bytes([lo, mid, hi, 0])))
+}
+
 #[allow(async_fn_in_trait)]
 pub trait Bus {
     async fn read(&mut self, request: u8, value: u16, len: u16) -> Result<Vec<u8>, String>;
@@ -139,25 +156,23 @@ pub trait Bus {
     fn progress(&mut self, step: Step, done: usize, total: usize);
 
     async fn status(&mut self) -> Result<(u8, u32), String> {
-        let result = self.read(STATUS, 0, 6).await?;
-        let [0, lo, mid, hi, state, _] = result[..] else {
-            return Err("DFU status check failed.".into());
-        };
-        Ok((state, u32::from_le_bytes([lo, mid, hi, 0])))
+        parse_status(&self.read(STATUS, 0, 6).await?)
     }
-    async fn idle(&mut self) -> Result<(), String> {
-        match self.status().await?.0 {
-            2 => Ok(()),
-            5 | 9 => {
-                self.write(ABORT, 0, &[]).await?;
-                if self.status().await?.0 == 2 {
-                    Ok(())
-                } else {
-                    Err("DFU did not return to idle.".into())
-                }
+    async fn idle(&mut self, on_open: bool) -> Result<(), String> {
+        let reply = self.read(STATUS, 0, 6).await?;
+        if on_open && matches!(reply.as_slice(), [1..=15, _, _, _, DFU_ERROR, _]) {
+            self.write(CLEAR_STATUS, 0, &[]).await?;
+        } else {
+            match parse_status(&reply)?.0 {
+                2 => return Ok(()),
+                5 | 9 => self.write(ABORT, 0, &[]).await?,
+                _ => return Err("DFU is busy. Reconnect in bootloader mode.".into()),
             }
-            _ => Err("DFU is busy. Reconnect in bootloader mode.".into()),
         }
+        if self.status().await?.0 != 2 {
+            return Err("DFU did not return to idle.".into());
+        }
+        Ok(())
     }
     async fn download(&mut self, block: u16, data: &[u8]) -> Result<(), String> {
         self.write(DOWNLOAD, block, data).await?;
@@ -186,9 +201,10 @@ pub trait Bus {
         mut visit: impl FnMut(usize, &[u8]),
     ) -> Result<Vec<[u8; 32]>, String> {
         let mut pages = Vec::with_capacity(layout.size() / PAGE);
-        self.idle().await?;
+        self.idle(matches!(step, Step::Identify | Step::Compare))
+            .await?;
         self.command(ADDRESS, layout.start).await?;
-        self.idle().await?;
+        self.idle(false).await?;
         for offset in (0..layout.size()).step_by(PAGE) {
             self.progress(step, offset, layout.size());
             let data = self
@@ -200,7 +216,7 @@ pub trait Bus {
             visit(offset, &data);
             pages.push(Sha256::digest(data).into());
         }
-        self.idle().await?;
+        self.idle(false).await?;
         Ok(pages)
     }
 }

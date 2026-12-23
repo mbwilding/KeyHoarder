@@ -1,6 +1,7 @@
 //! WebUSB fallback for browsers without WebHID.
 use super::{message, navigator};
 use config_protocol::{BULK_INTERFACE, REPORT};
+use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{
     UsbDevice, UsbDeviceFilter, UsbDeviceRequestOptions, UsbDirection, UsbEndpointType,
@@ -70,10 +71,6 @@ impl Bulk {
                 let filter = UsbDeviceFilter::new();
                 filter.set_vendor_id(board.usb_vendor);
                 filter.set_product_id(board.usb_product);
-                let (class, sub, protocol) = BULK_INTERFACE;
-                filter.set_class_code(class);
-                filter.set_subclass_code(sub);
-                filter.set_protocol_code(protocol);
                 filter
             })
             .collect();
@@ -82,12 +79,20 @@ impl Bulk {
         }
         let device = JsFuture::from(usb.request_device(&UsbDeviceRequestOptions::new(&filters)))
             .await
-            .map_err(|_| {
-                "No keyboard selected. If it isn’t listed, update its firmware on a computer."
-                    .to_owned()
+            .map_err(|error| {
+                if error.dyn_ref::<web_sys::DomException>().is_some_and(|e| e.name() == "NotFoundError") {
+                    "No keyboard selected. If the list is empty, check USB host mode, cable and power.".into()
+                } else {
+                    message(error)
+                }
             })?;
+        let id = (device.vendor_id(), device.product_id());
+        let board = keyboards::find_usb(id).ok_or("Unsupported USB keyboard.")?;
+        if target.is_some_and(|expected| id != expected) {
+            return Err("Choose the keyboard used for installation.".into());
+        }
         Self::identify(device).ok_or_else(|| {
-            "Update the keyboard firmware on a computer before connecting here.".into()
+            format!("{} has no compatible WebUSB interface. Install the latest KeyHoarder firmware on a computer.", board.name)
         })
     }
 

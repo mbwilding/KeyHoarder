@@ -234,6 +234,30 @@ fn manifest_previews_have_keycap_labels() {
 }
 
 #[test]
+fn defy_install_and_retry_go_directly_to_the_keyboard() {
+    use crate::app::install::Stage;
+    let target = firmware_installer::targets()
+        .find(|t| t.keyboard.model == "defy")
+        .unwrap();
+    let mut state = State::new();
+    state.go(Page::Firmware);
+    state.select_install(target, false);
+    let mut rt = sized(state, (390., 720.));
+    for stage in [Stage::Start, Stage::Stopped("Disconnected".into())] {
+        change(&mut rt, |s| s.install.stage = stage);
+        assert!(rt.find("stock-backup").is_none());
+        assert_eq!(
+            rt.find("install-action").is_some(),
+            crate::device::supported()
+        );
+    }
+    change(&mut rt, |s| {
+        s.install.stage = Stage::Progress(firmware_installer::dygma::Step::Reading)
+    });
+    assert!(rt.find("install-action").is_none());
+}
+
+#[test]
 fn verified_dfu_offers_connection_to_the_running_keyboard_even_after_cancellation() {
     use crate::app::install::Stage;
     for target in firmware_installer::targets()

@@ -157,7 +157,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
 
 fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
     let labels: &[&str] = match driver {
-        Driver::FocusN2 => &["Backup", "Halves", "Neuron", "Restore"],
+        Driver::FocusN2 => &["Read", "Halves", "Neuron", "Restore"],
         Driver::Stm32Dfu => &["Check", "Install", "Connect"],
     };
     let active = match current {
@@ -275,36 +275,30 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         );
     }
     let web = cfg!(target_arch = "wasm32");
-    let pick = |label, primary| {
-        controls::button(p, "stock-backup", label, true, primary).on_press(State::pick_bazecor)
-    };
     let mut content = panel();
     match &s.install.stage {
         Install::Start | Install::Stopped(_) => {
-            if let Install::Stopped(why) = &s.install.stage {
-                content = content.child(surface::alert(p, "Backup unavailable", why));
+            let label = if let Install::Stopped(why) = &s.install.stage {
+                content = content.child(surface::alert(p, "Installation stopped", why));
+                "Retry installation"
             } else {
-                content = content
-                    .child(title(p, "Cable both halves and switch both batteries off."))
-                    .child(surface::note(p, "Export a JSON backup in Bazecor, then close it."));
-            }
-            content.child(row().child(pick("Choose Bazecor backup", true)))
+                "Start installation"
+            };
+            content
+                .child(title(p, "Cable both halves and switch both batteries off."))
+                .child(surface::note(p, "Close Bazecor. We’ll read your layout, update both halves and the Neuron, then restore supported settings automatically."))
+                .child(caution(p, if web {
+                    "Installation can erase settings. Keep this tab open and USB connected until the restore finishes."
+                } else {
+                    "Installation can erase settings. Keep the app open and USB connected until the restore finishes."
+                }))
+                .child(row().child(action(p, label)))
         }
-        Install::Ready(_, Some(why)) => content
-            .child(surface::alert(p, "Nothing was written", why))
-            .child(super::actions()
-                .child(action(p, "Retry installation"))
-                .child(pick("Change backup", false))),
-        Install::Ready(_, None) => content
-            .child(title(p, "Backup loaded"))
-            .child(surface::note(p, "We’ll check your backup, install wired firmware on both halves and the Neuron, then restore supported settings."))
-            .child(caution(p, "Settings may be erased. Keep your backup and stay connected until the restore finishes."))
-            .child(super::actions()
-                .child(action(p, "Start installation"))
-                .child(pick("Change backup", false))),
         Install::Progress(step) => match step {
-            Step::Checking => content.child(title(p, if web {"Select your Defy in the browser"} else {"Checking keyboard and backup…"}))
-                .child(surface::note(p, "Keep keys released while we check your backup.")),
+            Step::Checking => content.child(title(p, if web {"Select your Defy in the browser"} else {"Checking keyboard…"}))
+                .child(surface::note(p, "Keep keys released until prompted.")),
+            Step::Reading => content.child(title(p, "Reading and verifying settings…"))
+                .child(surface::note(p, "Keep keys released until prompted.")),
             Step::Key => content.child(title(p, target.keyboard.flash_instructions))
                 .child(caution(p, "Confirm within 30 seconds. Installation can erase settings. Keep USB connected.")),
             Step::CheckingHalves => title(p, "Checking both halves…"),
@@ -326,7 +320,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         },
         Install::Recovery(why) => content
             .child(surface::alert(p, "Check the keyboard before continuing", why))
-            .child(surface::note(p, "Keep your backup. Use the Neuron recovery button and desktop Bazecor to return to stock. A damaged half may need separate recovery.")),
+            .child(surface::note(p, "Use the Neuron recovery button and desktop Bazecor to return to stock. A damaged half may need separate recovery.")),
         Install::Reconnecting => title(p, "Waiting for the keyboard to reconnect…"),
         Install::Restoring => title(p, "Restoring and verifying settings…"),
         Install::Reconnect(error) => {
@@ -334,7 +328,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 content = content.child(surface::alert(p, "Restore incomplete", why));
             }
             content.child(title(p, "Reconnect the same keyboard to restore settings."))
-                .child(surface::note(p, "Canceling clears the temporary backup."))
+                .child(surface::note(p, "Canceling clears the settings waiting to be restored."))
                 .child(row().child(action(p, "Connect and restore")))
         }
         _ => content,

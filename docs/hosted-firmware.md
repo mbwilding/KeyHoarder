@@ -4,7 +4,7 @@ Choose **Keyboard Manager → Install firmware** before connecting a keyboard. T
 
 | Keyboard | Supported hardware | Browser access | Layout |
 | --- | --- | --- | --- |
-| [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial, then WebHID or WebUSB | Fresh Bazecor JSON, converted and restored automatically |
+| [Dygma Defy](#defy-first-install-preview) | Wireless Neuron with both halves cabled | Web Serial, then WebHID or WebUSB | Custom layout read from the keyboard and restored automatically |
 | [ZSA Voyager](#zsa-dfu) | STM32 with Ignition | WebUSB, then WebHID or WebUSB | Keep the Oryx layout separately |
 | [ZSA Moonlander Mark I](#zsa-dfu) | Revision A | WebUSB, then WebHID or WebUSB | Keep the Oryx layout separately |
 
@@ -23,21 +23,21 @@ Keep the installer open until verification finishes. On desktop, temporary resto
 
 **Experimental wired use only.** Switch both batteries off and cable both halves. Wireless operation and charging are unverified. Locate the [Neuron recovery button](neuron-flash.md#return-to-stock-with-bazecor) and keep desktop Bazecor available.
 
-1. Export a fresh Bazecor JSON backup with a custom keymap. Keep the original file and close Bazecor. [Stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
-2. Select **Dygma Defy**, choose the firmware and the backup, then select **Start installation**. Choose the stock serial port. Wait for the prompt before tapping the top left key on the left half once.
+1. Close Bazecor. The keyboard must have a custom layout. Leave the app or browser tab open throughout installation because [stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
+2. Select **Dygma Defy**, choose the firmware and select **Start installation**. Grant serial access if prompted. KeyHoarder reads and verifies your settings directly from the keyboard. When prompted, tap the top left key on the left half once.
 3. After both scanners verify, the installer looks for the restarting Neuron and continues automatically when it finds a single matching device with access. If prompted, select **Connect Neuron** and grant the browser access to the same keyboard. Web Serial cannot prove physical continuity across this restart. Stop if the expected loader does not appear or another keyboard is connected.
 4. The app looks for the restarted keyboard using the [configuration protocol](config-protocol.md#interface). If prompted, select **Connect and restore** and grant access. The installer checks the chip ID, controller, protocol and settings layout before writing. It reads the imported values back, saves once, then checks every value and the save status again. Existing saved settings are only compared. Different saved settings stop automatic restore.
-5. Check typing, lighting and your layers after a power cycle. If you need a manual import, use **Settings → Backups** and select the original JSON. Review the result and select **Save changes**.
+5. Check typing, lighting and your layers after a power cycle.
 
-The browser keeps the converted settings record, chip ID, target, build fingerprint and progress in this tab’s session storage. It never uploads the export or puts it in local storage. Successful restore and explicit cancellation clear the temporary copy. Refreshing at a chooser can resume that step. An interrupted firmware write requires recovery. An updated package cannot silently replace the controller image between stages. If session storage is unavailable, the install stops before upgrade activation.
+The browser keeps the converted settings record, chip ID, target, build fingerprint and progress in this tab’s session storage. The app never uploads the settings or creates a file. Successful restore and explicit cancellation clear the temporary copy. Refreshing at a chooser can resume that step. An interrupted firmware write requires recovery. An updated package cannot silently replace the controller image between stages. If session storage is unavailable, the install stops before upgrade activation.
 
 ### Checks and limits
 
 The [Focus driver](../crates/firmware-installer/src/dygma/focus.rs) uses the model name reported by `hardware.version`, the advertised upgrade commands and the actual replies. The stock release string and previous application checksum do not determine eligibility. The [2.6.0 evidence](defy-2.6.0.md) is the reference for the tested export format. Other releases must provide compatible commands, complete data and the same loader layout. The original Raise and Raise 2 have no matching KeyHoarder firmware profiles here.
 
-The [importer](../crates/firmware-installer/src/dygma/backup.rs) handles all ten layers, Superkeys, chords, macros, palette, colours and supported settings. It starts in layer colour mode. Pairing data, desktop labels, layer fade, the separate Qukeys hold timeout and the Superkeys wait, repeat and overlap options do not transfer. Some wireless actions remain inactive. The driver compares all 43 supported backup commands numerically and never requests RF pairing information. It never sends arbitrary commands from the file.
+The [converter](../crates/firmware-installer/src/dygma/backup.rs) handles all ten layers, Superkeys, chords, macros, palette, colors and supported settings. It starts in layer color mode. Pairing data, desktop labels, layer fade, the separate Qukeys hold timeout and the Superkeys wait, repeat and overlap options do not transfer. Some wireless actions remain inactive. The driver never requests RF pairing information.
 
-The driver reads an unexpected numeric reply a second time before starting the upgrade. If a reply is incomplete or the reads disagree, close other keyboard apps, reconnect the keyboard and try again. If the keyboard consistently reports different settings, export a fresh JSON backup in Bazecor. The installer requires a complete match.
+Before activating the upgrade, KeyHoarder reads all 43 settings commands twice and verifies the Neuron ID again. It retries a short reply once. Incomplete, incompatible or inconsistent settings stop the install before writing. Close other keyboard apps, reconnect the keyboard and try again. The same conversion rules apply to optional Bazecor JSON imports under **Settings → Backups**.
 
 Both scanner programs must validate before the first write. The driver checks the hardware, flash address and advertised block limit, records each original seal and checks it again before writing. It writes 256 byte blocks from offset `0x5000`, verifies the new seal and requests validation. The right half finishes before the left starts. This bridge supports block CRCs and program validation without a full flash readback.
 
@@ -47,7 +47,7 @@ For a Defy already running KeyHoarder, **Firmware Update** offers a hosted or lo
 
 ### Return to stock
 
-Follow the [Defy Wireless recovery steps](../README.md#return-to-stock) in desktop Bazecor. Hold the Neuron’s recovery button while connecting USB and flash the Neuron on its own. **Quit Bazecor, cable both halves to the Neuron and reopen Bazecor.** Run **Firmware Update** again to restore both keyscanners. Keep your original Bazecor JSON for restoring your layout afterwards.
+Follow the [Defy Wireless recovery steps](../README.md#return-to-stock) in desktop Bazecor. Hold the Neuron’s recovery button while connecting USB and flash the Neuron on its own. **Quit Bazecor, cable both halves to the Neuron and reopen Bazecor.** Run **Firmware Update** again to restore both keyscanners. Restoring your original layout in Bazecor requires a separate Bazecor backup. The automatic migration only restores settings to KeyHoarder.
 
 ## ZSA DFU
 
@@ -60,6 +60,8 @@ Keep your Oryx layout separately. A first install starts with the KeyHoarder fac
 3. Select **Connect ZSA Voyager** or **Connect ZSA Moonlander**. In the browser, choose the running keyboard in the connection prompt. The browser grants flashing access to the USB loader separately from editing access to the keyboard. If you cancel, use the same button to retry. Desktop editing requires Linux.
 
 The [DFU driver](../crates/firmware-installer/src/dfu.rs) checks the installed model and retains only a SHA256 digest per page for comparison. It checks for changes before erasing, replaces only application pages and verifies all exposed pages before requesting a restart. The running USB IDs are `3297:1977` for Voyager and `3297:1969` for Moonlander.
+
+On connection the installer can [clear a DFU error](https://www.st.com/resource/en/application_note/an3156-how-to-use-usb-dfu-protocol-in-bootloader-on-stm32-mcus-stmicroelectronics.pdf#page=8) once. The Moonlander revision A reported status `0x0A` in state 10 on 23 December 2026. After clearing the flag, the desktop check read all 128 pages and returned the loader to idle without erasing, programming or restarting. The installer requires idle after clearing the flag. Errors during a transfer or verification stop the operation.
 
 The browser checks the DFU interface and memory map before reading flash. If WebUSB omits the interface name, the installer reads the USB configuration and string descriptors directly. A missing, unreadable or mismatched map stops the operation. These checks are independent of the application currently installed.
 

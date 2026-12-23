@@ -245,7 +245,7 @@ fn restore_device(
     _: &firmware_installer::restore::Pending,
     _: bool,
 ) -> Result<Found, String> {
-    Err("Use KeyHoarder in a browser to restore your backup.".into())
+    Err("Use KeyHoarder in a browser to restore your settings.".into())
 }
 
 #[test]

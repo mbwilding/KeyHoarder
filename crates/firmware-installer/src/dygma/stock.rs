@@ -3,7 +3,7 @@ use super::{
     focus::{self, Bridge, Step},
 };
 use crate::{
-    Package,
+    Package, Target,
     restore::{Pending, Phase},
 };
 
@@ -58,12 +58,12 @@ pub enum Failure {
 
 pub async fn scanners(
     package: &Package,
-    backup: &Backup,
+    target: Target,
     mut progress: impl FnMut(Step),
     mut checkpoint: impl FnMut(&Pending) -> Result<(), String>,
 ) -> Result<Option<String>, Failure> {
-    let (_, scanner) = package.focus(backup.target).map_err(Failure::Stopped)?;
-    let mut link = open(backup.target.usb(), Port::Focus)
+    let (_, scanner) = package.focus(target).map_err(Failure::Stopped)?;
+    let mut link = open(target.usb(), Port::Focus)
         .await
         .map_err(Failure::Stopped)?;
     let mut focus = Focus {
@@ -75,7 +75,7 @@ pub async fn scanners(
         writing: None,
     };
     let result = async {
-        if let Err(reason) = focus::prepare(&mut focus, backup, scanner).await {
+        if let Err(reason) = focus::prepare(&mut focus, target, scanner).await {
             return Err(match focus.writing {
                 Some(side) => Failure::Recovery(format!(
                     "Stopped during the {side} scanner update. {reason} The Neuron is still on \
@@ -86,7 +86,7 @@ pub async fn scanners(
         }
         let mut pending = focus
             .pending
-            .ok_or_else(|| Failure::Recovery("No session backup.".into()))?;
+            .ok_or_else(|| Failure::Recovery("The temporary settings are unavailable.".into()))?;
         pending.phase = Phase::Loader;
         (focus.checkpoint)(&pending).map_err(Failure::Recovery)?;
         let restart = focus.link.write(b"upgrade.neuron\n").await;
@@ -152,7 +152,9 @@ fn attached_stock_read_only() {
             pending: None,
             writing: None,
         };
-        focus::inspect(&mut focus, &backup).await.unwrap();
+        let (_, _, captured) = focus::inspect(&mut focus, target).await.unwrap();
+        let record = config_client::model::record;
+        assert!(record(&captured.model).unwrap() == record(&backup.model).unwrap());
         assert!(focus.writing.is_none() && focus.pending.is_none());
     })
 }

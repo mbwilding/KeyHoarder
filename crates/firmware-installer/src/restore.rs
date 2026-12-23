@@ -13,7 +13,7 @@ pub enum Phase {
     Restore,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Pending {
     pub phase: Phase,
@@ -80,7 +80,7 @@ pub async fn restore(
         return Err("The Neuron installation is incomplete.".into());
     }
     let mut model =
-        Model::decode_record(&pending.settings).map_err(|_| "Invalid session backup.")?;
+        Model::decode_record(&pending.settings).map_err(|_| "Invalid temporary settings.")?;
     while model.remap_step() {}
     let target = pending.target().ok_or("Unknown restore target.")?;
     let board = target.keyboard;
@@ -140,7 +140,7 @@ pub async fn restore(
             let message = if existing.is_some() {
                 "This keyboard already has different saved settings. Automatic restore left them untouched."
             } else {
-                "The keyboard did not confirm the expected settings. Check the backup before retrying."
+                "The keyboard did not confirm the expected settings. Reconnect and try again."
             };
             return Err(message.into());
         }

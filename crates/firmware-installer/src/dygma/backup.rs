@@ -1,4 +1,4 @@
-//! Bazecor exports. Commands on the wire always come from this list.
+//! Shared conversion for live Focus settings and Bazecor exports.
 use crate::{Driver, Target};
 use keyboard_settings::{Field, LAYER_NAMES_COUNT, MAX_RECORD, Model};
 use serde::Deserialize;
@@ -76,7 +76,35 @@ const STOCK_ONLY: &[&str] = &[
 pub struct Backup {
     pub target: Target,
     pub model: Model,
-    pub(super) checks: Vec<(&'static str, Vec<u16>)>,
+}
+
+pub(super) type Settings = BTreeMap<&'static str, Vec<u16>>;
+
+pub(super) fn commands(target: Target) -> impl Iterator<Item = (&'static str, usize)> {
+    let model = Model::default();
+    let board = target.keyboard;
+    FIELDS
+        .iter()
+        .map(|&(name, _)| name)
+        .chain(STOCK_ONLY.iter().copied())
+        .chain([
+            "capsword.continuation",
+            "keymap.onlyCustom",
+            "settings.defaultLayer",
+        ])
+        .map(|name| (name, 1))
+        .chain([
+            ("superkeys.map", model.multi_actions().len()),
+            ("keymap.custom", board.positions() * LAYER_NAMES_COUNT),
+            ("combos.map", model.chords().len()),
+            ("macros.map", model.macros().len()),
+            ("palette", model.palette().len()),
+            ("colormap.map", usize::from(board.leds) * LAYER_NAMES_COUNT),
+        ])
+}
+
+pub(super) fn values(raw: &str) -> Result<Vec<u16>, std::num::ParseIntError> {
+    raw.split_ascii_whitespace().map(str::parse).collect()
 }
 
 fn invalid() -> String {
@@ -90,7 +118,6 @@ impl Backup {
         }
         let file: Export = serde_json::from_slice(bytes).map_err(|_| invalid())?;
         let usb = file.neuron.device.usb;
-        let board = target.keyboard;
         if target.profile.driver != Driver::FocusN2
             || (usb.vendor_id, usb.product_id) != target.usb()
         {
@@ -103,31 +130,31 @@ impl Backup {
             }
         }
         data.remove("wireless.rf.syncPairing");
-        let mut checks = Vec::new();
-        let mut take = |name: &'static str, count: usize| -> Result<Vec<u16>, String> {
+        let mut settings = Settings::new();
+        for (name, _) in commands(target) {
             let raw = data.remove(name).ok_or_else(invalid)?;
-            let values = raw
-                .split_ascii_whitespace()
-                .map(str::parse::<u16>)
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|_| invalid())?;
-            if values.len() != count {
-                return Err(invalid());
-            }
-            checks.push((name, values.clone()));
-            Ok(values)
-        };
+            settings.insert(name, values(&raw).map_err(|_| invalid())?);
+        }
+        if !data.is_empty() {
+            return Err(invalid());
+        }
+        Self::from_settings(target, &settings)
+    }
 
+    pub(super) fn from_settings(target: Target, settings: &Settings) -> Result<Self, String> {
+        for (name, count) in commands(target) {
+            if settings.get(name).is_none_or(|v| v.len() != count) {
+                return Err(format!("Incomplete settings for {name}."));
+            }
+        }
+        let invalid = || "The keyboard settings are incompatible with this firmware.".to_string();
         let mut model = Model::default();
         for &(name, field) in FIELDS {
             model
-                .set(field, take(name, 1)?[0])
+                .set(field, settings[name][0])
                 .map_err(|_| format!("Unsupported value for {name}."))?;
         }
-        for name in STOCK_ONLY {
-            take(name, 1)?;
-        }
-        let mask = take("capsword.continuation", 1)?[0];
+        let mask = settings["capsword.continuation"][0];
         for (field, bit) in [
             (Field::ContinueOnDigits, 1),
             (Field::ContinueOnBackspace, 4),
@@ -136,67 +163,55 @@ impl Backup {
                 .set(field, u16::from(mask & bit != 0))
                 .map_err(|_| invalid())?;
         }
-        if take("keymap.onlyCustom", 1)?[0] != 1 {
-            return Err("This import requires a custom keymap saved in Bazecor.".into());
+        if settings["keymap.onlyCustom"][0] != 1 {
+            return Err("Only custom layouts saved on the keyboard are supported.".into());
         }
-        let layer = take("settings.defaultLayer", 1)?[0];
+        let layer = settings["settings.defaultLayer"][0];
         if usize::from(layer) >= LAYER_NAMES_COUNT && layer != 0x7e {
             return Err(invalid());
         }
         model.set_default_layer(layer);
         model
-            .set_multi_actions(0, &take("superkeys.map", model.multi_actions().len())?)
+            .set_multi_actions(0, &settings["superkeys.map"])
             .map_err(|_| invalid())?;
         model
-            .set_keys(
-                0,
-                &take("keymap.custom", board.positions() * LAYER_NAMES_COUNT)?,
-            )
+            .set_keys(0, &settings["keymap.custom"])
             .map_err(|_| invalid())?;
-        let chords = take("combos.map", model.chords().len())?;
+        let chords = &settings["combos.map"];
         if chords[0] > 32 {
             return Err(invalid());
         }
-        model.set_chords(&chords).map_err(|_| invalid())?;
-        let mut bytes = |name, len| {
-            take(name, len)?
-                .into_iter()
+        model.set_chords(chords).map_err(|_| invalid())?;
+        let bytes = |name: &str| {
+            settings[name]
+                .iter()
+                .copied()
                 .map(u8::try_from)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|_| invalid())
         };
         model
-            .set_macros(0, &bytes("macros.map", model.macros().len())?)
+            .set_macros(0, &bytes("macros.map")?)
             .map_err(|_| invalid())?;
         model
-            .set_palette(0, &bytes("palette", model.palette().len())?)
+            .set_palette(0, &bytes("palette")?)
             .map_err(|_| invalid())?;
         model
-            .set_colors(
-                0,
-                &bytes("colormap.map", usize::from(board.leds) * LAYER_NAMES_COUNT)?,
-            )
+            .set_colors(0, &bytes("colormap.map")?)
             .map_err(|_| invalid())?;
-        if !data.is_empty() {
-            return Err(invalid());
-        }
         model.set_mode(0).map_err(|_| invalid())?;
         while model.remap_step() {}
         model
             .encode_record(&mut [0; MAX_RECORD])
-            .map_err(|_| "The imported settings do not fit the keyboard.")?;
-        Ok(Self {
-            target,
-            model,
-            checks,
-        })
+            .map_err(|_| "The settings do not fit the keyboard.")?;
+        Ok(Self { target, model })
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    fn fixture() -> serde_json::Value {
+    pub(in crate::dygma) fn fixture() -> serde_json::Value {
         use serde_json::json;
         let mut commands = Vec::new();
         for &(name, field) in FIELDS {
@@ -234,12 +249,8 @@ mod tests {
             .unwrap()
             .push(json!({"command":"wireless.rf.syncPairing","data":""}));
         let b = parse(&file).unwrap();
-        assert_eq!(b.checks.len(), 43);
-        assert!(
-            b.checks
-                .iter()
-                .all(|(name, _)| !name.contains("syncPairing"))
-        );
+        assert_eq!(commands(target).count(), 43);
+        assert!(commands(target).all(|(name, _)| !name.contains("syncPairing")));
         assert_eq!(b.model.key(799), Some(4));
         assert_eq!(b.model.default_layer(), 2);
         assert_eq!(Field::ContinueOnBackspace.get(b.model.settings()), 1);

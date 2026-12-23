@@ -2,7 +2,7 @@ use super::{Flash, Page, State};
 use firmware_installer::{
     Driver, Package, Target, dfu,
     dygma::{
-        Backup, Step,
+        Step,
         stock::{self, Failure},
     },
     restore::{Pending, Phase},
@@ -27,7 +27,8 @@ pub(super) fn run<F: Future<Output = ()> + 'static>(task: impl FnOnce() -> F + S
 mod session {
     use super::Pending;
     const SESSION: &str = "keyhoarder.install";
-    pub(super) const STORAGE_ERROR: &str = "Cannot keep the converted settings in this tab. Enable session storage or use the original backup for manual restore.";
+    pub(super) const STORAGE_ERROR: &str =
+        "Cannot keep the converted settings in this tab. Enable session storage and try again.";
 
     fn storage() -> Result<web_sys::Storage, String> {
         web_sys::window()
@@ -35,14 +36,10 @@ mod session {
             .ok_or_else(|| STORAGE_ERROR.into())
     }
 
-    pub(super) fn checkpoint(pending: &Pending) -> Result<(), String> {
-        let store = storage()?;
-        let json = serde_json::to_string(pending).map_err(|_| STORAGE_ERROR)?;
-        store.set_item(SESSION, &json).map_err(|_| STORAGE_ERROR)?;
-        if store.get_item(SESSION).ok().flatten() != Some(json) {
-            return Err(STORAGE_ERROR.into());
-        }
-        Ok(())
+    pub(super) fn store(json: String) -> Result<(), String> {
+        storage()?
+            .set_item(SESSION, &json)
+            .map_err(|_| STORAGE_ERROR.into())
     }
 
     pub(super) fn read() -> Option<Pending> {
@@ -61,11 +58,9 @@ mod session {
     use super::Pending;
     use std::sync::Mutex;
 
-    pub(super) const STORAGE_ERROR: &str =
-        "Installation data is unavailable. Keep the original backup.";
+    pub(super) const STORAGE_ERROR: &str = "The temporary installation data is unavailable.";
     static PENDING: Mutex<Option<String>> = Mutex::new(None);
-    pub(super) fn checkpoint(pending: &Pending) -> Result<(), String> {
-        let json = serde_json::to_string(pending).map_err(|_| STORAGE_ERROR)?;
+    pub(super) fn store(json: String) -> Result<(), String> {
         *PENDING.lock().map_err(|_| STORAGE_ERROR)? = Some(json);
         Ok(())
     }
@@ -78,7 +73,15 @@ mod session {
         }
     }
 }
-use session::{STORAGE_ERROR, checkpoint, clear, read};
+use session::{STORAGE_ERROR, clear, read};
+
+fn checkpoint(pending: &Pending) -> Result<(), String> {
+    session::store(serde_json::to_string(pending).map_err(|_| STORAGE_ERROR)?)?;
+    if read().as_ref() != Some(pending) {
+        return Err("Could not verify the temporary restore data. Installation stopped.".into());
+    }
+    Ok(())
+}
 
 #[derive(Default)]
 pub(crate) struct Install {
@@ -97,7 +100,6 @@ pub(crate) enum Stage {
     Start,
     Source(Option<String>),
     Fetching,
-    Ready(Arc<Backup>, Option<String>),
     Progress(Step),
     Loader(Option<String>),
     Programming,
@@ -310,42 +312,8 @@ impl State {
         self.install = Install::default();
     }
 
-    pub fn pick_bazecor(&mut self, tx: &mut Tx) {
-        let (Some(handle), Some(target)) = (self.handle.clone(), self.install.target) else {
-            return;
-        };
-        let id = self.id;
-        let options = FileDialogOptions::new().filter("Bazecor backup", &["json"]);
-        tx.pick_file(options, move |s: &mut State, file, _| match file {
-            Ok(Some(file)) => run(move || async move {
-                let result = file
-                    .read()
-                    .await
-                    .map_err(|_| "Could not read the backup.".to_string())
-                    .and_then(|raw| Backup::parse(target, &raw));
-                handle.update(move |s, _| {
-                    if s.id == id
-                        && s.page == Page::Firmware
-                        && s.install.target == Some(target)
-                        && !s.flash.busy()
-                    {
-                        s.install.stage = match result {
-                            Ok(b) => Stage::Ready(Arc::new(b), None),
-                            Err(e) => Stage::Stopped(e),
-                        };
-                    }
-                });
-            }),
-            Ok(None) => {}
-            Err(_) => s.install.stage = Stage::Stopped("Could not open the file chooser.".into()),
-        });
-    }
-
     fn install_result(&mut self, state: Stage) {
-        if matches!(
-            state,
-            Stage::Stopped(_) | Stage::Ready(_, Some(_)) | Stage::Recovery(_)
-        ) {
+        if matches!(state, Stage::Stopped(_) | Stage::Recovery(_)) {
             clear();
         }
         self.flash = Flash::Idle;
@@ -437,14 +405,13 @@ impl State {
                     handle.update(move |s, _| s.install_result(next));
                 });
             }
-            Stage::Ready(backup, _) => {
-                let backup = backup.clone();
+            Stage::Start | Stage::Stopped(_) => {
                 self.install.stage = Stage::Progress(Step::Checking);
                 run(move || async move {
                     let show = handle.clone();
                     let result = stock::scanners(
                         &package,
-                        &backup,
+                        target,
                         move |step| {
                             show.update(move |s, _| s.install.stage = Stage::Progress(step))
                         },
@@ -453,7 +420,6 @@ impl State {
                     .await;
                     let next = match result {
                         Ok(note) => Stage::Loader(note),
-                        Err(Failure::Stopped(why)) => Stage::Ready(backup, Some(why)),
                         Err(why) => why.into(),
                     };
                     handle.update(move |s, _| {

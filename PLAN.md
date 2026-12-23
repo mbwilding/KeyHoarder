@@ -37,6 +37,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Moonlander DFU and Android USB, 23 December 2026.** The [installer](docs/hosted-firmware.md#zsa-dfu) cleared the attached Moonlander’s initial error and read all 128 pages without flashing. The WebUSB chooser checks the interface after device selection. Passed 186 tests and simulated both flows in Chrome. The physical Android result remains open. Next, verify Android USB discovery with a direct cable and check the Moonlander restart after an approved install.
+
+**Automatic Defy migration, 23 December 2026.** The [first installer](docs/hosted-firmware.md#defy-first-install-preview) reads the custom layout from stock Focus twice and verifies temporary restore data before activating the upgrade. A simulated Chrome install restored the settings with one save and no file prompts. Passed 184 Configurator and installer tests. Closing the app or tab during installation can lose the settings. Next, verify live capture and restore on a spare cabled Defy.
+
 **Android USB fallback, 23 December 2026.** The browser prefers WebHID and falls back to [WebUSB](docs/config-protocol.md#interface) on supported keyboards. Shared firmware keeps typing on HID. Verified a live layer change in a simulated Chrome session, 236 Neuron USB tests and 203 host tests. Next, check the chooser, concurrent typing, save and reconnection on a physical Android phone with an updated controller.
 
 **Responsive Configurator, 23 December 2026.** The [editor](apps/configurator/README.md#workspace) fits the keyboard selector, navigation, layer or macro selector, battery readings and save controls on one row at 720 pixels. Smaller screens use larger buttons and grouped keys. The picker offers the same keys in all four layouts. Raised the key swap drag threshold by three points. Verified 224 dark snapshots, simulated touch and 168 Configurator tests. Next, check touch gestures and rotation on physical devices.

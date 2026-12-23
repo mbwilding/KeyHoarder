@@ -1,5 +1,9 @@
 //! Stock Focus bridge. Only the controller restart hands off to the N2 protocol.
-use super::Backup;
+use super::{
+    Backup,
+    backup::{Settings, commands, values},
+};
+use crate::Target;
 use dygma_device::crc32;
 
 pub const BLOCK: usize = 256;
@@ -22,6 +26,7 @@ const END: &[u8] = b"\r\n.\r\n";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Checking,
+    Reading,
     Key,
     CheckingHalves,
     Writing(&'static str, usize, usize),
@@ -191,52 +196,40 @@ fn chip_id(text: &str) -> Option<[u32; 2]> {
     (!matches!(id, [0, 0] | [u32::MAX, u32::MAX])).then_some(id)
 }
 
-async fn check_setting(link: &mut impl Bridge, name: &str, saved: &[u16]) -> Result<(), String> {
-    let parse = |raw: String| {
-        raw.split_ascii_whitespace()
-            .map(str::parse::<u16>)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| format!("Invalid USB reply for {name}. Reconnect and try again."))
+async fn read_setting(
+    link: &mut impl Bridge,
+    name: &str,
+    count: usize,
+) -> Result<Vec<u16>, String> {
+    let parse = |raw: &str| {
+        values(raw).map_err(|_| format!("Invalid USB reply for {name}. Reconnect and try again."))
     };
-    let first = parse(link.query(name).await?)?;
-    if first == saved {
-        return Ok(());
+    let mut data = parse(&link.query(name).await?)?;
+    if data.len() < count {
+        data = parse(&link.query(name).await?)?;
     }
-    let expected = saved.len();
-    let live = parse(link.query(name).await?)?;
-    if first.len() >= expected && live != first {
+    if data.len() != count {
         return Err(format!(
-            "Two USB reads of {name} disagreed. Close other keyboard apps, reconnect and try again."
+            "Received {} of {count} expected values for {name}. Check the USB connection and retry.",
+            data.len()
         ));
     }
-    if live.len() != expected {
-        return Err(format!(
-            "Received {} of {expected} expected values for {name}. Check the USB connection and retry.",
-            live.len()
-        ));
-    }
-    let differences = live.iter().zip(saved).filter(|(a, b)| a != b).count();
-    if differences == 0 {
-        return Ok(());
-    }
-    let detail = if name == "keymap.custom" {
-        format!("Keymap mismatch at {differences} of {expected} positions.")
-    } else {
-        format!("The backup differs at {name}.")
-    };
-    Err(format!(
-        "{detail} Export a fresh backup, then close Bazecor."
-    ))
+    Ok(data)
+}
+
+async fn identify(link: &mut impl Bridge) -> Result<[u32; 2], String> {
+    chip_id(&link.query("hardware.chip_id").await?)
+        .ok_or_else(|| "Cannot identify the stock Neuron. Nothing was written.".into())
 }
 
 pub(super) async fn inspect(
     link: &mut impl Bridge,
-    backup: &Backup,
-) -> Result<([u32; 2], bool), String> {
-    if link.query("hardware.version").await? != backup.target.profile.hardware {
+    target: Target,
+) -> Result<([u32; 2], bool, Backup), String> {
+    if link.query("hardware.version").await? != target.profile.hardware {
         return Err(format!(
             "Select the serial port for {}.",
-            backup.target.keyboard.name
+            target.keyboard.name
         ));
     }
     let help = link.query("help").await?;
@@ -249,23 +242,31 @@ pub(super) async fn inspect(
         }
     }
     let size_query = supports("upgrade.keyscanner.getWriteSize");
-    let chip = chip_id(&link.query("hardware.chip_id").await?)
-        .ok_or("Cannot identify the stock Neuron. Nothing was written.")?;
-    for (name, saved) in &backup.checks {
-        check_setting(link, name, saved).await?;
+    let chip = identify(link).await?;
+    link.progress(Step::Reading);
+    let mut settings = Settings::new();
+    for (name, count) in commands(target) {
+        settings.insert(name, read_setting(link, name, count).await?);
     }
-    Ok((chip, size_query))
+    let backup = Backup::from_settings(target, &settings)?;
+    for (name, count) in commands(target) {
+        if read_setting(link, name, count).await? != settings[name] {
+            return Err(format!(
+                "Two USB reads of {name} disagreed. Close other keyboard apps, reconnect and try again."
+            ));
+        }
+    }
+    if identify(link).await? != chip {
+        return Err("The Neuron changed while reading settings. Nothing was written.".into());
+    }
+    Ok((chip, size_query, backup))
 }
 
-pub async fn prepare(
-    link: &mut impl Bridge,
-    backup: &Backup,
-    scanner: &[u8],
-) -> Result<(), String> {
+pub async fn prepare(link: &mut impl Bridge, target: Target, scanner: &[u8]) -> Result<(), String> {
     validate(scanner)?;
     link.progress(Step::Checking);
-    let (chip, size_query) = inspect(link, backup).await?;
-    link.remember(chip, backup)?;
+    let (chip, size_query, backup) = inspect(link, target).await?;
+    link.remember(chip, &backup)?;
     if !link.request(b"upgrade.start\n", 10).await?.is_empty() {
         return Err("Stock upgrade activation failed.".into());
     }

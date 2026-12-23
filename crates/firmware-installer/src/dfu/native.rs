@@ -133,3 +133,16 @@ fn attached_voyager_descriptors_only() {
         .unwrap();
     identify(Layout::for_target(t).unwrap()).unwrap();
 }
+
+#[test]
+#[ignore = "requires a Moonlander revision A in DFU mode"]
+fn attached_moonlander_inspection_only() {
+    let target = crate::targets()
+        .find(|t| t.keyboard.model == "moonlander")
+        .unwrap();
+    let inspection = embassy_futures::block_on(inspect(target, |step, _, _| {
+        assert_eq!(step, Step::Identify);
+    }))
+    .unwrap();
+    assert_eq!(inspection.pages.len(), 128);
+}

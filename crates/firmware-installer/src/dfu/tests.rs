@@ -1,7 +1,10 @@
 use super::*;
 use embassy_futures::block_on;
 
+#[derive(Default)]
 struct Device {
+    statuses: std::collections::VecDeque<Vec<u8>>,
+    clears: usize,
     data: Vec<u8>,
     state: u8,
     start: u32,
@@ -13,7 +16,13 @@ struct Device {
 impl Bus for Device {
     async fn read(&mut self, request: u8, value: u16, len: u16) -> Result<Vec<u8>, String> {
         match request {
-            STATUS => Ok(vec![0, 0, 0, 0, self.state, 0]),
+            STATUS => {
+                assert_eq!((value, len), (0, 6));
+                Ok(self
+                    .statuses
+                    .pop_front()
+                    .unwrap_or_else(|| vec![0, 0, 0, 0, self.state, 0]))
+            }
             UPLOAD => {
                 assert_eq!(usize::from(len), PAGE);
                 assert!(matches!(self.state, 2 | 9));
@@ -26,6 +35,10 @@ impl Bus for Device {
     }
     async fn write(&mut self, request: u8, value: u16, data: &[u8]) -> Result<(), String> {
         match (request, value, data) {
+            (CLEAR_STATUS, 0, []) => {
+                self.clears += 1;
+                self.state = 2;
+            }
             (ABORT, 0, []) => self.state = 2,
             (DOWNLOAD, 0, [cmd, addr @ ..]) => {
                 let pos = (u32::from_le_bytes(addr.try_into().unwrap()) - self.start) as usize;
@@ -58,6 +71,57 @@ impl Bus for Device {
     }
     async fn wait(&self, _: u32) {}
     fn progress(&mut self, _: Step, _: usize, _: usize) {}
+}
+
+const MOONLANDER_ERROR: [u8; 6] = [0x0a, 0, 0, 0, 0x0a, 0];
+
+#[test]
+fn clears_the_moonlander_entry_error_once_and_requires_idle() {
+    let mut bus = Device {
+        statuses: [MOONLANDER_ERROR.to_vec()].into(),
+        ..Device::default()
+    };
+    block_on(bus.idle(true)).unwrap();
+    assert_eq!(bus.clears, 1);
+    for next in [MOONLANDER_ERROR.to_vec(), vec![0, 0, 0, 0, 5, 0], vec![]] {
+        bus.statuses = [MOONLANDER_ERROR.to_vec(), next].into();
+        bus.clears = 0;
+        assert!(block_on(bus.idle(true)).is_err());
+        assert_eq!(bus.clears, 1);
+    }
+    for reply in [
+        vec![10, 0, 0],
+        vec![10, 0, 0, 0, 2, 0],
+        vec![0, 0, 0, 0, 10, 0],
+    ] {
+        bus.statuses = [reply].into();
+        bus.clears = 0;
+        assert!(block_on(bus.idle(true)).is_err());
+        assert_eq!(bus.clears, 0);
+    }
+}
+
+#[test]
+fn errors_during_transfers_and_verification_are_never_cleared() {
+    let target = crate::targets()
+        .find(|t| t.keyboard.model == "moonlander")
+        .unwrap();
+    let layout = Layout::for_target(target).unwrap();
+    let mut bus = Device {
+        statuses: [
+            MOONLANDER_ERROR.to_vec(),
+            MOONLANDER_ERROR.to_vec(),
+            MOONLANDER_ERROR.to_vec(),
+        ]
+        .into(),
+        start: layout.start,
+        ..Device::default()
+    };
+    let why = block_on(bus.command(ADDRESS, layout.start)).unwrap_err();
+    assert!(why.contains("0x0A"));
+    assert!(block_on(bus.idle(false)).is_err());
+    assert!(block_on(bus.scan(layout, Step::Verify, |_, _| {})).is_err());
+    assert_eq!((bus.clears, bus.erases, bus.started), (0, 0, false));
 }
 
 #[test]
@@ -93,10 +157,7 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
             data: vec![4; layout.size()],
             state: 2,
             start: layout.start,
-            addr: 0,
-            erases: 0,
-            started: false,
-            corrupt: false,
+            ..Device::default()
         };
         assert!(block_on(Inspection::read(&mut device, target)).is_err());
         let label: Vec<u8> = target
@@ -109,7 +170,11 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         assert!(block_on(Inspection::read(&mut device, target)).is_err());
         let (vid, pid) = target.usb();
         device.data[12..16].copy_from_slice(&[vid.to_le_bytes(), pid.to_le_bytes()].concat());
+        if name == "moonlander" {
+            device.statuses.push_back(MOONLANDER_ERROR.to_vec());
+        }
         let inspection = block_on(Inspection::read(&mut device, target)).unwrap();
+        assert_eq!(device.clears, usize::from(name == "moonlander"));
         assert!(!inspection.is_update());
         let original = device.data.clone();
         assert_eq!(inspection.pages.len(), layout.size() / PAGE);
@@ -126,7 +191,11 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
         device.data = original.clone();
         device.corrupt = false;
         device.erases = 0;
+        if name == "moonlander" {
+            device.statuses.push_back(MOONLANDER_ERROR.to_vec());
+        }
         block_on(program(&mut device, &inspection, &image)).unwrap();
+        assert_eq!(device.clears, if name == "moonlander" { 2 } else { 0 });
         assert!(device.started);
         assert_eq!(device.erases, 2);
         assert!(device.data[..image.len()] == image);

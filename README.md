@@ -16,7 +16,7 @@ Run these commands in Bash from the repository root on Linux. Use `nix develop` 
 | [ZSA Voyager](#zsa-voyager) | Physical reset button and `dfu-util` 0.11 for the STM32 model. [Return to stock with Oryx](#return-to-stock-with-oryx). |
 | [Dygma Defy](#dygma-defy) | Wireless Neuron with both halves cabled. [Return to stock with Bazecor](#return-to-stock). |
 
-Before flashing, save any edits and export a settings backup from **Settings** in [KeyHoarder](apps/configurator/README.md) using a version compatible with the installed firmware. Keep the backup outside the repository. Have another keyboard available and keep USB connected throughout the write and verification.
+Before a manual update of an existing KeyHoarder installation, save any edits and export a settings backup from **Settings** in [KeyHoarder](apps/configurator/README.md) using a version compatible with the installed firmware. Keep the backup outside the repository. Have another keyboard available and keep USB connected throughout the write and verification.
 
 ## Return to stock with Oryx
 
@@ -88,7 +88,7 @@ This guide covers the **Wireless Neuron** controller. The wired Neuron and the t
 
 The [right scanner trial](docs/neuron-flash.md#revised-right-trial) demonstrated cabled typing and a forced return to stock through the Neuron. The [key LED trial](docs/neuron-flash.md#key-led-trial) also demonstrated layer colours. These builds require both halves cabled and battery switches off. The [underglow trial on both halves](docs/neuron-flash.md#both-strips-on-hardware) limits each strip channel to 4 of 255. Radio remains disabled.
 
-The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap of the top left key on a supported KeyHoarder build. It verifies the right scanner, then the left, then the Neuron. Matching firmware skips the write. For connected Defy updates, desktop and web accept hosted and local Neuron images. The [first install preview](docs/hosted-firmware.md#defy-first-install-preview) checks Focus capabilities, updates both scanners and the Neuron, then restores and verifies the supported settings from a Bazecor backup.
+The [Linux updater](docs/neuron-flash.md#coordinated-defy-update) uses one tap of the top left key on a supported KeyHoarder build. It verifies the right scanner, then the left, then the Neuron. Matching firmware skips the write. For connected Defy updates, desktop and web accept hosted and local Neuron images. The [first install preview](docs/hosted-firmware.md#defy-first-install-preview) reads the custom layout directly over Focus, updates both scanners and the Neuron, then automatically restores and verifies supported settings. No backup file is required.
 
 The [individual recovery service](docs/neuron-flash.md#guarded-scanner-recovery) uses the opposite half’s outermost top key and a separate host request before writing. The [restart commands](docs/neuron-flash.md#restarting-over-hid) let you restart the Neuron or both scanners without unplugging USB.
 

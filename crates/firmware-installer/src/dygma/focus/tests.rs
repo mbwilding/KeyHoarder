@@ -1,5 +1,27 @@
 use super::*;
-use std::cell::Cell;
+use crate::dygma::backup::tests::fixture;
+use config_client::model::record;
+use std::{cell::Cell, collections::BTreeMap, sync::LazyLock};
+
+fn target() -> Target {
+    crate::targets()
+        .find(|t| t.keyboard.model == "defy")
+        .unwrap()
+}
+
+static SETTINGS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+    fixture()["backup"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["command"].as_str().unwrap().to_owned(),
+                entry["data"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+});
 
 fn scanner() -> Vec<u8> {
     let mut bytes = vec![0; 15872];
@@ -25,7 +47,9 @@ struct Mock {
     late: bool,
     legacy: bool,
     changed: bool,
-    keymaps: std::collections::VecDeque<&'static str>,
+    replies: BTreeMap<&'static str, std::collections::VecDeque<String>>,
+    checkpoint: Option<Vec<u8>>,
+    storage_failed: bool,
 }
 
 impl Bridge for Mock {
@@ -42,6 +66,13 @@ impl Bridge for Mock {
         if Some(self.calls.len()) == self.fail_at {
             return Ok("bad".into());
         }
+        if let Some(reply) = self
+            .replies
+            .get_mut(name)
+            .and_then(|replies| replies.pop_front())
+        {
+            return Ok(reply);
+        }
         let result = match name {
             "hardware.version" if self.legacy => "Other-wireless",
             "hardware.version" => "Defy-wireless",
@@ -54,8 +85,10 @@ impl Bridge for Mock {
                 ));
             }
             "upgrade.keyscanner.getWriteSize" => "2048 true",
-            "keymap.custom" => self.keymaps.pop_front().unwrap_or("4 4 4"),
-            "upgrade.start" => "",
+            "upgrade.start" => {
+                assert!(self.checkpoint.is_some());
+                ""
+            }
             "upgrade.isReady" if self.time.get() == 0 => "false",
             "upgrade.isReady" => "true",
             "upgrade.keyscanner.isConnected 0" | "upgrade.keyscanner.isConnected 1" => "true",
@@ -96,7 +129,9 @@ impl Bridge for Mock {
                 current.extend(&p[8..264]);
                 "true"
             }
-            _ => panic!("Unexpected command {name}"),
+            _ => SETTINGS
+                .get(name)
+                .unwrap_or_else(|| panic!("Unexpected command {name}")),
         };
         Ok(result.into())
     }
@@ -106,8 +141,12 @@ impl Bridge for Mock {
     async fn pause(&self) {
         self.time.set(if self.late { 30_000 } else { 300 });
     }
-    fn remember(&mut self, chip: [u32; 2], _: &Backup) -> Result<(), String> {
+    fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String> {
         assert_eq!(chip, [0x12345678, 0x1abcd]);
+        if self.storage_failed {
+            return Err("Cannot store settings".into());
+        }
+        self.checkpoint = Some(record(&backup.model).unwrap());
         Ok(())
     }
     fn progress(&mut self, step: Step) {
@@ -117,15 +156,8 @@ impl Bridge for Mock {
 
 #[test]
 fn every_refusal_stops_before_the_next_command() {
-    let backup = Backup {
-        target: crate::targets()
-            .find(|t| t.keyboard.model == "defy")
-            .unwrap(),
-        model: Default::default(),
-        checks: vec![("keymap.custom", vec![4, 4, 4])],
-    };
     let image = scanner();
-    let run = |link: &mut Mock| embassy_futures::block_on(prepare(link, &backup, &image));
+    let run = |link: &mut Mock| embassy_futures::block_on(prepare(link, target(), &image));
     let mut success = Mock::default();
     run(&mut success).unwrap();
     assert_eq!(success.step, Some(Step::Restart));
@@ -220,11 +252,6 @@ fn same_bridge_accepts_another_manifest_and_stops_if_a_seal_changes() {
     target.profile.hardware = "Other-wireless";
     target.profile.loader_usb = [0x35ef, 0x20];
     assert_eq!(target.loader(), (0x35ef, 0x20));
-    let backup = Backup {
-        target,
-        model: Default::default(),
-        checks: vec![("keymap.custom", vec![4, 4, 4])],
-    };
     let image = scanner();
     for changed in [false, true] {
         let mut link = Mock {
@@ -232,7 +259,7 @@ fn same_bridge_accepts_another_manifest_and_stops_if_a_seal_changes() {
             changed,
             ..Default::default()
         };
-        let result = embassy_futures::block_on(prepare(&mut link, &backup, &image));
+        let result = embassy_futures::block_on(prepare(&mut link, target, &image));
         assert_eq!(result.is_err(), changed);
         assert_eq!(link.writes.iter().all(Vec::is_empty), changed);
         assert!(link.calls.iter().all(|query| !matches!(
@@ -243,22 +270,72 @@ fn same_bridge_accepts_another_manifest_and_stops_if_a_seal_changes() {
 }
 
 #[test]
-fn distinguishes_short_unstable_and_stale_keymaps() {
-    let compare = |responses: [&'static str; 2]| {
-        let mut link = Mock {
-            keymaps: responses.into(),
-            ..Default::default()
-        };
-        let result = embassy_futures::block_on(check_setting(&mut link, "keymap.custom", &[4; 3]));
-        assert_eq!(link.calls, ["keymap.custom"; 2]);
-        result
-    };
-    compare(["4 4", "4 4 4 "]).unwrap();
-    assert!(compare(["4", "4 4"]).unwrap_err().contains("2 of 3"));
-    assert!(
-        compare(["4 5 4", "4 4 4"])
-            .unwrap_err()
-            .contains("disagreed")
+fn captures_the_live_layout_twice_before_upgrade_without_pairing_data() {
+    let expected = Backup::parse(target(), fixture().to_string().as_bytes()).unwrap();
+    let mut link = Mock::default();
+    embassy_futures::block_on(prepare(&mut link, target(), &scanner())).unwrap();
+    assert_eq!(link.checkpoint, Some(record(&expected.model).unwrap()));
+    let start = link
+        .calls
+        .iter()
+        .position(|c| c == "upgrade.start")
+        .unwrap();
+    let reads = &link.calls[..start];
+    assert_eq!(SETTINGS.len(), 43);
+    for name in SETTINGS.keys() {
+        assert_eq!(reads.iter().filter(|c| *c == name).count(), 2);
+    }
+    assert!(!reads.iter().any(|name| name.contains("syncPairing")));
+}
+
+#[test]
+fn only_complete_consistent_readings_can_start_an_upgrade() {
+    let keys = &SETTINGS["keymap.custom"];
+    for (name, responses, message) in [
+        ("keymap.custom", vec!["4".into(), "4 4".into()], "2 of 800"),
+        (
+            "keymap.custom",
+            vec![keys.clone(), "5 ".repeat(800)],
+            "disagreed",
+        ),
+        (
+            "settings.defaultLayer",
+            vec!["2".into(), "3".into()],
+            "disagreed",
+        ),
+        ("keymap.onlyCustom", vec!["0".into()], "custom layouts"),
+        ("macros.map", vec!["256 ".repeat(2048)], "incompatible"),
+        (
+            "hardware.chip_id",
+            vec!["   1aBcd12345678".into(), "   1aBcd12345679".into()],
+            "Neuron changed",
+        ),
+    ] {
+        let mut link = Mock::default();
+        link.replies.insert(name, responses.into());
+        let why = embassy_futures::block_on(prepare(&mut link, target(), &scanner())).unwrap_err();
+        assert!(why.contains(message), "{why}");
+        assert!(!why.to_lowercase().contains("backup"));
+        assert!(link.checkpoint.is_none());
+        assert!(!link.calls.iter().any(|c| c.starts_with("upgrade.")));
+    }
+}
+
+#[test]
+fn a_short_read_is_retried_but_unavailable_storage_stops_before_activation() {
+    let mut link = Mock::default();
+    link.replies.insert("keymap.custom", ["4 4".into()].into());
+    embassy_futures::block_on(prepare(&mut link, target(), &scanner())).unwrap();
+    assert_eq!(
+        link.calls.iter().filter(|c| *c == "keymap.custom").count(),
+        3
     );
-    assert!(compare(["4 5 4", "4 5 4"]).unwrap_err().contains("1 of 3"));
+
+    let mut link = Mock {
+        storage_failed: true,
+        ..Default::default()
+    };
+    assert!(embassy_futures::block_on(prepare(&mut link, target(), &scanner())).is_err());
+    assert!(link.checkpoint.is_none());
+    assert!(!link.calls.iter().any(|c| c.starts_with("upgrade.")));
 }

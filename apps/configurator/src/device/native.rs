@@ -247,3 +247,46 @@ fn restore_device(
 ) -> Result<Found, String> {
     Err("Use KeyHoarder in a browser to restore your backup.".into())
 }
+
+#[test]
+fn colour_drags_keep_only_the_latest_preview_while_waiting_for_a_reply() {
+    use super::Port;
+    use config_protocol::{Request, Table, decode};
+
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    state.open_colors();
+    state.choose_color(1);
+    let (jobs, queue) = channel();
+    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(Worker { jobs }))
+    else {
+        unreachable!()
+    };
+    let mut reply = |s: &mut State, red: u8| {
+        let job = queue.try_recv().unwrap();
+        let Some(Request::WriteTable {
+            table: Table::Palette,
+            offset: 4,
+            data,
+        }) = decode(&job.message)
+        else {
+            panic!("expected a palette write")
+        };
+        assert_eq!((data[0], data[3]), (red, 0));
+        (job.then)(s, sim.exchange(&job.message));
+    };
+    for red in 1u8..=100 {
+        state.drag_colour(|editor| editor.channel(0, red.into()));
+        assert_eq!(state.ready().unwrap().shown(1)[0], red);
+        assert_eq!(state.pending, 1);
+    }
+    reply(&mut state, 1);
+    assert_eq!(state.pending, 1);
+    state.drag_colour(|editor| editor.channel(0, 234));
+    state.finish_colour_drag(false);
+    reply(&mut state, 100);
+    reply(&mut state, 234);
+    assert_eq!(state.pending, 0);
+    assert!(queue.try_recv().is_err());
+    assert_eq!(sim.saves, 0);
+}

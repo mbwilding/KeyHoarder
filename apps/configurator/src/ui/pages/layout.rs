@@ -1,5 +1,7 @@
 //! Layout Editor: a layer selector, the keyboard and the key picker.
 
+mod colour;
+
 use crate::app::{Dialog, Keyboard, State};
 use crate::model::keycode as kc;
 use crate::ui::components::controls::Scroll;
@@ -156,7 +158,6 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
         "Layers",
         (usize::from(active) + 1, &kb.layer_title(active)),
         items,
-        vec![],
     )
 }
 
@@ -304,122 +305,6 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
         ([r, g, b] != [0; 3]).then(|| rune::Color::srgb_u8(r, g, b))
     };
     keyboard::lit(p, layout, unit, face, press, glow, State::press_led)
-}
-
-fn swatch(p: &Palette, [r, g, b]: [u8; 3], size: f32, selected: bool) -> El {
-    el().size(size, size)
-        .radius(6.0)
-        .fill(rune::Color::srgb_u8(r, g, b))
-        .border(
-            if selected { 2.0 } else { 1.0 },
-            if selected { p.text } else { p.line },
-        )
-}
-
-/// The palette and paint tools shown in place of the key picker.
-fn colors(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let width = if crate::ui::narrow() {
-        (crate::ui::room() - 48.).min(250.)
-    } else {
-        250.
-    };
-    let chosen = s.ui.color;
-    let mut palette = row().gap(6.0).flex_wrap();
-    for entry in 0..kb.palette_len() as u8 {
-        palette = palette.child(
-            swatch(p, kb.shown(entry), 32.0, entry == chosen)
-                .key(format!("color/{entry}"))
-                .role("button")
-                .label(format!("Colour {}", entry + 1))
-                .focusable(true)
-                .hover_brightness(1.15)
-                .on_press(move |s: &mut State| s.choose_color(entry)),
-        );
-    }
-    let mut fills = row().gap(8.0).items_center().flex_wrap().child(
-        controls::outline(p, "paint/keys", "All keys", true, State::paint_keys)
-            .help("Give every key of this layer the selected colour"),
-    );
-    for (i, strip) in kb.layout.map_or(&[][..], |l| l.strips).iter().enumerate() {
-        let now = kb.led_entry(s.ui.layer, strip.first).unwrap_or(0);
-        fills = fills.child(
-            row()
-                .gap(6.0)
-                .items_center()
-                .child(swatch(p, kb.shown(now), 18.0, false))
-                .child(controls::outline(
-                    p,
-                    format!("paint/strip/{i}"),
-                    strip.name,
-                    true,
-                    move |s: &mut State| s.paint_strip(i),
-                )),
-        );
-    }
-    let text = |label: &str| {
-        rune::text(label.to_owned())
-            .font(crate::ui::theme::STRONG)
-            .color(p.text)
-    };
-    let kit = p.kit();
-    let field_height = if kb.white() { 124. } else { 150. };
-    let mut picker = col().gap(8.).child(
-        rune_kit::ColorPicker::new(s.ui.hsv)
-            .size(width, field_height)
-            .on_change(|s: &mut State, hsv, _| s.ui.hsv = hsv)
-            .on_commit(|s: &mut State, hsv, _| {
-                s.ui.hsv = hsv;
-                s.commit_color();
-            })
-            .hex_field(&s.ui.color_hex, |s: &mut State| &mut s.ui.color_hex)
-            .build(&kit)
-            .key("color-picker"),
-    );
-    if kb.white() {
-        let white = i32::from(s.ui.white);
-        picker = picker.child(
-            row()
-                .w(width)
-                .child(text("White"))
-                .child(el().grow(1.0))
-                .child(
-                    rune::text(format!("{}", s.ui.white))
-                        .font(crate::ui::theme::SMALL)
-                        .color(p.soft),
-                ),
-        );
-        picker = picker.child(el().w(width).child(controls::slider(
-            p,
-            "color-white",
-            "White",
-            f32::from(s.ui.white) / 255.0,
-            |s: &mut State, f| s.set_white((f * 255.0).round() as i32),
-            move |s: &mut State, by| s.set_white(white + by * 5),
-        )));
-    }
-    stack()
-        .key("colors")
-        .gap(20.)
-        .px(10.0)
-        .child(picker)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(8.)
-                .child(text("Palette"))
-                .child(palette)
-                .child(text("Paint"))
-                .child(fills)
-                .child(
-                    rune::text(
-                        "Pick a colour, then click keys or LEDs to paint them. Editing a palette colour updates every layer that uses it.",
-                    )
-                    .font(crate::ui::theme::SMALL)
-                    .color(p.soft)
-                    .wrap(),
-                ),
-        )
 }
 
 /// The chords, shown in place of the key picker: keys pressed together that produce another.
@@ -595,7 +480,7 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     }
     let macros = kb.features().macros && s.ui.macro_open;
     let tools = if macros {
-        super::macros::tools(s, p, kb)
+        super::macros::tools(s, p, kb, space.height)
     } else {
         tools(s, p, kb, space.height)
     };
@@ -615,24 +500,20 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
     } else {
         0.
     };
+    let preferred = action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. };
     let preferred = if macros {
-        super::macros::preferred_height()
-    } else {
-        action_height + picker::COMPACT + if crate::ui::narrow() { 48. } else { 0. }
-    };
-    let limit = space.width / width * height;
-    let minimum = (available * 0.25)
-        .min(height * if macros { 12. } else { 16. })
-        .min(limit);
-    let low = (available - limit).max(48.).min(available - minimum);
-    let high = available - minimum;
-    let preferred = if !macros && crate::ui::narrow() {
+        preferred.max(super::macros::preferred_height())
+    } else if crate::ui::narrow() {
         preferred.min(available * 0.6)
     } else {
         preferred
     };
-    let panel_height = preferred.clamp(low, high);
-    let unit = ((available - panel_height) / height).max(1.);
+    let limit = space.width.max(1.) / width * height;
+    let minimum = (available * 0.25)
+        .min(height * if macros { 12. } else { 16. })
+        .min(limit);
+    let board_height = (available - preferred).clamp(minimum, limit);
+    let unit = (board_height / height).max(1.);
     let board = lit_board(s, p, kb, unit);
     let board = if s.picking_result() {
         board.inert()
@@ -640,34 +521,33 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
         board
     };
     let old = crate::ui::ROOM.replace((space.width - 2. * controls::GUTTER).max(1.));
-    let (width, panel) = if macros {
-        (1400., super::macros::panel(s, p, kb))
+    let panel = if macros {
+        super::macros::panel(s, p, kb)
     } else {
-        let panel = lower(
-            s,
-            p,
-            kb,
-            (panel_height - action_height).max(picker::COMPACT),
-        );
-        (
-            picker::WIDTH,
-            super::scrolling(p, "layout-body", panel).grow(1.),
-        )
+        super::scrolling(p, "layout-body", lower(s, p, kb)).grow(1.)
     };
     crate::ui::ROOM.set(old);
     let lower = col()
-        .w(space.width.min(width + 2. * controls::GUTTER))
+        .w(space.width.min(picker::WIDTH + 2. * controls::GUTTER))
+        .max_h(preferred + MARGIN)
         .pl(controls::GUTTER)
         .self_center()
         .grow(1.)
         .min_h(0.)
         .pt(MARGIN)
         .child(panel);
-    page.child(col().grow(1.).min_h(0.).child(board).child(lower))
+    page.child(
+        col()
+            .grow(1.)
+            .min_h(0.)
+            .justify_center()
+            .child(board)
+            .child(lower),
+    )
 }
 
 /// The selected key's actions and the picker.
-fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
+fn lower(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let features = kb.features();
     let mut panel = col().gap(MARGIN);
     if features.multi {
@@ -684,8 +564,13 @@ fn lower(s: &State, p: &Palette, kb: &Keyboard, picker_height: f32) -> El {
         p,
         s.picked(),
         picker::Extras {
-            height: picker_height,
-            colors: features.lighting.then(|| colors(s, p, kb)),
+            colors: features.lighting.then(|| {
+                if s.coloring() {
+                    colour::panel(s, p, kb)
+                } else {
+                    el()
+                }
+            }),
             chords: features.chords.then(|| chords(s, p, kb)),
         },
     ))

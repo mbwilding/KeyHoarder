@@ -6,7 +6,7 @@ The Rust firmware stores settings in its own versioned record. The stock 2.6.0 p
 
 [Settings::DEFAULT](../crates/keyboard-settings/src/settings.rs) supplies the factory values for the Configurator and the firmware. It shares [tap and hold](../crates/keyboard-engine/src/gestures.rs), [mouse](../crates/keyboard-engine/src/pointer.rs), [shift](../crates/keyboard-engine/src/shift.rs), [idle](../crates/keyboard-engine/src/keyboard/idle.rs) and [brightness](../crates/keyboard-engine/src/lighting.rs) values with the engine. The manifests select the supported groups. Saved settings take precedence.
 
-Both keys and underglow start at 255 wired and 128 wireless. Wired lights stay on. Wireless lights time out after five minutes, followed by five minutes before sleep on supported boards. Battery saving starts on. Auto Shift and Caps Word start off.
+Both keys and underglow start at 255 wired and 128 wireless. Wired lights stay on. Wireless lights time out after five minutes, followed by five minutes before sleep on supported boards. Battery saving starts on. Auto Shift and Caps Word start off. The default Auto shift hold time is 175 ms. When enabled, Auto shift applies to ordinary letters, number row keys and punctuation without remapping. A short tap types the normal character. A longer hold types the shifted character. Keys with assigned hold actions keep those actions.
 
 ## Record
 

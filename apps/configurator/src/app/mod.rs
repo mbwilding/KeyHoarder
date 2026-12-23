@@ -2,6 +2,7 @@
 //! through the [`Port`] and update the state when replies arrive.
 
 mod backup;
+pub(crate) mod colour;
 mod edit;
 mod flash;
 pub(crate) mod install;
@@ -125,9 +126,7 @@ pub struct Ui {
     pub theme_menu: bool,
     /// The palette entry the color tools paint with.
     pub color: u8,
-    pub color_hex: TextEdit,
-    pub hsv: rune_kit::Hsv,
-    pub white: u8,
+    pub(crate) colour_editor: colour::Editor,
     pub macro_index: usize,
     pub macro_step: Option<usize>,
     pub macro_action: MacroAction,
@@ -166,9 +165,7 @@ impl Default for Ui {
             layout_menu: false,
             theme_menu: false,
             color: 0,
-            color_hex: TextEdit::new(""),
-            hsv: rune_kit::Hsv::new(0.0, 0.0, 0.0),
-            white: 0,
+            colour_editor: colour::Editor::default(),
             macro_index: 0,
             macro_step: None,
             macro_action: MacroAction::default(),

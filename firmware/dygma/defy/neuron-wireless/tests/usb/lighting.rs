@@ -369,3 +369,31 @@ fn overflow_releases_keys_and_preserves_subsequent_input() {
         });
     }
 }
+
+#[test]
+fn auto_shift_setting_applies_to_an_ordinary_letter_without_remapping() {
+    session(|io, events, poll| {
+        let a = 1 << Key::A as u8;
+        map_keys(io, poll, &[Key::A as u16]);
+        scan(events, 10, 1);
+        keyboard_reports(io, poll, &[(0, a)]);
+        scan(events, 20, 0);
+        keyboard_reports(io, poll, &[(0, 0)]);
+
+        request(io, poll, "auto_shift.hold_ms 100\n");
+        request(io, poll, "auto_shift.enabled 1\n");
+        scan(events, 100, 1);
+        scan(events, 180, 1);
+        keyboard_reports(io, poll, &[]);
+        scan(events, 190, 0);
+        keyboard_reports(io, poll, &[(0, a), (0, 0)]);
+        scan(events, 300, 1);
+        scan(events, 401, 1);
+        keyboard_reports(io, poll, &[(2, 0), (2, a)]);
+        scan(events, 410, 0);
+        keyboard_reports(io, poll, &[(2, 0), (0, 0)]);
+        request(io, poll, "auto_shift.enabled 0\n");
+        scan(events, 500, 1);
+        keyboard_reports(io, poll, &[(0, a)]);
+    });
+}

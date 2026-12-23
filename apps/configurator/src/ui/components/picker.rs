@@ -468,11 +468,11 @@ fn layout_selector(s: &State, p: &Palette) -> El {
     super::select::dropdown(trigger, items, |s| s.ui.layout_menu = false)
 }
 
-fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool, height: f32) -> El {
+fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool) -> El {
     let compact_hint = !enabled && crate::ui::narrow();
     let mut well = col()
         .px(10.)
-        .py(10. + (height - COMPACT).max(0.) * 0.5)
+        .py(10.)
         .radius(theme::RADIUS)
         .fill(p.raised.alpha(0.6))
         .child(
@@ -540,7 +540,7 @@ fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool, height: 
 }
 
 pub fn macro_keys(s: &State, p: &Palette) -> El {
-    let grid = key_grid(s, p, None, true, COMPACT);
+    let grid = key_grid(s, p, None, true);
     if crate::ui::room() < MIN_WIDTH {
         row().w_full().child(grid).horizontal(p)
     } else {
@@ -548,7 +548,7 @@ pub fn macro_keys(s: &State, p: &Palette) -> El {
     }
 }
 
-fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
+fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
     let enabled = code.is_some();
     let (current, mods) = match code.map(kc::decode) {
         Some(Action::Key { usage, mods }) => (Some(usage), mods),
@@ -693,7 +693,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>, height: f32) -> El {
                 ),
             ),
     );
-    let well = key_grid(s, p, current, enabled, height);
+    let well = key_grid(s, p, current, enabled);
     col().gap(14.0).child(well).child(
         row()
             .gap(8.0)
@@ -1009,7 +1009,6 @@ pub fn scoped(s: &State, p: &Palette, code: Option<u16>, scope: Scope) -> El {
 
 /// Panels the Layout Editor adds to the picker as tabs of their own.
 pub struct Extras {
-    pub height: f32,
     pub colors: Option<El>,
     pub chords: Option<El>,
 }
@@ -1115,7 +1114,7 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
 
 fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Option<Extras>) -> El {
     let layout = extras.is_some();
-    let height = extras.as_ref().map_or(216., |e| e.height);
+    let height = if layout { COMPACT } else { 216. };
     let (colors, chords) = extras.map_or((None, None), |e| (e.colors, e.chords));
     let Some(kb) = s.ready() else { return el() };
     let power = kb.has_battery() || kb.has_radio();
@@ -1221,7 +1220,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         tabs = tabs.horizontal(p);
     }
     let content = match shown {
-        PickerTab::Keys => keys_tab(s, p, code, if narrow { COMPACT } else { height }),
+        PickerTab::Keys => keys_tab(s, p, code),
         PickerTab::Layers => layers_tab(kb, p, code, !layout && features.multi),
         PickerTab::Macros => {
             let list = numbered_tab(

@@ -14,16 +14,14 @@ pub(super) fn chevrons(p: &Palette) -> El {
 }
 
 /// The closed box. `key` names it for the list to anchor to.
-fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, tool_count: usize) -> El {
+fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El {
     row()
         .key(key)
         .role("button")
         .label(kind)
         .focusable(true)
         .w(match crate::ui::room() {
-            room if room < crate::ui::TOOLS_INLINE => {
-                (room - 4.0 - tool_count as f32 * 40.0).clamp(84.0, 240.0)
-            }
+            room if room < crate::ui::TOOLS_INLINE => room.min(240.),
             room => (168.0 + room - crate::ui::TOOLS_INLINE).min(240.0),
         })
         .h(42.0)
@@ -59,26 +57,6 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str, tool_c
                 .child(text(name).font(theme::TOOL).color(p.text).truncate()),
         )
         .child(chevrons(p))
-}
-
-/// The open list under the box keyed `anchor`. `entries` are element key, label and whether
-/// it is the current one; `choose` gets the index.
-fn list(
-    p: &Palette,
-    anchor: &str,
-    entries: Vec<(String, String, bool)>,
-    choose: impl Fn(&mut State, usize) + Clone + 'static,
-) -> El {
-    let mut items = menu(p, anchor, 280.);
-    for (i, (key, label, current)) in entries.into_iter().enumerate() {
-        let choose = choose.clone();
-        items = items.child(
-            option(p, i, key, label, current, move |s| choose(s, i))
-                .w_full()
-                .h(33.0),
-        );
-    }
-    items
 }
 
 pub fn menu(p: &Palette, anchor: &str, width: f32) -> El {
@@ -157,56 +135,22 @@ pub fn dropdown(trigger: El, items: Option<El>, dismiss: fn(&mut State)) -> El {
     .portal(MENUS, items)
 }
 
-/// The box with its tools inside and, while open, its list.
-#[allow(clippy::too_many_arguments)]
-pub fn boxed(
-    s: &State,
-    p: &Palette,
-    key: &str,
-    kind: &str,
-    current: Option<usize>,
-    entries: Vec<(String, String, bool)>,
-    choose: impl Fn(&mut State, usize) + Clone + 'static,
-    tools: Vec<El>,
-) -> El {
-    let name = current
-        .and_then(|i| entries.get(i))
-        .map_or("None", |e| e.1.as_str())
-        .to_owned();
-    let items = (s.ui.menu && !entries.is_empty()).then(|| list(p, key, entries, choose));
-    selector(
-        p,
-        key,
-        kind,
-        (current.map_or(0, |i| i + 1), &name),
-        items,
-        tools,
-    )
-}
-
 pub fn selector(
     p: &Palette,
     key: &str,
     kind: &str,
     (number, name): (usize, &str),
     items: Option<El>,
-    tools: Vec<El>,
 ) -> El {
-    let mut out = row()
+    row()
         .h(44.0)
-        .pr(if tools.is_empty() { 0.0 } else { 4.0 })
-        .gap(4.0)
         .items_center()
         .radius(theme::RADIUS)
         .fill(p.sidebar.alpha(0.2))
         .border(1.0, if items.is_some() { p.accent } else { p.line })
         .child(dropdown(
-            trigger(p, key, number, kind, name, tools.len()),
+            trigger(p, key, number, kind, name),
             items,
             State::close_selector,
-        ));
-    for tool in tools {
-        out = out.child(tool);
-    }
-    out
+        ))
 }

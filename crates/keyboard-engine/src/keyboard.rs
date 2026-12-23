@@ -326,6 +326,7 @@ impl Keyboard {
             && let Some((position, code)) = self.shift.tick(now, self.playback.active())
         {
             self.held[position / COLUMNS][position % COLUMNS] = code;
+            self.track_modifiers(code);
             self.idle.press(position);
             changed = true;
         }
@@ -549,6 +550,19 @@ impl Keyboard {
         self.pairing_press.take().map(usize::from)
     }
 
+    fn track_modifiers(&mut self, code: u16) {
+        // Releases never restore the previous press's flags.
+        if (1..=0x1fff).contains(&code) {
+            if self.last_usage == 0 {
+                self.allowed_flags = 0;
+            }
+            self.allowed_flags |= (code >> 8) as u8;
+            if !(0xe0..=0xe7).contains(&(code as u8)) {
+                self.last_usage = code as u8;
+            }
+        }
+    }
+
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
         #[cfg(feature = "pairing-key")]
         if code == hid_reports::names::BLUETOOTH_PAIRING {
@@ -567,16 +581,7 @@ impl Keyboard {
             code
         };
         self.held[row][column] = code;
-        // Releases never restore the previous press's flags.
-        if (1..=0x1fff).contains(&code) {
-            if self.last_usage == 0 {
-                self.allowed_flags = 0;
-            }
-            self.allowed_flags |= (code >> 8) as u8;
-            if !(0xe0..=0xe7).contains(&(code as u8)) {
-                self.last_usage = code as u8;
-            }
-        }
+        self.track_modifiers(code);
         if code != 0 && reaches_idle(code) {
             self.idle.press(position);
         }
@@ -767,10 +772,10 @@ impl Keyboard {
                 bits &= !mask;
                 if self.previous[row] & mask == 0 {
                     let position = row * COLUMNS + column;
-                    let mapped = self
-                        .resolved
-                        .take()
-                        .unwrap_or_else(|| self.map.lookup(position));
+                    let mapped = self.resolved.take().unwrap_or_else(|| {
+                        self.shift
+                            .plain_key(self.map.lookup(position), self.keys[0])
+                    });
                     self.shift.set_gesture_pending(self.gestures.pending());
                     let code = self.shift.transform(mapped, position, self.now);
                     if let Some(tap) = self.shift.take_tap() {
@@ -1182,6 +1187,27 @@ mod tests {
         assert!(reports(&mut k, 20, 1).is_empty());
         assert_eq!(reports(&mut k, 30, 0).len(), 4);
         assert_eq!(k.keys, [0; 29]);
+    }
+
+    #[test]
+    fn auto_shift_preserves_assigned_holds_and_shortcuts() {
+        let mut k = entry_keyboard([4, 0xe4, 1, 1, 1]);
+        k.entries.timing.hold_ms = 200;
+        k.shift.configure(
+            crate::shift::AutoShift {
+                enabled: true,
+                hold_ms: 100,
+            },
+            Default::default(),
+        );
+        assert!(reports(&mut k, 0, 1).is_empty());
+        assert!(reports(&mut k, 110, 1).is_empty());
+        assert_eq!(reports(&mut k, 200, 1), [[16, 0]]);
+        assert_eq!(reports(&mut k, 210, 3), [[16, 1 << 5]]);
+        assert!(reports(&mut k, 320, 3).is_empty());
+        reports(&mut k, 330, 0);
+        assert_eq!(k.keys, [0; 29]);
+        assert_eq!(k.shift.auto_state()[3], 0);
     }
 
     #[test]

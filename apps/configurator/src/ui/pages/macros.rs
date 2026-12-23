@@ -14,7 +14,7 @@ use crate::ui::components::{
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
-const TIMELINE: f32 = 78.;
+const TIMELINE: f32 = 86.;
 
 pub fn preferred_height() -> f32 {
     let base = TIMELINE + 16. + 1. + 240.;
@@ -52,37 +52,119 @@ pub fn summary(program: &Macro) -> String {
     if out.is_empty() { "Empty".into() } else { out }
 }
 
-/// The header tools while a macro is edited.
-pub fn tools(s: &State, p: &Palette, kb: &Keyboard) -> El {
-    let any = s.ui.macro_index < kb.macros.len();
-    select::boxed(
-        s,
+pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
+    let active = s.ui.macro_index;
+    let items = s.ui.menu.then(|| {
+        let mut rows = col()
+            .key("macro-list")
+            .max_h((height - 260.).clamp(80., 400.))
+            .gap(2.);
+        for (i, program) in kb.macros.iter().enumerate() {
+            let number = i + 1;
+            rows = rows.child(
+                row()
+                    .h(38.)
+                    .gap(2.)
+                    .items_center()
+                    .child(
+                        select::option(
+                            p,
+                            i,
+                            format!("macro/{i}"),
+                            summary(program),
+                            i == active,
+                            move |s| s.select_macro(i),
+                        )
+                        .h(36.),
+                    )
+                    .child(controls::row_tool(
+                        p,
+                        format!("macro-clone/{i}"),
+                        "Clone",
+                        &format!("Clone macro {number}"),
+                        move |s| {
+                            s.close_selector();
+                            s.clone_macro(i);
+                        },
+                    ))
+                    .child(controls::row_tool(
+                        p,
+                        format!("macro-delete/{i}"),
+                        "Delete",
+                        &format!("Delete macro {number}"),
+                        move |s| {
+                            s.close_selector();
+                            s.delete_macro(i);
+                        },
+                    )),
+            );
+        }
+        let new = controls::primary(
+            p,
+            "macro-new",
+            "New macro",
+            kb.macros.len() < usize::from(kc::MACROS),
+            |s| {
+                s.close_selector();
+                s.add_macro();
+            },
+        );
+        select::menu(p, "macro-select", 350.)
+            .gap(4.)
+            .child(
+                row()
+                    .gap(8.)
+                    .items_center()
+                    .padding(4.)
+                    .child(new.grow(1.))
+                    .child(controls::meter(
+                        p,
+                        "Memory",
+                        macros::used(&kb.macros),
+                        kb.macro_capacity(),
+                    )),
+            )
+            .children((!kb.macros.is_empty()).then(|| rows.vertical(p)))
+    });
+    let selected = kb.macros.get(active).map(summary);
+    let number = if selected.is_some() { active + 1 } else { 0 };
+    select::selector(
         p,
         "macro-select",
         "Macros",
-        any.then_some(s.ui.macro_index),
-        kb.macros
-            .iter()
-            .enumerate()
-            .map(|(i, m)| (format!("macro/{i}"), summary(m), i == s.ui.macro_index))
-            .collect(),
-        |s: &mut State, i| {
-            s.ui.macro_index = i;
-            s.ui.macro_step = None;
-        },
-        vec![
-            controls::tool(p, "macro-new", "New", true, State::add_macro),
-            controls::tool(p, "macro-clone", "Clone", any, State::clone_macro),
-            controls::tool(p, "macro-delete", "Delete", any, State::delete_macro),
-            controls::tool(
-                p,
-                "macro-back",
-                "Back to keyboard",
-                true,
-                State::close_macros,
-            ),
-        ],
+        (number, selected.as_deref().unwrap_or("None")),
+        items,
     )
+}
+
+fn back(p: &Palette) -> El {
+    let label = if crate::ui::narrow() {
+        "Back"
+    } else {
+        "Back to keys"
+    };
+    let arrow = el().size(18., 18.).shape(
+        rune::Shape::new()
+            .stroke_svg(
+                "M20 12H4M11 5l-7 7 7 7",
+                2.,
+                rune::LineCap::Round,
+                p.gradient.ink,
+            )
+            .view_box(24., 24.),
+    );
+    p.button(
+        row().center().gap(6.).radius(theme::RADIUS).child(arrow),
+        label,
+        true,
+        true,
+    )
+    .key("macro-back")
+    .role("button")
+    .label("Back to keyboard")
+    .focusable(true)
+    .h(38.)
+    .on_press(State::close_macros)
 }
 
 /// A small icon button on a timeline tile.
@@ -172,9 +254,15 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     for (i, step) in program.iter().enumerate() {
         let (kind, what) = step_text(step);
         let chosen = s.ui.macro_step == Some(i);
-        let held = matches!(kind, "PRESS" | "RELEASE");
+        let accent = match step {
+            Step::Tap(_) => p.accent_soft,
+            Step::Down(_) => p.good,
+            Step::Up(_) => p.bad,
+            Step::Delay(_) => p.warn,
+            Step::Other(_) => p.muted,
+        };
         let is_key = !matches!(step, Step::Delay(_) | Step::Other(_));
-        let ink = if held { p.sidebar } else { p.text };
+        let ink = p.text;
         let tools = row()
             .w_full()
             .items_center()
@@ -214,7 +302,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             .items_center()
             .justify_between()
             .child(text(what.clone()).font(theme::STRONG).color(ink))
-            .child(text(kind).font(theme::TINY).color(ink.alpha(0.7)));
+            .child(text(kind).font(theme::TINY).color(accent));
         let tile = col()
             .key(format!("step/{i}"))
             .role("button")
@@ -226,8 +314,8 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             .py(5.0)
             .justify_between()
             .radius(4.0)
-            .fill(if held { p.warn } else { p.gray })
-            .border(2.0, if chosen { p.text } else { p.gray.alpha(0.0) })
+            .fill(p.raised.mix(accent, if chosen { 0.22 } else { 0.08 }))
+            .border(1.5, if chosen { accent } else { accent.alpha(0.25) })
             .on_press(move |s: &mut State| {
                 s.ui.macro_step = if s.ui.macro_step == Some(i) {
                     None
@@ -289,8 +377,11 @@ fn icon(p: &Palette, action: MacroAction, on: bool) -> El {
 }
 
 fn sidebar_width() -> f32 {
-    let room = crate::ui::room();
-    if room < 1200. { 176. } else { 240. }
+    if crate::ui::room() < 1200. {
+        176.
+    } else {
+        192.
+    }
 }
 
 fn actions(s: &State, p: &Palette) -> El {
@@ -440,7 +531,7 @@ fn configure(s: &State, p: &Palette) -> El {
     .child(pane.key(format!("configure/{:?}", s.ui.macro_action)))
 }
 
-fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
+fn editor(s: &State, p: &Palette, program: &Macro) -> El {
     let stack = || if crate::ui::narrow() { col() } else { row() };
     let narrow = crate::ui::narrow();
     let side = col()
@@ -448,33 +539,34 @@ fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
         .px(if narrow { 4. } else { 12. })
         .py(6.)
         .gap(4.)
-        .child(controls::meter(
-            p,
-            "Memory",
-            macros::used(&kb.macros),
-            kb.macro_capacity(),
-        ))
+        .child(back(p))
         .child(
             row()
                 .gap(6.)
                 .child(
-                    controls::tool(
+                    controls::outline(
                         p,
                         "macro-clear",
                         "Clear",
                         !program.is_empty(),
                         State::clear_macro,
                     )
+                    .px(4.)
+                    .h(34.)
+                    .grow(1.)
                     .help("Clear macro"),
                 )
                 .child(
-                    controls::tool(
+                    controls::outline(
                         p,
                         "macro-play",
                         "Run",
                         !program.is_empty(),
                         State::play_macro,
                     )
+                    .px(4.)
+                    .h(34.)
+                    .grow(1.)
                     .help("Run on keyboard"),
                 ),
         );
@@ -506,12 +598,17 @@ fn editor(s: &State, p: &Palette, kb: &Keyboard, program: &Macro) -> El {
 /// The editor scrolls as a whole on small screens.
 pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let content = match kb.macros.get(s.ui.macro_index) {
-        None => surface::empty(
-            p,
-            "No macros yet",
-            "Press New to create a macro. Assign it to keys from the Macros tab.",
-        ),
-        Some(program) => editor(s, p, kb, program),
+        None => col()
+            .padding(12.)
+            .gap(12.)
+            .items_start()
+            .child(back(p))
+            .child(surface::empty(
+                p,
+                "No macros yet",
+                "Open Macros and choose New macro to add one.",
+            )),
+        Some(program) => editor(s, p, program),
     };
     col()
         .key("macro-panel")

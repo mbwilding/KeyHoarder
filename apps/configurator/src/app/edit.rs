@@ -103,35 +103,6 @@ impl State {
         }
     }
 
-    /// Selects the palette entry to paint with and shows it in the color field.
-    pub fn choose_color(&mut self, entry: u8) {
-        let Some(kb) = &self.kb else { return };
-        let Some([r, g, b, w]) = kb.palette_entry(entry) else {
-            return;
-        };
-        self.ui.color = entry;
-        self.ui.hsv = rune_kit::Hsv::from_srgb8([r, g, b]);
-        self.ui.white = w;
-        self.ui.color_hex = rune::TextEdit::new(self.ui.hsv.hex());
-    }
-
-    /// Writes the picker's color and white level to the selected palette entry.
-    pub fn commit_color(&mut self) {
-        let Some(kb) = &self.kb else { return };
-        let [r, g, b] = self.ui.hsv.to_srgb8();
-        let white = if kb.white() { self.ui.white } else { 0 };
-        self.write_bytes(
-            Table::Palette,
-            usize::from(self.ui.color) * 4,
-            &[r, g, b, white],
-        );
-    }
-
-    pub fn set_white(&mut self, level: i32) {
-        self.ui.white = level.clamp(0, 255) as u8;
-        self.commit_color();
-    }
-
     /// Whether clicks on the Layout Editor's keyboard paint LEDs.
     pub fn coloring(&self) -> bool {
         self.ui.picker == crate::ui::components::picker::PickerTab::Colors
@@ -448,8 +419,7 @@ impl State {
             return self.notify(Tone::Bad, "All 128 macros are in use.");
         }
         if self.edit_macros(|m| m.push(Vec::new())) {
-            self.ui.macro_index = count;
-            self.ui.macro_step = None;
+            self.select_macro(count);
         }
     }
 
@@ -475,26 +445,28 @@ impl State {
     /// Opens the macro the selected key's chosen action runs.
     pub fn edit_macro_here(&mut self) {
         if let Some(keycode::Action::Macro(n)) = self.picked().map(keycode::decode) {
-            self.ui.macro_index = usize::from(n);
-            self.ui.macro_step = None;
+            self.select_macro(usize::from(n));
             self.open_macros();
         }
     }
 
-    pub fn clone_macro(&mut self) {
-        let index = self.ui.macro_index;
+    pub fn select_macro(&mut self, index: usize) {
+        self.ui.macro_index = index;
+        self.ui.macro_step = None;
+        self.ui.macro_recording = false;
+    }
+
+    pub fn clone_macro(&mut self, index: usize) {
         let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
-        if index < count
-            && count < usize::from(keycode::MACROS)
-            && self.edit_macros(|m| m.push(m[index].clone()))
-        {
-            self.ui.macro_index = count;
-            self.ui.macro_step = None;
+        if count >= usize::from(keycode::MACROS) {
+            return self.notify(Tone::Bad, "All 128 macros are in use.");
+        }
+        if index < count && self.edit_macros(|m| m.push(m[index].clone())) {
+            self.select_macro(count);
         }
     }
 
-    pub fn delete_macro(&mut self) {
-        let index = self.ui.macro_index;
+    pub fn delete_macro(&mut self, index: usize) {
         if !self.kb.as_ref().is_some_and(|kb| index < kb.macros.len()) {
             return;
         }
@@ -502,8 +474,11 @@ impl State {
             m.remove(index);
         }) {
             self.remove_references(keycode::MACRO, keycode::MACROS, index);
-            self.ui.macro_index = index.saturating_sub(1);
-            self.ui.macro_step = None;
+            if index == self.ui.macro_index {
+                self.select_macro(index.saturating_sub(1));
+            } else if index < self.ui.macro_index {
+                self.ui.macro_index -= 1;
+            }
         }
     }
 

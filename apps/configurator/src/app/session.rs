@@ -32,7 +32,12 @@ impl State {
         let job = Job {
             message: message.to_vec(),
             timeout_ms,
-            then: Box::new(move |s: &mut State, reply: Reply| s.reply(reply, then)),
+            then: Box::new(move |s: &mut State, reply: Reply| {
+                s.reply(reply, then);
+                if s.pending == 0 {
+                    s.flush_colour_preview();
+                }
+            }),
         };
         self.pending += 1;
         match &mut self.port {

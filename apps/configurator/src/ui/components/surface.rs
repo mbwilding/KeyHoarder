@@ -139,7 +139,7 @@ fn icon(title: &str) -> Option<&'static str> {
         "Tap and hold" => "M3 6h18v12H3zM12 6v12M6 10h3M15 10h3",
         "Auto shift" => "M12 3 4 12h4v8h8v-8h4z",
         "Chords" => "M3 4h9v9H3zM12 11h9v9h-9z",
-        "Caps Word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
+        "Caps word" => "M5 19 9 7l4 12M6.5 15h5M16 19v-6M13.5 15.5 16 13l2.5 2.5",
         "Mouse keys" => "M7 9a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM12 4v5",
         "Lighting effect" => {
             "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"

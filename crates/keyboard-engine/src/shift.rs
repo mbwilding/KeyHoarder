@@ -154,6 +154,14 @@ impl Shift {
         self.gesture_pending = pending;
     }
 
+    pub(crate) fn plain_key(&self, code: u16, modifiers: u8) -> u16 {
+        if self.auto_shift.enabled && modifiers == 0 && matches!(code, 4..=0x27 | 0x2d..=0x38) {
+            AUTO_FIRST + code
+        } else {
+            code
+        }
+    }
+
     pub(crate) fn transform(&mut self, mut code: u16, position: usize, now: u32) -> u16 {
         if code == CAPS_WORD {
             #[cfg(has_caps_word)]
@@ -328,6 +336,30 @@ mod tests {
             },
         );
         shift
+    }
+
+    #[test]
+    fn only_plain_letters_numbers_and_punctuation_get_automatic_holds() {
+        let shift = enabled();
+        for code in [4, 0x1d, 0x1e, 0x27, 0x2d, 0x38] {
+            assert_eq!(shift.plain_key(code, 0), AUTO_FIRST + code);
+            assert_eq!(shift.plain_key(code, 1), code);
+            assert_eq!(Shift::default().plain_key(code, 0), code);
+        }
+        for code in [
+            0,
+            0x28,
+            0x29,
+            0x2a,
+            0x2b,
+            0x2c,
+            0x39,
+            0xe1,
+            SHIFT | 4,
+            AUTO_FIRST + 4,
+        ] {
+            assert_eq!(shift.plain_key(code, 0), code);
+        }
     }
 
     #[test]

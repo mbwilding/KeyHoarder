@@ -766,6 +766,7 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
 fn macros_are_written_assigned_and_renumbered_on_delete() {
     let mut rt = runtime(connected());
     change(&mut rt, |s| s.open_macros());
+    click(&mut rt, "macro-select");
     click(&mut rt, "macro-new");
     change(&mut rt, |s| s.ui.macro_text = rune::TextEdit::new("Hi"));
     click(&mut rt, "macro-text-add");
@@ -773,6 +774,7 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
     click(&mut rt, "macro-delay-add");
     click(&mut rt, "macro-action/Keys");
     click(&mut rt, "pick/40");
+    click(&mut rt, "macro-select");
     click(&mut rt, "macro-new");
     click(&mut rt, "pick/5");
     let expected = vec![
@@ -806,8 +808,8 @@ fn macros_are_written_assigned_and_renumbered_on_delete() {
     // Keys that run the macros follow a deletion.
     rt.state.set_key(0, 17, kc::MACRO);
     rt.state.set_key(0, 18, kc::MACRO + 1);
-    rt.state.ui.macro_index = 0;
-    rt.state.delete_macro();
+    click(&mut rt, "macro-select");
+    click(&mut rt, "macro-delete/0");
     let kb = rt.state.ready().unwrap();
     assert_eq!((kb.key(0, 17), kb.key(0, 18)), (0, kc::MACRO));
     assert_eq!(kb.macros, vec![vec![macros::Step::Tap(5)]]);
@@ -1653,6 +1655,20 @@ fn every_outline_led_can_be_painted_independently() {
     }
 }
 
+fn replace_colour_field(rt: &mut Runtime<State>, key: &str, value: &str) {
+    click(rt, key);
+    press(
+        rt,
+        rune::Key::Command('a'),
+        rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    );
+    rt.paste(value);
+    settle(rt);
+}
+
 #[test]
 fn color_mode_paints_keys_strips_and_edits_the_palette() {
     let mut rt = runtime(connected());
@@ -1660,7 +1676,7 @@ fn color_mode_paints_keys_strips_and_edits_the_palette() {
     click(&mut rt, "picker-tab/Colors");
     assert!(rt.find("colors").is_some() && rt.find("pick/4").is_none());
     click(&mut rt, "color/6");
-    assert_eq!(rt.state.ui.color_hex.text, "#00d0ff");
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#00d0ff00");
     click(&mut rt, "key/0");
     let kb = rt.state.ready().unwrap();
     assert_eq!((kb.led_entry(0, 0), kb.led_entry(0, 1)), (Some(6), Some(0)));
@@ -1679,10 +1695,16 @@ fn color_mode_paints_keys_strips_and_edits_the_palette() {
     click(&mut rt, "glow/123");
     let colors = device_table(&mut rt.state, Table::Colors, 178);
     assert_eq!(colors[123..125], [1, 7], "one underglow LED painted");
+    click(&mut rt, "paint/strip/2");
+    let colors = device_table(&mut rt.state, Table::Colors, 178);
+    assert_eq!(colors[175..], [7, 1, 1], "only the Neuron changed");
+    click(&mut rt, "paint/strip/1");
+    let colors = device_table(&mut rt.state, Table::Colors, 178);
+    assert!(colors[123..176].iter().all(|&c| c == 1) && colors[122] == 6);
 
     assert!(rt.find("color-white").is_some());
-    rt.state.ui.hsv = rune_kit::Hsv::from_hex("#102030").unwrap();
-    rt.state.set_white(0x40);
+    replace_colour_field(&mut rt, "color-hex", "#10203040");
+    press(&mut rt, rune::Key::Enter, Default::default());
     assert_eq!(
         device_table(&mut rt.state, Table::Palette, 8)[4..],
         [0x10, 0x20, 0x30, 0x40]
@@ -1694,6 +1716,178 @@ fn color_mode_paints_keys_strips_and_edits_the_palette() {
 
     click(&mut rt, "picker-tab/Keys");
     assert!(rt.find("colors").is_none() && rt.find("pick/more").is_some());
+}
+
+#[test]
+fn rgbw_fields_preview_then_commit_on_blur_or_enter() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "picker-tab/Colors");
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#000000ff");
+    assert_eq!(
+        crate::app::colour::preview(rt.state.ui.colour_editor.channels()),
+        [255; 3]
+    );
+    replace_colour_field(&mut rt, "color-value/3", "80");
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#00000050");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 4),
+        [0, 0, 0, 255]
+    );
+    click(&mut rt, "color-hex");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 4),
+        [0, 0, 0, 80]
+    );
+    replace_colour_field(&mut rt, "color-hex", "9438D4");
+    press(&mut rt, rune::Key::Enter, Default::default());
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#9438d450");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 4),
+        [148, 56, 212, 80]
+    );
+    assert_eq!(rt.state.ready().unwrap().shown(0), [228, 136, 255]);
+    replace_colour_field(&mut rt, "color-value/0", "256");
+    press(&mut rt, rune::Key::Enter, Default::default());
+    assert_eq!(rt.state.ui.colour_editor.levels[0].text, "148");
+    replace_colour_field(&mut rt, "color-value/1", "0");
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#9438d450");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 4),
+        [148, 56, 212, 80]
+    );
+}
+
+#[test]
+fn rgb_keyboards_exclude_white_and_reject_rgbw_codes() {
+    for board in [&keyboards::ZSA_VOYAGER, &keyboards::ZSA_MOONLANDER] {
+        let mut s = State::new();
+        s.connect_virtual(board);
+        let mut rt = runtime(s);
+        click(&mut rt, "picker-tab/Colors");
+        assert!(rt.find("color-white").is_none() && rt.find("color-value/3").is_none());
+        assert!(rt.find("paint/strip/0").is_none());
+        let [left, _, width, _] = rt.presented("paint/keys").unwrap().0;
+        let [last, _, size, _] = rt.presented("color/15").unwrap().0;
+        assert!((left + width - last - size).abs() <= 1.);
+        let before = device_table(&mut rt.state, Table::Palette, 4);
+        replace_colour_field(&mut rt, "color-hex", "#112233ff");
+        press(&mut rt, rune::Key::Enter, Default::default());
+        assert_eq!(device_table(&mut rt.state, Table::Palette, 4), before);
+        replace_colour_field(&mut rt, "color-value/1", "37");
+        click(&mut rt, "color-hex");
+        assert_eq!(device_table(&mut rt.state, Table::Palette, 4)[1], 37);
+        replace_colour_field(&mut rt, "color-hex", "#112233");
+        press(&mut rt, rune::Key::Enter, Default::default());
+        assert_eq!(rt.state.ui.colour_editor.hex.text, "#112233");
+        assert_eq!(
+            device_table(&mut rt.state, Table::Palette, 4),
+            [17, 34, 51, 0]
+        );
+    }
+}
+
+#[test]
+fn hsl_changes_rgb_independently_of_white() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "picker-tab/Colors");
+    click(&mut rt, "color-hsl");
+    assert!(rt.find("color-red").is_none() && rt.find("color-hue").is_some());
+    assert!(!rt.state.ready().unwrap().dirty);
+    for (field, value) in [(0, "240"), (1, "100"), (2, "50"), (3, "21")] {
+        replace_colour_field(&mut rt, &format!("color-value/{field}"), value);
+        press(&mut rt, rune::Key::Enter, Default::default());
+    }
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#0000ff15");
+    assert_eq!(
+        device_table(&mut rt.state, Table::Palette, 4),
+        [0, 0, 255, 21]
+    );
+    replace_colour_field(&mut rt, "color-value/2", "101");
+    press(&mut rt, rune::Key::Enter, Default::default());
+    assert_eq!(rt.state.ui.colour_editor.values(), [240, 100, 50, 21]);
+    click(&mut rt, "color/2");
+    assert_eq!(rt.state.ui.colour_editor.values(), [25, 100, 50, 0]);
+    let before = rt.state.record().unwrap();
+    click(&mut rt, "color-rgb");
+    assert_eq!(rt.state.ui.colour_editor.values(), [255, 106, 0, 0]);
+    assert_eq!(rt.state.record().unwrap(), before);
+}
+
+#[test]
+fn channel_sliders_paint_the_keyboard_and_device_during_the_drag() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "picker-tab/Colors");
+    click(&mut rt, "color/15");
+    click(&mut rt, "key/0");
+    let saved = rt.state.baseline.clone();
+    let mut expected = [0; 4];
+    for (i, key) in ["color-red", "color-green", "color-blue", "color-white"]
+        .into_iter()
+        .enumerate()
+    {
+        let [x, y, w, h] = rt.presented(key).unwrap().0;
+        rt.pointer_down(x + w * 0.25, y + h / 2.);
+        rt.pointer_move(x + w * 0.5, y + h / 2.);
+        settle(&mut rt);
+        assert_eq!(rt.state.ui.colour_editor.levels[i].text, "128");
+        expected[i] = 128;
+        assert_eq!(
+            rt.state.ready().unwrap().led_color(0, 0),
+            Some(crate::app::colour::preview(expected))
+        );
+        assert_eq!(
+            device_table(&mut rt.state, Table::Palette, 64)[60..],
+            expected
+        );
+        rt.pointer_up(x + w, y + h / 2.);
+        settle(&mut rt);
+        expected[i] = 255;
+        assert_eq!(
+            device_table(&mut rt.state, Table::Palette, 64)[60..],
+            expected
+        );
+    }
+    assert_eq!(rt.state.ui.colour_editor.hex.text, "#ffffffff");
+    assert_eq!(rt.state.baseline, saved);
+}
+
+#[test]
+fn escape_restores_live_colour_drags_in_both_views() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "picker-tab/Colors");
+    click(&mut rt, "color/1");
+    click(&mut rt, "color-hsl");
+    let original = device_table(&mut rt.state, Table::Palette, 8);
+    let levels = rt.state.ui.colour_editor.values();
+    for id in [
+        "color-hue",
+        "color-lightness",
+        "color-white",
+        "color-picker",
+    ] {
+        let [x, y, w, h] = rt.presented(id).unwrap().0;
+        rt.pointer_down(x + w * 0.25, y + h / 2.);
+        rt.pointer_move(x + w * 0.7, y + h / 2.);
+        settle(&mut rt);
+        let current = rt.state.ui.colour_editor.channels();
+        assert_ne!(original[4..], current, "{id}");
+        assert_eq!(device_table(&mut rt.state, Table::Palette, 8)[4..], current);
+        assert_eq!(
+            rt.state.ready().unwrap().shown(1),
+            crate::app::colour::preview(current)
+        );
+        press(&mut rt, rune::Key::Escape, Default::default());
+        rt.pointer_up(x + w * 0.7, y + h / 2.);
+        settle(&mut rt);
+        assert_eq!(
+            device_table(&mut rt.state, Table::Palette, 8),
+            original,
+            "{id}"
+        );
+        assert_eq!(rt.state.ui.colour_editor.values(), levels);
+        assert!(!rt.state.ready().unwrap().dirty);
+    }
 }
 
 fn firmware_image(len: usize) -> Vec<u8> {
@@ -2585,6 +2779,110 @@ fn the_macro_dropdown_closes_when_focus_tabs_away() {
 }
 
 #[test]
+fn long_macro_menus_scroll_without_hiding_new_macro() {
+    for size in [(320., 540.), (390., 720.), (1024., 460.), (1360., 900.)] {
+        let mut s = connected();
+        s.open_macros();
+        for _ in 0..24 {
+            s.add_macro();
+        }
+        let mut rt = sized(s, size);
+        click(&mut rt, "macro-select");
+        let [x, y, w, h] = rt.presented("menu").unwrap().0;
+        assert!(
+            x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1,
+            "{size:?} {x} {y} {w} {h}"
+        );
+        let before = rt.presented("macro-new").unwrap().0;
+        rt.wheel(x + w / 2., y + h - 24., -2000.);
+        settle(&mut rt);
+        assert_eq!(before, rt.presented("macro-new").unwrap().0);
+        click(&mut rt, "macro-clone/23");
+        assert_eq!(rt.state.ui.macro_index, 24, "{size:?}");
+    }
+}
+
+#[test]
+fn colour_controls_fit_the_card_at_narrow_widths() {
+    for width in [320., 390., 760., 848., 880., 1024., 1136., 1360.] {
+        let mut s = connected();
+        s.open_colors();
+        s.ui.colour_editor.set_hsl(true);
+        let rt = sized(s, (width, 1080.));
+        let [left, _, w, _] = rt.presented("picker-content").unwrap().0;
+        for id in [
+            "color-preview",
+            "color-hex",
+            "color-value/3",
+            "color-rgb",
+            "color-hsl",
+            "color/15",
+            "paint/keys",
+            "paint/strip/0",
+            "paint/strip/1",
+            "paint/strip/2",
+        ] {
+            let [x, _, field, _] = rt.presented(id).unwrap().0;
+            assert!(x >= left && x + field <= left + w, "{width} {id}");
+            if id == "color-hex" {
+                assert!(field >= 94., "{width} {field}");
+            }
+        }
+        let [x, y, width, _] = rt.presented("paint/strip/0").unwrap().0;
+        let [x2, y2, width2, _] = rt.presented("paint/strip/1").unwrap().0;
+        assert!(x + width < x2 && y == y2 && (width - width2).abs() <= 1.);
+        let [last, _, size, _] = rt.presented("color/15").unwrap().0;
+        assert!((last + size - x2 - width2).abs() <= 1.);
+    }
+}
+
+#[test]
+fn tall_windows_keep_the_editor_compact_and_the_keyboard_still() {
+    for size in [(1909., 2039.), (2770., 2062.), (1360., 900.)] {
+        let mut rt = sized(connected(), size);
+        let board = rt.presented("keyboard").unwrap().0;
+        let panel = rt.presented("picker").unwrap().0;
+        assert_eq!(panel[3], crate::ui::components::picker::COMPACT);
+        for tab in ["Colors", "Macros"] {
+            click(&mut rt, &format!("picker-tab/{tab}"));
+            assert_eq!(rt.presented("picker").unwrap().0, panel);
+        }
+        click(&mut rt, "macro-create");
+        assert_eq!(rt.presented("keyboard").unwrap().0, board);
+        let [_, bottom, _, _] = rt.presented("macro-panel").unwrap().0;
+        assert!(rt.presented("macro-back").unwrap().0[1] >= bottom);
+        click(&mut rt, "macro-back");
+        assert_eq!(rt.presented("keyboard").unwrap().0, board);
+    }
+}
+
+#[test]
+fn macro_dropdown_actions_target_their_row_and_handle_an_empty_list() {
+    let mut s = connected();
+    s.new_macro();
+    s.add_steps(vec![macros::Step::Tap(5)]);
+    s.add_macro();
+    s.add_steps(vec![macros::Step::Tap(6)]);
+    let mut rt = runtime(s);
+    assert!(rt.find("macro-new").is_none() && rt.find("macro-clone/0").is_none());
+    click(&mut rt, "macro-select");
+    click(&mut rt, "macro-clone/0");
+    assert_eq!(rt.state.ui.macro_index, 2);
+    assert_eq!(rt.state.ready().unwrap().macros[2], [macros::Step::Tap(5)]);
+    for (target, active) in [(0, 1), (1, 0), (0, 0)] {
+        click(&mut rt, "macro-select");
+        click(&mut rt, &format!("macro-delete/{target}"));
+        assert_eq!(rt.state.ui.macro_index, active);
+        assert!(!rt.state.ui.menu);
+    }
+    assert!(rt.state.ready().unwrap().macros.is_empty());
+    assert!(rt.find("macro-back").is_some());
+    click(&mut rt, "macro-select");
+    click(&mut rt, "macro-new");
+    assert_eq!(rt.state.ready().unwrap().macros.len(), 1);
+}
+
+#[test]
 fn the_editor_sizes_itself_and_stays_centred_after_reload() {
     let mut rt = sized(connected(), (3840., 2160.));
     assert!(rt.find("panel-divider").is_none());
@@ -3066,9 +3364,10 @@ fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
         s.choose_color(6);
     });
     let saved = rt.state.record().unwrap();
-    let white = rt.state.ui.white;
+    let white = rt.state.ui.colour_editor.channels()[3];
     change(&mut rt, |s| {
-        s.set_white(123);
+        s.ui.colour_editor.channel(3, 123);
+        s.commit_color();
         s.paint_key(2);
         s.set_mode(1);
         s.set_default_layer(2);
@@ -3078,7 +3377,10 @@ fn discard_keeps_the_colour_picker_layer_and_live_keys_in_place() {
     assert_eq!(rt.state.record().unwrap(), saved);
     assert!(rt.state.coloring() && kb.is_held(17));
     assert_eq!(rt.state.ui.layer, 1);
-    assert_eq!((rt.state.ui.color, rt.state.ui.white), (6, white));
+    assert_eq!(
+        (rt.state.ui.color, rt.state.ui.colour_editor.channels()[3]),
+        (6, white)
+    );
     assert!(!kb.dirty);
     change(&mut rt, State::reload);
     assert_eq!(rt.state.record().unwrap(), saved);
@@ -3183,7 +3485,7 @@ fn colour_and_key_controls_fit_short_desktop_windows() {
         assert!(right + width <= x + w, "{size:?}");
         assert!(y + h <= size.1, "{size:?}");
         click(&mut rt, "picker-tab/Colors");
-        change(&mut rt, |s| s.set_white(255));
+        change(&mut rt, |s| s.ui.colour_editor.channel(3, 255));
         let [left, top, width, height] = rt.presented("color-white").unwrap().0;
         assert!(
             left >= x && left + width + 8. <= x + w && top + height + 8. <= y + h,

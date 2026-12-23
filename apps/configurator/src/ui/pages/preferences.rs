@@ -388,8 +388,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 kb,
                 &[
                     Section::TapHold,
-                    Section::AutoShift,
                     Section::Chords,
+                    Section::AutoShift,
                     Section::CapsWord,
                 ],
             ))

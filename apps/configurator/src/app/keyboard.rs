@@ -18,6 +18,7 @@ pub struct Keyboard {
     pub layout: Option<&'static keyboards::Keyboard>,
     /// Raw tables in protocol order, filled while loading and kept for backups.
     pub tables: [Vec<u8>; 6],
+    pub(super) colour_preview: Option<(u8, [u8; 4])>,
     pub keys: Vec<u16>,
     pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
@@ -50,6 +51,7 @@ impl Keyboard {
             firmware_status: super::FirmwareStatus::default(),
             layout,
             tables,
+            colour_preview: None,
             keys: Vec::new(),
             multi_actions: Vec::new(),
             macros: Vec::new(),
@@ -171,8 +173,12 @@ impl Keyboard {
 
     /// A palette entry as drawn on screen, with the white LED folded into the color.
     pub fn shown(&self, entry: u8) -> [u8; 3] {
-        let [r, g, b, w] = self.palette_entry(entry).unwrap_or_default();
-        [r, g, b].map(|c| c.saturating_add(w))
+        if let Some((index, rgbw)) = self.colour_preview
+            && entry == index
+        {
+            return super::colour::preview(rgbw);
+        }
+        super::colour::preview(self.palette_entry(entry).unwrap_or_default())
     }
 
     /// Whether the keyboard last reported the key at a matrix position as held.

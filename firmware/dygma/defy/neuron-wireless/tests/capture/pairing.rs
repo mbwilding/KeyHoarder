@@ -189,6 +189,8 @@ fn desktop_survey_over_usb_returns_only_a_checked_summary() {
                 driver,
                 &mut lines,
                 &mut bus,
+                #[cfg(feature = "keyhoarder-survey")]
+                0x12345678,
                 async |ms| {
                     if ms > 50 {
                         core::future::pending::<()>().await;
@@ -229,7 +231,8 @@ fn desktop_survey_over_usb_returns_only_a_checked_summary() {
                     Report {
                         present: [true, true],
                         blank_tail: [true, false],
-                        same_address: true
+                        same_address: true,
+                        gateway_matches: cfg!(feature = "keyhoarder-survey").then_some([true; 2]),
                     }
                 );
                 assert!(pump());

@@ -173,9 +173,15 @@ The [desktop capture tool](../tools/neuron-inspect/src/capture.rs) accepts `--su
 
 After the normal capture handshake the desktop sends `DFY?RF26` instead of starting a backup. The stock [reader](../crates/defy-half-loader/src/backup/pairing.rs) requires the published loader geometry and stock 2.6.0 seal on each side. It requests 16 fixed blocks of 256 bytes at flash offset `1ff000`, twice each. An incomplete transfer, differing bytes or a failed reset ends the check without a report. No erase or program command is available. The eight byte reply contains a prefix, version, flags and their inverse. The flags indicate nonzero, nonerased address words, agreement between two present words and whether the remaining 4,092 bytes on each half are all `ff`. No address or raw page is sent over USB.
 
+Version 2 adds two flags for agreement with the Neuron, bit 5 for left and bit 6 for right. The KeyHoarder diagnostic computes the comparison locally without starting the radio. The desktop reports the comparison as unavailable for version 1. A missing address cannot match. A zero or erased gateway word aborts the survey.
+
+The 2.6.0 gateway function at `0x273a0` reads `FICR.DEVICEADDR[0]` at `0x100000a4`. It flips the two highest bits when the high byte is `55` or `aa`. Emulating the original instructions and testing the Rust implementation gave the same transformation for all 256 prefixes with low bytes `000000`, `123456` and `ffffff`, before rejecting reserved words. This checks the suggested address used by the [gateway](../crates/dygma-rf-gateway/src/radio.rs). Actual RF reception still needs a separate test.
+
 The [simulation](../firmware/dygma/defy/neuron-wireless/tests/capture/pairing.rs) covers the two addresses separately, occupied tails, wrong loader fields, seal changes, a stuck reset and faults on each of 64 transfers. Two matching reads cannot establish that an address works over RF or that the apparently blank space is available to write.
 
 **Physical survey, 23 December 2026.** The KeyHoarder diagnostic read each of the 16 blocks twice on each wired half. Both address words were present and equal. All 4,092 remaining bytes per side read as `ff`. No scanner erase or program command was sent. The report did not include either address or compare it with the Neuron gateway. No over the air packets were tested.
+
+**Gateway comparison, 23 December 2026.** The second survey on the same Defy used version 2 (`55225360`). Both halves individually matched the factory derived Neuron address and each other. Both tails remained blank. This unit can proceed to discovery using the existing words without rewriting pairing storage. The survey ran over cables and did not test the radio or battery supply.
 
 ### Coprocessor SPI
 

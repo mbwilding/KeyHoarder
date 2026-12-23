@@ -5,8 +5,8 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
-const KH_SURVEY: &str = "737f5caad5d616ae7da03f12a1235e7bb2690ea77d2660dfcae725309388ebff";
-const KH_SURVEY_CRC: &str = "C0002e000,00016a10,ee94635d#";
+const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";
+const KH_SURVEY_CRC: &str = "C0002e000,00016b40,55225360#";
 const SURVEY: &str = "a267e4010ab49f46299e06b64f2299811b20ecb37afffd9f8317a7506902aa11";
 const SURVEY_CRC: &str = "C0002e000,00015620,a0f5e60a#";
 const TRIAL: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";

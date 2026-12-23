@@ -62,7 +62,12 @@ fn main() -> Result<()> {
             } else {
                 "occupied"
             };
-            println!("{side} RF address {address}, remaining bytes {tail}");
+            let comparison = match report.gateway_matches {
+                None => "Neuron comparison unavailable",
+                Some(matches) if matches[i] => "matches Neuron",
+                Some(_) => "does not match Neuron",
+            };
+            println!("{side} RF address {address}, {comparison}, remaining bytes {tail}");
         }
         if report.present == [true; 2] {
             println!(

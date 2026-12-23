@@ -163,6 +163,8 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
         driver,
         &mut lines,
         &mut wire,
+        #[cfg(all(feature = "keyhoarder-survey", not(feature = "half-recovery")))]
+        embassy_nrf::pac::FICR.deviceaddr(0).read(),
         #[cfg(feature = "half-recovery")]
         target,
         async |ms| Timer::after_millis(ms).await,

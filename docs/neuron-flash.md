@@ -308,14 +308,16 @@ The Defy found on USB on 23 December reported KeyHoarder 0.1.0. Both private set
 
 | Offline preview | Required source CRC32 | Target CRC32 | Bytes | Exclusive erase end |
 | --- | --- | --- | ---: | --- |
-| `--guarded-kh-survey` | `cd99466d` | `ee94635d` | 92,688 | `0x45000` |
-| `--guarded-kh-return` | `ee94635d` | `cd99466d` | 149,136 | `0x53000` |
+| `--guarded-kh-survey` | `cd99466d` | `55225360` | 92,992 | `0x45000` |
+| `--guarded-kh-return` | `55225360` | `cd99466d` | 149,136 | `0x53000` |
 
-Rehearse offline with `DYGMA_BACKUP=/private/path/export.json cargo xtask trial --keyhoarder-survey`. The return ELF must reproduce application SHA256 `0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78`. The survey SHA256 is `737f5caad5d616ae7da03f12a1235e7bb2690ea77d2660dfcae725309388ebff`. Both require the historical N2, MBR pointer and RF prefix checks. Both use the top left key to confirm loader entry. Keep the recovery button accessible.
+Rehearse offline with `DYGMA_BACKUP=/private/path/export.json cargo xtask trial --keyhoarder-survey`. The return ELF must reproduce application SHA256 `0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78`. The survey SHA256 is `3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2`. Both require the historical N2, MBR pointer and RF prefix checks. Both use the top left key to confirm loader entry. Keep the recovery button accessible.
 
 The [survey](defy-power.md#read-only-pairing-survey) runs only on request. This variant requires the scanner seal for version `00010000`, program length 11,776 and program CRC32 `57c84c85`. It never issues a scanner erase or program request. The temporary Neuron runs with volatile defaults. Verify the original settings after returning to the archived application.
 
-**Physical return, 23 December 2026.** The owner confirmed both Neuron transitions with the top left key. The installer verified `ee94635d` and then `cd99466d`. The [read only survey](defy-power.md#read-only-pairing-survey) succeeded. The restored application reported Loaded. Two fresh settings reads matched all 2,324 bytes from before the trial. Link counts held at seven left and four right between samples, with no expiry, overflow or rejection. The owner confirmed typing with both hands and the return of normal colours after a layer hold.
+**Physical return, 23 December 2026.** The owner confirmed both Neuron transitions with the top left key. The earlier version 1 installer verified `ee94635d` and then `cd99466d`. The [read only survey](defy-power.md#read-only-pairing-survey) succeeded. The restored application reported Loaded. Two fresh settings reads matched all 2,324 bytes from before the trial. Link counts held at seven left and four right between samples, with no expiry, overflow or rejection. The owner confirmed typing with both hands and the return of normal colours after a layer hold.
+
+**Version 2 return, 23 December 2026.** Both halves matched the Neuron on `55225360`. The first return prompt expired before loader entry. The next confirmation restored `cd99466d`. Both links were active with no expiry, overflow or rejection. Two reads matched all 2,324 bytes of the original settings.
 
 ## Stock pairing survey rehearsal
 

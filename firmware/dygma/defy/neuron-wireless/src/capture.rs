@@ -45,6 +45,7 @@ async fn session<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
     lines: &mut impl ResetLines,
     transport: &mut impl Transport,
+    #[cfg(feature = "keyhoarder-survey")] device_addr: u32,
     delay: &impl AsyncFn(u64),
 ) -> Result<(), ()> {
     bounded(delay, 10000, async {
@@ -62,7 +63,11 @@ async fn session<'d>(
         let pair = inspect_pairing(lines, transport, delay)
             .await
             .map_err(|_| ())?;
+        #[cfg(not(feature = "keyhoarder-survey"))]
         let report = defy_half_loader::backup::pairing::Report::encode(pair);
+        #[cfg(feature = "keyhoarder-survey")]
+        let report =
+            defy_half_loader::backup::pairing::Report::with_gateway(pair, device_addr).ok_or(())?;
         return bounded(delay, 2000, async {
             port.write_packet(&report).await.map_err(|_| ())?;
             expect(port, STOP).await
@@ -132,10 +137,22 @@ pub async fn run<'d, D: Driver<'d>>(
     driver: D,
     lines: &mut impl ResetLines,
     transport: &mut impl Transport,
+    #[cfg(feature = "keyhoarder-survey")] device_addr: u32,
     delay: impl AsyncFn(u64),
 ) {
     let (mut device, mut port) = interface(buffers, driver, PRODUCT);
-    let _ = select(device.run(), session(&mut port, lines, transport, &delay)).await;
+    let _ = select(
+        device.run(),
+        session(
+            &mut port,
+            lines,
+            transport,
+            #[cfg(feature = "keyhoarder-survey")]
+            device_addr,
+            &delay,
+        ),
+    )
+    .await;
     device.disable().await;
 }
 

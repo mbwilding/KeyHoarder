@@ -192,6 +192,8 @@ fn run(trial: Trial, bytes: &[u8]) {
             driver,
             &mut lines,
             &mut bus,
+            #[cfg(feature = "keyhoarder-survey")]
+            0x12345678,
             sleep
         ));
         let mut pump = || {

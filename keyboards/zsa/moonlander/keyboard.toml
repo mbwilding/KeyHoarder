@@ -115,7 +115,7 @@ e  a  0  d  d  a  a  a  a  a  a  d  d  9  9  e
 name = "Layer 1"
 keys = """
 Esc    F1       F2        F3              F4              F5               Trans                                Trans       F6       F7     F8   F9  F10        F11
-Trans  Shift+1  Shift+2   Shift+LBracket  Shift+RBracket  Shift+Backslash  No                                   Trans       Up       7      8    9   Shift+8    F12
+Trans  Shift+1  Shift+2   Shift+LBracket  Shift+RBracket  Shift+Backslash  Trans                                Trans       Up       7      8    9   Shift+8    F12
 Trans  Shift+3  Shift+4   Shift+9         Shift+0         Grave            Trans                                Trans       Down     4      5    6   KpPlus     Trans
 Trans  No       Shift+6   LBracket        RBracket        Shift+Grave      NextEffect                           ToggleLeds  Shift+7  1      2    3   Backslash  Trans
 No     Comma    LayerRed  LayerGreen      LayerBlue       LedDim           LedBright   LayerColors  SolidColor  HueDown     HueUp    Trans  Dot  0   Equal      No

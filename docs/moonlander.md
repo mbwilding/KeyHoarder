@@ -9,10 +9,12 @@ The source is [ZSA’s Moonlander Default Layout](https://configure.zsa.io/moonl
 | Oryx name | KeyHoarder | Defaults |
 | --- | --- | --- |
 | Layer 0 | L1 | QWERTY, Caps Word, Hyper, Meh and dual function keys. The two inner toggles select Layer 1. Hold grave or the outer bottom right key for Layer 1. Hold semicolon for Layer 2. |
-| Layer 1 | L2 | Symbols, function keys, number pad and lighting. The right inner toggle passes through to Layer 0. |
+| Layer 1 | L2 | Symbols, function keys, number pad and lighting. Tap either inner toggle again to return to Layer 0. |
 | Layer 2 | L3 | Mouse, media, browser back, audio, music and reset. |
 
-An empty action stays unassigned. Only explicit transparent actions pass through. Oryx assigns no static layer or key lighting colours. Our firmware uses the category colours from the saved Voyager layout described below. The three Oryx colour actions select `#f50909`, `#37ce00` and `#0075ff`. All 216 assignments matched [revision x9m4dK](https://configure.zsa.io/moonlander/layouts/xbJpL/x9m4dK/0) in the December 2026 comparison. Lighting and audio use native actions. Oryx Reset maps to the shared [Flash key](keyboards.md#flash-key) at the top right of Layer 2. On our revision A firmware hold semicolon and tap the top right key to request STM32 DFU. A simulated press of a dual function layer key selects its hold action immediately.
+[Oryx](https://configure.zsa.io/moonlander/layouts/xbJpL/x9m4dK/1) reserves both inner toggle positions on Layer 1. Its layout data leaves the left position empty and marks the right one transparent. KeyHoarder uses **Transparent** for both so either key can turn the layer off. Other empty actions stay unassigned.
+
+Oryx assigns no static layer or key lighting colours. Our firmware uses the category colours from the saved Voyager layout described below. The three Oryx colour actions select `#f50909`, `#37ce00` and `#0075ff`. Lighting and audio use native actions. Oryx Reset maps to the shared [Flash key](keyboards.md#flash-key) at the top right of Layer 2. On our revision A firmware hold semicolon and tap the top right key to request STM32 DFU. A simulated press of a dual function layer key selects its hold action immediately.
 
 ## Key colours
 

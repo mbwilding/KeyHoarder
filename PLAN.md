@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Moonlander toggles, 23 December 2026.** The [default layout](docs/moonlander.md#oryx-defaults) now lets either inner key enter or leave Layer 1. Verified all four combinations in the Configurator and engine and checked the compiled revision A image. Next, verify both keys on hardware.
+
 **Home navigation, 23 December 2026.** The [editor](apps/configurator/README.md#workspace) keeps open sessions and edits when the logo returns home. The single keyboard dropdown now offers the same manager action as the multiple keyboard menu. Passed 171 Configurator tests. Next, check the menu and session cards on a physical phone.
 
 **Moonlander DFU and Android USB, 23 December 2026.** The [installer](docs/hosted-firmware.md#zsa-dfu) cleared the attached Moonlander’s initial error and read all 128 pages without flashing. The WebUSB chooser checks the interface after device selection. Passed 186 tests and simulated both flows in Chrome. The physical Android result remains open. Next, verify Android USB discovery with a direct cable and check the Moonlander restart after an approved install.

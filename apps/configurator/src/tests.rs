@@ -2246,22 +2246,17 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
     assert_eq!(key(0, 32), kc::tap_hold_modifier(2, 101));
     assert_eq!(key(0, 68), kc::tap_hold_modifier(0, 41));
     assert_eq!(key(0, 66), kc::tap_hold_modifier(4, 48));
-    assert_eq!(key(1, 13), kc::NO_KEY);
-    assert_eq!(key(1, 43), kc::TRANSPARENT);
     assert_eq!(key(1, 55), 87);
     assert_eq!(key(2, 71), 0x4a24);
-    for (id, layer) in [
-        (13, 1),
-        (13, 1),
-        (43, 0),
-        (43, 0),
-        (27, 1),
-        (27, 0),
-        (55, 2),
-        (55, 0),
-        (67, 1),
-        (67, 0),
-    ] {
+    for (enter, exit) in [(13, 13), (43, 43), (13, 43), (43, 13)] {
+        for (id, layer) in [(enter, 1), (exit, 0)] {
+            state.simulate_key(position(id));
+            assert_eq!(state.ui.layer, layer, "press toggle {id}");
+            state.simulate_key(position(id));
+            assert_eq!(state.ui.layer, layer, "release toggle {id}");
+        }
+    }
+    for (id, layer) in [(27, 1), (27, 0), (55, 2), (55, 0), (67, 1), (67, 0)] {
         state.simulate_key(position(id));
         assert_eq!(state.ui.layer, layer);
     }

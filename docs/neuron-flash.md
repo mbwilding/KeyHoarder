@@ -280,7 +280,9 @@ The original bootloaders and working cables are essential. The Neuron button onl
 
 ## Installing from the Configurator
 
-The Configurator's Firmware Update page installs an application image chosen from disk. The loader exchanges live in the `neuron-loader` crate as a script with no I/O, and a host test proves it sends byte for byte what the guarded installer sends. The desktop build finds the loader's tty by its USB identity; the browser build asks for it through Web Serial, which needs Chrome or Edge.
+On the Configurator’s Firmware Update page, select **Get latest firmware** or **Choose a file**. Select **Install now** and wait for the prompt before pressing the confirmation key. Keep only this keyboard connected. Desktop and web look for the Neuron automatically after restart. If Chrome or Edge needs permission, select **Connect Neuron** and choose that same Neuron. If the keyboard does not reconnect after installation, use **Connect USB** and check your settings.
+
+The `neuron-loader` crate describes the exchange without performing I/O. A host test compares it byte for byte with the guarded installer.
 
 ```sh
 cargo xtask image bin <application.elf> <output.bin>

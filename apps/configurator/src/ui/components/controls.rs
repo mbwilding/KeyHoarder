@@ -65,6 +65,28 @@ pub fn outline(
     }
 }
 
+pub fn danger(
+    p: &Palette,
+    key: String,
+    label: &str,
+    enabled: bool,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    if !enabled {
+        return button(p, key, label, false, false);
+    }
+    let base = pressable(el(), key, label, true)
+        .center()
+        .radius(theme::RADIUS)
+        .fill(p.card)
+        .border(1., p.bad.alpha(0.6))
+        .hover_border(p.bad)
+        .hover_fill(p.bad.alpha(0.09))
+        .press_fill(p.bad.alpha(0.16));
+    p.button_label(base, label, p.bad.mix(p.text, 0.24))
+        .on_press(action)
+}
+
 pub fn edit(p: &Palette, key: String, action: impl Fn(&mut State) + 'static) -> El {
     if p.dark {
         return primary(p, key, "Edit", true, action);

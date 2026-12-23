@@ -31,6 +31,7 @@ pub enum Flash {
     Entering,
     /// The browser needs the owner to choose the loader's serial port.
     Port {
+        error: Option<String>,
         usb: (u16, u16),
         loader: (u16, u16),
     },
@@ -145,9 +146,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(bytes) => {
-                        s.take_firmware(format!("{}.bin", target.firmware.artifact), Ok(bytes))
-                    }
+                    Ok(bytes) => s.take_firmware("Latest KeyHoarder firmware".into(), Ok(bytes)),
                     Err(why) => s.flash = Flash::Failed(why),
                 }
             });
@@ -203,7 +202,7 @@ impl State {
                     name,
                     image: Arc::new(image),
                 });
-                self.flash = Flash::Idle;
+                self.flash = Flash::Confirm;
             }
             Err(why) => {
                 self.firmware = None;
@@ -227,17 +226,17 @@ impl State {
     }
 
     pub fn can_flash(&self) -> bool {
-        self.firmware.is_some() && !self.flash.busy() && self.supports_flash()
-    }
-
-    pub fn ask_flash(&mut self) {
-        if self.can_flash() {
-            self.flash = Flash::Confirm;
-        }
+        self.firmware.is_some()
+            && !self.flash.busy()
+            && self.supports_flash()
+            && !self.saving
+            && !self.discarding
+            && self.ready().is_some_and(|kb| !kb.dirty)
     }
 
     pub fn cancel_flash(&mut self) {
-        if self.flash == Flash::Confirm {
+        if matches!(self.flash, Flash::Confirm | Flash::Done) {
+            self.firmware = None;
             self.flash = Flash::Idle;
         }
     }
@@ -247,12 +246,38 @@ impl State {
         if self.flash != Flash::Confirm || !self.can_flash() {
             return;
         }
+        #[cfg(target_arch = "wasm32")]
+        if !self.simulated() {
+            let Some(handle) = self.handle.clone() else {
+                return;
+            };
+            let id = self.id;
+            self.flash = Flash::Entering;
+            wasm_bindgen_futures::spawn_local(async move {
+                let result = firmware_installer::dygma::web::check_before_restart().await;
+                handle.update(move |s, _| {
+                    if s.id == id && s.flash == Flash::Entering {
+                        s.flash = Flash::Confirm;
+                        match result {
+                            Ok(()) if s.can_flash() => s.arm_flash(),
+                            Ok(()) => (),
+                            Err(why) => s.fail_flash(why),
+                        }
+                    }
+                });
+            });
+            return;
+        }
+        self.arm_flash();
+    }
+
+    fn arm_flash(&mut self) {
         self.flash_before = self.baseline.clone();
         self.flash = Flash::Key;
         self.send(&Request::Loader(LoaderStep::Arm), |s, r| match r {
             Response::Loader(LoaderState::Waiting) => s.poll_key(POLLS),
             Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
-            _ => s.fail_flash("This firmware cannot enter its loader from software."),
+            _ => s.fail_flash("This keyboard couldn’t start the update."),
         });
     }
 
@@ -273,7 +298,7 @@ impl State {
     fn enter_loader(&mut self) {
         self.send(&Request::Loader(LoaderStep::Confirm), |s, r| match r {
             Response::Loader(LoaderState::Entering) => s.entered_loader(),
-            _ => s.fail_flash("The keyboard did not enter its loader. Nothing changed."),
+            _ => s.fail_flash("The keyboard didn’t restart. Nothing changed."),
         });
     }
 
@@ -301,20 +326,17 @@ impl State {
             loader::native::install(firmware.image, handle, target);
         }
         #[cfg(target_arch = "wasm32")]
-        {
-            self.flash = Flash::Port {
-                usb: target.usb(),
-                loader: target.loader(),
-            };
+        if let Some(handle) = self.handle.clone() {
+            loader::web::install(firmware.image, handle, target.usb(), target.loader(), true);
         }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn choose_loader_port(&mut self) {
-        if let (Flash::Port { usb, loader }, Some(firmware), Some(handle)) =
+        if let (Flash::Port { usb, loader, .. }, Some(firmware), Some(handle)) =
             (&self.flash, self.firmware.clone(), self.handle.clone())
         {
-            loader::web::install(firmware.image, handle, *usb, *loader);
+            loader::web::install(firmware.image, handle, *usb, *loader, false);
             self.flash = Flash::Entering;
         }
     }

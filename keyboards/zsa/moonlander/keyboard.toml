@@ -4,7 +4,7 @@ schema = 1
 [keyboard]
 vendor = "zsa"
 model = "moonlander"
-flash_instructions = "Revision A only. Press the recessed reset button on the left half to enter STM32 DFU."
+flash_instructions = "Revision A only. Press the recessed reset button on the left half."
 
 [usb]
 vendor_id = 0x3297
@@ -39,7 +39,7 @@ features = ["device", "rom-dfu", "expander-a7-high"]
 driver = "stm32-dfu"
 hardware = "Moonlander Mark I"
 loader_usb = [0x0483, 0xdf11]
-description = "Revision A with STM32 DFU. Revision B is unsupported."
+description = "Revision A only. Revision B isn’t supported."
 
 [shapes]
 rocket = [[0.0, 0.54], [0.93, 0.0], [1.11, 0.0], [2.04, 0.54], [2.04, 1.27], [0.0, 1.27]]

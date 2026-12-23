@@ -1718,15 +1718,25 @@ fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
     });
     assert!(rt.find("firmware-file").is_some() && rt.state.can_flash());
 
-    click(&mut rt, "firmware-install");
     assert_eq!(rt.state.flash, crate::app::Flash::Confirm);
+    assert!(rt.find("firmware-hosted").is_none());
+    assert!(rt.find("firmware-choose").is_none());
     click(&mut rt, "firmware-cancel");
     assert_eq!(rt.state.flash, crate::app::Flash::Idle);
-    click(&mut rt, "firmware-install");
+    assert!(rt.state.firmware.is_none());
+    assert!(rt.find("firmware-choose").is_some());
+    change(&mut rt, |s| {
+        s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)))
+    });
     click(&mut rt, "firmware-confirm");
     assert_eq!(rt.state.flash, crate::app::Flash::Done);
     assert_eq!(rt.state.page, Page::Firmware);
     assert!(rt.state.ready().is_some() && rt.find("flash-done").is_some());
+    assert!(rt.find("firmware-choose").is_none());
+    click(&mut rt, "flash-back");
+    assert_eq!(rt.state.page, Page::Layout);
+    change(&mut rt, |s| s.go(Page::Firmware));
+    assert!(rt.find("firmware-choose").is_some());
 }
 
 #[test]
@@ -2725,7 +2735,8 @@ fn light_keyboard_selector_and_manager_highlight_actions_on_hover() {
     hovered(&mut rt, &active);
     click(&mut rt, "manage-keyboards");
     let p = rt.state.manager.appearance.palette(true);
-    for key in ["disconnect", "reload", "nav/Layout"] {
+    assert_eq!(hovered(&mut rt, "disconnect"), Some(p.bad.alpha(0.09)));
+    for key in ["add-virtual", "reload", "nav/Layout"] {
         assert_eq!(fill(&rt, key), Some(p.card));
         hovered(&mut rt, key);
     }

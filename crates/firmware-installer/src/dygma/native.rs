@@ -29,7 +29,7 @@ fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
 
 pub(super) enum Port {
     Focus,
-    Loader,
+    Loader { automatic: bool },
 }
 
 pub(super) struct Link {
@@ -77,9 +77,26 @@ impl Link {
     pub(super) async fn close(self) {}
 }
 
+fn wait_for_port(usb: (u16, u16), timeout: Duration) -> Result<String, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(path) = port(usb)? {
+            return Ok(path);
+        }
+        if Instant::now() >= deadline {
+            return Err("Keyboard not found. Check the USB cable and try again.".into());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
 pub(super) async fn open(usb: (u16, u16), mode: Port) -> Result<Link, String> {
-    let path =
-        port(usb)?.ok_or("Expected USB serial port missing. Check the keyboard and try again.")?;
+    let timeout = if matches!(mode, Port::Loader { automatic: true }) {
+        Duration::from_secs(10)
+    } else {
+        Duration::ZERO
+    };
+    let path = wait_for_port(usb, timeout)?;
     let mut serial = open_serial(&path)?;
     if matches!(mode, Port::Focus) {
         serial
@@ -142,16 +159,7 @@ pub fn run(
     image: &Image,
     progress: impl FnMut(Stage, usize, usize),
 ) -> Result<(), String> {
-    let found = Instant::now() + Duration::from_secs(15);
-    let path = loop {
-        match port(loader)? {
-            Some(path) => break path,
-            None if Instant::now() > found => {
-                return Err("The loader's serial port did not appear. Nothing was erased.".into());
-            }
-            None => std::thread::sleep(Duration::from_millis(200)),
-        }
-    };
+    let path = wait_for_port(loader, Duration::from_secs(15))?;
     std::thread::sleep(Duration::from_millis(500));
     transfer(open_serial(&path)?.as_mut(), image, script(image), progress)
 }

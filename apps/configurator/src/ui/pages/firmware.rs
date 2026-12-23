@@ -6,14 +6,19 @@ use crate::ui::theme::{self, Palette};
 use neuron_loader::Stage;
 use rune::{El, col, el, row, text};
 
+const LATEST: &str = "Get latest firmware";
+const FILE: &str = "Choose a file";
+const CONNECT_HINT: &str =
+    "Select your Neuron in the browser to continue. Keep only this keyboard connected.";
+
 fn stage(stage: Stage) -> &'static str {
     match stage {
-        Stage::Loader => "Checking the loader",
-        Stage::Radio => "Checking the radio firmware",
-        Stage::Erase => "Erasing",
-        Stage::Write => "Writing",
-        Stage::Verify => "Verifying",
-        Stage::Start => "Starting",
+        Stage::Loader => "Checking your keyboard",
+        Stage::Radio => "Checking compatibility",
+        Stage::Erase => "Preparing the update",
+        Stage::Write => "Installing firmware",
+        Stage::Verify => "Checking the installation",
+        Stage::Start => "Restarting your keyboard",
     }
 }
 
@@ -67,58 +72,86 @@ fn update(s: &State, p: &Palette) -> El {
                 .child(note(words).key("flash-instructions")),
         };
     }
-    let chosen = match &s.firmware {
-        Some(firmware) => text(format!(
-            "{}: {} bytes, CRC32 {:08x}, erases up to {:#x}",
-            firmware.name,
-            firmware.image.bytes().len(),
-            firmware.image.crc(),
-            firmware.image.erase_end()
-        ))
-        .key("firmware-file")
-        .font(theme::STRONG)
-        .color(p.text)
-        .wrap()
-        .w_full(),
-        None => note("No image chosen."),
-    };
-    let busy = s.flash.busy();
-    let mut actions = row().gap(8.).items_center().flex_wrap();
-    if firmware_installer::Package::hosted() {
-        actions = actions.child(controls::outline(
-            p,
-            "firmware-hosted",
-            "Use hosted firmware",
-            !busy,
-            State::hosted_update,
-        ));
-    }
-    let mut card=col().gap(12.)
-        .child(note("This updates the Neuron only. For a local build, choose a matching .bin linked at 0x2E000."))
-        .child(chosen)
-        .child(actions
-            .child(controls::button(p,"firmware-choose","Choose local .bin",!busy,false).on_press(State::open_firmware))
-            .child(controls::primary(p,"firmware-install","Install",s.can_flash(),State::ask_flash)));
-    if matches!(s.flash, Flash::Idle | Flash::Confirm)
-        && let Some(words) = instructions
-    {
-        card = card.child(note(&format!("Wait for the prompt. {words}")).key("flash-instructions"));
-    }
-    card = match &s.flash {
-        Flash::Idle => card,
-        Flash::Downloading => card.child(note("Downloading and verifying firmware…")),
-        Flash::Confirm => card
-            .child(note(
-                "Keep the keyboard plugged in. Typing pauses during installation.",
+    let mut card = col().gap(12.);
+    let clean = !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
+    match &s.flash {
+        Flash::Done => card
+            .child(
+                text("Firmware updated.")
+                    .key("flash-done")
+                    .font(theme::STRONG)
+                    .color(p.good),
+            )
+            .child(row().child(controls::primary(
+                p,
+                "flash-back",
+                "Back to keyboard",
+                true,
+                |s| s.go(crate::app::Page::Layout),
+            ))),
+        Flash::Idle | Flash::Failed(_) => {
+            if let Flash::Failed(why) = &s.flash {
+                card = card.child(surface::alert(p, "Update failed", why).key("flash-failed"));
+            }
+            if !clean {
+                return card.child(note("Save or discard your changes before updating."));
+            }
+            let online = firmware_installer::Package::hosted();
+            let mut actions = row().gap(10.).flex_wrap();
+            if online {
+                actions = actions.child(controls::primary(
+                    p,
+                    "firmware-hosted",
+                    LATEST,
+                    true,
+                    State::hosted_update,
+                ));
+            }
+            card.child(note(
+                "Only the Neuron will be updated. Your saved layout stays on the keyboard.",
             ))
             .child(
+                note("You’ll confirm on the keyboard before installation starts.")
+                    .key("flash-instructions"),
+            )
+            .child(
+                actions.child(
+                    controls::button(p, "firmware-choose", FILE, true, !online)
+                        .on_press(State::open_firmware),
+                ),
+            )
+        }
+        Flash::Downloading => card.child(note("Downloading and checking firmware…")),
+        Flash::Confirm => {
+            if let Some(file) = &s.firmware {
+                card = card.child(
+                    text(&file.name)
+                        .key("firmware-file")
+                        .font(theme::STRONG)
+                        .color(p.text)
+                        .wrap()
+                        .w_full(),
+                );
+            }
+            card = card.child(note(if clean {
+                "Keep your keyboard connected. Typing will pause while the Neuron updates."
+            } else {
+                "Save or discard your changes before updating."
+            }));
+            if let Some(words) = instructions {
+                card = card.child(
+                    note(&format!("Wait for the prompt. {words}")).key("flash-instructions"),
+                );
+            }
+            card.child(
                 row()
-                    .gap(8.0)
+                    .gap(10.)
+                    .flex_wrap()
                     .child(controls::primary(
                         p,
                         "firmware-confirm",
                         "Install now",
-                        true,
+                        s.can_flash(),
                         State::start_flash,
                     ))
                     .child(controls::outline(
@@ -128,54 +161,58 @@ fn update(s: &State, p: &Palette) -> El {
                         true,
                         State::cancel_flash,
                     )),
-            ),
+            )
+        }
         Flash::Key => card.child(
-            text(format!("{} You have 30 seconds.", instructions.unwrap_or("Confirm on the keyboard.")))
-                .key("flash-key")
-                .font(theme::BIG)
-                .color(p.text)
-                .wrap()
-                .w_full(),
+            text(format!(
+                "{} You have 30 seconds.",
+                instructions.unwrap_or("Confirm on the keyboard.")
+            ))
+            .key("flash-key")
+            .font(theme::BIG)
+            .color(p.text)
+            .wrap()
+            .w_full(),
         ),
-        Flash::Entering => card.child(note("Waiting for the loader to appear.")),
-        Flash::Port {..} => {
-            let card = card.child(note(
-                "The keyboard is in its loader. Choose its serial port to continue.",
-            ));
+        Flash::Entering => card.child(note("Connecting to your Neuron… Keep USB connected.")),
+        Flash::Port { error, .. } => {
+            if let Some(why) = error {
+                card = card.child(surface::alert(p, "Couldn’t connect", why));
+            }
+            let card = card.child(note(CONNECT_HINT));
             #[cfg(target_arch = "wasm32")]
-            let card = card.child(controls::primary(
+            let card = card.child(row().child(controls::primary(
                 p,
                 "flash-port",
-                "Choose loader port",
+                "Connect Neuron",
                 true,
                 State::choose_loader_port,
-            ));
+            )));
             card
         }
         Flash::Running {
             stage: now,
             done,
             total,
-        } => card
-            .child(
-                text(format!("{}: {done} of {total} bytes", stage(*now)))
+        } => {
+            let label = if *now == Stage::Write && *total > 0 {
+                format!("{} · {}%", stage(*now), done * 100 / total)
+            } else {
+                stage(*now).to_owned()
+            };
+            card.child(
+                text(label)
                     .key("flash-stage")
                     .font(theme::STRONG)
-                    .color(p.text),
+                    .color(p.text)
+                    .wrap()
+                    .w_full(),
             )
-            .child(bar(p, *done, *total)),
-        Flash::Restarting => card.child(note(
-            "Installed and started. Waiting for the keyboard to come back; connect it from the Keyboard Manager if it does not.",
-        )),
-        Flash::Done => card.child(
-            text("Firmware updated.")
-                .key("flash-done")
-                .font(theme::STRONG)
-                .color(p.good),
-        ),
-        Flash::Failed(why) => card.child(surface::alert(p, "Update failed", why).key("flash-failed")),
-    };
-    card
+            .child(bar(p, *done, *total))
+            .child(note("Keep USB connected until the update finishes."))
+        }
+        Flash::Restarting => card.child(note("Your keyboard is restarting. Keep USB connected.")),
+    }
 }
 
 fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
@@ -187,7 +224,7 @@ fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
         FirmwareStatus::Newer(version) => {
             (format!("Installed version is newer than {version}"), p.soft)
         }
-        FirmwareStatus::Unknown(version) => (format!("Hosted version {version}"), p.soft),
+        FirmwareStatus::Unknown(version) => (format!("Available version {version}"), p.soft),
         FirmwareStatus::Failed => {
             return Some(
                 row()
@@ -216,32 +253,28 @@ fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
 }
 
 pub fn view(s: &State, p: &Palette) -> El {
-    let running = match s.ready() {
-        Some(kb) => col()
-            .gap(6.0)
-            .child(
-                text(format!("Version {}", kb.device.version))
-                    .key("firmware-version")
-                    .font(theme::BIG)
-                    .color(p.text),
-            )
-            .children(status(p, &kb.firmware_status))
-            .child(surface::note(
-                p,
-                format!(
-                    "{} {} on the {} controller, protocol {}.",
-                    kb.device.vendor, kb.device.model, kb.device.board, kb.device.protocol
-                ),
-            )),
-        None => surface::note(p, "Connect a keyboard to see its firmware."),
-    };
+    let running = s.ready().map(|kb| {
+        surface::card(
+            p,
+            "Installed firmware",
+            col()
+                .gap(6.0)
+                .child(
+                    text(format!("Version {}", kb.device.version))
+                        .key("firmware-version")
+                        .font(theme::BIG)
+                        .color(p.text),
+                )
+                .children(status(p, &kb.firmware_status)),
+        )
+    });
     super::scrolling(
         p,
         "page-body",
         col()
             .gap(16.0)
             .max_w(760.0)
-            .child(surface::card(p, "Running firmware", running))
+            .children(running)
             .child(surface::card(p, "Update", update(s, p))),
     )
 }

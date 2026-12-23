@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Guided firmware installation, 23 December 2026.** The [installer](docs/hosted-firmware.md#choose-firmware) highlights Connect USB and Get latest firmware, keeps file selection secondary when downloads are available and outlines Disconnect and Remove in red. A confirmed Defy restart now continues automatically with one accessible matching Neuron. The browser asks for access when needed. Passed 169 focused tests in each feature configuration and eight simulated Chrome cases. Next, verify the permission prompt and automatic reconnection on a physical Defy with the owner.
+
 **Mapped Bluetooth menu, 23 December 2026.** The [pairing key](docs/connection.md#bluetooth-peer-storage) opens the saved device menu from a clean USB session with two cabled halves. A simulated Defy verified the wired press, synthetic input rejection, missing half, unsaved edit and loader confirmation. All 32 S140 cases passed. Physical slot selection, saved reconnect, a second host and selective removal remain open.
 
 **Release runners, 23 December 2026.** Switched Pages deployment and tagging to `ubuntu-slim`. This commit skips CI. Kept the Rust builds on `ubuntu-latest`. Actionlint and whitespace checks passed. Verify the published manifest and annotated tag after the first deployment on the slim runners.

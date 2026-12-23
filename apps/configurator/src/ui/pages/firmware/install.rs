@@ -74,7 +74,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
     } else {
         content = content.child(surface::note(
             p,
-            "Experimental. Connect one keyboard and close other flashing tools.",
+            "This installer is experimental. Connect one keyboard and close other keyboard apps.",
         ));
         for target in targets() {
             content = content.child(surface::keyboard_entry(
@@ -104,7 +104,11 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
         actions = actions.child(controls::primary(
             p,
             "hosted-firmware",
-            "Use hosted firmware",
+            if s.install.resume {
+                "Get matching firmware"
+            } else {
+                super::LATEST
+            },
             true,
             State::download_package,
         ));
@@ -114,24 +118,27 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
             p,
             s.install.source.clone().unwrap_or_default(),
         ));
-        "Choose keyscanner .bin"
+        "Choose file for both halves"
     } else if paired {
-        "Choose Neuron .bin"
+        "Choose Neuron file"
     } else {
-        "Choose local .bin"
+        super::FILE
     };
     content = content.child(title(
         p,
         if scanner {
-            "Choose the matching image for both halves."
+            "Choose the matching firmware file for both halves."
         } else if s.install.resume {
-            "Select the original Neuron and keyscanner files to resume."
+            "Use the same firmware as before to finish the installation."
         } else if paired {
-            "From stock only. Use a matching Neuron and keyscanner pair."
+            "First installation only. We’ll update both halves and your Neuron."
         } else {
             "Install or update KeyHoarder."
         },
     ));
+    if hosted && !s.install.resume {
+        content = content.child(surface::note(p, "We’ll get the right firmware for your keyboard. Choose a file only if you already have your own copy."));
+    }
     actions = actions.child(
         controls::button(p, "local-firmware", label, true, !hosted).on_press(State::choose_part),
     );
@@ -255,7 +262,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
     if !crate::device::supported() {
         return surface::alert(
             p,
-            "HID restore unavailable",
+            "Automatic restore unavailable",
             "Use the web installer for this keyboard on this platform.",
         );
     }
@@ -264,7 +271,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         return surface::alert(
             p,
             "Browser unsupported",
-            "Use desktop Chrome or Edge with Web Serial and WebHID.",
+            "Open this page in Chrome or Edge on a computer.",
         );
     }
     let web = cfg!(target_arch = "wasm32");
@@ -296,26 +303,26 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 .child(action(p, "Start installation"))
                 .child(pick("Change backup", false))),
         Install::Progress(step) => match step {
-            Step::Checking => content.child(title(p, if web {"Select the stock keyboard port"} else {"Checking keyboard and backup…"}))
+            Step::Checking => content.child(title(p, if web {"Select your Defy in the browser"} else {"Checking keyboard and backup…"}))
                 .child(surface::note(p, "Keep keys released while we check your backup.")),
             Step::Key => content.child(title(p, target.keyboard.flash_instructions))
                 .child(caution(p, "Confirm within 30 seconds. Installation can erase settings. Keep USB connected.")),
-            Step::CheckingHalves => title(p, "Checking both scanners…"),
-            Step::Writing(side, done, total) => progress(p, &format!("Writing the {side} half"), *done, *total),
-            Step::Restart => title(p, "Waiting for the Neuron loader…"),
+            Step::CheckingHalves => title(p, "Checking both halves…"),
+            Step::Writing(side, done, total) => progress(p, &format!("Updating the {side} half"), *done, *total),
+            Step::Restart => title(p, "Waiting for the Neuron to restart…"),
         },
         Install::Loader(error) => {
             content = if let Some(why) = error {
-                content.child(surface::alert(p, "Loader connection failed", why))
+                content.child(surface::alert(p, "Couldn’t connect to your Neuron", why))
             } else {
                 content.child(title(p, "Both halves verified"))
             };
-            content.child(surface::note(p, if web {"Select the N2 loader for the same Neuron."}else{"Keep only this Neuron connected."}))
-                .child(row().child(action(p, if web {"Choose N2 loader"} else {"Install Neuron firmware"})))
+            content.child(surface::note(p, if web {super::CONNECT_HINT}else{"Keep only this keyboard connected."}))
+                .child(row().child(action(p, if web {"Connect Neuron"} else {"Continue installation"})))
         }
         Install::Programming => match s.flash {
             Flash::Running {stage: current, done, total} => progress(p, stage(current), done, total),
-            _ => title(p, if web {"Choose the Neuron loader port"}else{"Checking the Neuron loader…"}),
+            _ => title(p, "Connecting to your Neuron…"),
         },
         Install::Recovery(why) => content
             .child(surface::alert(p, "Check the keyboard before continuing", why))
@@ -341,38 +348,63 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
         return surface::alert(
             p,
             "Browser unsupported",
-            "Use desktop Chrome or Edge with WebUSB.",
+            "Open this page in Chrome or Edge on a computer.",
         );
     }
     let mut content = panel();
     match &s.install.stage {
         Install::Start | Install::Stopped(_) => {
             if let Install::Stopped(why) = &s.install.stage {
-                return content.child(surface::alert(p, "Could not read the keyboard", why))
+                return content
+                    .child(surface::alert(p, "Could not read the keyboard", why))
                     .child(row().child(action(p, "Retry connection")));
             }
-            content.child(title(p, target.keyboard.flash_instructions))
-                .child(surface::note(p, "Keep your Oryx layout if you plan to return to stock."))
+            content
+                .child(title(p, target.keyboard.flash_instructions))
+                .child(surface::note(
+                    p,
+                    "Keep your Oryx layout if you plan to return to stock.",
+                ))
                 .child(row().child(action(p, "Check keyboard")))
         }
         Install::Dfu(step, done, total) => {
             let label = match step {
                 Step::Identify => "Identifying the keyboard",
                 Step::Compare => "Checking for changes",
-                Step::Erase => "Erasing application pages",
-                Step::Write => "Writing firmware",
-                Step::Verify => "Verifying firmware",
+                Step::Erase => "Preparing the update",
+                Step::Write => "Installing firmware",
+                Step::Verify => "Checking the installation",
                 Step::Restart => "Restarting the keyboard",
             };
             progress(p, label, *done, *total)
         }
         Install::Confirm(data) => content
-            .child(title(p, if data.is_update() { "Your settings will be preserved." } else { "KeyHoarder will start with its default layout." }))
-            .child(caution(p, "Keep USB connected until the keyboard restarts."))
-            .child(row().child(action(p, if data.is_update() { "Update KeyHoarder" } else { "Install KeyHoarder" }))),
+            .child(title(
+                p,
+                if data.is_update() {
+                    "Your settings will be preserved."
+                } else {
+                    "KeyHoarder will start with its default layout."
+                },
+            ))
+            .child(caution(
+                p,
+                "Keep USB connected until the keyboard restarts.",
+            ))
+            .child(row().child(action(
+                p,
+                if data.is_update() {
+                    "Update KeyHoarder"
+                } else {
+                    "Install KeyHoarder"
+                },
+            ))),
         Install::Recovery(why) => content
             .child(surface::alert(p, "Installation stopped", why))
-            .child(surface::note(p, "If the keyboard won’t restart, enter bootloader mode and flash your layout in Oryx.")),
+            .child(surface::note(
+                p,
+                "If your keyboard won’t restart, use Oryx to reinstall your saved layout.",
+            )),
         Install::Done(error) => {
             content = content.child(title(p, "Firmware verified"));
             if let Some(why) = error {
@@ -388,13 +420,22 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
             let mut buttons = row().gap(10.).flex_wrap();
             if crate::device::supported() {
                 buttons = buttons.child(controls::primary(
-                    p, "dfu-connect", &format!("Connect {}", target.keyboard.name),
-                    !s.flash.busy(), State::connect_installed,
+                    p,
+                    "dfu-connect",
+                    &format!("Connect {}", target.keyboard.name),
+                    !s.flash.busy(),
+                    State::connect_installed,
                 ));
             }
-            content.child(surface::note(p, hint))
-                .child(buttons.child(controls::outline(p, "dfu-done", "Keyboard Manager", !s.flash.busy(),
-                |s| s.go(Page::Devices))))
+            content
+                .child(surface::note(p, hint))
+                .child(buttons.child(controls::outline(
+                    p,
+                    "dfu-done",
+                    "Keyboard Manager",
+                    !s.flash.busy(),
+                    |s| s.go(Page::Devices),
+                )))
         }
         _ => content,
     }

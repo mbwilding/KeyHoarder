@@ -86,7 +86,7 @@ async fn download(path: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(not(feature = "hosted-firmware"))]
 async fn get(_: &str) -> Result<Option<Vec<u8>>, String> {
-    Err("Hosted firmware is disabled in this build.".into())
+    Err("Firmware downloads are unavailable in this build.".into())
 }
 
 #[cfg(feature = "hosted-firmware")]

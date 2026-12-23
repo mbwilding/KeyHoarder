@@ -45,7 +45,7 @@ features = ["device", "ignition"]
 driver = "stm32-dfu"
 hardware = "Voyager"
 loader_usb = [0x3297, 0x0791]
-description = "STM32 controller with Ignition. GD32 is unsupported."
+description = "Only models with the STM32 chip are supported. GD32 models aren’t supported."
 
 [layout]
 mirror = true

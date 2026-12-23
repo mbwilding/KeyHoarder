@@ -266,6 +266,9 @@ impl State {
         if self.page == Page::Firmware && page != Page::Firmware && self.install.target.is_some() {
             self.cancel_install();
         }
+        if self.page == Page::Firmware && page != Page::Firmware {
+            self.cancel_flash();
+        }
         self.page = page;
         self.ui.choosing_virtual = false;
         self.ui.virtual_brand = None;

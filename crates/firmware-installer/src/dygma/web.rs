@@ -85,11 +85,78 @@ impl Link {
     }
 }
 
-#[derive(PartialEq)]
+fn compatible(port: &SerialPort) -> bool {
+    let info = port.get_info();
+    let (Some(v), Some(p)) = (info.get_usb_vendor_id(), info.get_usb_product_id()) else {
+        return false;
+    };
+    crate::targets().any(|t| {
+        t.profile.driver == crate::Driver::FocusN2 && [t.usb(), t.loader()].contains(&(v, p))
+    })
+}
+
+pub async fn check_before_restart() -> Result<(), &'static str> {
+    if !supported() {
+        return Err("Open this page in Chrome or Edge on a computer to update your keyboard.");
+    }
+    let serial = web_sys::window()
+        .ok_or("No browser window.")?
+        .navigator()
+        .serial();
+    let ports: js_sys::Array = JsFuture::from(serial.get_ports())
+        .await
+        .map_err(|_| "Couldn’t check connected keyboards. Try again.")?
+        .unchecked_into();
+    if ports
+        .iter()
+        .filter_map(|p| p.dyn_into::<SerialPort>().ok())
+        .any(|p| compatible(&p))
+    {
+        return Err("Disconnect any other Defy keyboards and try again.");
+    }
+    Ok(())
+}
+
 pub(super) enum Port {
     Focus,
     Loader,
-    KnownLoader,
+    Granted(SerialPort),
+}
+
+pub(super) async fn loader(id: (u16, u16), automatic: bool) -> Result<Link, super::stock::Failure> {
+    use super::stock::Failure;
+    if !automatic {
+        return open(id, Port::Loader).await.map_err(Failure::RetryChooser);
+    }
+    let serial = web_sys::window()
+        .ok_or(Failure::Permission)?
+        .navigator()
+        .serial();
+    for _ in 0..16 {
+        let Ok(list) = JsFuture::from(serial.get_ports()).await else {
+            break;
+        };
+        let list: js_sys::Array = list.unchecked_into();
+        let mut matches = list
+            .iter()
+            .filter_map(|p| p.dyn_into::<SerialPort>().ok())
+            .filter(|port| {
+                let info = port.get_info();
+                (info.get_usb_vendor_id(), info.get_usb_product_id()) == (Some(id.0), Some(id.1))
+            });
+        if let Some(port) = matches.next() {
+            if matches.next().is_some() {
+                return Err(Failure::RetryChooser(
+                    "Connect only the keyboard you want to update.".into(),
+                ));
+            }
+            return open(id, Port::Granted(port))
+                .await
+                .map_err(Failure::RetryChooser);
+        }
+        let _ = JsFuture::from(sleep(250)).await;
+    }
+    Err(Failure::Permission)
 }
 
 pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Link, String> {
@@ -101,21 +168,8 @@ pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Li
         let info = port.get_info();
         (info.get_usb_vendor_id(), info.get_usb_product_id()) == (Some(vendor), Some(product))
     };
-    let mut selected = None;
-    if mode == Port::KnownLoader {
-        let known: js_sys::Array = JsFuture::from(serial.get_ports())
-            .await
-            .map_or_else(|_| js_sys::Array::new(), JsCast::unchecked_into);
-        let mut ports = known
-            .iter()
-            .filter_map(|p| p.dyn_into::<SerialPort>().ok())
-            .filter(matches);
-        selected = ports.next();
-        if ports.next().is_some() {
-            selected = None;
-        }
-    }
-    let port = if let Some(port) = selected {
+    let focus = matches!(mode, Port::Focus);
+    let port = if let Port::Granted(port) = mode {
         port
     } else {
         let filter = SerialPortFilter::new();
@@ -125,13 +179,13 @@ pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Li
         options.set_filters(&[filter]);
         JsFuture::from(serial.request_port_with_options(&options))
             .await
-            .map_err(|_| "No serial port was chosen.")?
+            .map_err(|_| "No keyboard was selected. Try connecting again.")?
             .unchecked_into()
     };
     if !matches(&port) {
         return Err("Wrong USB device.".into());
     }
-    if mode != Port::KnownLoader {
+    {
         let known: js_sys::Array = JsFuture::from(serial.get_ports())
             .await
             .map_err(|_| "Cannot check for other keyboard ports.")?
@@ -141,22 +195,13 @@ pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Li
             if other == port {
                 continue;
             }
-            let info = other.get_info();
-            if let (Some(v), Some(p)) = (info.get_usb_vendor_id(), info.get_usb_product_id())
-                && crate::targets().any(|t| {
-                    t.profile.driver == crate::Driver::FocusN2
-                        && [(t.usb()), t.loader()].contains(&(v, p))
-                })
-            {
-                return Err(
-                    "Another compatible port is visible. Connect only one keyboard and try again."
-                        .into(),
-                );
+            if compatible(&other) {
+                return Err("Connect only the keyboard you want to update and try again.".into());
             }
         }
     }
     let options = SerialOptions::new(115_200);
-    if mode == Port::Focus {
+    if focus {
         options.set_buffer_size(focus::MAX_FRAME as u32);
         options.set_data_bits(8);
         options.set_flow_control(FlowControlType::None);
@@ -165,8 +210,8 @@ pub(super) async fn open((vendor, product): (u16, u16), mode: Port) -> Result<Li
     }
     JsFuture::from(port.open(&options))
         .await
-        .map_err(|_| "Could not open the port. Close other configurators.")?;
-    if mode == Port::Focus {
+        .map_err(|_| "Close other keyboard apps and try connecting again.")?;
+    if focus {
         let signals = SerialOutputSignals::new();
         signals.set_data_terminal_ready(true);
         if JsFuture::from(port.set_signals_with_signals(&signals))
@@ -230,12 +275,13 @@ pub(super) async fn program(
 }
 
 pub async fn update(
-    loader: (u16, u16),
+    id: (u16, u16),
+    automatic: bool,
     image: &Image,
     progress: impl FnMut(Stage, usize, usize),
-) -> Result<(), String> {
-    let mut link = open(loader, Port::KnownLoader).await?;
+) -> Result<(), super::stock::Failure> {
+    let mut link = loader(id, automatic).await?;
     let result = program(&mut link, image, script(image), progress).await;
     link.close().await;
-    result
+    result.map_err(super::stock::Failure::Recovery)
 }

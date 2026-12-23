@@ -178,7 +178,7 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
             .gap(6.)
             .items_center()
             .flex_wrap()
-            .child(controls::outline(
+            .child(controls::danger(
                 p,
                 key("disconnect"),
                 if virtual_board {
@@ -207,17 +207,8 @@ pub fn tools(s: &State, p: &Palette) -> El {
             }
         }));
     } else {
-        if s.ready().is_none() {
-            tools = tools.child(controls::outline(
-                p,
-                "nav/Firmware",
-                "Install firmware",
-                true,
-                |s| s.go(crate::app::Page::Firmware),
-            ));
-        }
         if device::supported() {
-            tools = tools.child(controls::outline(
+            tools = tools.child(controls::primary(
                 p,
                 "connect-keyboard",
                 if cfg!(target_arch = "wasm32") {
@@ -229,7 +220,16 @@ pub fn tools(s: &State, p: &Palette) -> El {
                 State::connect,
             ));
         }
-        tools = tools.child(controls::primary(
+        if s.ready().is_none() {
+            tools = tools.child(controls::outline(
+                p,
+                "nav/Firmware",
+                "Install firmware",
+                true,
+                |s| s.go(crate::app::Page::Firmware),
+            ));
+        }
+        tools = tools.child(controls::outline(
             p,
             "add-virtual",
             "Add virtual",
@@ -441,7 +441,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     } else if cfg!(target_arch = "wasm32") {
         (
             "Connect a keyboard",
-            "Choose Connect USB to share a keyboard with this browser.",
+            "Plug in your keyboard, then choose Connect USB. If it still has its original firmware, choose Install firmware first.",
         )
     } else {
         (

@@ -50,6 +50,7 @@ impl Bridge for Focus<'_> {
 }
 
 pub enum Failure {
+    Permission,
     Stopped(String),
     RetryChooser(String),
     Recovery(String),
@@ -89,9 +90,10 @@ pub async fn scanners(
         pending.phase = Phase::Loader;
         (focus.checkpoint)(&pending).map_err(Failure::Recovery)?;
         let restart = focus.link.write(b"upgrade.neuron\n").await;
-        Ok(restart
-            .err()
-            .map(|_| "Restart unconfirmed. Continue only if the N2 loader appeared.".into()))
+        Ok(restart.err().map(|_| {
+            "We couldn’t confirm the restart. Continue only if your Neuron is ready to update."
+                .into()
+        }))
     }
     .await;
     link.close().await;
@@ -99,6 +101,7 @@ pub async fn scanners(
 }
 
 pub async fn controller(
+    automatic: bool,
     package: &Package,
     pending: &mut Pending,
     progress: impl FnMut(Stage, usize, usize),
@@ -110,7 +113,10 @@ pub async fn controller(
         .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
     let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
     let ops = neuron_loader::stock_script(image).map_err(|e| Failure::Recovery(e.text().into()))?;
-    let mut link = open(target.loader(), Port::Loader)
+    #[cfg(target_arch = "wasm32")]
+    let mut link = super::web::loader(target.loader(), automatic).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let mut link = open(target.loader(), Port::Loader { automatic })
         .await
         .map_err(Failure::RetryChooser)?;
     let result = async {

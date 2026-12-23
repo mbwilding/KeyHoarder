@@ -26,7 +26,8 @@ impl Package {
     }
 
     pub fn check_neuron(target: Target, bytes: &[u8]) -> Result<Image, String> {
-        let image = Image::from_bin(bytes).map_err(|e| e.text())?;
+        let image = Image::from_bin(bytes)
+            .map_err(|_| "Choose a valid KeyHoarder firmware file for your Neuron.")?;
         if target.profile.driver != Driver::FocusN2
             || ![
                 target.keyboard.vendor,
@@ -37,8 +38,8 @@ impl Package {
             .all(|id| bytes.windows(id.len()).any(|w| w == id.as_bytes()))
         {
             return Err(format!(
-                "Choose the {} controller image for {}.",
-                target.firmware.board, target.keyboard.name
+                "Choose the Neuron firmware file for your {}.",
+                target.keyboard.name
             ));
         }
         Ok(image)
@@ -59,7 +60,7 @@ impl Package {
             Driver::FocusN2 => {
                 let controller = Self::check_neuron(target, &bytes)?;
                 stock_script(&controller).map_err(|e| e.text())?;
-                let scanner = scanner.ok_or("Choose the matching keyscanner image.")?;
+                let scanner = scanner.ok_or("Choose the matching file for both halves.")?;
                 dygma::focus::validate(&scanner)?;
                 Payload::Focus {
                     controller,
@@ -68,7 +69,7 @@ impl Package {
             }
             Driver::Stm32Dfu => {
                 if scanner.is_some() {
-                    return Err("DFU requires only one image.".into());
+                    return Err("Choose just one firmware file for this keyboard.".into());
                 }
                 dfu::validate(target, &bytes)?;
                 Payload::Dfu(bytes)

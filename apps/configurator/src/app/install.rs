@@ -192,7 +192,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(package) => s.accept_package(package, "Hosted firmware".into()),
+                    Ok(package) => s.accept_package(package, "Latest KeyHoarder firmware".into()),
                     Err(why) => s.install.stage = Stage::Source(Some(why)),
                 }
             });
@@ -387,6 +387,10 @@ impl State {
     }
 
     pub fn install_stock(&mut self) {
+        self.continue_install(false);
+    }
+
+    fn continue_install(&mut self, automatic: bool) {
         if self.flash.busy() || self.ready().is_some() {
             return;
         }
@@ -452,7 +456,13 @@ impl State {
                         Err(Failure::Stopped(why)) => Stage::Ready(backup, Some(why)),
                         Err(why) => why.into(),
                     };
-                    handle.update(move |s, _| s.install_result(next));
+                    handle.update(move |s, _| {
+                        let verified = matches!(next, Stage::Loader(None));
+                        s.install_result(next);
+                        if verified {
+                            s.continue_install(true);
+                        }
+                    });
                 });
             }
             Stage::Loader(_) => {
@@ -465,6 +475,7 @@ impl State {
                 run(move || async move {
                     let show = handle.clone();
                     let result = stock::controller(
+                        automatic,
                         &package,
                         &mut pending,
                         move |stage, done, total| {
@@ -488,6 +499,7 @@ impl State {
 impl From<Failure> for Stage {
     fn from(error: Failure) -> Self {
         match error {
+            Failure::Permission => Self::Loader(None),
             Failure::Stopped(e) => Self::Stopped(e),
             Failure::RetryChooser(e) => Self::Loader(Some(e)),
             Failure::Recovery(e) => Self::Recovery(e),

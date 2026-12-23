@@ -44,7 +44,7 @@ Choose **System**, **Dark** or **Light** in Keyboard Manager before connecting o
 
 The rename field shows the number of UTF-8 bytes used and caps input at the keyboard's limit, currently 12 bytes. Rename, Copy and Clear keep the target layer they opened on. Dropdowns close on focus loss or Escape. Notifications stay above dialogs. The line along the bottom counts down for four seconds, or eight for errors. Hovering restarts the timer and holds it until the pointer leaves.
 
-Open **Layers** and click the pencil on any row to rename it in place. Press Enter to apply or Escape to cancel. The copy button fills that row from another layer. The bin offers clear and factory reset options. Only selecting a layer by name switches the typing layer.
+Open **Layers** and click the pencil on any row to rename it in place. Press Enter or click the tick to apply the name. The cross cancels the edit. Both leave the list open at the same scroll position. Press Escape or click outside to close it. The copy button fills that row from another layer. The bin offers clear and factory reset options. Only selecting a layer by name switches the typing layer.
 
 Macros are shared by all layers on one keyboard. Creating a macro leaves your keys unchanged. Choose **Back to keyboard**, select a key and choose the macro under **Macros**. Repeat to use it on other keys. Editing the macro affects every assignment. Clone it first to make a separate version.
 

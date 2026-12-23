@@ -736,7 +736,7 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     settle(&mut rt);
     click(&mut rt, "layer-name-apply");
     assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
-    click(&mut rt, "layer-select");
+    assert!(rt.find("layer-name").is_none());
     click(&mut rt, "layer-rename/2");
     change(&mut rt, |s| {
         s.ui.layer_name.text = "A name that is too long".into();
@@ -746,6 +746,10 @@ fn layer_row_actions_leave_the_typing_layer_and_key_selection_alone() {
     assert_eq!(rt.state.ready().unwrap().layer_title(2), "Symbols");
 
     click(&mut rt, "layer-name-cancel");
+    assert!(rt.find("menu").is_some());
+    assert!(rt.find("layer-name").is_none());
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert!(rt.find("menu").is_none());
     assert!(rt.find("layer-show").is_none());
     assert_eq!(rt.state.ready().unwrap().active_layer, before);
     assert_eq!(rt.state.ui.layer, 0);
@@ -2350,6 +2354,17 @@ fn layer_menu_scrolls_to_the_last_row_in_small_windows() {
         click(&mut rt, "layer-name-apply");
         assert_eq!(rt.state.ready().unwrap().layer_title(9), "Last");
         assert_eq!(rt.state.ui.layer, 0);
+        assert_eq!(rt.presented("layer-clear/9").unwrap().0[1], top);
+        click(&mut rt, "layer-rename/8");
+        rt.paste("Previous");
+        settle(&mut rt);
+        press(&mut rt, rune::Key::Enter, Default::default());
+        assert_eq!(rt.state.ready().unwrap().layer_title(8), "Previous");
+        assert!(rt.find("menu").is_some());
+        rt.pointer_down(3., 3.);
+        rt.pointer_up(3., 3.);
+        settle(&mut rt);
+        assert!(rt.find("menu").is_none());
     }
 }
 
@@ -2366,13 +2381,13 @@ fn inline_rename_keeps_its_target_across_follow_events() {
     rt.paste("Symbols");
     settle(&mut rt);
     press(&mut rt, rune::Key::Enter, Default::default());
-    assert!(rt.find("menu").is_none());
+    assert!(rt.find("menu").is_some());
+    assert!(rt.find("layer-name").is_none());
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.layer_title(2), "Symbols");
     assert_eq!(kb.layer_title(1), original);
     assert_eq!(kb.active_layer, Some(1));
     assert_eq!(rt.state.ui.layer, 1);
-    click(&mut rt, "layer-select");
     click(&mut rt, "layer-rename/2");
     rt.paste("discard");
     settle(&mut rt);

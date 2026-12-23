@@ -92,7 +92,7 @@ fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
             "layer-name-cancel",
             "Cancel rename",
             "Cancel rename",
-            State::close_selector,
+            |s| s.ui.renaming = None,
         ))
 }
 

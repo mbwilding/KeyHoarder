@@ -36,6 +36,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Consecutive layer renames, 23 December 2026.** The [layer list](apps/configurator/README.md#workspace) stays open after applying or cancelling a name. Verified scrolling, Follow and dismissal in the simulated editor. Passed 149 Configurator tests and the web build. Next, verify touch input and typing on hardware.
+
 **ZSA connection, 23 December 2026.** Removed the ZSA firmware backup step. [DFU](docs/hosted-firmware.md#zsa-dfu) checks each page before and after programming, then offers the running keyboard for editing. Passed 168 targeted and 795 default tests, eleven ZSA and nine Defy browser simulations. Verified the live app and all four published images after [deployment](https://github.com/mbwilding/KeyHoarder/actions/runs/51144892840). Next, check the HID prompt after real Voyager and Moonlander restarts.
 
 **Layer dropdown, 23 December 2026.** Moved rename, copy and clear into each [layer row](apps/configurator/README.md#workspace). Verified editing inactive layers during Follow events and scrolling to the last layer on narrow and short windows. Passed 148 Configurator tests. Physical typing during rename remains to be checked.

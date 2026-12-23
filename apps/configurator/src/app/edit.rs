@@ -354,7 +354,7 @@ impl State {
             *slot = name.clone();
             self.write(&Request::WriteLayerName { layer, name: &name });
         }
-        self.close_selector();
+        self.ui.renaming = None;
     }
 
     pub fn open_dialog(&mut self, dialog: Dialog, layer: u8) {

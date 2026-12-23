@@ -4,6 +4,10 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Mapped Bluetooth menu, 23 December 2026.** The attached Neuron reports KeyHoarder 0.1.0, Saved and two active links. Two live backups matched all 4,332 bytes under `~/Documents/Dygma/defy-2026-12-23-resume-yfPSWm`. Do not restore the old 2,256 byte record. Exact installed image unknown. No device writes, restart or pairing. [Mapped key](docs/connection.md#bluetooth-peer-storage) requires both cables and no configuration writes since save or boot. Discard also blocks it until save or restart.
+
+Passed 284 Neuron tests with two ignored, 98 engine tests, 153 Configurator tests with three ignored, 32 S140 simulations, host and ARM Clippy, formatting and four local image checksums. The new local Neuron uses 145,416 bytes with 2,040 spare. No recovery rehearsal for this image. Next, with the owner ready, test slot 1 on the installed build via the diagnostic command, compare the current backup after USB return, then power cycle and check encrypted reconnect. Test the mapped key after an authorised update.
+
 **Release runners, 23 December 2026.** The [workflow](.github/workflows/release.yml) uses `ubuntu-slim` for deployment and tagging. The build stays on `ubuntu-latest`. Actionlint and whitespace checks passed. [Run 1](https://github.com/mbwilding/KeyHoarder/actions/runs/51245373130) started before this change. Next, verify both jobs finish within the slim runner's 15 minute limit on the first run with this change.
 
 **Firmware releases, 23 December 2026.** [Versions](docs/hosted-firmware.md#firmware-versions) use the workspace major and minor and `GITHUB_RUN_NUMBER`. The [workflow](.github/workflows/release.yml) compares each rebuilt image with the previous annotated tag, publishes `firmware/manifest.json` and tags the deployed commit. The Configurator checks the connected controller and offers clickable update arrows. The `hosted-firmware` build feature defaults on. With it off, local installation still works. Resuming a Defy install checks the selected controller and scanner pair.

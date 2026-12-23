@@ -6,6 +6,7 @@ publish.workspace = true
 
 [features]
 loader-key = []
+pairing-key = []
 host-model = []
 wireless = []
 

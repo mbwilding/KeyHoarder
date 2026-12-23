@@ -730,3 +730,95 @@ fn only_a_fresh_wired_flash_key_enters_the_controller_loader() {
     poll();
     assert_eq!(entries.get(), 2);
 }
+
+#[cfg(all(feature = "radio-trial", feature = "n2-reboot"))]
+#[test]
+fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
+    use crate::{
+        configure,
+        support::{MockDriver, drain},
+        typing::{connect, send},
+    };
+    use dygma_device::defy::trial::Mode;
+    use dygma_neuron_wireless::{Events, Neuron, Platform, bridge::Bridge};
+    use dygma_protocol::HAS_KEYS;
+    use dygma_split_link::wired::Port;
+
+    struct Board;
+    impl Platform for Board {
+        fn identity(&self) -> usb_composite::Identity {
+            Neuron::default().identity()
+        }
+        fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
+            config.save_state = keyboard_settings::SaveState::Loaded;
+            config
+                .model_mut()
+                .set_keys(0, &[hid_reports::names::BLUETOOTH_PAIRING; 2])
+                .unwrap();
+        }
+        fn maintenance_available(&self) -> bool {
+            true
+        }
+        fn loader_available(&self) -> bool {
+            true
+        }
+        fn now_ms(&self) -> u64 {
+            100
+        }
+    }
+    for edited in [false, true] {
+        let driver = MockDriver::default();
+        let io = driver.io();
+        let events = Events::new();
+        let mut device = usb_composite::Usb::with_platform([1, 2], &events, &io, Board);
+        let mut usb = std::pin::pin!(async {
+            device.run(driver).await;
+            std::future::pending::<()>().await
+        });
+        let mut poll = || drain(usb.as_mut());
+        configure(&io, &mut poll);
+        let bridge = Bridge::new(&events);
+        bridge.tick(100, [true; 2]);
+        connect(&bridge, Port::Two, 100);
+        let tap = |ms, bits| {
+            send(&bridge, Port::Two, ms, HAS_KEYS, &[&[bits, 0, 0, 0, 0]]);
+            send(&bridge, Port::Two, ms + 1, HAS_KEYS, &[&[0; 5]]);
+        };
+        tap(101, 1);
+        poll();
+        assert_eq!(events.maintenance.radio_requested(), None);
+        connect(&bridge, Port::One, 104);
+        events.scan_rows([1, 0, 0, 0, 0], &mut || {});
+        events.scan_rows([0; 5], &mut || {});
+        poll();
+        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(events.boot_key.arm(100));
+        tap(105, 2);
+        poll();
+        assert_eq!(events.maintenance.radio_requested(), None);
+        tap(108, 1);
+        poll();
+        assert!(events.boot_key.confirm(110));
+        assert_eq!(events.maintenance.radio_requested(), None);
+        if edited {
+            let mut link = Link::new(&io);
+            assert_eq!(
+                response(&link.ask(
+                    &mut poll,
+                    &Request::WriteLayerName {
+                        layer: 0,
+                        name: "Changed"
+                    }
+                )),
+                Response::Done
+            );
+        }
+        tap(112, 1);
+        poll();
+        assert_eq!(
+            events.maintenance.radio_requested(),
+            (!edited).then_some(Mode::Devices)
+        );
+        assert_eq!(io.pullup(), edited);
+    }
+}

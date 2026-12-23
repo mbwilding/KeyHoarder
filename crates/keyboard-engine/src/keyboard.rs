@@ -37,6 +37,8 @@ pub struct Keyboard {
     resolved: Option<u16>,
     #[cfg(feature = "loader-key")]
     loader_press: Option<u8>,
+    #[cfg(feature = "pairing-key")]
+    pairing_press: Option<u8>,
     map: Keymap,
     oneshot: oneshot::OneShot,
     mouse_positions: [u16; ROWS],
@@ -542,7 +544,16 @@ impl Keyboard {
         self.loader_press.take().map(usize::from)
     }
 
+    #[cfg(feature = "pairing-key")]
+    pub fn take_pairing_press(&mut self) -> Option<usize> {
+        self.pairing_press.take().map(usize::from)
+    }
+
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
+        #[cfg(feature = "pairing-key")]
+        if code == hid_reports::names::BLUETOOTH_PAIRING {
+            self.pairing_press = Some(position as u8);
+        }
         #[cfg(feature = "loader-key")]
         if code == hid_reports::names::BOOTLOADER {
             self.loader_press = Some(position as u8);

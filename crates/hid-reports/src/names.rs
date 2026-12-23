@@ -30,6 +30,7 @@ pub const MUSIC_TOGGLE: u16 = 0xf00a;
 pub const MUSIC_MODE: u16 = 0xf00b;
 pub const MULTI_ACTION: u16 = 53980;
 pub const BOOTLOADER: u16 = 0xf00c;
+pub const BLUETOOTH_PAIRING: u16 = 0xd35d;
 pub const CAPS_WORD: u16 = 54371;
 const FIRST_MODIFIER: u16 = 0xe0;
 

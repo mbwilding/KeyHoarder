@@ -6,7 +6,7 @@ publish.workspace = true
 
 [features]
 loader-key = ["keyboard-engine/loader-key"]
-radio-trial = ["maintenance", "config-protocol/radio-trial"]
+radio-trial = ["maintenance", "config-protocol/radio-trial", "keyboard-engine/pairing-key"]
 ble-replay = []
 half-probe = ["config-protocol/half-probe"]
 maintenance = ["key-confirm"]

@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+**Mapped Bluetooth menu, 23 December 2026.** The [pairing key](docs/connection.md#bluetooth-peer-storage) opens the saved device menu from a clean USB session with two cabled halves. A simulated Defy verified the wired press, synthetic input rejection, missing half, unsaved edit and loader confirmation. All 32 S140 cases passed. Physical slot selection, saved reconnect, a second host and selective removal remain open.
+
 **Release runners, 23 December 2026.** Switched Pages deployment and tagging to `ubuntu-slim`. This commit skips CI. Kept the Rust builds on `ubuntu-latest`. Actionlint and whitespace checks passed. Verify the published manifest and annotated tag after the first deployment on the slim runners.
 
 **Firmware versions, 23 December 2026.** The [Release workflow](.github/workflows/release.yml) stamps each changed firmware image with the workspace major and minor plus the workflow run number. It publishes the [manifest](docs/hosted-firmware.md#firmware-versions) under `firmware/` and annotates the deployment tag after Pages succeeds. Every target builds with its last published version first so a shared change can affect any subset of keyboards. Firmware and Keyboard Manager show optional controller updates. Desktop and local web builds use the hosted catalogue by default. Building without the default `hosted-firmware` feature keeps local files available.

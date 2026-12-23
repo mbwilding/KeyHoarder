@@ -166,7 +166,12 @@ pub const MOUSE_WHEEL: &[Special] = &[
 
 pub const BATTERY: &[Special] = &[special(54108, "Batt", "Level", "Show battery level")];
 
-pub const WIRELESS: &[Special] = &[special(54109, "BT", "Pair", "Bluetooth pairing mode")];
+pub const WIRELESS: &[Special] = &[special(
+    hid_reports::names::BLUETOOTH_PAIRING,
+    "BT",
+    "Pair",
+    "Bluetooth pairing mode",
+)];
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 

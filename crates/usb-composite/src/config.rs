@@ -409,6 +409,20 @@ pub fn handle<'s>(
         }
         Request::Maintenance(_) => return reject(Reason::Unsupported),
     };
+    #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+    if matches!(response, Response::Done)
+        && matches!(
+            request,
+            Request::WriteTable { .. }
+                | Request::WriteScalar { .. }
+                | Request::WriteLayerName { .. }
+                | Request::WriteMode { .. }
+                | Request::WriteDefaultLayer { .. }
+                | Request::WriteKeyscan { .. }
+        )
+    {
+        events.maintenance.edited.set(true);
+    }
     (response, After::Nothing)
 }
 
@@ -583,8 +597,32 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         loop {
             #[cfg(feature = "loader-key")]
             if events.loader_requested.take() && events.online() {
+                #[cfg(feature = "radio-trial")]
+                events.maintenance.pair_requested.set(false);
                 platform.enter_loader_from_key().await;
                 config.set_bootloader_available(platform.loader_available());
+            }
+            #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+            if events.maintenance.pair_requested.take() {
+                use keyboard_settings::boot_key::KeyStatus;
+                let now = platform.now_ms();
+                let links = events.telemetry.get();
+                if events.online()
+                    && platform.maintenance_available()
+                    && links.left.device(1) == 1
+                    && links.right.device(2) == 2
+                    && !events.maintenance.edited.get()
+                    && matches!(save_state(config), SaveState::Loaded | SaveState::Saved)
+                    && events.boot_key.status(now) == KeyStatus::KeyRequired
+                    && events.maintenance.right_key.status(now) == KeyStatus::KeyRequired
+                {
+                    events
+                        .maintenance
+                        .radio
+                        .set(Some(dygma_device::defy::trial::Mode::Devices));
+                    events.maintenance.stop.signal(());
+                    core::future::pending::<()>().await;
+                }
             }
             match select(self.read(&mut frame), events.config_wake.wait()).await {
                 Either::First(n) => {
@@ -678,6 +716,10 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                 #[cfg(feature = "first-save")]
                 {
                     config.save_state = platform.save(config).await;
+                    #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+                    if save_state(config) == SaveState::Saved {
+                        events.maintenance.edited.set(false);
+                    }
                 }
                 self.respond(id, &Response::Save(save_state(config)))
                     .await?;

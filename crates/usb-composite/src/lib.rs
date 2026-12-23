@@ -431,13 +431,21 @@ impl Events {
             .borrow_mut()
             .scan_rows(rows, service, |out| self.output(out));
         #[cfg(feature = "loader-key")]
-        if let Some(pos) = self.keyboard.borrow_mut().take_loader_press() {
-            let cols = usize::from(BOARD.columns);
-            let origin = &self.wired_presses[pos / cols];
-            let mask = 1 << (pos % cols);
-            if origin.get() & mask != 0 {
-                origin.set(origin.get() & !mask);
+        {
+            let mut keyboard = self.keyboard.borrow_mut();
+            let wired_press = |pos: usize| {
+                let cols = usize::from(BOARD.columns);
+                let origin = &self.wired_presses[pos / cols];
+                let mask = 1 << (pos % cols);
+                origin.replace(origin.get() & !mask) & mask != 0
+            };
+            if keyboard.take_loader_press().is_some_and(wired_press) {
                 self.loader_requested.set(true);
+                self.config_wake.signal(());
+            }
+            #[cfg(feature = "radio-trial")]
+            if keyboard.take_pairing_press().is_some_and(wired_press) {
+                self.maintenance.pair_requested.set(true);
                 self.config_wake.signal(());
             }
         }
@@ -481,6 +489,8 @@ impl Events {
         #[cfg(feature = "loader-key")]
         {
             self.loader_requested.set(false);
+            #[cfg(feature = "radio-trial")]
+            self.maintenance.pair_requested.set(false);
             self.wired_sample.take();
             for row in &self.wired_presses {
                 row.set(0);
@@ -745,6 +755,10 @@ impl<'a, P: Platform> Usb<'a, P> {
 #[cfg(feature = "maintenance")]
 #[derive(Default)]
 pub struct Maintenance {
+    #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+    pair_requested: Cell<bool>,
+    #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+    edited: Cell<bool>,
     stop: Signal<NoopRawMutex, ()>,
     pub right_key: keyboard_settings::boot_key::BootKey,
     recovery_armed: Cell<Option<dygma_protocol::Recovery>>,

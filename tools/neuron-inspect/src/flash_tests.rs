@@ -250,6 +250,8 @@ fn capture_application_streams() -> Result<()> {
     fs::write(dir.join("reinstall.guard"), [])?;
     entry_tests::capture(&dir)?;
     let dock = env::var("DOCK_RECOVERY").as_deref() == Ok("1");
+    let gateway = env::var("PAGED_TRIAL").as_deref() == Ok("1")
+        && dir.join("clock-build/scanner.dock").is_file();
     let capture = env::var("HALF_CAPTURE").as_deref() == Ok("1");
     fs::write(dir.join("prior.stream"), [])?;
     fs::write(dir.join("prior.crc"), [])?;
@@ -259,6 +261,12 @@ fn capture_application_streams() -> Result<()> {
     {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
         let mut plan = Plan::new(APP, &image[skip..])?;
+        if gateway && file != "prior" {
+            let original = fs::read(dir.join("prior.bin"))?;
+            let installed = Plan::new(APP, &original)?;
+            assert_eq!(installed.digest(), guarded::Mode::Dock.digest());
+            plan = plan.restoring_from(&installed)?;
+        }
         if file != "application" && env::var("RF_INTEGRATED").as_deref() == Ok("1") {
             let source = fs::read(dir.join("application.bin"))?;
             let installed = Plan::new(APP, &source)?;
@@ -993,6 +1001,8 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::RadioTrial, "C0002e000,000247b8,6b605211#"),
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
+        (Mode::PagedDock, "C0002e000,0002bd60,79e8f0ad#"),
+        (Mode::PagedDockReturn, "C0002e000,0001c058,df3d9d6c#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();

@@ -2,15 +2,14 @@ use crate::{Result, harness::symbol};
 use object::{Object, ObjectSection, ObjectSymbol};
 use std::{fs, path::Path};
 
-// Nine saved registers, SUB.W with rotated immediate, then SUB SP in this Thumb build.
+// Six or nine saved registers, SUB.W with rotated immediate, then SUB SP in this Thumb build.
 fn frame(code: &[u8]) -> Option<u32> {
     let words = code
         .first_chunk::<14>()?
         .as_chunks::<2>()
         .0
         .first_chunk::<7>()?;
-    let [0xb5f0, 0xaf03, 0xe92d, 0x0f00, 0xf5ad, wide, small] = words.map(u16::from_le_bytes)
-    else {
+    let [0xb5f0, 0xaf03, first, second, 0xf5ad, wide, small] = words.map(u16::from_le_bytes) else {
         return None;
     };
     if wide & 0x8f00 != 0x0d00 || small & 0xff80 != 0xb080 {
@@ -18,7 +17,12 @@ fn frame(code: &[u8]) -> Option<u32> {
     }
     let rotate = 16 | u32::from((wide >> 11) & 14 | (wide >> 7) & 1);
     let bytes = u32::from(0x80 | wide & 0x7f).rotate_right(rotate);
-    36u32
+    let saved = match (first, second) {
+        (0xe92d, 0x0f00) => 36u32,
+        (0xf84d, 0xbd04) => 24u32,
+        _ => return None,
+    };
+    saved
         .checked_add(bytes)?
         .checked_add(u32::from(small & 127) * 4)
 }
@@ -39,14 +43,18 @@ fn budget(main: u32, load: u32, devices: u32, available: u32) -> Result<()> {
 }
 
 pub(super) fn check(path: &Path) -> Result<u32> {
-    check_frames(path, false)
+    check_frames(path, false, false)
 }
 
 pub(super) fn check_rf(path: &Path) -> Result<u32> {
-    check_frames(path, true)
+    check_frames(path, true, false)
 }
 
-fn check_frames(path: &Path, rf: bool) -> Result<u32> {
+pub(super) fn check_dock_config(path: &Path) -> Result<u32> {
+    check_frames(path, false, true)
+}
+
+fn check_frames(path: &Path, rf: bool, dock_config: bool) -> Result<u32> {
     let bytes = fs::read(path)?;
     let elf = object::File::parse(&*bytes)?;
     let text = elf.section_by_name(".text").ok_or("no application text")?;
@@ -80,6 +88,11 @@ fn check_frames(path: &Path, rf: bool) -> Result<u32> {
         )
     } else {
         let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
+        let load = if dock_config {
+            load.saturating_add(measure("_RNvM", "6Neuron14load_bluetooth")?)
+        } else {
+            load
+        };
         let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
         (load, devices)
     };
@@ -99,6 +112,15 @@ fn check_frames(path: &Path, rf: bool) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_counts_nested_settings_frames_but_excludes_the_later_menu() {
+        let code = [0xb5f0, 0xaf03, 0xf84d, 0xbd04, 0xf5ad, 0x5dee, 0xb082].map(u16::to_le_bytes);
+        let parent = frame(code.as_flattened()).unwrap();
+        assert_eq!(parent, 7648);
+        assert!(budget(10808, 7560 + parent, 14192, 39108).is_ok());
+        assert!(budget(10808, 7560 + parent, 14192, 38000).is_err());
+    }
 
     #[test]
     fn defy_pairing_rejects_the_extra_model_on_stack() {

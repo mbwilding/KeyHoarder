@@ -10,7 +10,7 @@ from itertools import product
 
 from check import check
 from replay import FLASH, RAM, SPI, cpu, read_file, ring, word
-from rf_boot import execute, verify_bus
+from rf_boot import configure_bus, execute
 from unicorn import (
     UC_ARCH_ARM,
     UC_HOOK_CODE,
@@ -100,12 +100,13 @@ def startup_bus(uc, gpio):
         uc.reg_write(UC_ARM_REG_R10, 0)
         uc.mem_write(spis, b"\xa5" * 0x1000)
         uc.mem_write(gpio, b"\xa5" * 0x1000)
-        execute(uc, BASE + 0x2CB30, BASE + (0x2CE38 if busy else 0x2CCF8))
+        configure_bus(
+            uc, spis, gpio, BASE + 0x2CB30, BASE + (0x2CE38 if busy else 0x2CCF8), busy
+        )
         if busy:
             for page in (spis, gpio):
                 check(uc.mem_read(page, 0x1000) == b"\xa5" * 0x1000, "busy SPI changed")
             continue
-        verify_bus(uc, spis, gpio)
         execute(uc, BASE + 0x2CCF8, BASE + 0x2CD0A)
         check(word(uc, spis + 0x554) == 0, "application SPI format")
     uc.mem_unmap(spis, 0x1000)

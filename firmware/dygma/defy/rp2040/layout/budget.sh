@@ -6,7 +6,7 @@ stock='official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin'
 digest=ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d
 printf '%s  %s\n' "$digest" "$stock" | sha256sum --check
 for feature in shared-spi rf-budget; do
-    limit=23808
+    limit=24320
     opt=s
     if [[ $feature == rf-budget ]]; then
         limit=40960

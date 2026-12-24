@@ -296,12 +296,12 @@ async fn devices(
     use embassy_time::Duration;
 
     let blocked = |reason| (Stage::SETTINGS, 3, reason);
-    let mut store = {
-        let mut flash = BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
-        Bonds::load(&mut flash.pages())
-            .await
-            .map_err(|_| (Stage::SETTINGS, 4, 0))?
-    };
+    let docked = s140::docked();
+    let mut store = Bonds::blank();
+    BondFlash::load_into(Nvmc::new(resources.nvmc.reborrow()), &mut store, docked)
+        .await
+        .map_err(blocked)?
+        .map_err(|_| (Stage::SETTINGS, 4, 0))?;
     for (slot, occupied) in store.occupied().into_iter().enumerate() {
         if occupied && Peer::at(&store, slot as u8).is_err() {
             return Err((Stage::SETTINGS, 4, 0));
@@ -336,6 +336,7 @@ async fn devices(
             })?;
             match choice {
                 Choice::Exit => return Ok(removed),
+                Choice::Pair(_) | Choice::Forget(_) if docked => continue,
                 Choice::Forget(slot) => {
                     require_disabled()?;
                     let mut flash =
@@ -364,11 +365,14 @@ async fn devices(
             continue;
         };
         let detail = complete.detail;
-        let mut flash = BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
-        complete
-            .save(&mut store, &mut flash.pages())
-            .await
-            .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+        if !docked {
+            let mut flash =
+                BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
+            complete
+                .save(&mut store, &mut flash.pages())
+                .await
+                .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+        }
         if !keypad.reopen() {
             return Ok(detail);
         }

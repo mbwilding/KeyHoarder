@@ -173,7 +173,7 @@ impl<R: Wait, H: Cable> Driver<R, H> {
         due
     }
 
-    fn service_radio(&mut self, now: u32) -> Result<(), Error> {
+    fn service_radio<const PROBE: bool>(&mut self, now: u32) -> Result<(), Error> {
         let free = self.poll_pwm()?;
         let port = &mut self.matrix.0;
         if !self.radio.active() {
@@ -189,7 +189,7 @@ impl<R: Wait, H: Cable> Driver<R, H> {
         }
         if free && self.radio.ready() {
             self.radio
-                .service(port, |frame| self.half.radio_event(now, frame))?;
+                .service_with::<PROBE>(port, |frame| self.half.radio_event(now, frame))?;
         }
         Ok(())
     }
@@ -226,13 +226,7 @@ impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
             return Err(Error::UnexpectedCommand);
         }
         while self.half.radio.paired() && self.half.outcome().is_none() {
-            match self.startup_cycle(scheduler) {
-                #[cfg(any(test, feature = "mixed-budget"))]
-                Err(Error::InvalidLength) if self.radio.floating() => continue,
-                #[cfg(any(test, feature = "mixed-budget"))]
-                Err(Error::InvalidCrc) => continue,
-                result => result?,
-            }
+            self.startup_cycle(scheduler)?;
         }
         self.try_switch(|setup| {
             #[cfg(any(test, feature = "mixed-budget"))]
@@ -256,7 +250,7 @@ impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
         if tick {
             self.half.track_held(now, || self.matrix.sample());
         }
-        self.service_radio(now)?;
+        self.service_radio::<{ cfg!(any(test, feature = "mixed-budget")) }>(now)?;
         if self.radio.active() {
             return Ok(());
         }
@@ -295,7 +289,7 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             Self::watch_columns(&mut self.matrix.0, true);
             scheduler.watching = true;
         }
-        self.service_radio(now)?;
+        self.service_radio::<false>(now)?;
         if self.radio.active() {
             return Ok(());
         }

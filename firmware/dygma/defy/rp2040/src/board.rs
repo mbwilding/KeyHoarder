@@ -478,6 +478,7 @@ mod hardware {
                 .try_switch(|half| {
                     Ok(super::shared::Monitored {
                         half,
+                        retry: true,
                         startup: crate::coprocessor::Startup::new(0, quiet_ms, timeout_ms),
                     })
                 })?

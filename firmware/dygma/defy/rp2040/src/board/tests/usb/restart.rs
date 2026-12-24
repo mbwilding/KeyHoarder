@@ -170,8 +170,8 @@ fn a_coprocessor_restart_recovers_on_the_same_neuron() {
         for active in 0..2 {
             for visible in [true, false] {
                 for up in [242, 340] {
-                    for pending in [false, true] {
-                        check_restart(delay, fragment, active, visible, up, pending, None);
+                    for ack in [KeyAck::Normal, KeyAck::DelayNext] {
+                        check_restart(delay, fragment, active, visible, up, ack, None);
                     }
                 }
             }
@@ -279,7 +279,38 @@ fn a_restart_during_an_incomplete_spi_read_reopens_the_pipe() {
         for active in 0..2 {
             for visible in [false, true] {
                 for cut in 1..crate::coprocessor::MAX_FRAME {
-                    check_restart(delay, fragment, active, visible, 340, false, Some(cut));
+                    check_restart(
+                        delay,
+                        fragment,
+                        active,
+                        visible,
+                        340,
+                        KeyAck::Normal,
+                        Some(cut),
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn restart_after_a_partial_key_ack_preserves_shortcut_edges() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for visible in [true, false] {
+                for up in [242, 340] {
+                    for keep in 1..10 {
+                        check_restart(
+                            delay,
+                            fragment,
+                            active,
+                            visible,
+                            up,
+                            KeyAck::Truncate(keep),
+                            None,
+                        );
+                    }
                 }
             }
         }
@@ -292,9 +323,11 @@ fn check_restart(
     active: usize,
     visible: bool,
     up: u32,
-    pending: bool,
+    mut ack: KeyAck,
     cut: Option<usize>,
 ) {
+    let pending = ack == KeyAck::DelayNext;
+    let truncated = matches!(ack, KeyAck::Truncate(_));
     session(
         delay,
         fragment,
@@ -309,8 +342,8 @@ fn check_restart(
                 if (225..250).contains(&now) || (265..295).contains(&now) {
                     rows[1 - active] = DOWN[1 - active];
                 }
-                if now == 200 && pending {
-                    rig.hands[active].bus().key_ack = KeyAck::DelayNext;
+                if now == 200 {
+                    rig.hands[active].bus().key_ack = core::mem::take(&mut ack);
                 }
                 if now == 216
                     && let Some(cut) = cut
@@ -322,7 +355,14 @@ fn check_restart(
                         assert!(rig.hands[active].bus().read_drained());
                         assert_eq!(rig.hands[active].driver.half.lights().layer(), Some(0));
                     }
-                    assert_eq!(rig.hands[active].bus().key_ack == KeyAck::Pending, pending);
+                    assert_eq!(
+                        rig.hands[active].bus().key_ack,
+                        if pending {
+                            KeyAck::Pending
+                        } else {
+                            KeyAck::Normal
+                        }
+                    );
                     restart(rig, active, now, visible);
                 }
                 rig.tick(now, 0, rows);
@@ -362,11 +402,12 @@ fn check_restart(
             } else if up == 340 {
                 344
             } else {
-                match delay {
+                let base = match delay {
                     0 => 249,
                     100 => 250,
                     _ => 261,
-                }
+                };
+                base + if truncated { 4 } else { 0 }
             };
             assert_eq!(
                 edges(active),

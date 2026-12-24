@@ -25,6 +25,15 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn expired_query(&self, now: u32) -> Option<u16> {
+        let (cmd, sent) = self.pending?;
+        (now.wrapping_sub(sent) >= TIMEOUT_MS).then_some(cmd)
+    }
+
     pub fn wake_in_ms(&self, now_ms: u32) -> u32 {
         let next = self.refresh_in_ms(now_ms);
         if let Some((_, sent)) = self.pending {

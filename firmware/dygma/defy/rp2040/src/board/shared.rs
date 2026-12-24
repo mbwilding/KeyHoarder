@@ -34,6 +34,7 @@ impl<R, H> super::Driver<R, H> {
 pub(super) struct Monitored {
     pub(super) half: crate::Half,
     pub(super) startup: Startup,
+    pub(super) retry: bool,
 }
 
 impl super::Cable for Monitored {
@@ -61,7 +62,15 @@ impl super::Cable for Monitored {
 
     fn schedule_radio(&mut self, now: u32, link: &mut Link) -> Result<Option<u32>, Error> {
         match link.probe(now, &mut self.startup)? {
-            StartupState::Ready => link.wired_battery(now, &mut self.half),
+            StartupState::Ready => {
+                self.retry = true;
+                link.wired_battery(now, &mut self.half)
+            }
+            StartupState::TimedOut | StartupState::Restarted if self.retry => {
+                self.retry = false;
+                link.reset_session();
+                Ok(Some(self.startup.retry_monitor(now)))
+            }
             StartupState::WaitMs(delay) => Ok(Some(delay)),
             _ => Ok(None),
         }
@@ -185,11 +194,6 @@ impl Bus {
         }
     }
 
-    #[cfg(any(test, feature = "mixed-budget"))]
-    pub(super) fn floating(&self) -> bool {
-        self.bytes[..2] == [255; 2]
-    }
-
     pub(super) fn active(&self) -> bool {
         self.len != 0
     }
@@ -205,6 +209,14 @@ impl Bus {
     }
 
     pub(super) fn service(
+        &mut self,
+        port: &mut Port<impl Registers>,
+        deliver: impl FnMut(Frame<'_>) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.service_with::<false>(port, deliver)
+    }
+
+    pub(super) fn service_with<const PROBE: bool>(
         &mut self,
         port: &mut Port<impl Registers>,
         mut deliver: impl FnMut(Frame<'_>) -> Result<(), Error>,
@@ -242,8 +254,10 @@ impl Bus {
             let result = deliver(frame);
             received = received.and(result);
         });
+        // A malformed probe reply leaves the startup deadline in charge of cable fallback.
+        let result = if PROBE { Ok(()) } else { result.and(received) };
         if body {
-            return result.and(received);
+            return result;
         }
         self.len = match self.link.transfer() {
             Transfer::WriteBody(bytes) => {

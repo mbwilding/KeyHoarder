@@ -143,7 +143,10 @@ pub fn boot(
 }
 
 pub(crate) fn load(config: &mut Configuration, flash: &mut Nvmc<'_>, current: &mut Option<Found>) {
+    #[cfg(not(feature = "dock-runtime"))]
     let mut record = [0u8; LAYOUT.capacity()];
+    #[cfg(feature = "dock-runtime")]
+    let mut record = [0u8; MAX_RECORD];
     let mut region = Region::<false>(flash);
     config.save_state = match block_on(settings_store::load(&mut region, LAYOUT, &mut record)) {
         Ok(Some(found)) => {
@@ -190,6 +193,23 @@ pub struct BondFlash<'d>(N2<Nvmc<'d>>);
 impl<'d> BondFlash<'d> {
     pub fn open(flash: Nvmc<'d>) -> Result<Self, u32> {
         power_check::<true>()?;
+        Self::probe(flash)
+    }
+
+    pub async fn load_into(
+        flash: Nvmc<'d>,
+        store: &mut crate::ble_host::bonds::Bonds,
+        docked: bool,
+    ) -> Result<Result<(), crate::ble_host::bonds::Error>, u32> {
+        let mut flash = if docked {
+            Self::probe(flash)?
+        } else {
+            Self::open(flash)?
+        };
+        Ok(store.initialise(&mut flash.pages()).await)
+    }
+
+    fn probe(flash: Nvmc<'d>) -> Result<Self, u32> {
         let uicr = core::array::from_fn(|i| pac::UICR.nrffw(i).read());
         N2::probe(flash, uicr)
             .map(Self)

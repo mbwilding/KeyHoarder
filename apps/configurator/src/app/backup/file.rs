@@ -304,6 +304,26 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "Set KEYHOARDER_BACKUP to a private TOML backup"]
+    fn private_backup_round_trip() {
+        let bytes = std::fs::read(std::env::var_os("KEYHOARDER_BACKUP").unwrap()).unwrap();
+        let Ok(file) = toml::from_slice::<Backup>(&bytes) else {
+            panic!("Invalid TOML backup");
+        };
+        let board = keyboards::find(&file.vendor, &file.model).expect("Unknown keyboard model");
+        let load = |bytes| {
+            let mut state = State::new();
+            state.connect_virtual(board);
+            state.read(Ok(bytes));
+            assert_eq!(state.notice.as_ref().unwrap().0, Tone::Good);
+            state
+        };
+        let state = load(bytes);
+        let restored = load(encode(state.ready().unwrap()).unwrap());
+        assert!(restored.record() == state.record());
+    }
+
+    #[test]
     fn trimmed_tables_never_import_factory_actions() {
         let mut state = State::new();
         state.connect_demo();

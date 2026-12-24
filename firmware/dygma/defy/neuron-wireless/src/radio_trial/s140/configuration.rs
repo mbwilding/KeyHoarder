@@ -2,7 +2,7 @@ use super::*;
 use core::convert::Infallible;
 use dygma_neuron_wireless::{
     bluetooth::configuration::Channel,
-    bluetooth_settings::{Storage, permitted},
+    bluetooth_settings::{self, Storage},
 };
 use embassy_sync::{
     blocking_mutex::raw::{CriticalSectionRawMutex, NoopRawMutex},
@@ -75,7 +75,7 @@ impl<'a> Pipe<'a> {
             match core::future::pending::<Infallible>().await {}
         };
         let mut settings = Configuration::new();
-        let Some(mut storage) = Storage::load(Flash, &mut settings).await else {
+        let Some(mut storage) = Storage::load_for(Flash, &mut settings, docked()).await else {
             match core::future::pending::<Infallible>().await {}
         };
         loop {
@@ -123,6 +123,10 @@ pub(super) async fn finish() {
         }
     }
 }
+fn permitted(at: u32, len: usize) -> bool {
+    !docked() && bluetooth_settings::permitted(at, len)
+}
+
 struct Flash;
 static RESULT: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -152,7 +156,12 @@ impl ReadNorFlash for Flash {
         512 * 1024
     }
     async fn read(&mut self, at: u32, out: &mut [u8]) -> Result<(), Error> {
-        if !permitted(at, out.len()) {
+        let readable = if docked() {
+            bluetooth_settings::readable
+        } else {
+            permitted
+        };
+        if !readable(at, out.len()) {
             return Err(Error::OutOfBounds);
         }
         unsafe { ptr::copy_nonoverlapping(at as *const u8, out.as_mut_ptr(), out.len()) };

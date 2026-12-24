@@ -92,10 +92,29 @@ fn bluetooth_save_survives_reconnection_and_failed_replacement() {
         &record[..len],
     ))
     .unwrap();
+    let before = flash.bytes;
+    {
+        let mut settings = Configuration::new();
+        let storage = block_on(Storage::load_for(&mut flash, &mut settings, true)).unwrap();
+        let events = crate::Events::new();
+        let mut client = Client::new(Peer {
+            channel: Channel::authenticated(&events),
+            settings,
+            storage,
+            inbox: VecDeque::new(),
+        });
+        assert_eq!(client.save_status().unwrap(), Reply::Disabled);
+        let model = config_client::model::read_model(&mut client).unwrap();
+        assert_eq!(config_client::model::record(&model).unwrap(), record[..len]);
+        client.write_layer_name(0, "Temporary").unwrap();
+        assert_eq!(client.save().unwrap(), Reply::Disabled);
+    }
+    assert_eq!(flash.bytes, before);
+
     for round in 0..3 {
         flash.fail = round == 1;
         let mut settings = Configuration::new();
-        let storage = block_on(Storage::load(&mut flash, &mut settings)).unwrap();
+        let storage = block_on(Storage::load_for(&mut flash, &mut settings, false)).unwrap();
         let events = crate::Events::new();
         let mut client = Client::new(Peer {
             channel: Channel::authenticated(&events),

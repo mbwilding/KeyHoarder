@@ -712,6 +712,34 @@ fn require_defy(client: &mut Client<impl Transport>) -> Result<()> {
 struct LinkReport {
     details: String,
     counters: String,
+    transfers: [u32; 2],
+}
+
+#[derive(Default)]
+struct Traffic {
+    previous: Option<[u32; 2]>,
+    quiet: [bool; 2],
+}
+
+impl Traffic {
+    fn observe(&mut self, current: [u32; 2]) -> String {
+        let mut changes = String::new();
+        if let Some(previous) = self.previous.replace(current) {
+            for (i, quiet) in self.quiet.iter_mut().enumerate() {
+                let stopped = current[i] == previous[i];
+                if stopped != *quiet {
+                    let status = if stopped {
+                        "no regular transfers since the previous sample"
+                    } else {
+                        "regular transfers resumed"
+                    };
+                    changes.push_str(&format!("Socket {} {status}\n", i + 1));
+                    *quiet = stopped;
+                }
+            }
+        }
+        changes
+    }
 }
 
 fn link_report(bytes: &[u8]) -> Option<LinkReport> {
@@ -725,6 +753,7 @@ fn link_report(bytes: &[u8]) -> Option<LinkReport> {
         return None;
     }
     let mut counters = String::new();
+    let mut transfers = [0u32; 2];
     let mut report = format!("Initial reset mask {:#04b}\n", words[5]);
     let sockets = words[6..28].as_chunks::<11>().0;
     let counts = words[28 + 2 * LIVE_WORDS..]
@@ -754,15 +783,27 @@ fn link_report(bytes: &[u8]) -> Option<LinkReport> {
         writeln!(report, "Socket {} first side {side}, connections {connected}, expired {expired}, state {state:#06x}", i+1).ok()?;
         writeln!(report, "  Armed {armed}, transfers {ends}, first length {first}, last length {last}, last ms {last_ms}, overflow {overflow}, rejected {rejected}").ok()?;
         report.push_str("  Transfers by length");
-        for (label, pair) in LENGTHS.iter().zip(lengths.as_chunks::<2>().0) {
-            let count = u32::from(pair[0]) | (u32::from(pair[1]) << 16);
+        let counts: [u32; LENGTHS.len()] = std::array::from_fn(|j| {
+            u32::from(lengths[2 * j]) | (u32::from(lengths[2 * j + 1]) << 16)
+        });
+        for (label, count) in LENGTHS.iter().zip(counts) {
             write!(report, " {label}={count}").ok()?;
         }
+        let [empty, short, headers, one, two, three, four, other, _] = counts;
+        transfers[i] = [headers, one, two, three, four]
+            .into_iter()
+            .fold(0, u32::wrapping_add);
+        writeln!(
+            counters,
+            "  Empty {empty}, one byte {short}, other lengths {other}"
+        )
+        .ok()?;
         report.push('\n');
     }
     Some(LinkReport {
         details: report,
         counters,
+        transfers,
     })
 }
 
@@ -788,11 +829,14 @@ fn watch_links(client: &mut Client<impl Transport>) -> Result<()> {
     require_defy(client)?;
     let start = Instant::now();
     let mut last = String::new();
+    let mut traffic = Traffic::default();
     loop {
-        let counters = read_links(client)?.counters;
-        if counters != last {
+        let report = read_links(client)?;
+        let changes = traffic.observe(report.transfers);
+        let counters = report.counters;
+        if counters != last || !changes.is_empty() {
             println!("After {} seconds", start.elapsed().as_secs());
-            print!("{counters}");
+            print!("{counters}{changes}");
             last = counters;
         }
         std::thread::sleep(Duration::from_secs(1));
@@ -862,6 +906,18 @@ fn half_loaders(client: &mut Client<impl Transport>) -> Result<()> {
 }
 
 #[test]
+fn quiet_links_report_transitions_once_and_handle_wrap() {
+    let mut traffic = Traffic::default();
+    assert!(traffic.observe([u32::MAX, 0]).is_empty());
+    assert!(traffic.observe([0, 1]).is_empty());
+    assert!(traffic.observe([0, 2]).contains("Socket 1 no regular"));
+    assert!(traffic.observe([0, 3]).is_empty());
+    let changed = traffic.observe([1, 3]);
+    assert!(changed.contains("Socket 1 regular transfers resumed"));
+    assert!(changed.contains("Socket 2 no regular"));
+}
+
+#[test]
 fn link_snapshot_keeps_socket_order_and_wide_counts() {
     let mut words = [0u16; 80];
     words[0] = 2;
@@ -876,6 +932,7 @@ fn link_snapshot_keeps_socket_order_and_wide_counts() {
         .flat_map(u16::to_le_bytes)
         .collect::<Vec<_>>();
     let report = link_report(&bytes).unwrap();
+    assert_eq!(report.transfers, [65546, 0]);
     bytes[30] = 1;
     assert_eq!(report.counters, link_report(&bytes).unwrap().counters);
     bytes[26] = 1;

@@ -10,6 +10,7 @@ use std::{
 #[ignore = "cargo xtask scanner-budget --monitor builds both ARM scanners first"]
 fn paired_arm_scanners() {
     run(&[
+        (3, false, "cut-ack"),
         (3, true, "retap"),
         (1, true, "release"),
         (2, true, "release"),
@@ -68,6 +69,8 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
     let work = env::var_os("DEFY_SCANNER_WORK").unwrap();
     for (delay, fragment) in REPLIES.into_iter().rev() {
         for &(mask, loss, mode) in cases {
+            let cut_ack = mode == "cut-ack";
+            let mode = if cut_ack { "held" } else { mode };
             let sync = mode == "sync";
             let replace = mode == "replace";
             let held = matches!(mode, "held" | "release" | "retap");
@@ -148,6 +151,15 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
                     let mut response = Vec::new();
                     if side == 2 {
                         assert_eq!(now, elapsed * 1000);
+                        if cut_ack && elapsed == 2800 {
+                            for bus in &mut buses {
+                                bus.key_ack = bus::KeyAck::Truncate(match delay {
+                                    0 => 3,
+                                    100 => 6,
+                                    _ => 9,
+                                });
+                            }
+                        }
                         if sync && elapsed == 565 {
                             buses[active].version_reply = reply;
                             buses[active].lose_read_and_sync(now, &mut irq[active]);
@@ -348,6 +360,9 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
                 }
                 if mixed {
                     assert_eq!(elapsed, 3300);
+                    if cut_ack {
+                        assert!(buses.iter().all(|b| b.key_ack == bus::KeyAck::Normal));
+                    }
                     std::eprintln!(
                         "Mixed {delay} mask {mask} mode {mode} cable {attached_at:?} RF {resumed_at:?}"
                     );

@@ -21,7 +21,10 @@ fn now() -> u32 {
     Instant::now().as_millis() as u32
 }
 
-pub async fn startup(mut p: Peripherals) -> Peripherals {
+pub async fn startup(
+    mut p: Peripherals,
+    #[cfg(feature = "ble-config")] events: &mut Events,
+) -> Peripherals {
     if pac::POWER.usbregstatus().read().vbusdetect() {
         return p;
     }
@@ -47,7 +50,14 @@ pub async fn startup(mut p: Peripherals) -> Peripherals {
     };
     let Some(port) = port else { return p };
     let mode = Mode::Bluetooth;
-    let (stage, result, detail) = match run(p, port).await {
+    let (stage, result, detail) = match run(
+        p,
+        port,
+        #[cfg(feature = "ble-config")]
+        events,
+    )
+    .await
+    {
         Ok(detail) => (Stage::COMPLETE, 0, detail),
         Err(error) => error,
     };
@@ -59,17 +69,23 @@ pub async fn startup(mut p: Peripherals) -> Peripherals {
     }))
 }
 
-async fn run(mut p: Peripherals, port: Port) -> Trial {
+async fn run(
+    mut p: Peripherals,
+    port: Port,
+    #[cfg(feature = "ble-config")] events: &mut Events,
+) -> Trial {
     preflight(false)?;
+    s140::DOCKED.store(true, Ordering::Release);
     s140::DEVICES.store(true, Ordering::Release);
     s140::CONTINUOUS.store(true, Ordering::Release);
     s140::PAIRING.store(true, Ordering::Release);
     deadline(Mode::Bluetooth);
-    let mut events = Events::new();
-    if !Neuron::load_bluetooth(&mut events, &mut Nvmc::new(p.NVMC.reborrow())) {
+    #[cfg(not(feature = "ble-config"))]
+    let events = &mut Events::new();
+    if !Neuron::load_bluetooth(events, &mut Nvmc::new(p.NVMC.reborrow())) {
         return Err((Stage::SETTINGS, 2, 0));
     }
-    let endpoint = Endpoint::new(&mut events);
+    let endpoint = Endpoint::new(events);
     let keypad = Keypad::mapped();
     let _one = Input::new(p.P0_28, Pull::None);
     let _two = Input::new(p.P0_29, Pull::None);

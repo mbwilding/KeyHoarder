@@ -36,8 +36,10 @@ fn confirmation_prompt() -> String {
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
 cargo flash-neuron --guarded-paged <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
+cargo flash-neuron --guarded-dock-config <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-config <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-dock-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-paged-dock <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
 cargo flash-neuron --guarded-paged-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <prior-sha256>]
@@ -58,6 +60,7 @@ cargo flash-neuron --guarded-radio-trial <release.hex> <radio.hex> <candidate.el
 cargo flash-neuron --guarded-radio-return <release.hex> <radio.hex> <wired.elf> [--write <bootloader-port> <wired-sha256>]
 cargo flash-neuron --guarded-recovery-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
 cargo flash-neuron --guarded-recovery-undo <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <previous-sha256>]
+cargo flash-neuron --guarded-dock-stock <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-ble-stock <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
@@ -275,8 +278,10 @@ fn main() -> Result<()> {
     if args.iter().any(|arg| {
         arg == "--guarded-trial"
             || arg == "--guarded-paged"
+            || arg == "--guarded-dock-config"
             || arg == "--guarded-ble-update"
             || arg == "--guarded-ble-config"
+            || arg == "--guarded-dock-return"
             || arg == "--guarded-ble-return"
             || arg == "--guarded-paged-dock"
             || arg == "--guarded-paged-return"
@@ -296,6 +301,7 @@ fn main() -> Result<()> {
             || arg == "--guarded-radio-return"
             || arg == "--guarded-recovery-update"
             || arg == "--guarded-recovery-undo"
+            || arg == "--guarded-dock-stock"
             || arg == "--guarded-ble-stock"
             || arg == "--guarded-rollback"
     }) {

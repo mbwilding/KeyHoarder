@@ -20,7 +20,18 @@ use embassy_nrf::{
 
 pub(super) static PAIRING: AtomicBool = AtomicBool::new(false);
 pub(super) static CONTINUOUS: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "dock-runtime")]
+pub(super) static DOCKED: AtomicBool = AtomicBool::new(false);
 pub(super) static DEVICES: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn docked() -> bool {
+    #[cfg(feature = "dock-runtime")]
+    {
+        DOCKED.load(Ordering::Acquire)
+    }
+    #[cfg(not(feature = "dock-runtime"))]
+    false
+}
 
 fn typing_mode() -> Mode {
     if DEVICES.load(Ordering::Acquire) {

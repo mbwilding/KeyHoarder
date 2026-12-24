@@ -83,7 +83,12 @@ async fn main(_spawner: Spawner) {
     };
     #[cfg(feature = "dock-runtime")]
     let p = if report.is_none() {
-        radio_trial::dock::startup(p).await
+        radio_trial::dock::startup(
+            p,
+            #[cfg(feature = "ble-config")]
+            &mut events,
+        )
+        .await
     } else {
         p
     };

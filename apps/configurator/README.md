@@ -102,6 +102,8 @@ The Mouse picker names movement, clicks and scrolling separately. On a shared ke
 
 Restoring a backup checks the model, layout, setting ranges and file format before applying live edits. It preserves the keyboard’s original keyscan value and any settings excluded for that model. Choose **Save changes** to keep the edits on restart. The [firmware tool](../../docs/neuron-flash.md) and internal snapshots still use binary settings records.
 
+To check a private backup offline, run `KEYHOARDER_BACKUP=/path/to/backup.toml cargo test -p configurator --lib private_backup_round_trip -- --ignored`. The test loads the matching virtual keyboard, exports it and compares the settings record after loading a second virtual keyboard. The file stays unchanged.
+
 ## Structure
 
 ```

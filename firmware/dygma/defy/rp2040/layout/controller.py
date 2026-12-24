@@ -76,7 +76,7 @@ def monitored(work, feature):
 
     check(
         work.name == "clock-build"
-        and work.parent.name in (("dock-check", "dock-recovery-check") if feature == DOCK else ("scanner-budget",))
+        and work.parent.name in (("dock-check", "dock-recovery-check", "dock-config-check") if feature == DOCK else ("scanner-budget",))
         and (work / "hal/src/trial_clock.rs").is_file(),
         "expected scratch build",
     )
@@ -162,21 +162,21 @@ def catalogue(work, monitor, packages=None, dock=False):
     if monitor and packages is None and not dock:
         (work / "scanner.rf-budget").write_bytes(monitored(work, "rf-budget"))
     radio = "dock" if dock else "mixed-budget" if monitor else "rf-budget"
-    for feature, limit in [("shared-spi", 23808), (radio, 40960)]:
+    for feature, limit in [("shared-spi", 24320), (radio, 40960)]:
         if dock and packages is None:
             if feature == radio:
-                package = Path("target/scratch/dock-check/clock-build/scanner.dock").read_bytes()
+                package = (work.parents[1] / "dock-recovery-check/clock-build/scanner.dock").read_bytes()
                 check(12 * 4096 < len(package) <= 13 * 4096, "expected thirteen dock pages")
             else:
-                package = Path("target/scratch/scanner-budget/clock-build/scanner.shared-spi").read_bytes()
+                package = (work.parents[1] / "scanner-budget/clock-build/scanner.shared-spi").read_bytes()
         elif packages is None:
             package = monitored(work, feature) if monitor else candidate(feature, limit)
         else:
             package = (packages / f"scanner.{feature}").read_bytes()
             pins = {
-                "shared-spi": "63d750f3a98753ad0274764e44ebfcbbe6405ae6f2825d3a382e0302c4c22900",
-                "dock": "c4baf317e31dbe746d6a4cd0aaea152e0e4d5088dc685f2f299b14e57a61134a",
-                "mixed-budget": "5423961fb364f0fa5436393eb0831e5a253e4df4f960e15e6762d6bf381304f1",
+                "shared-spi": "3742b086028a796aa2fefd17671c4c38ab8a7fc59bea11efd6df30f4eb6d0781",
+                "dock": "464246b9e72bd96b002a5d60b7116e09f7012679332b5a32c4ff2e0462bad539",
+                "mixed-budget": "926ed1f3953758868f9339c67cf86abb7f11b683941732000d7491240e03c19b",
             }
             check(digest(package).hex() == pins[feature], f"unexpected {feature} package")
         (work / f"scanner.{feature}").write_bytes(package)

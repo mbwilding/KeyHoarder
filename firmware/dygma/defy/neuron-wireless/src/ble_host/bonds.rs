@@ -34,8 +34,13 @@ pub struct Bonds {
 impl Bonds {
     pub async fn load(flash: &mut impl ReadNorFlash) -> Result<Self, Error> {
         let mut store = Self::blank();
-        store.read(flash).await?;
-        if store.current.is_none() {
+        store.initialise(flash).await?;
+        Ok(store)
+    }
+
+    pub(crate) async fn initialise(&mut self, flash: &mut impl ReadNorFlash) -> Result<(), Error> {
+        self.read(flash).await?;
+        if self.current.is_none() {
             let mut block = Zeroizing::new([0; 128]);
             for at in BONDS.step_by(block.len()) {
                 flash
@@ -47,10 +52,10 @@ impl Bonds {
                 }
             }
         }
-        Ok(store)
+        Ok(())
     }
 
-    fn blank() -> Self {
+    pub fn blank() -> Self {
         Self {
             record: Zeroizing::new([0; SIZE]),
             current: None,

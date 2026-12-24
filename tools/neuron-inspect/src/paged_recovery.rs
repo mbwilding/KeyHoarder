@@ -15,10 +15,10 @@ use std::{fs, path::Path, time::Duration};
 const STOCK: &str = "796d136dc419791bd83b4aa54e11ad1101192f52362924cd5fd2434bd0ee731e";
 const PREFIX: &str = "09537ec381a1614d4633f844789f338bac80a0752fabeb3a7ba461d45ccdd803";
 const WIRED: &str = "d1a809f05793115d05f4e3dc096f63564ddd6b65dac72efa1452bf2c3de3f1da";
-const BATTERY: &str = "63d750f3a98753ad0274764e44ebfcbbe6405ae6f2825d3a382e0302c4c22900";
-const MIXED: &str = "5423961fb364f0fa5436393eb0831e5a253e4df4f960e15e6762d6bf381304f1";
+const BATTERY: &str = "3742b086028a796aa2fefd17671c4c38ab8a7fc59bea11efd6df30f4eb6d0781";
+const MIXED: &str = "926ed1f3953758868f9339c67cf86abb7f11b683941732000d7491240e03c19b";
 
-const DOCK: &str = "c4baf317e31dbe746d6a4cd0aaea152e0e4d5088dc685f2f299b14e57a61134a";
+const DOCK: &str = "464246b9e72bd96b002a5d60b7116e09f7012679332b5a32c4ff2e0462bad539";
 
 fn checked(bytes: Vec<u8>, expected: &str) -> Result<Vec<u8>> {
     if sha256_hex(&bytes) != expected {

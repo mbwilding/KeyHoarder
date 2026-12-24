@@ -15,7 +15,11 @@ pub struct Storage<F> {
 }
 
 impl<F: NorFlash> Storage<F> {
-    pub async fn load(mut flash: F, settings: &mut Configuration) -> Option<Self> {
+    pub async fn load_for(
+        mut flash: F,
+        settings: &mut Configuration,
+        docked: bool,
+    ) -> Option<Self> {
         let mut data = [0; MAX_RECORD];
         let current = settings_store::load(&mut flash, LAYOUT, &mut data)
             .await
@@ -24,7 +28,11 @@ impl<F: NorFlash> Storage<F> {
             .model_mut()
             .load_record(data.get(..current.len)?)
             .ok()?;
-        settings.save_state = SaveState::Loaded;
+        settings.save_state = if docked {
+            SaveState::Disabled
+        } else {
+            SaveState::Loaded
+        };
         Some(Self { flash, current })
     }
 }
@@ -51,7 +59,12 @@ impl<F: NorFlash> Platform for Storage<F> {
 
 #[cfg(target_arch = "arm")]
 pub fn permitted(address: u32, len: usize) -> bool {
-    crate::nvmc::contains::<false>(address, len) && crate::nvmc::power_check::<true>().is_ok()
+    readable(address, len) && crate::nvmc::power_check::<true>().is_ok()
+}
+
+#[cfg(target_arch = "arm")]
+pub fn readable(address: u32, len: usize) -> bool {
+    crate::nvmc::contains::<false>(address, len)
 }
 
 pub fn flash_result(event: u32) -> Option<bool> {

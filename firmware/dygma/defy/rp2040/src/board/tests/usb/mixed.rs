@@ -131,32 +131,43 @@ fn noise_cannot_steal_a_half_from_rf() {
 fn holding_a_shortcut_across_automatic_handover() {
     for (delay, fragment) in REPLIES {
         for mask in 1..=3 {
-            session(delay, fragment, sleep::idle, |io, rig, poll| {
-                for hand in &mut rig.hands {
-                    hand.detector = Some(idle::Detector::default());
-                }
-                let mut reports = Vec::new();
-                for now in START_MS..1250 {
-                    let mut rows = [[0; 5]; 2];
-                    for start in [200, 700, 1100] {
-                        if (start..start + 130).contains(&now) {
-                            rows[0] = DOWN[0];
-                        }
-                        if (start + 30..start + 100).contains(&now) {
-                            rows[1] = DOWN[1];
-                        }
+            let cuts = (1..10).flat_map(|n| [[n, 0], [0, n], [n, n]]);
+            for cuts in [[0, 0]].into_iter().chain(cuts) {
+                session(delay, fragment, sleep::idle, |io, rig, poll| {
+                    for hand in &mut rig.hands {
+                        hand.detector = Some(idle::Detector::default());
                     }
-                    rig.tick(now, if (250..750).contains(&now) { mask } else { 0 }, rows);
-                    poll();
-                    keyboard_reports(io, now, &mut reports);
-                }
-                rig.connected(0);
-                assert_eq!(
-                    reports.iter().map(|&(_, m, k)| (m, k)).collect::<Vec<_>>(),
-                    [(1, 0), (1, 8), (1, 0), (0, 0)].repeat(3),
-                    "{delay} {mask} {reports:?}"
-                );
-            });
+                    let mut reports = Vec::new();
+                    for now in START_MS..1250 {
+                        for (i, cut) in cuts.into_iter().enumerate() {
+                            if now == [200, 230][i] && cut != 0 {
+                                rig.hands[i].bus().key_ack = bus::KeyAck::Truncate(cut);
+                            }
+                        }
+                        let mut rows = [[0; 5]; 2];
+                        for start in [200, 700, 1100] {
+                            if (start..start + 130).contains(&now) {
+                                rows[0] = DOWN[0];
+                            }
+                            if (start + 30..start + 100).contains(&now) {
+                                rows[1] = DOWN[1];
+                            }
+                        }
+                        rig.tick(now, if (250..750).contains(&now) { mask } else { 0 }, rows);
+                        poll();
+                        keyboard_reports(io, now, &mut reports);
+                    }
+                    rig.connected(0);
+                    for hand in &mut rig.hands {
+                        assert_eq!(hand.bus().key_ack, bus::KeyAck::Normal);
+                    }
+                    assert_eq!(
+                        reports.iter().map(|&(_, m, k)| (m, k)).collect::<Vec<_>>(),
+                        [(1, 0), (1, 8), (1, 0), (0, 0)].repeat(3),
+                        "{delay} {mask} {cuts:?} {reports:?}"
+                    );
+                });
+            }
         }
     }
 }

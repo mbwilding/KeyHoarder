@@ -8,6 +8,7 @@ pub(super) enum KeyAck {
     Normal,
     DelayNext,
     DropNext,
+    Truncate(usize),
     Pending,
 }
 
@@ -430,6 +431,14 @@ impl Bus {
                     match self.key_ack {
                         KeyAck::DelayNext => {
                             self.key_ack = KeyAck::Pending;
+                            return;
+                        }
+                        KeyAck::Truncate(keep) => {
+                            self.key_ack = KeyAck::Normal;
+                            let start = self.responses.len();
+                            ack(self, irq);
+                            assert!((1..self.responses.len() - start).contains(&keep));
+                            self.responses.truncate(start + keep);
                             return;
                         }
                         KeyAck::DropNext => {

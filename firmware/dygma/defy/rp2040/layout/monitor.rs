@@ -7,7 +7,7 @@ unsafe extern "C" fn run(current: u8, limit: u8) -> ! {
         halt(defy_half::StartupError::Board as u32);
     };
     #[cfg(not(feature = "rf-budget"))]
-    let _ = unsafe { board.run_monitored(8, 30) };
+    let _ = unsafe { board.run_monitored(8, 200) };
     #[cfg(feature = "mixed-budget")]
     let address = unsafe { (0x101f_f000 as *const u32).read_volatile() };
     #[cfg(all(feature = "rf-budget", not(feature = "mixed-budget")))]

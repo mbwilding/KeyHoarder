@@ -359,22 +359,49 @@ The app does not check which build is installed and cannot tell whether an image
 
 **First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The owner then ran the same install from the Pages build in Chrome over WebHID and Web Serial; it passed and an independent backup again matched. The loader is a separate USB device, so the browser asks for its serial port on the first install; later installs reuse the allowed port, and the keyboard is reopened without the chooser.
 
+## Combined Neuron trial
+
+The [combined image](connection.md#docked-configuration-check) keeps Bluetooth configuration and starts the RF gateway on USB power. The following commands preview the Neuron application paths without touching hardware. Use the stock 2.6.0 HEX files, the combined ELF from the recovery rehearsal and the archived compact Bluetooth ELF.
+
+```sh
+cargo flash-neuron --guarded-dock-config release.hex radio.hex candidate.elf
+cargo flash-neuron --guarded-dock-return release.hex radio.hex return.elf
+cargo flash-neuron --guarded-dock-stock release.hex radio.hex
+```
+
+Each write requires the loader port and the full reviewed target SHA256. The installer checks the historical N2 layout, S140 and RF prefix before erasing. Installation requires application CRC32 `e571eeac`. The return requires `79e8f0ad`. Stock recovery accepts an interrupted application. All three use the same 44 pages from `0x2e000` to `0x5a000` exclusive and leave the pairing and settings pages outside that range. Stock firmware can change those pages after startup.
+
+On 24 December the Neuron acknowledged the 179,552 byte application CRC and start. USB returned with both cabled scanners online and all 2,324 settings bytes unchanged. The owner confirmed typing and layer lighting, including after a cold start. Both links returned and a second read matched the original settings. Neither half was flashed. A busy response to `--radio-status` means no completed trial report is available. It does not verify RF traffic.
+
 ## Temporary scanner recovery
 
 ### Dock scanner recovery
 
-Build the [dock scanner and catalogue](connection.md#docked-bluetooth-replay) before starting the separate recovery job. These commands only use local files.
+Use the [current catalogue](connection.md#docked-configuration-check) for local previews. Set the scanner directory to the output of the recovery job if using a named job.
 
 ```sh
 packages=target/scratch/dock-catalogue/clock-build
-DYGMA_BACKUP=/private/path/export.json XTASK_JOB=defy-dock-gateway cargo xtask trial --paged-trial "$packages"
-files=target/xtask/jobs/defy-dock-gateway/scratch/trial/clock-build
-cargo run -p neuron-inspect --features half-recovery --bin half-recovery -- --paged-right "$files" dock
+cargo run -p neuron-inspect --features half-recovery --bin half-recovery -- --paged-right "$packages" dock
+cargo run -p neuron-inspect --features half-recovery --bin half-recovery -- --paged-left "$packages" battery
 ```
 
-The temporary Neuron uses a six page battery plan and a 13 page dock plan with separate wired and stock returns. The host rejects folders containing both radio packages. All 81 digest entries must match. The dock scanner package starts with SHA256 `c4baf317` and the full target starts with `1824c78b`. The source must match all 221,184 bytes of the wired reference `d1a809f0`. The desktop tool permits only a preview for the battery and dock targets.
+These commands use local files only. The six page battery and 13 page dock plans have separate wired and stock returns. All 81 digest entries must match. The current dock package starts with SHA256 `464246b9` and the full target starts with `1e13a342`. The battery package starts with `3742b086` and the full target starts with `a31ef7dd`. The battery and mixed packages now fill all six and ten allocated pages respectively. The tool rejects previous packages and folders containing both radio scanners. Wireless and battery targets remain preview only. The temporary recovery Neuron previously used on hardware has a different catalogue. Do not use it for these images.
 
-The guarded Neuron install and return use `--guarded-paged-dock` and `--guarded-paged-dock-return`. Only the archived Bluetooth application `cd99466d` and the 111,576 byte temporary controller `aece56f5` are accepted in the respective source checks. The temporary application uses volatile settings. A successful wired comparison establishes loader access and the source digest. It cannot measure the radio power or verify the charger.
+The temporary controller uses volatile settings. Archive the installed combined Neuron ELF as `target/trial-candidate/aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65/neuron-wireless.elf`. The rehearsal verifies its application digest. Supply an existing Bazecor JSON export in `DYGMA_BACKUP` for the historical emulator fixture. Configurator TOML backups are separate.
+
+```sh
+XTASK_JOB=gateway cargo xtask trial --paged-trial "$packages"
+gateway=target/xtask/jobs/gateway/scratch/trial/candidate.elf
+cargo flash-neuron --guarded-paged-dock "$release" "$radio" "$gateway"
+cargo flash-neuron --guarded-paged-dock-return "$release" "$radio" "$archived"
+cargo flash-neuron --guarded-dock-stock "$release" "$radio"
+```
+
+These previews use the release and radio HEX files and the archived combined application ELF. Installation requires the combined application CRC32 `79e8f0ad`. Return requires the 114,776 byte temporary application CRC32 `df3d9d6c`, SHA256 `5504fda1ef9a5f80c882e95c03810918c06fe8b8175c781e8b3256208948732d`. All three plans cover exactly 44 pages from `0x2e000` to `0x5a000` exclusive and require the S140 comparison for live writes. The simulations assume the loader remains accessible. They cannot verify radio supply or charger behaviour.
+
+The emulator passed 288 startup cases. Under each erase limit it recovered all 7,198 interruption states across installation, return and stock rollback with blank and populated settings. No physical trial of this controller pair has run.
+
+#### Earlier physical comparison
 
 On 24 December 2026 the first approval expired before loader entry. The next request installed the temporary recovery application from the archived slot cancellation build. The right and left ports opened in 818 and 817 ms. Both read checks matched all 221,184 bytes of `d1a809f0` in 21.929 seconds each, then cancelled without an erase. The wired check requests the battery plan to identify the source, so these checks do not demonstrate a physical 13 page transfer.
 
@@ -400,7 +427,7 @@ The rehearsal checks the 72 catalogue hashes against the linked image and the de
 
 The [desktop tool](../tools/neuron-inspect/src/paged_recovery.rs) accepts `--paged-left` or `--paged-right` followed by the directory and one of `wired`, `stock`, `battery` or `mixed`. All default to local checks. The last two are preview only. Wired and stock returns require an explicit matching side and full destination SHA256. The first hardware check should use only `wired --check`. This temporarily resets the requested half, compares all 221,184 bytes against the saved wired image and declines the erase confirmation. Verify both links after restart. Compare fresh settings backups before the trial and after restoring Bluetooth.
 
-The current catalogue includes [RF queue recovery](defy-power.md#recovering-when-the-reply-queue-fills). Compared with `1cc4bdc5`, only the scanner digests and battery image length changed in the recovery controller. The battery package grew from 24,064 to 24,320 bytes. The mixed package remains 40,704 bytes. The earlier `1cc4bdc5` build included the [third synchronisation query](defy-power.md#recovery-after-a-missing-status-reply) in its scanner catalogue. Compared with `74263566`, only the catalogue hashes and mixed scanner length changed, from 40,192 to 40,704 bytes. The earlier build handles [delayed voltage replies](defy-power.md#delayed-voltage-replies). Only catalogue hashes changed from `cfbf563c`, which included the [voltage provider fix](defy-power.md#voltage-provider-selection-and-retries). Compared with `504aa205`, only the scanner hashes and mixed image length changed, from 39,936 to 40,192 bytes. This candidate has only been rehearsed offline. Build `504aa205` included the [contact bounce fix](defy-power.md#contact-bounce-during-cable-recognition). Only catalogue hashes differ from the [first cable report trial](defy-power.md#releases-during-cable-recognition) `43d3d934`. Both have only been rehearsed offline. Compared with temporary build `31821428`, the earlier `36203aba` build changed only the embedded scanner hashes and the mixed scanner length from 40,960 to 39,936 bytes. The temporary application booted on the physical Neuron. Keep the archived tool and images together for each build.
+That earlier catalogue included [RF queue recovery](defy-power.md#recovering-when-the-reply-queue-fills). Compared with `1cc4bdc5`, only the scanner digests and battery image length changed in the recovery controller. The battery package grew from 24,064 to 24,320 bytes. The mixed package remains 40,704 bytes. The earlier `1cc4bdc5` build included the [third synchronisation query](defy-power.md#recovery-after-a-missing-status-reply) in its scanner catalogue. Compared with `74263566`, only the catalogue hashes and mixed scanner length changed, from 40,192 to 40,704 bytes. The earlier build handles [delayed voltage replies](defy-power.md#delayed-voltage-replies). Only catalogue hashes changed from `cfbf563c`, which included the [voltage provider fix](defy-power.md#voltage-provider-selection-and-retries). Compared with `504aa205`, only the scanner hashes and mixed image length changed, from 39,936 to 40,192 bytes. This candidate has only been rehearsed offline. Build `504aa205` included the [contact bounce fix](defy-power.md#contact-bounce-during-cable-recognition). Only catalogue hashes differ from the [first cable report trial](defy-power.md#releases-during-cable-recognition) `43d3d934`. Both have only been rehearsed offline. Compared with temporary build `31821428`, the earlier `36203aba` build changed only the embedded scanner hashes and the mixed scanner length from 40,960 to 39,936 bytes. The temporary application booted on the physical Neuron. Keep the archived tool and images together for each build.
 
 **Right comparison retry, 23 December 2026.** Temporary Neuron `5cdac31f` booted with both links online. The rebuilt client opened the right diagnostic port after 816.538 ms and matched all 221,184 bytes of the wired reference in 21.929 seconds. Linux recorded 22.083 seconds from product enumeration to disconnect. No erase was requested. Both links returned before and after the guarded restore of `cd99466d`. Two fresh settings reads matched the three preflight backups of 2,324 bytes each. The previous interruption did not recur and its cause remains unknown.
 

@@ -5,8 +5,9 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
-#[cfg(test)]
-const DOCK_CRC: &str = "C0002e000,00029958,503f55a5#";
+const DOCK_END: usize = 0x5a000;
+const DOCK: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
+const DOCK_CRC: &str = "C0002e000,0002bd60,79e8f0ad#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]
@@ -15,8 +16,8 @@ const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
 const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
 #[cfg(test)]
 const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
-const PAGED_DOCK: &str = "a4c384710c477948fe378c7aa21bde4c6e7e5f1db1bf3543a718fa7970ae2fb6";
-const PAGED_DOCK_CRC: &str = "C0002e000,0001b3d8,aece56f5#";
+const PAGED_DOCK: &str = "5504fda1ef9a5f80c882e95c03810918c06fe8b8175c781e8b3256208948732d";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001c058,df3d9d6c#";
 const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
 const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";
@@ -71,10 +72,9 @@ const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 pub(super) enum Mode {
     Trial,
     Survey,
-    #[cfg(test)]
     Dock,
-    #[cfg(test)]
     DockReturn,
+    DockStock,
     #[cfg(test)]
     Integrated,
     #[cfg(test)]
@@ -121,8 +121,7 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
-            #[cfg(test)]
-            Self::Dock => "a090ca9edfe579dae90da373f29529874af526042a0ac0a96adbc91edd1c529b",
+            Self::Dock => DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
             #[cfg(test)]
@@ -134,14 +133,15 @@ impl Mode {
             #[cfg(test)]
             Self::RfReturn
             | Self::ContinuousReturn
-            | Self::DockReturn
             | Self::IntegratedReturn
             | Self::RuntimeReturn => RADIO_TRIAL,
+            Self::DockReturn => BLE_CONFIG,
             Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
             Self::Paged => PAGED,
-            Self::PagedDockReturn | Self::PagedReturn => RADIO_TRIAL,
+            Self::PagedDockReturn => DOCK,
+            Self::PagedReturn => RADIO_TRIAL,
             Self::KhSurvey => KH_SURVEY,
             Self::KhReturn => RADIO_TRIAL,
             Self::Settings => SETTINGS,
@@ -152,7 +152,7 @@ impl Mode {
             Self::RadioTrial => RADIO_TRIAL,
             Self::UndoRescueUpdate => PREVIOUS_RESCUE,
             Self::Capture => CAPTURE,
-            Self::Rollback | Self::BleStock => STOCK,
+            Self::Rollback | Self::BleStock | Self::DockStock => STOCK,
         }
     }
 }
@@ -201,6 +201,13 @@ fn parse<'a>(
         return Err(USAGE.into());
     };
     let (mode, elf, tail) = match (flag.to_str(), tail) {
+        (Some("--guarded-dock-config"), [elf, rest @ ..]) => {
+            (Mode::Dock, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-dock-return"), [elf, rest @ ..]) => {
+            (Mode::DockReturn, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-dock-stock"), rest) => (Mode::DockStock, None, rest),
         (Some("--guarded-ble-update"), [elf, rest @ ..]) => {
             (Mode::BleUpdate, Some(Path::new(elf)), rest)
         }
@@ -370,14 +377,14 @@ impl<'a> Guard<'a> {
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
             #[cfg(test)]
-            Mode::RfTyping | Mode::Continuous | Mode::Dock | Mode::Integrated | Mode::Runtime => {
-                Some((
-                    RADIO_TRIAL_CRC.into(),
-                    "slot cancellation trial application",
-                ))
+            Mode::RfTyping | Mode::Continuous | Mode::Integrated | Mode::Runtime => Some((
+                RADIO_TRIAL_CRC.into(),
+                "slot cancellation trial application",
+            )),
+            Mode::Dock => Some((BLE_CONFIG_CRC.into(), "Bluetooth configuration application")),
+            Mode::PagedDock | Mode::DockReturn => {
+                Some((DOCK_CRC.into(), "Dock controller application"))
             }
-            #[cfg(test)]
-            Mode::DockReturn => Some((DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
                 Some((INTEGRATED_CRC.into(), "Integrated controller application"))
@@ -398,11 +405,7 @@ impl<'a> Guard<'a> {
             }
             Mode::PagedReturn => Some((PAGED_CRC.into(), "paged recovery application")),
             Mode::KhReturn => Some((KH_SURVEY_CRC.into(), "KeyHoarder survey application")),
-            Mode::BleConfig
-            | Mode::PagedDock
-            | Mode::Paged
-            | Mode::KhSurvey
-            | Mode::RadioReturn => Some((
+            Mode::BleConfig | Mode::Paged | Mode::KhSurvey | Mode::RadioReturn => Some((
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
@@ -415,11 +418,14 @@ impl<'a> Guard<'a> {
                 "revised strip recovery application",
             )),
             Mode::Return => Some((CAPTURE_CRC.into(), "stock capture application")),
-            Mode::Rollback | Mode::BleStock => None,
+            Mode::Rollback | Mode::BleStock | Mode::DockStock => None,
         }
     }
 
     fn validate(&self, plan: &Plan<'_>, digest: &str) -> Result<()> {
+        if self.mode == Mode::DockStock && plan.erase_end != DOCK_END {
+            return Err("Wrong dock rollback extent".into());
+        }
         if self.mode == Mode::BleStock && plan.erase_end != BLE_CONFIG_END {
             return Err("Wrong Bluetooth rollback extent".into());
         }
@@ -439,8 +445,7 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            #[cfg(test)]
-            Mode::Dock => Some(DOCK_CRC),
+            Mode::Dock | Mode::PagedDockReturn => Some(DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
             #[cfg(test)]
@@ -452,17 +457,15 @@ impl<'a> Guard<'a> {
             #[cfg(test)]
             Mode::RfReturn
             | Mode::ContinuousReturn
-            | Mode::DockReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
+            Mode::DockReturn => Some(BLE_CONFIG_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
             Mode::Paged => Some(PAGED_CRC),
             Mode::KhSurvey => Some(KH_SURVEY_CRC),
-            Mode::PagedDockReturn | Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => {
-                Some(RADIO_TRIAL_CRC)
-            }
+            Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => Some(RADIO_TRIAL_CRC),
             Mode::UndoRescueUpdate => Some(PREVIOUS_RESCUE_CRC),
             Mode::Capture => Some(CAPTURE_CRC),
             Mode::Survey => Some(SURVEY_CRC),
@@ -471,8 +474,9 @@ impl<'a> Guard<'a> {
         let wrong_extent = match self.mode {
             Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => plan.erase_end != BLE_CONFIG_END,
             Mode::Survey => plan.erase_end != 0x44000,
-            #[cfg(test)]
-            Mode::Dock | Mode::DockReturn => plan.erase_end != 0x58000,
+            Mode::Dock | Mode::DockReturn | Mode::PagedDock | Mode::PagedDockReturn => {
+                plan.erase_end != DOCK_END
+            }
             #[cfg(test)]
             Mode::Integrated | Mode::IntegratedReturn => plan.erase_end != 0x56000,
             #[cfg(test)]
@@ -483,11 +487,9 @@ impl<'a> Guard<'a> {
             Mode::RfReturn | Mode::ContinuousReturn | Mode::Runtime | Mode::RuntimeReturn => {
                 plan.erase_end != 0x53000
             }
-            Mode::PagedDock | Mode::Paged => plan.erase_end != 0x4a000,
+            Mode::Paged => plan.erase_end != 0x4a000,
             Mode::KhSurvey => plan.erase_end != 0x45000,
-            Mode::PagedDockReturn | Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => {
-                plan.erase_end != 0x53000
-            }
+            Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => plan.erase_end != 0x53000,
             Mode::RadioReturn => plan.erase_end != 0x53000,
             _ => plan.erase_end > PERSISTENCE_ERASE_END,
         };
@@ -787,6 +789,12 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         Plan::new(APP, guard.stock.data)?
     };
     let mut plan = plan;
+    if matches!(
+        args.mode,
+        Mode::DockReturn | Mode::DockStock | Mode::PagedDock | Mode::PagedDockReturn
+    ) {
+        plan.erase_end = plan.erase_end.max(DOCK_END);
+    }
     if matches!(args.mode, Mode::BleReturn | Mode::BleStock) {
         plan.erase_end = plan.erase_end.max(BLE_CONFIG_END);
     }
@@ -805,14 +813,19 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::Continuous
         | Mode::RfReturn
         | Mode::ContinuousReturn
-        | Mode::Dock
-        | Mode::DockReturn
         | Mode::Integrated
         | Mode::IntegratedReturn
         | Mode::Runtime
         | Mode::RuntimeReturn => {
             return Err("offline rehearsal only".into());
         }
+        Mode::Dock => println!(
+            "Require the compact Bluetooth application. Install the combined Neuron trial."
+        ),
+        Mode::DockReturn => println!(
+            "Require the combined Neuron trial. Restore the compact Bluetooth application."
+        ),
+        Mode::DockStock => println!("Restore stock across the combined Neuron trial pages."),
         Mode::BleUpdate => {
             println!("Require the Bluetooth key fix. Install compact configuration reads.")
         }
@@ -822,10 +835,16 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         Mode::BleReturn => println!(
             "Require the Bluetooth configuration build. Return to the slot cancellation build."
         ),
-        Mode::PagedDock | Mode::Paged => println!(
+        Mode::PagedDock => println!(
+            "Require the combined Neuron build. Temporary scanner recovery with volatile settings."
+        ),
+        Mode::PagedDockReturn => println!(
+            "Require the temporary scanner recovery application. Restore the combined Neuron build."
+        ),
+        Mode::Paged => println!(
             "Require the slot cancellation build. Temporary scanner recovery with volatile settings."
         ),
-        Mode::PagedDockReturn | Mode::PagedReturn => println!(
+        Mode::PagedReturn => println!(
             "Require the temporary scanner recovery application. Restore the slot cancellation build."
         ),
         Mode::KhSurvey => println!(
@@ -888,10 +907,13 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         Mode::Rollback => (),
     }
     match args.mode {
+        Mode::Dock | Mode::DockReturn | Mode::PagedDock | Mode::PagedDockReturn => {
+            rehearsal::check_ble_return(&stock, &plan, DOCK_END)?
+        }
         Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => {
             rehearsal::check_ble_return(&stock, &plan, BLE_CONFIG_END)?
         }
-        Mode::BleStock | Mode::Rollback => (),
+        Mode::DockStock | Mode::BleStock | Mode::Rollback => (),
         _ => rehearsal::rollback(&stock, &plan)?,
     }
     rehearsal::rehearse(&plan)?;
@@ -918,6 +940,13 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
             return Ok(());
         }
     }
+    if matches!(
+        args.mode,
+        Mode::Dock | Mode::DockReturn | Mode::DockStock | Mode::PagedDock | Mode::PagedDockReturn
+    ) {
+        identify::compare_s140(port.as_mut())?;
+        same_device()?;
+    }
     let result = guard.execute(port.as_mut(), &plan, digest, same_device);
     drop(port);
     let profile = match args.mode {
@@ -926,16 +955,16 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::Continuous
         | Mode::RfReturn
         | Mode::ContinuousReturn
-        | Mode::Dock
-        | Mode::DockReturn
         | Mode::Integrated
         | Mode::IntegratedReturn
         | Mode::Runtime
         | Mode::RuntimeReturn => {
             unreachable!()
         }
-        Mode::Rollback | Mode::BleStock => Profile::Stock,
-        Mode::Upgrade
+        Mode::Rollback | Mode::BleStock | Mode::DockStock => Profile::Stock,
+        Mode::Dock
+        | Mode::DockReturn
+        | Mode::Upgrade
         | Mode::Survey
         | Mode::BleUpdate
         | Mode::BleConfig
@@ -1026,6 +1055,17 @@ mod tests {
     fn write_requires_the_matching_direction_and_digest() {
         for (prefix, digest, other) in [
             (
+                "--guarded-dock-config release radio candidate",
+                DOCK,
+                BLE_CONFIG,
+            ),
+            (
+                "--guarded-dock-return release radio candidate",
+                BLE_CONFIG,
+                DOCK,
+            ),
+            ("--guarded-dock-stock release radio", STOCK, DOCK),
+            (
                 "--guarded-radio-trial release radio candidate",
                 RADIO_TRIAL,
                 PRIOR_RADIO,
@@ -1048,11 +1088,11 @@ mod tests {
             (
                 "--guarded-paged-dock release radio candidate",
                 PAGED_DOCK,
-                RADIO_TRIAL,
+                DOCK,
             ),
             (
                 "--guarded-paged-dock-return release radio candidate",
-                RADIO_TRIAL,
+                DOCK,
                 PAGED_DOCK,
             ),
             (
@@ -1127,7 +1167,7 @@ mod tests {
             let parsed = parse(&bare, pin).unwrap();
             assert!(parsed.write.is_none());
             assert_eq!(parsed.mode.digest(), digest);
-            assert_eq!(parsed.elf.is_some(), !prefix.contains("rollback"));
+            assert_eq!(parsed.elf.is_some(), digest != STOCK);
             assert!(
                 parse(&args(&format!("--write /dev/ttyACM1 {digest}")), pin)
                     .unwrap()

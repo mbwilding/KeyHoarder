@@ -12,6 +12,7 @@ from replay import FLASH, cpu, read_file, word
 from unicorn import (
     UC_ARCH_ARM,
     UC_MODE_MCLASS,
+    UC_HOOK_MEM_WRITE,
     UC_MODE_THUMB,
     UC_PROT_EXEC,
     UC_PROT_READ,
@@ -201,6 +202,34 @@ def check_image(uc, package, damage):
     scanner_decision(package, reply, 7 if damage == "seal" else 17)
 
 
+def configure_bus(uc, spis, gpio, start, stop, busy=False):
+    if not busy:
+        uc.mem_write(spis + 0x500, bytes(4))
+    writes = []
+
+    def record(_, access, address, size, value, user):
+        if spis <= address < spis + 4096 or gpio <= address < gpio + 4096:
+            writes.append((address, size, value))
+
+    hook = uc.hook_add(UC_HOOK_MEM_WRITE, record)
+    try:
+        execute(uc, start, stop)
+    finally:
+        uc.hook_del(hook)
+    if busy:
+        check(not writes, "busy driver wrote SPI or GPIO")
+        return
+    inputs = [(gpio + 0x700 + pin * 4, 4, 0) for pin in (7, 20, 17, 15)]
+    pins = ((0x508, 15), (0x510, 20), (0x50C, 7), (0x514, 17))
+    select = [(spis + offset, 4, pin) for offset, pin in pins]
+    relevant = [
+        entry for entry in writes
+        if entry[0] >= gpio or spis + 0x500 <= entry[0] <= spis + 0x514
+    ]
+    check(relevant == inputs + select + [(spis + 0x500, 4, 2)], "SPIS pin setup order")
+    verify_bus(uc, spis, gpio)
+
+
 def verify_bus(uc, spis, gpio):
     pins = struct.unpack("<4I", uc.mem_read(spis + 0x508, 16))
     check(pins == (15, 7, 20, 17), f"SCK MISO MOSI CSN {pins}")
@@ -224,21 +253,39 @@ def loader_bus(image):
     uc.reg_write(UC_ARM_REG_R4, STACK + 16)
     uc.reg_write(UC_ARM_REG_R7, LINK)
     uc.reg_write(UC_ARM_REG_R11, 0x20001000)
-    execute(uc, 0x3ADD8, 0x3AF4E)
-    verify_bus(uc, spis, gpio)
+    configure_bus(uc, spis, gpio, 0x3ADD8, 0x3AF4E)
     print("Historical loader SPIS0 pin selection and format passed")
+
+
+MONITOR_REQUESTS = tuple(bytes.fromhex(frame) for frame in (
+    "4453010008004c68", "44530400080009d4", "445305000800bda2",
+    "445325000800f395", "445322000800dec4", "445321000800025f",
+))
+
+
+def check_monitor_requests(image):
+    cases = 0
+    for start in range(RING_SIZE):
+        for frame in MONITOR_REQUESTS:
+            for n in range(1, len(frame) + 1):
+                uc = setup(image)
+                command(uc, frame[:n], start)
+                tick(uc, WINDOW - 1, 2)
+                tick(uc, WINDOW, 4)
+                cases += 1
+        uc = setup(image)
+        offset = start
+        for frame in MONITOR_REQUESTS:
+            command(uc, frame, offset)
+            offset = (offset + len(frame)) % RING_SIZE
+        tick(uc, WINDOW - 1, 2)
+        tick(uc, WINDOW, 4)
+    print(f"RF loader ignored {cases} monitor prefixes and {RING_SIZE} sequences")
 
 
 def replay(image, package):
     loader_bus(image)
-    status = bytes.fromhex("4453010008004c68")
-    for start in range(RING_SIZE):
-        for n in range(1, len(status) + 1):
-            uc = setup(image)
-            command(uc, status[:n], start)
-            tick(uc, WINDOW - 1, 2)
-            tick(uc, WINDOW, 4)
-    print("RF loader ignored 536 full and partial application status requests")
+    check_monitor_requests(image)
     for connected in (False, True):
         uc = setup(image)
         if connected:

@@ -432,22 +432,22 @@ If a hand disconnects, restarts its handshake or stops refreshing held keys for 
 
 Before this change, Ctrl went down at 120 ms, up on a handshake at 122 ms and down again at 172 ms without a new physical press. The [rejoin tests](../firmware/dygma/defy/neuron-wireless/tests/passkey/dock.rs) check Ctrl and a momentary layer on both hands through three types of interruption. A separate 100 ms cable stall released both hands without replaying either on return. A subsequent shortcut worked normally. The [matrix test](../crates/dygma-split-link/tests/matrix.rs) exercises all 80 report bits independently across timer wrap. These include unused switch positions.
 
-The dock measurement alone takes 27,904 bytes. The combined measurement takes 50,944 bytes. The sealed scanner with its startup code occupies 51,712 bytes across 13 pages. Its SHA256 is `c4baf317e31dbe746d6a4cd0aaea152e0e4d5088dc685f2f299b14e57a61134a`. Static RAM use is 2,864 bytes. Stack records total 15,484 bytes against a 16,384 byte reservation. This is a build check, not a measured stack high water mark.
+The [current combined scanner](#docked-configuration-check) occupies 13 pages with 47,252 code bytes and 2,864 bytes of static RAM. Stack records total 15,556 bytes against a 16,384 byte reservation. This is a build check, not a measured stack high water mark.
 
 After the monitor and dock checks below, run these from the repository root with the local stock fixtures.
 
 ```sh
 layout=firmware/dygma/defy/rp2040/layout
-work=target/scratch/dock-check/clock-build
+work=target/scratch/dock-recovery-check/clock-build
 cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib automatic_dock_and_return
 uv run "$layout/monitor.py" "$work" target/scratch/scanner-budget/clock-build/scanner.uf2 --dock
 cargo xtask scanner-budget --dock-catalogue
 DEFY_DOCK_IMAGE="$PWD/$work/scanner.dock" cargo test --locked --release -p defy-half-loader --features rescue,host --test recovery interrupted_larger_images_return_to_stock -- --ignored --nocapture
 ```
 
-The ARM replay covered 257 partial seal lengths and 24 cold wired fallback cases. The [host recovery test](../crates/defy-half-loader/tests/recovery.rs) used the sealed bytes. The catalogue command uses a separate scratch build with a disabled entry point. It combines the six page battery fixture and the 13 page dock scanner with stock and wired returns. It checks all 81 digest entries in the linked controller, then exercises transfers on ARM and interruptions on the host. The wired recovery measurement used 119,968 bytes of flash with 27,488 spare and 48,112 bytes of static RAM. All 24 ARM cases passed. Each simulated hand recovered from 430 interrupted installs, 442 interrupted stock returns and 442 interrupted wired returns. The full stock replay also tested 1,834 interruptions per hand. The [temporary recovery controller](neuron-flash.md#dock-scanner-recovery) supports 13 pages. The ordinary installer still allows four. No combined scanner is approved for installation. The [electrical and recovery checks](defy-power.md#pins-and-remaining-checks) remain open.
+The ARM replay covered 257 partial seal lengths and 66 cold wired fallback cases. The [host recovery test](../crates/defy-half-loader/tests/recovery.rs) used the sealed bytes. The catalogue command uses a separate scratch build with a disabled entry point. It combines the six page battery fixture and the 13 page dock scanner with stock and wired returns. It checks all 81 digest entries in the linked controller, then exercises transfers on ARM and interruptions on the host. The previous wired recovery measurement used 119,968 bytes of flash with 27,488 spare and 48,112 bytes of static RAM. All 24 ARM cases passed. Each simulated hand recovered from 428 interrupted installs, 442 interrupted stock returns and 442 interrupted wired returns. The full stock replay also tested 1,834 interruptions per hand. The [temporary recovery controller](neuron-flash.md#dock-scanner-recovery) supports 13 pages. The ordinary installer still allows four. No combined scanner is approved for installation. The [electrical and recovery checks](defy-power.md#pins-and-remaining-checks) remain open.
 
-The offline dock image `a090ca9e` occupies 170,328 bytes through `0x57958` exclusive. Recovery to a shorter image must erase through `0x58000` exclusive. The existing combined controller ends at `0x55cc8` and its recovery check only covers pages through `0x56000`. The dock check creates no installer. Test builds alone recognise the dock digest and its return path. The offline recovery check needs the archived Bluetooth controller and the historical loader fixtures. It compares each application and combined CRC and checks both empty and patterned storage, including the pairing pages. It covers 1,373 install, 1,208 Bluetooth return and 1,209 stock return interruptions for each storage state at each erase limit. Restoring stock in this model ends before the stock application boots. It cannot establish what stock firmware will preserve after boot.
+The earlier offline dock image `a090ca9e` ended at `0x57958` exclusive. Its recovery check stopped at `0x58000`. Use the [combined check](#docked-configuration-check) below for the larger controller.
 
 Run the scanner guest alone with `cargo xtask scanner-budget --dock`. The following checks include the Neuron.
 
@@ -458,7 +458,23 @@ cargo xtask trial --dock-check
 cargo xtask trial --dock-recovery-check
 ```
 
-The first command exercises dock discovery, slot selection, passkey entry, lighting, typing, bad frames, independent timeouts and reconnection. The second uses ARM scanner code with simulated RF and battery hardware. The third runs the scanner guest, builds the Neuron with `dock-runtime`, checks its application bytes against the loader input and runs the S140 guest. The fourth adds the clock and recovery rehearsals. The optional `dock-replay` feature compiles the relay for the ARM targets without selecting it at boot. The tests supply the link between halves. The initial RF handshake, coprocessor write acknowledgements, startup without USB and physical docking still need verification.
+The first command exercises dock discovery, slot selection, passkey entry, lighting, typing, bad frames, independent timeouts and reconnection. The second uses ARM scanner code with simulated RF and battery hardware. The third runs the scanner guest, builds the Neuron with `dock-runtime`, checks its application bytes against the loader input and runs the S140 guest. The fourth builds the combined image with Bluetooth configuration and rehearses clock startup and recovery. The optional `dock-replay` feature compiles the relay for the ARM targets without selecting it at boot. The tests supply the link between halves. The initial RF handshake, coprocessor write acknowledgements, startup without USB and physical docking still need verification.
+
+### Docked configuration check
+
+Run `cargo xtask trial --dock-config-check` for the combined RF, dock and Bluetooth configuration build. It checks the controller image, builds the sealed scanner and runs separate scanner and S140 simulations. It creates no installer.
+
+Pair hosts with USB power first. On battery, the docked controller reads the saved hosts after checking the loader and page boundaries. Choosing an empty slot or requesting removal returns to the menu. Reconnecting does not update the stored slot or subscription data. The authenticated Configurator can read settings and make temporary edits. Save reports disabled. Flash operations retain the USB power checks.
+
+The 24 December controller `aa6a018b` uses 179,552 application bytes. The measured main frame and nested settings load use 26,016 of 39,108 available stack bytes. This static check excludes interrupt usage and is not a physical stack measurement. Returning to a shorter image needs an erase through `0x5a000` exclusive. The earlier dock recovery rehearsal did not cover those last two pages.
+
+Run `cargo xtask trial --dock-recovery-check` with the historical loader fixtures and the archived Bluetooth build at `target/trial-candidate/ab342ef0675140c62a21ca5968a75bb3e94bbd93ed3cae4cfe5c81a46e3a5395/neuron-wireless.elf`. The test checks the extracted application digest before using it. The [guarded Neuron installer](neuron-flash.md#combined-neuron-trial) recognises this controller and its return path. Both scanners remain separate.
+
+At both erase limits, the Neuron loader replay covered 1,447 interrupted installs, 1,296 returns to Bluetooth build `e571eeac` and 1,211 stock rollbacks with both blank and patterned storage. All 15,816 states recovered to stock. The test compared flash from byte four onwards, including the pairing and settings pages. It stops before stock firmware runs. It cannot establish which records stock will keep after boot.
+
+The combined build produced a 51,968 byte scanner with SHA256 `464246b9e72bd96b002a5d60b7116e09f7012679332b5a32c4ff2e0462bad539`. Use the same `XTASK_JOB` for the monitor, recovery and catalogue commands. With a named job, replace `target/scratch` in the examples with `target/xtask/jobs/$XTASK_JOB/scratch`. The catalogue reads both inputs from that job. The [desktop preview](neuron-flash.md#dock-scanner-recovery) checks the current packages only.
+
+Both catalogue inputs matched their source builds byte for byte. The combined catalogue passed 24 ARM cases. Each simulated half recovered from 432 interrupted installs, 442 interrupted stock returns and 442 interrupted wired returns. The separate full stock test recovered 1,834 interrupted restores per half. The recovery controller used 121,232 bytes of flash and 48,112 bytes of static RAM. The dock and mixed scanners each passed 66 [cold wired fallback cases](defy-power.md#radio-reply-faults). No physical radio, battery or dock tests ran.
 
 ### Physical wireless acceptance
 

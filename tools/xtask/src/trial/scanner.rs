@@ -1,28 +1,41 @@
 use super::*;
 
-pub(super) fn startup(root: &Path, work: &Path) -> Result<()> {
+fn historical_loader(root: &Path, name: &str, destination: &Path) -> Result<()> {
     let source = Command::new("git")
         .current_dir(root)
-        .args([
-            "--git-dir=official/boot-audit/firmware-history.git",
-            "show",
-            "acab66fdeed2367979a9b135a3bbebcca73bcc74:Defy/ks_bootloader_1.0.0.uf2",
-        ])
+        .args(["--git-dir=official/boot-audit/firmware-history.git", "show"])
+        .arg(format!(
+            "acab66fdeed2367979a9b135a3bbebcca73bcc74:Defy/{name}"
+        ))
         .output()?;
     if !source.status.success() {
-        return Err("missing published scanner loader".into());
+        return Err(format!("missing published loader {name}").into());
     }
+    fs::write(destination, source.stdout)?;
+    Ok(())
+}
+
+pub(super) fn startup(root: &Path, work: &Path) -> Result<()> {
     let loader = work.join("scanner.uf2");
-    fs::write(&loader, source.stdout)?;
-    let status = Command::new("uv")
-        .current_dir(root)
-        .env("PYTHONDONTWRITEBYTECODE", "1")
-        .args(["run", "firmware/dygma/defy/rp2040/layout/monitor.py"])
-        .arg(work)
-        .arg(loader)
-        .status()?;
-    if !status.success() {
-        return Err("monitor startup replay failed".into());
+    let radio = work.join("radio.hex");
+    historical_loader(root, "ks_bootloader_1.0.0.uf2", &loader)?;
+    historical_loader(root, "rf_bootloader_1.0.0.hex", &radio)?;
+    let scanner = root.join(RELEASE).with_file_name("keyscanner.bin");
+    for (script, first, second) in [
+        ("rf_boot.py", radio.as_path(), &scanner),
+        ("monitor.py", work, &loader),
+    ] {
+        let status = Command::new("uv")
+            .current_dir(root)
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .arg("run")
+            .arg(root.join("firmware/dygma/defy/rp2040/layout").join(script))
+            .arg(first)
+            .arg(second)
+            .status()?;
+        if !status.success() {
+            return Err(format!("{script} startup replay failed").into());
+        }
     }
     for (test, flags) in [
         ("board::tests::usb::arm::paired_arm_scanners", &[][..]),

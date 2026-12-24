@@ -36,6 +36,8 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
+const DOCK_INSTALLED: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
+const DOCK_RETURN: &str = "ab342ef0675140c62a21ca5968a75bb3e94bbd93ed3cae4cfe5c81a46e3a5395";
 const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
@@ -93,6 +95,7 @@ impl Options {
             [
                 "--rf-controller-check"
                 | "--rf-controller-trial"
+                | "--dock-config-check"
                 | "--dock-check"
                 | "--ble-config-check"
                 | "--dock-recovery-check",
@@ -106,12 +109,19 @@ impl Options {
                     args,
                     ["--rf-runtime-check"
                         | "--rf-controller-check"
+                        | "--dock-config-check"
                         | "--dock-check"
                         | "--ble-config-check"
                         | "--dock-recovery-check"]
                 ),
-                ble_config: args == ["--ble-config-check"],
-                dock_check: matches!(args, ["--dock-check" | "--dock-recovery-check"]),
+                ble_config: matches!(
+                    args,
+                    ["--ble-config-check" | "--dock-config-check" | "--dock-recovery-check"]
+                ),
+                dock_check: matches!(
+                    args,
+                    ["--dock-check" | "--dock-recovery-check" | "--dock-config-check"]
+                ),
                 dock_recovery: args == ["--dock-recovery-check"],
                 bounded_clocks: matches!(args, ["--dock-recovery-check" | "--ble-config-check"]),
                 historical: true,
@@ -406,7 +416,10 @@ impl Trial {
             ("HALF_CAPTURE", bit(self.o.round_trip())),
             ("PAIRING_SURVEY", bit(self.o.stock_survey)),
             ("KEYHOARDER_SURVEY", bit(self.o.keyhoarder_survey)),
-            ("BLE_CONFIG", bit(self.o.ble_config)),
+            (
+                "BLE_CONFIG",
+                bit(self.o.ble_config && !self.o.dock_recovery),
+            ),
             ("DOCK_RECOVERY", bit(self.o.dock_recovery)),
             ("RF_INTEGRATED", bit(self.o.rf == Some(RfBuild::Combined))),
             ("RF_RUNTIME", bit(self.o.rf == Some(RfBuild::Runtime))),
@@ -643,12 +656,20 @@ impl Trial {
         Ok(())
     }
 
+    fn dock_gateway(&self) -> bool {
+        self.o.paged_trial.is_some() && self.p("clock-build/scanner.dock").is_file()
+    }
+
     fn loader(&self) -> Result<()> {
         let root = &self.root;
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics || self.o.uses_bluetooth_baseline() {
-            let prior = if self.o.uses_bluetooth_baseline() {
+            let prior = if self.dock_gateway() {
+                DOCK_INSTALLED
+            } else if self.o.dock_recovery {
+                DOCK_RETURN
+            } else if self.o.uses_bluetooth_baseline() {
                 SURVEY_RETURN
             } else if self.o.half == Some(HalfDiagnostic::RadioTrial) {
                 PRIOR_RADIO
@@ -959,7 +980,9 @@ impl Trial {
         if self.o.first_save || self.o.stock_survey || self.o.uses_bluetooth_baseline() {
             let len = fs::metadata(self.p("application.bin"))?.len() as usize;
             let cuts = |target: usize| {
-                let erase = if self.o.rf == Some(RfBuild::Combined) {
+                let erase = if self.dock_gateway() {
+                    0x5a000 - 0x2e000
+                } else if self.o.rf == Some(RfBuild::Combined) {
                     target.max(len)
                 } else {
                     target
@@ -1250,6 +1273,9 @@ impl Trial {
                 HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Runtime) => {
                     ",dygma-neuron-wireless/rf-runtime"
                 }
+                HalfDiagnostic::RadioTrial if self.o.ble_config && self.o.dock_check => {
+                    ",dygma-neuron-wireless/dock-runtime,dygma-neuron-wireless/ble-config"
+                }
                 HalfDiagnostic::RadioTrial if self.o.ble_config => {
                     ",dygma-neuron-wireless/radio-trial,dygma-neuron-wireless/ble-config"
                 }
@@ -1322,6 +1348,8 @@ impl Trial {
                         return Err("RF typing trial exceeds the reserved region".into());
                     }
                     stack::check_rf(&elf)?;
+                } else if self.o.dock_check && self.o.ble_config {
+                    stack::check_dock_config(&elf)?;
                 } else {
                     stack::check(&elf)?;
                 }
@@ -1554,10 +1582,12 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             root: root.to_path_buf(),
             out: fresh(
                 root,
-                if o.ble_config {
-                    "ble-config-check"
-                } else if o.dock_recovery {
+                if o.dock_recovery {
                     "dock-recovery-check"
+                } else if o.ble_config && o.dock_check {
+                    "dock-config-check"
+                } else if o.ble_config {
+                    "ble-config-check"
                 } else if o.dock_check {
                     "dock-check"
                 } else if o.rf == Some(RfBuild::Runtime) {
@@ -1597,12 +1627,11 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             if !status.success() {
                 return Err("sealed dock scanner build failed".into());
             }
+        }
+        if trial.o.ble_config || trial.o.dock_check {
             trial.radio_guest()?;
         }
-        if trial.o.ble_config {
-            trial.radio_guest()?;
-        }
-        if trial.o.dock_recovery || trial.o.ble_config {
+        if trial.o.dock_recovery || (trial.o.ble_config && !trial.o.dock_check) {
             let image = stock(root)?;
             fs::write(trial.p("stock.bin"), &image)?;
             fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
@@ -1857,7 +1886,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         ));
         manifest.push_str(&trial.o.confirmation_flags());
         if trial.o.paged_trial.is_some() {
-            manifest.push_str("Temporary wired scanner recovery. Volatile settings. Physical confirmation required. Restore the archived Bluetooth application after use.\n");
+            manifest.push_str("Temporary wired scanner recovery. Volatile settings. Physical confirmation required. Restore the verified prior application after use.\n");
         }
         if trial.o.keyhoarder_survey {
             manifest.push_str("KeyHoarder pairing survey. Volatile settings and key confirmed loader entry. No scanner writer.\n");
@@ -1953,12 +1982,17 @@ mod tests {
         let recovery = Options::parse(&["--dock-recovery-check"]).unwrap();
         assert!(
             recovery.dock_recovery
+                && recovery.ble_config
                 && recovery.bounded_clocks
                 && recovery.dock_check
                 && recovery.rf_check
                 && recovery.round_trip()
         );
         assert!(Options::parse(&["--dock-recovery-check", "--upgrade"]).is_err());
+        let combined = Options::parse(&["--dock-config-check"]).unwrap();
+        assert!(combined.rf_check && combined.ble_config && combined.dock_check);
+        assert!(!combined.dock_recovery && !combined.bounded_clocks);
+        assert!(Options::parse(&["--dock-config-check", "--upgrade"]).is_err());
         let dock = Options::parse(&["--dock-check"]).unwrap();
         assert!(!dock.dock_recovery);
         assert!(dock.rf_check && dock.dock_check && dock.rf == Some(RfBuild::Combined));

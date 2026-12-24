@@ -6,6 +6,8 @@ pub mod spi;
 
 pub const MAX_FRAME: usize = 72;
 const OVERHEAD: usize = 8;
+const MARKER: &[u8; OVERHEAD] = b"DS\x01\x40\x08\x00\xe1\x75";
+const WRITE_ACK: &[u8; 10] = b"DS\x02\x80\x0a\x00\x00\x00\x93\x0a";
 pub(super) const MAX_PAYLOAD: usize = MAX_FRAME - OVERHEAD;
 pub(super) const APP_STATUS: u16 = 1;
 pub(super) const DEVICE_ADDRESS: u16 = 4;
@@ -202,16 +204,30 @@ impl Decoder {
                         self.len - rest.len()
                     }
                     Err(Error::Truncated) => break,
-                    Err(Error::InvalidCrc) => {
-                        error.get_or_insert(Error::InvalidCrc);
-                        self.len
-                    }
                     Err(e) => {
-                        error.get_or_insert(e);
-                        self.bytes[1..self.len]
+                        let skip = self.bytes[1..self.len]
                             .iter()
                             .position(|&b| b == b'D')
-                            .map_or(self.len, |n| n + 1)
+                            .map_or(self.len, |n| n + 1);
+                        // On a CRC failure require the entire fixed header before resynchronising.
+                        let expected: &[u8] = if self.bytes[2] == 2 {
+                            WRITE_ACK
+                        } else {
+                            MARKER
+                        };
+                        if (e != Error::InvalidCrc || skip >= 6)
+                            && (skip >= 4 || self.bytes[skip + 1] == b'S')
+                            && expected.starts_with(&self.bytes[..skip])
+                        {
+                            skip
+                        } else {
+                            error.get_or_insert(e);
+                            if e == Error::InvalidCrc {
+                                self.len
+                            } else {
+                                skip
+                            }
+                        }
                     }
                 };
                 self.bytes.copy_within(consumed..self.len, 0);
@@ -273,6 +289,16 @@ impl Startup {
             reply_4: [0; 6],
             reply_5: [0; 8],
         }
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn retry_monitor(&mut self, now: u32) -> u32 {
+        const BACKOFF_MS: u32 = 250;
+        *self = Self::new(now, BACKOFF_MS, self.timeout_ms);
+        BACKOFF_MS
     }
 
     pub(super) fn for_radio(

@@ -41,6 +41,7 @@ cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace
 cargo xtask trial --rf-typing-trial
 cargo xtask trial --rf-controller-check
 cargo xtask trial --dock-check
+cargo xtask trial --dock-config-check
 cargo xtask trial --dock-recovery-check
 cargo xtask trial --rf-controller-trial
 cargo xtask trial --rf-runtime-check

@@ -248,12 +248,19 @@ impl Link {
         half: &mut crate::Half,
     ) -> Result<Option<u32>, Error> {
         if self.step == Step::Blocked {
+            let pending = self.queued.is_some();
             self.expire_queued(now);
+            if self.high && pending && self.queued.is_none() {
+                self.retry();
+            }
             half.age_battery(now);
             return Ok(None);
         }
         if self.step != Step::Idle || self.decoder.waiting() {
             return Ok(None);
+        }
+        if let Some(command) = half.monitor.expired_query(now) {
+            self.decoder.discard_reply(command);
         }
         if let Some(frame) = half.battery_request(now) {
             self.send(&frame)?;
@@ -504,6 +511,40 @@ mod tests {
         assert_eq!(link.transfer(), Transfer::Header([255; 2]));
         link.complete(&[2, 0x82], |_| panic!()).unwrap();
         assert_eq!(link.transfer(), Transfer::Idle);
+    }
+
+    #[test]
+    fn held_ready_checks_busy_once_after_battery_deadline_across_wrap() {
+        let start = u32::MAX - 100;
+        let limit = crate::power::TIMEOUT_MS;
+        for high in [false, true] {
+            let mut half = crate::Half::with_stored_address(dygma_protocol::Side::Left, [1; 4]);
+            let mut link = Link {
+                high,
+                ..Link::default()
+            };
+            link.wired_battery(start, &mut half).unwrap();
+            for status in [0x82, 0x82, 0x84] {
+                link.complete(&[2, status], |_| panic!()).unwrap();
+            }
+            link.wired_battery(start.wrapping_add(limit - 1), &mut half)
+                .unwrap();
+            assert_eq!(link.transfer(), Transfer::Blocked);
+            link.wired_battery(start.wrapping_add(limit), &mut half)
+                .unwrap();
+            assert_eq!(link.len, 0);
+            if high {
+                assert_eq!(link.transfer(), Transfer::Header([255; 2]));
+                link.complete(&[2, 0x84], |_| panic!()).unwrap();
+            }
+            link.wired_battery(start.wrapping_add(4000), &mut half)
+                .unwrap();
+            assert_eq!(link.transfer(), Transfer::Blocked);
+            link.observe_ready((high, true));
+            assert_eq!(link.transfer(), Transfer::Header([255; 2]));
+            link.complete(&[2, 0x80], |_| panic!()).unwrap();
+            assert_eq!(link.transfer(), Transfer::Idle);
+        }
     }
 
     #[test]

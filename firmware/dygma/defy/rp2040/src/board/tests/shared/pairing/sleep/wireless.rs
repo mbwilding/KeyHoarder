@@ -323,3 +323,153 @@ fn cable_after_rf_probe_timeout_restores_keys_and_layer_lighting() {
         assert!(board.matrix.0.regs.radio.is_empty());
     }
 }
+
+#[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+#[test]
+fn automatic_dock_and_return() {
+    for press in 105..=115 {
+        for release in [120, 160] {
+            for side in [Side::Left, Side::Right] {
+                let address = [0x78, 0x56, 0x34, 0x12];
+                let mut half = Half::with_stored_address(side, address);
+                let (mut board, mut scheduler) = connected(&mut half);
+                let regs = &mut board.matrix.0.regs;
+                regs.held = false;
+                regs.irq.press = None;
+                regs.dock = Some(Default::default());
+                let mut detector = idle::Detector::default();
+                let mut storage = None;
+                let mut state = dock::Session::new(&mut storage, 8, 200);
+                let mut finished = false;
+                let mut removed = false;
+                let mut down = false;
+                let mut transient = false;
+                let pipe = if side == Side::Left { 1 } else { 2 };
+                for role in [1, 2] {
+                    for (command, reply) in [(1, &[1][..]), (4, IDENTITY), (5, &[0; 8])] {
+                        regs.expect_write(&wire(command, &[]));
+                        regs.expect_read(&wire(0x8000 | command, reply));
+                    }
+                    regs.expect_write(&wire(0x12, &[]));
+                    regs.expect_read(&wire(0x8002, &[0, 0]));
+                    if role == 1 {
+                        for (command, data) in [
+                            (0x13, &[1][..]),
+                            (0x217, &[8]),
+                            (0x219, &address),
+                            (0x11, &[]),
+                            (0x15, &[3 - pipe]),
+                        ] {
+                            regs.expect_write(&wire(command, data));
+                            regs.expect_read(&wire(0x8002, &[0, 0]));
+                        }
+                        for (cmd, reply) in [(0x25, &[2][..]), (0x22, &[0]), (0x21, &[0x3b, 0x10])]
+                        {
+                            regs.expect_write(&wire(cmd, &[]));
+                            regs.expect_read(&wire(0x8000 | cmd, reply));
+                        }
+                    } else {
+                        for step in 1..6 {
+                            expect_step(regs, pipe, step, &address);
+                        }
+                    }
+                }
+                let read = Frame::read_pipe(side).command;
+                regs.expect_write(&wire(read, &[]));
+                regs.expect_read(&wire(read | 0x8000, &packet(rf::NEURON, 1, &[])));
+                let held = rf::Handover {
+                    held: rf::KeyReport::new([1, 0, 0, 0, 0], [255; 5]),
+                    queued: false,
+                };
+                expect_output(regs, side, 2, held.encode(&mut [0; 14]), true);
+                regs.expect_write(&wire(read, &[]));
+                regs.expect_read(&wire(read | 0x8000, &packet(rf::NEURON, 2, &[])));
+                if release == 160 {
+                    expect_output(regs, side, HAS_KEYS, &[1, 0, 0, 0, 0], false);
+                } else {
+                    expect_output(regs, side, HAS_KEYS, &[0; 5], false);
+                }
+                for (cmd, reply) in [(0x25, &[2][..]), (0x22, &[0]), (0x21, &[0x3b, 0x10])] {
+                    regs.expect_write(&wire(cmd, &[]));
+                    regs.expect_read(&wire(0x8000 | cmd, reply));
+                    if cmd == 0x22 {
+                        expect_output(regs, side, 41, &[0], false);
+                    }
+                    if cmd == 0x21 {
+                        expect_output(regs, side, 40, &[100], false);
+                    }
+                }
+                if release == 160 {
+                    expect_output(regs, side, HAS_KEYS, &[0; 5], false);
+                }
+                for _ in 0..100_000 {
+                    let regs = &mut board.matrix.0.regs;
+                    let ms = regs.us.get().wrapping_sub(ZERO) / 1000;
+                    regs.peer.borrow_mut().now = ms;
+                    regs.service();
+                    regs.held = (press..release).contains(&ms);
+                    if let Some(d) = &regs.dock {
+                        if regs.selected.is_none() {
+                            regs.floating = (114..116).contains(&ms);
+                        }
+                        transient |= state.misses == 2;
+                        down |= d.matrix().rows().iter().any(|&r| r != 0);
+                        if ms >= 120 && regs.selected.is_none() {
+                            assert!(down, "press={press}");
+                            removed = true;
+                            regs.dock = None;
+                            regs.floating = true;
+                        }
+                    }
+                    if removed && state.scanner.is_none() && regs.radio.is_empty() {
+                        assert!(!board.half.parked);
+                        assert_eq!(board.half.pipe(), Pipe::Up);
+                        finished = true;
+                        break;
+                    }
+                    board
+                        .auto_cycle(&mut scheduler, &mut detector, &mut state)
+                        .unwrap();
+                }
+                assert!(transient && finished && removed && board.matrix.0.regs.radio.is_empty());
+            }
+        }
+    }
+}
+
+#[cfg(feature = "mixed-budget")]
+#[test]
+fn delayed_radio_boot_recovers_across_the_initial_status_timeout() {
+    for delay in [114_000, 213_999, 214_000, 214_001, 314_000, 514_000] {
+        for (index, board) in pair().1.into_iter().enumerate() {
+            let mut half = Half::with_stored_address(board.half.side, ADDRESS);
+            let mut board = board.switch(|_| half.start_radio(14, 8, 200).unwrap());
+            let mut scheduler = start(&mut board);
+            let regs = &mut board.matrix.0.regs;
+            regs.floating = true;
+            regs.expect_write(&wire(1, &[]));
+            regs.expect_radio(&[255; 2], &[2, 0x82]);
+            regs.irq.pulse = Some(ZERO.wrapping_add(delay));
+            regs.expect_read(&wire(0x4001, &[]));
+            for (command, reply) in [(1, &[1][..]), (4, IDENTITY), (5, &[0; 8])] {
+                regs.expect_write(&wire(command, &[]));
+                regs.expect_read(&wire(0x8000 | command, reply));
+            }
+            for step in 1..6 {
+                expect_step(regs, index as u8 + 1, step, &ADDRESS);
+            }
+            let mut board = board.connect_rf(&mut scheduler).unwrap();
+            let mut detector = idle::Detector::default();
+            for _ in 0..100_000 {
+                board.mixed_cycle(&mut scheduler, &mut detector).unwrap();
+                if board.half.pipe() == Pipe::Up
+                    || board.matrix.0.regs.us.get().wrapping_sub(ZERO) > delay + 50_000
+                {
+                    break;
+                }
+            }
+            assert_eq!(board.half.pipe(), Pipe::Up);
+            assert!(board.matrix.0.regs.radio.is_empty());
+        }
+    }
+}

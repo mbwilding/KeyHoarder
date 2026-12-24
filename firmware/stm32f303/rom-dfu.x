@@ -9,6 +9,7 @@ MEMORY
 /* The core coupled memory holds the settings, written at start, so it is not loaded. */
 SECTIONS
 {
+  .stack_sizes 0 (INFO) : { KEEP(*(.stack_sizes)) }
   .ccm (NOLOAD) : ALIGN(4)
   {
     *(.ccm .ccm.*);

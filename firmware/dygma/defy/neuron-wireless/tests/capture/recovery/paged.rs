@@ -437,3 +437,335 @@ fn catalogue_restores_only_the_smallest_sufficient_prefix() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+fn wired_return_requires_its_own_confirmation_and_preserves_the_suffix() {
+    let original = stock();
+    let mut wired = original.clone();
+    install_fixture(
+        &mut wired,
+        &std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap(),
+    );
+    let (_, small) = fixture(23808, WIRED);
+    let (rf, large) = fixture(40960, WIRED);
+    let plans = [
+        large.wired(&wired).unwrap(),
+        small.wired(&wired).unwrap(),
+        large.restore(&original, digest(STOCK)).unwrap(),
+        large,
+    ];
+    for side in [Side::Left, Side::Right] {
+        let fresh = |bytes| Loader {
+            bytes,
+            ..Default::default()
+        };
+        let mut installed = fresh(wired.clone());
+        assert!(exercise_catalogue(
+            &mut installed,
+            side,
+            &plans,
+            3,
+            &rf,
+            None
+        ));
+        for (i, wrong) in [(0, 2), (2, 0), (0, 3), (0, 1)] {
+            let mut crossed = fresh(installed.bytes.clone());
+            assert!(!exercise_catalogue(
+                &mut crossed,
+                side,
+                &plans,
+                i,
+                &wired[..plans[i].span()],
+                Some(Fault::WrongPackage(wrong))
+            ));
+            assert_eq!((crossed.erase, crossed.rehearsal), (0, None));
+        }
+        let span = plans[0].span();
+        let mut outside = fresh(installed.bytes.clone());
+        outside.bytes[span] ^= 1;
+        for mut denied in [outside, fresh(wired.clone())] {
+            assert!(!exercise_catalogue(
+                &mut denied,
+                side,
+                &plans,
+                0,
+                &wired[..span],
+                None
+            ));
+            assert_eq!((denied.erase, denied.rehearsal), (0, None));
+        }
+        for (pages, index) in [(3, 1), (7, 0), (10, 0)] {
+            let mut bytes = wired.clone();
+            bytes[..pages * PAGE_SIZE].copy_from_slice(&rf[..pages * PAGE_SIZE]);
+            bytes[..256].fill(255);
+            let mut retry = fresh(bytes);
+            let len = plans[index].span();
+            assert!(exercise_catalogue(
+                &mut retry,
+                side,
+                &plans,
+                index,
+                &wired[..len],
+                Some(Fault::WiderRequest(0))
+            ));
+            assert_eq!(retry.erase, len / PAGE_SIZE);
+            assert!(retry.bytes == wired);
+        }
+        let mut cut = fresh(installed.bytes);
+        cut.cut = Some((22, true));
+        assert!(!exercise_catalogue(
+            &mut cut,
+            side,
+            &plans,
+            0,
+            &wired[..span],
+            None
+        ));
+        assert!(cut.erase > 0);
+        let mut retry = fresh(cut.bytes);
+        assert!(exercise_catalogue(
+            &mut retry,
+            side,
+            &plans,
+            0,
+            &wired[..span],
+            None
+        ));
+        assert!(retry.bytes == wired);
+    }
+}
+
+#[test]
+#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+fn desktop_checks_target_and_follows_the_selected_return_size() {
+    use defy_half_loader::paged::client::transfer;
+    let original = stock();
+    let mut wired = original.clone();
+    install_fixture(
+        &mut wired,
+        &std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap(),
+    );
+    let (battery, small) = fixture(23808, WIRED);
+    let (rf, large) = fixture(40960, WIRED);
+    let plans = [
+        large.wired(&wired).unwrap(),
+        small.wired(&wired).unwrap(),
+        large.restore(&original, digest(STOCK)).unwrap(),
+        small.restore(&original, digest(STOCK)).unwrap(),
+        small,
+        large,
+    ];
+    for side in [Side::Left, Side::Right] {
+        let run = |bytes: Vec<u8>, index: usize, target: &[u8]| {
+            let mut loader = Loader {
+                bytes,
+                ..Default::default()
+            };
+            let (result, _, _) =
+                simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
+                    transfer(port, side, &plans, plans[index].request(side), target).ok()
+                });
+            (result, loader)
+        };
+        for (index, data) in [(4, &battery), (5, &rf)] {
+            let mut target = wired.clone();
+            let span = plans[index].span();
+            target[..span].fill(255);
+            target[..data.len()].copy_from_slice(data);
+            let (result, loader) = run(wired.clone(), index, &target);
+            assert_eq!(result, Some(span));
+            assert!(loader.finished && loader.bytes == target);
+            for (op, dest) in [(0, &wired), (2, &original)] {
+                let (result, loader) = run(target.clone(), op, dest);
+                assert_eq!(result, Some(span));
+                assert_eq!(loader.erase, span / PAGE_SIZE);
+                assert!(loader.finished && loader.bytes == *dest);
+            }
+            let (result, loader) = run(target, 0, &original);
+            assert!(result.is_none());
+            assert_eq!((loader.erase, loader.writes), (0, 0));
+        }
+    }
+}
+
+#[test]
+fn desktop_handles_split_commands_and_refuses_corrupt_usb_reads() {
+    use defy_half_loader::paged::client::transfer;
+    use std::io;
+    struct Link<'a, 'b> {
+        port: &'a mut Cdc<'b>,
+        offset: usize,
+        damage: Option<usize>,
+    }
+    impl Read for Link<'_, '_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let n = self.port.read(buf)?;
+            if let Some(at) = self.damage
+                && (self.offset..self.offset + n).contains(&at)
+            {
+                buf[at - self.offset] ^= 1;
+            }
+            self.offset += n;
+            Ok(n)
+        }
+    }
+    impl Write for Link<'_, '_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.port.write(&buf[..buf.len().min(7)])
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.port.flush()
+        }
+    }
+    let (mut target, plan) = fixture(40960, EMPTY);
+    target.resize(SIZE, 0);
+    let catalogue = [plan];
+    let side = Side::Left;
+    let after = 40 + SIZE + 8 + 40 + 10 * 8;
+    for damage in [
+        None,
+        Some(0),
+        Some(40),
+        Some(40 + SIZE + 8),
+        Some(after + SIZE - 1),
+    ] {
+        let mut loader = Loader {
+            bytes: vec![0; SIZE],
+            ..Default::default()
+        };
+        let (result, _, _) = simulate(
+            &mut loader,
+            Recovery::Half(side),
+            Some(&catalogue),
+            |port| {
+                let mut link = Link {
+                    port,
+                    offset: 0,
+                    damage,
+                };
+                transfer(
+                    &mut link,
+                    side,
+                    &catalogue,
+                    catalogue[0].request(side),
+                    &target,
+                )
+                .ok()
+            },
+        );
+        assert_eq!(result.is_some(), damage.is_none());
+        assert_eq!(loader.finished, damage.is_none());
+        assert_eq!(
+            loader.erase,
+            if damage.is_some_and(|at| at < after) {
+                0
+            } else {
+                10
+            }
+        );
+    }
+}
+
+#[test]
+fn wired_comparison_never_confirms_an_erase() {
+    use defy_half_loader::paged::client::check_wired;
+    let (_, plan) = fixture(40960, EMPTY);
+    let catalogue = [plan];
+    let expected = vec![0; SIZE];
+    for side in [Side::Left, Side::Right] {
+        for damaged in [false, true] {
+            let mut loader = Loader {
+                bytes: expected.clone(),
+                ..Default::default()
+            };
+            loader.bytes[SIZE - 1] = u8::from(damaged);
+            let (matches, _, _) = simulate(
+                &mut loader,
+                Recovery::Half(side),
+                Some(&catalogue),
+                |port| check_wired(port, side, &catalogue[0], &expected).ok(),
+            );
+            assert_eq!(matches.is_some(), !damaged);
+            assert_eq!((loader.erase, loader.writes), (0, 0));
+        }
+    }
+}
+
+#[test]
+fn interrupted_comparison_reports_stage_without_confirming_erase() {
+    use defy_half_loader::paged::client::check_wired;
+    use std::io;
+
+    struct Cut<'a> {
+        reply: &'a [u8],
+        sent: Vec<u8>,
+    }
+    impl Read for Cut<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            if self.reply.is_empty() {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            self.reply.read(buf)
+        }
+    }
+    impl Write for Cut<'_> {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.sent.write(buf)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let (_, plan) = fixture(40960, EMPTY);
+    let expected = vec![0; SIZE];
+    for side in [Side::Left, Side::Right] {
+        let request = plan.request(side);
+        let mut reply = request.to_vec();
+        reply.extend_from_slice(&expected);
+        reply.extend_from_slice(&tag(side, BEFORE));
+        reply.extend_from_slice(&request);
+        for (cut, message) in [
+            (0, "initial request acknowledgement: 0/40"),
+            (39, "initial request acknowledgement: 39/40"),
+            (40, "source scanner image: 0/221184"),
+            (40 + 102401, "source scanner image: 102401/221184"),
+            (40 + SIZE - 1, "source scanner image: 221183/221184"),
+            (40 + SIZE + 3, "source marker: 3/8"),
+            (48 + SIZE + 39, "selected plan: 39/40"),
+        ] {
+            let mut link = Cut {
+                reply: &reply[..cut],
+                sent: Vec::new(),
+            };
+            let error = check_wired(&mut link, side, &plan, &expected).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+            assert!(error.to_string().contains(message), "{error}");
+            assert_eq!(&link.sent[..8], &hello(side));
+            assert_eq!(&link.sent[8..], &request);
+        }
+    }
+}
+
+#[test]
+fn initial_timeout_leaves_both_scanners_running() {
+    let (_, plan) = fixture(40960, EMPTY);
+    for side in [Side::Left, Side::Right] {
+        let mut request = hello(side).to_vec();
+        request.extend_from_slice(&plan.request(side));
+        for len in 0..request.len() {
+            let mut loader = Loader::default();
+            let (_, pulses, _) = simulate::<()>(
+                &mut loader,
+                Recovery::Half(side),
+                Some(core::slice::from_ref(&plan)),
+                |port| {
+                    port.write_all(&request[..len]).unwrap();
+                    None
+                },
+            );
+            assert_eq!((pulses, loader.erase, loader.writes), (0, 0, 0));
+        }
+    }
+}

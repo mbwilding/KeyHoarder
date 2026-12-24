@@ -1,5 +1,5 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
-use dygma_protocol::Side;
+use dygma_protocol::{BATTERY_UNAVAILABLE, Side};
 use dygma_split_link::battery::Battery;
 
 const NOW: usize = 0x20011eb0;
@@ -69,7 +69,13 @@ fn event(model: &mut [Battery; 2], i: usize, device: u8, cmd: u8, sample: u8, no
     if cmd != 41 && get(MINIMUM) != model[0].level.min(model[1].level) {
         fail(b"battery minimum\0")
     }
-    check(model);
+    if cmd == 41 && sample == BATTERY_UNAVAILABLE {
+        if model[i].readings().1.is_some() || model[i].status != BATTERY_UNAVAILABLE {
+            fail(b"battery unavailable\0")
+        }
+    } else {
+        check(model);
+    }
 }
 fn check(model: &[Battery; 2]) {
     for (i, b) in model.iter().enumerate() {
@@ -115,8 +121,14 @@ pub fn exercise() {
                             }
                             put(at, 4);
                         }
-                        for _ in 0..5 {
+                        for n in 1..=5 {
                             event(&mut model, i, device, 41, sample, now);
+                            if sample == BATTERY_UNAVAILABLE {
+                                let expected = if n < 5 - i { 4 } else { sample };
+                                if get(STATUS + i) != expected {
+                                    fail(b"stock unavailable filter\0")
+                                }
+                            }
                         }
                         event(&mut model, i, device, 40, sample, now);
                         read_status(i, &mut model[i], now);

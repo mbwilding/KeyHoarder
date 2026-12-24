@@ -9,7 +9,14 @@ const RUST_END: usize = if RAW_END % PAGE == 0 {
     RAW_END
 };
 const STOCK_END: usize = 0x52758;
-const TOP: usize = STOCK_END.next_multiple_of(PAGE);
+pub(super) const fn ceiling(end: usize) -> usize {
+    if RUST_END > STOCK_END.next_multiple_of(PAGE) && RUST_END > end {
+        RUST_END.next_multiple_of(PAGE)
+    } else {
+        end.next_multiple_of(PAGE)
+    }
+}
+const TOP: usize = ceiling(STOCK_END);
 const FLASH: usize = 0x80000;
 const STOCK: usize = 0x180000 - RF;
 const PREVIOUS: usize = 0x1d0000 - APP;
@@ -96,6 +103,8 @@ fn check(start: usize, end: usize, image: usize) {
 pub fn prepare() {
     assert!(
         RUST_END.next_multiple_of(PAGE) <= TOP
+            && (TOP == 0x53000
+                || matches!(RUST_END, 0x54e40 | 0x54f38 | 0x55198 | 0x55cc8 | 0x57958))
             && TOP <= dygma_device::defy::memory::APP_LIMIT as usize
     );
     check(RF, APP, STOCK);
@@ -151,7 +160,7 @@ fn verify_crc(image: usize, end: usize) {
 }
 
 fn transfer(image: usize, end: usize, erased_pages: usize, written: usize) {
-    let ceiling = end.next_multiple_of(PAGE);
+    let ceiling = ceiling(end);
     let erased = APP + erased_pages * PAGE;
     assert!(APP <= written && written <= erased && erased <= ceiling);
     assert!(end + 4 <= ceiling && end % 4 == 0);
@@ -176,14 +185,14 @@ fn transfer(image: usize, end: usize, erased_pages: usize, written: usize) {
 }
 
 fn complete(image: usize, end: usize) {
-    transfer(image, end, (end - APP).div_ceil(PAGE), end);
+    transfer(image, end, (ceiling(end) - APP) / PAGE, end);
     if image == STOCK {
         check(APP, TOP, ORIGINAL);
     }
 }
 
 fn replay(stream: &[u8], combined: &[u8; 28], image: usize, end: usize) {
-    let ceiling = end.next_multiple_of(PAGE);
+    let ceiling = ceiling(end);
     copy(BEFORE + APP, APP, TOP - APP);
     write(CEILING, ceiling as u32);
     write(ERASES, u32::MAX);
@@ -267,7 +276,7 @@ pub fn exercise(limit: usize) {
             continue;
         }
         settings(limit, saved);
-        let pages = (end - APP).div_ceil(PAGE);
+        let pages = (ceiling(end) - APP) / PAGE;
         let chunk = if OCCUPIED { 128 } else { PAGE };
         let erases = (1..=pages).map(|count| (count, APP));
         let writes = (APP..end)
@@ -293,7 +302,7 @@ pub fn exercise(limit: usize) {
         }
     }
     if OCCUPIED {
-        let cuts = |end: usize| (end - APP).div_ceil(PAGE) + (end - APP).div_ceil(128);
+        let cuts = |end: usize| (ceiling(end) - APP) / PAGE + (end - APP).div_ceil(128);
         let extra = if capture {
             cuts(RUST_END) + 2 * cuts(PRIOR_END)
         } else if SURVEY {

@@ -54,9 +54,19 @@ fn upload(rust: &mut Configuration, keyboard: &mut Keyboard, keys: &[u16; KEYS])
 
 pub(super) fn exercise() {
     install();
-    for i in 0..160 {
+    let mut rust = Configuration::default();
+    for i in 0..240 {
+        if rust.model().key(i) != Some(default_code(i)) {
+            fail(b"manifest word\0");
+        }
+    }
+    let stock: [u16; 160] = core::array::from_fn(|i| {
         let at = 0x502ad + i * 2;
-        if u16::from_le_bytes([get(at), get(at + 1)]) != default_code(i) {
+        u16::from_le_bytes([get(at), get(at + 1)])
+    });
+    rust.model_mut().set_keys(0, &stock).unwrap();
+    for (i, word) in stock.into_iter().enumerate() {
+        if rust.model().key(i) != Some(word) {
             fail(b"factory word\0");
         }
     }
@@ -75,7 +85,6 @@ pub(super) fn exercise() {
         put(IMAGE + KEYMAP + i, 0);
         put(EXPECTED + i, 0);
     }
-    let mut rust = Configuration::default();
     let mut keyboard = Keyboard::default();
     upload(&mut rust, &mut keyboard, &custom);
     only_custom();

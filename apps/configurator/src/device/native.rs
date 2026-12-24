@@ -32,7 +32,10 @@ pub fn scan() -> Result<Vec<Found>, String> {
             let id = hidraw::usb_id(&path);
             let board = id.and_then(keyboards::find_usb);
             Found {
-                name: board.map_or("Keyboard", |b| b.name).into(),
+                name: board
+                    .map(|b| b.name.to_owned())
+                    .or_else(|| hidraw::bluetooth_name(&path))
+                    .unwrap_or_else(|| "Keyboard".into()),
                 path,
                 id,
             }
@@ -104,7 +107,9 @@ fn run<T: config_client::Transport>(
         let lost = match queue.recv_timeout(Duration::from_millis(1)) {
             Ok(job) => {
                 let timeout = Duration::from_millis(job.timeout_ms.into());
-                let reply = client.call_raw(&job.message, timeout);
+                let reply = client.call_with_progress(&job.message, timeout, |done, total| {
+                    post(Box::new(move |s| s.record_progress(done, total)));
+                });
                 let lost = matches!(reply, Err(Error::Io(_)));
                 let reply = reply.map_err(|e| e.to_string());
                 let then = job.then;

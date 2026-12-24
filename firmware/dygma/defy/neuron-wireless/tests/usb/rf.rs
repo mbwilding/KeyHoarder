@@ -1,12 +1,14 @@
 mod lighting;
 mod mixed;
 mod scanners;
+#[cfg(feature = "radio-trial")]
+mod timed;
 use super::{Events, session, typing::reports};
 use crate::commands::{PARTIAL, QUERY, incoming, post, scalar};
 use config_protocol::Request;
 use dygma_neuron_wireless::connection::{
     link::State,
-    rf::{Pair, Release},
+    rf::{PIPE_CAPACITY, Pair, Release},
 };
 use dygma_protocol::{
     Error, HAS_KEYS, MAX_RF_SIZE, Packet,
@@ -338,7 +340,7 @@ fn a_full_pipe_does_not_suppress_the_other_sides_configuration_or_host_status() 
                     more: false,
                     payload: &[],
                 };
-                let count = rf::QUEUE_CAPACITY - space;
+                let count = PIPE_CAPACITY - space;
                 for _ in 0..count {
                     assert_eq!(pair.send(filler), SIDES.map(|s| Ok(s == blocked)));
                 }
@@ -706,7 +708,8 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
 
 #[test]
 fn queued_battery_samples_delay_only_their_own_hands_release() {
-    for (batch, last) in [(1usize, 138), (2, 75), (4, 43), (8, 27), (16, 19), (32, 19)] {
+    for batch in [1usize, 2, 4, 8, 16, 32] {
+        let last = 11 + PIPE_CAPACITY.div_ceil(batch.min(16));
         for blocked in SIDES {
             session(|io, events, poll| {
                 let mut pair = Pair::default();
@@ -716,7 +719,7 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                 }
                 turn(&mut pair, events, 6);
                 reports(io, poll, &[(1, 0), (1, 8)]);
-                for _ in 0..rf::QUEUE_CAPACITY {
+                for _ in 0..PIPE_CAPACITY {
                     gateway(&mut pair, blocked, &frame(blocked, 40, &[75]), None);
                 }
                 let mut bursts = SIDES.map(|side| {
@@ -728,7 +731,7 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                 let mut expected = [0; 2];
                 let mut drained = 0;
                 io.limit_in(0x81, 0);
-                for t in 0..rf::QUEUE_CAPACITY + 11 {
+                for t in 0..PIPE_CAPACITY + 11 {
                     for (side, bytes) in SIDES.into_iter().zip(&mut bursts) {
                         let split = bytes.len().min(3);
                         let (rx, tx) = pair
@@ -758,8 +761,8 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                     assert_eq!(extra[usize::from(blocked == Left)], 0);
                     drained += extra.iter().sum::<usize>();
                     for (i, side) in SIDES.into_iter().enumerate() {
-                        let prior = usize::from(side == blocked)
-                            * rf::QUEUE_CAPACITY.div_ceil(batch.min(16));
+                        let prior =
+                            usize::from(side == blocked) * PIPE_CAPACITY.div_ceil(batch.min(16));
                         let command = if t < prior {
                             Some(40)
                         } else if t < prior + 11 {
@@ -775,7 +778,7 @@ fn queued_battery_samples_delay_only_their_own_hands_release() {
                     poll();
                 }
                 assert!(bursts.iter().all(Vec::is_empty));
-                assert_eq!(drained + last - 11, rf::QUEUE_CAPACITY);
+                assert_eq!(drained + last - 11, PIPE_CAPACITY);
                 assert_eq!(
                     expected,
                     SIDES.map(|s| if s == blocked { last } else { 11 })
@@ -849,6 +852,7 @@ fn telemetry_batches_preserve_the_filter_and_stop_at_keys_errors_and_loss() {
 fn radio_retries_rejected_writes_without_replaying_received_keys() {
     #[derive(Default)]
     struct Radio {
+        blocked: bool,
         bytes: Vec<u8>,
         writes: Vec<Vec<u8>>,
     }
@@ -865,7 +869,7 @@ fn radio_retries_rejected_writes_without_replaying_received_keys() {
         }
 
         fn free(&mut self, _: Side) -> Result<usize, ()> {
-            Ok(MAX_RF_SIZE)
+            Ok(if self.blocked { 0 } else { MAX_RF_SIZE })
         }
 
         fn send(&mut self, side: Side, frame: &[u8]) -> Result<(), ()> {
@@ -917,8 +921,25 @@ fn radio_retries_rejected_writes_without_replaying_received_keys() {
         poll();
         assert_eq!(turn(&mut pair, events, 8), [None, None]);
         reports(io, poll, &[(0, 8), (0, 0)]);
+        assert_eq!(
+            pair.send(Packet {
+                command: 42,
+                device: rf::side_device(Right),
+                more: false,
+                payload: &[1]
+            }),
+            [Ok(false), Ok(true)]
+        );
         let pipe = pair.pipe(Right);
         radio.bytes.extend_from_slice(&press[..4]);
+        radio.blocked = true;
+        assert_eq!(pipe.flush(&mut radio), Ok(Transmit::Blocked));
+        radio.blocked = false;
+        assert_eq!(pipe.flush(&mut radio), Ok(Transmit::Submitted(())));
+        assert_eq!(pipe.flush(&mut radio), Ok(Transmit::Idle));
+        assert_eq!(radio.writes.len(), 3);
+        assert_eq!(radio.writes[1], radio.writes[2]);
+        assert_eq!(radio.bytes, &press[..4]);
         assert_eq!(
             pipe.service(&mut radio).unwrap().unwrap().0,
             Receive::Incomplete

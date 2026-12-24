@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+dock-replay = ["rf-replay"]
 host-model = ["keyboard-engine/host-model"]
 rf-replay = ["keyboard-engine/wireless"]
 spi-diagnostics = ["dep:dygma-device"]

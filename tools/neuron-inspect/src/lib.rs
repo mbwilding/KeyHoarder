@@ -5,7 +5,7 @@ mod elf;
 pub mod layout;
 mod package;
 mod radio;
-pub use elf::LIMIT;
+pub use elf::{LIMIT, inspect as inspect_application};
 use ihex::Record;
 pub use package::build_image;
 use sha2::{Digest, Sha256};

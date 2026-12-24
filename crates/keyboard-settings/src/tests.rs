@@ -3,6 +3,17 @@ extern crate std;
 use std::vec::Vec;
 
 #[test]
+fn factory_lighting_reaches_the_display_before_the_first_save() {
+    let mut model = Model::new();
+    let mut display = Display::default();
+    model.apply_lighting(&mut display);
+    assert_eq!(display.state.palette.as_slice(), model.palette());
+    assert_eq!(display.state.colors.unpack(), model.colors().unpack());
+    assert_eq!(display.state.brightness, model.settings().brightness()[0]);
+    assert_eq!(display.state.mode, model.mode());
+}
+
+#[test]
 fn scalars_reject_out_of_range_values() {
     for i in 0..Model::scalar_count() {
         let (name, min, max) = Model::scalar_info(i).unwrap();

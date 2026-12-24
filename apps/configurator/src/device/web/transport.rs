@@ -34,6 +34,24 @@ pub fn supported() -> bool {
 }
 
 impl Device {
+    pub fn bluetooth(&self) -> bool {
+        let Self::Hid(device) = self else {
+            return false;
+        };
+        device.collections().iter().any(|c| {
+            let c: web_sys::HidCollectionInfo = c.unchecked_into();
+            c.get_usage_page() == Some(config_protocol::USAGE_PAGE)
+                && c.get_usage() == Some(config_protocol::USAGE)
+                && [c.get_input_reports(), c.get_output_reports()]
+                    .into_iter()
+                    .all(|rs| {
+                        rs.is_some_and(|rs| {
+                            rs.iter()
+                                .any(|r| r.get_report_id() == Some(config_protocol::BLE_ID))
+                        })
+                    })
+        })
+    }
     pub fn id(&self) -> (u16, u16) {
         match self {
             Self::Hid(d) => (d.vendor_id(), d.product_id()),
@@ -65,8 +83,21 @@ impl Device {
                 if !device.opened() {
                     JsFuture::from(device.open()).await.map_err(message)?;
                 }
+                let bluetooth = self.bluetooth();
                 let listener = Reports::new(move |event: HidInputReportEvent| {
+                    if event.report_id()
+                        != if bluetooth {
+                            config_protocol::BLE_ID
+                        } else {
+                            0
+                        }
+                    {
+                        return;
+                    }
                     let data = event.data();
+                    if bluetooth && data.byte_length() != config_protocol::BLE_REPORT {
+                        return;
+                    }
                     let bytes: Vec<u8> =
                         (0..data.byte_length()).map(|i| data.get_uint8(i)).collect();
                     receive(&bytes);
@@ -116,7 +147,14 @@ impl Device {
         match self {
             Self::Hid(device) => {
                 let sent = device
-                    .send_report_with_u8_slice(0, frame)
+                    .send_report_with_u8_slice(
+                        if frame.len() == config_protocol::BLE_REPORT {
+                            config_protocol::BLE_ID
+                        } else {
+                            0
+                        },
+                        frame,
+                    )
                     .map_err(message)?;
                 JsFuture::from(sent).await.map_err(message)?;
                 Ok(())

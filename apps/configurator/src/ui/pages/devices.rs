@@ -411,6 +411,11 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         list = list.child(surface::note(p, why.clone()).color(p.bad));
     }
     let width = (crate::ui::room() - 2. * controls::GUTTER).min(960.);
+    let mut extra = false;
+    for session in s.manager.others.iter().filter(|other| other.is_reading()) {
+        extra = true;
+        list = list.child(surface::reading(p, session));
+    }
     let total = s.sessions().count();
     let columns = if width >= 630. && total > 1 { 2 } else { 1 };
     let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
@@ -436,19 +441,14 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             list = list.child(grid);
         }
     }
-    let mut extra = false;
     for (i, found) in s.manager.found.iter().enumerate() {
         let session = std::iter::once(s)
             .chain(&s.manager.others)
             .find(|other| other.device.as_ref() == Some(found));
-        if session.is_some_and(|other| other.ready().is_some()) {
+        if session.is_some_and(|other| other.ready().is_some() || other.is_reading()) {
             continue;
         }
         extra = true;
-        if session.is_some_and(|other| matches!(other.link, Link::Connecting)) {
-            list = list.child(surface::note(p, format!("Reading {}…", found.name)));
-            continue;
-        }
         let hint = match session.map(|other| &other.link) {
             Some(Link::Failed(why)) => why.clone(),
             _ => found.description(),

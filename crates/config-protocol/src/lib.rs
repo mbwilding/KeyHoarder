@@ -10,10 +10,11 @@ use serde::{Deserialize, Serialize};
 pub const REPORT: usize = 64;
 pub const HEADER: usize = 5;
 pub const PAYLOAD: usize = REPORT - HEADER;
-/// The largest message either side sends or accepts.
+/// The largest individual wire message.
 pub const MAX_MESSAGE: usize = 512;
 /// The largest table slice a single request may read or write.
 pub const MAX_CHUNK: usize = 448;
+pub const RECORD_LIMIT: usize = 8192;
 pub const VERSION: u16 = 1;
 /// HID usage page and usage of the configuration collection.
 pub const USAGE_PAGE: u16 = 0xff60;
@@ -264,6 +265,8 @@ pub enum Request<'a> {
         on: bool,
     },
     Maintenance(Maintenance),
+    Snapshot,
+    ReadRecord,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -352,17 +355,36 @@ pub enum Response<'a> {
     Rejected(Reason),
     Description(Description<'a>),
     Table(&'a [u8]),
-    ScalarInfo { name: &'a str, min: u16, max: u16 },
+    ScalarInfo {
+        name: &'a str,
+        min: u16,
+        max: u16,
+    },
     Scalar(u16),
     LayerName(&'a str),
     Mode(u8),
-    Layers { active: u32, top: u8 },
+    Layers {
+        active: u32,
+        top: u8,
+    },
     Save(SaveState),
     Loader(LoaderState),
     DefaultLayer(u8),
     Keyscan(u8),
     Telemetry([Side; 2]),
     Pages(Pages),
+    Snapshot {
+        checksum: u32,
+        len: u16,
+        fields: &'a [u8],
+        top: u8,
+        save: SaveState,
+    },
+    Record {
+        offset: u16,
+        total: u16,
+        data: &'a [u8],
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -413,3 +435,8 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Option<T> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+mod bluetooth;
+#[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+pub use bluetooth::{BLE_DESCRIPTOR, BLE_ID, BLE_REPORT, bluetooth_frames};

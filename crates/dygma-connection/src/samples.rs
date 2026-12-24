@@ -1,6 +1,6 @@
 use dygma_protocol::{
     Error, OwnedPacket, Packet, Side,
-    rf::{self, Incoming, QUEUE_CAPACITY},
+    rf::{self, Incoming},
 };
 use dygma_split_link::{
     battery::Battery,
@@ -17,14 +17,15 @@ pub fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Result<()
     Ok(())
 }
 
-pub fn drain(
-    rx: &mut Deque<OwnedPacket, QUEUE_CAPACITY>,
+pub fn drain<const N: usize>(
+    rx: &mut Deque<OwnedPacket, N>,
     side: Side,
     battery: &mut Battery,
     limit: usize,
-) -> usize {
+) -> (usize, bool) {
     const MAX_EXTRA: usize = 15;
     let mut count = 0;
+    let mut received_level = false;
     while count < limit.min(MAX_EXTRA) {
         let Some(p) = rx.front().map(OwnedPacket::packet) else {
             break;
@@ -32,8 +33,9 @@ pub fn drain(
         if rf::incoming(side, p) == Incoming::Reconnect || apply(side, battery, p).is_err() {
             break;
         }
+        received_level |= p.command == BATTERY_LEVEL;
         rx.pop_front();
         count += 1;
     }
-    count
+    (count, received_level)
 }

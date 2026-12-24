@@ -417,6 +417,14 @@ fn radio_report(
         .into());
     }
     match report.mode {
+        Mode::Rf
+            if let Some([left, right]) =
+                dygma_device::defy::trial::rf_typing::decode(report.detail) =>
+        {
+            println!(
+                "RF matrix reports received. Left {left}, right {right}. These counts include empty reports."
+            )
+        }
         Mode::Rf => println!(
             "RF gateway completed {} service turns. RADIO state mask {:#06x}. No wireless keyboard data was used.",
             report.detail & 0xffff,

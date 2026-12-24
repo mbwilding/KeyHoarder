@@ -179,6 +179,16 @@ impl dygma_neuron_wireless::recovery::ScannerBus for Wire<'_> {
     fn select_side(&mut self, side: dygma_protocol::Side) {
         self.boundary = defy_half_loader::rescue::Boundary::new(side);
     }
+
+    #[cfg(feature = "paged-recovery")]
+    fn authorise(
+        &mut self,
+        side: dygma_protocol::Side,
+        plan: &defy_half_loader::paged::Approval,
+    ) -> Result<(), defy_half_loader::Error> {
+        self.boundary = defy_half_loader::rescue::Boundary::rehearsal(side, plan);
+        Ok(())
+    }
 }
 
 #[cfg(feature = "half-recovery")]

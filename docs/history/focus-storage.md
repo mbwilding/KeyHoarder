@@ -754,7 +754,7 @@ The [USB replay](https://github.com/mbwilding/KeyHoarder/blob/e65d60f/firmware/d
 
 ## Factory layouts and transparent layers
 
-The [layout guest](../../qemu/connection-guest/src/tables/layout.rs) compares `keymap.default` against the 160 little endian words at `0x502AD` and the Rust named layouts in both modes. It supplies the released layer mask and order, rebuilds the stock source cache at `0x446C0` and updates each live position at `0x44690`. The Rust probe calls the normal keyboard lookup through the settings replay feature.
+The [layout guest](../../qemu/connection-guest/src/tables/layout.rs) checks all 240 KeyHoarder factory assignments against the manifest. It separately imports the 160 stock words at `0x502AD` and verifies their readback before comparing the two lookup modes. It supplies the released layer mask and order, rebuilds the stock source cache at `0x446C0` and updates each live position at `0x44690`. The Rust probe calls the normal keyboard lookup through the settings replay feature.
 
 Both sides agreed across every active mask in ascending and descending activation order, including empty sets. That is 10,240 stacks and 819,200 positions. A synthetic map mixes explicit empty positions, transparent entries, ordinary keys, modifier flags and volume. For each of 222 ordered layer pairs, two live uploads changed transparency without refreshing the cached source. Every position matched after both edits, after a Rust cold restore with the stack reapplied and after refreshing the running stack. This compares lookups before any key action runs.
 

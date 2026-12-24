@@ -28,6 +28,19 @@ pub(super) enum Fault {
     ForwardAndRestart(Phase),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum VersionReply {
+    #[default]
+    Normal,
+    Silent,
+    Full,
+    Backlog {
+        free: usize,
+        stale_status: bool,
+    },
+    Delayed,
+}
+
 #[derive(Default)]
 pub(in crate::board::tests) struct Bus {
     pub(in crate::board::tests) sleep: Option<u32>,
@@ -36,16 +49,23 @@ pub(in crate::board::tests) struct Bus {
     pub(super) sent: Option<Vec<u8>>,
     pub(super) key_ack: KeyAck,
     pub(super) syncs: usize,
+    lose_sync: bool,
+    pub(super) version_reply: VersionReply,
+    pub(super) versions: usize,
     pub(super) paused: bool,
     pub(super) drop_keys: Option<[u8; 5]>,
     pub(super) key_bytes: usize,
     pub(super) statuses: Vec<(u8, u8)>,
     pub(super) drop_idle: bool,
+    pub(super) drop_levels: usize,
+    pub(super) level_requests: Vec<u32>,
     pub(super) rx_bytes: usize,
     pub(super) transfers: usize,
     pub(super) key_writes: Vec<[u8; 5]>,
     pub(super) opens: usize,
     pub(super) disables: usize,
+    pub(super) running_at_boot: bool,
+    pub(super) refuse_disable: bool,
     pub(super) busy_roles: u8,
     pub(super) probes: usize,
     pub(super) drop_probes: usize,
@@ -54,6 +74,7 @@ pub(in crate::board::tests) struct Bus {
     pub(super) identity_reads: usize,
     pub(super) expected_address: [u8; 4],
     pub(super) voltage: Option<u16>,
+    pub(super) restart_on_voltage: Option<u16>,
     pub(super) headers: Vec<[u8; 2]>,
     pub(super) attempts: usize,
     pub(super) fault: Option<Fault>,
@@ -179,10 +200,24 @@ impl Bus {
                 data.clear();
             }
         }
+        if !retry
+            && self.drop_levels > 0
+            && let Ok((packet, _)) = dygma_protocol::Packet::from_rf(&data)
+            && packet.command == 40
+        {
+            self.drop_levels -= 1;
+            data.clear();
+        }
         let empty = self.downstream.is_empty();
         let free = (256 - self.downstream.len()).min(MAX_RF_SIZE);
         let (rx, _) = pipe
             .gateway([&data, &[]], MAX_RF_SIZE + 1, free, |bytes| {
+                if let Ok((packet, _)) = dygma_protocol::Packet::from_rf(bytes)
+                    && packet.command == 40
+                {
+                    assert!(packet.payload.is_empty());
+                    self.level_requests.push(now);
+                }
                 self.rx_bytes += bytes.len();
                 self.downstream.extend(bytes);
             })
@@ -197,11 +232,36 @@ impl Bus {
         }
     }
 
+    #[cfg(feature = "timed-replay")]
+    pub(super) fn flush(
+        &mut self,
+        pipe: &mut dygma_neuron_wireless::connection::rf::Pipe,
+        now: u32,
+        irq: &mut Interrupts,
+    ) {
+        let empty = self.downstream.is_empty();
+        let free = (256 - self.downstream.len()).min(MAX_RF_SIZE);
+        pipe.gateway([&[], &[]], 0, free, |bytes| {
+            self.rx_bytes += bytes.len();
+            self.downstream.extend(bytes);
+        })
+        .unwrap();
+        if empty && !self.downstream.is_empty() {
+            self.queue(now, irq, 0x4011, &[self.pipe]);
+        }
+    }
+
     pub(super) fn read_drained(&self) -> bool {
         self.cut_reply.is_none()
             && self.downstream.is_empty()
             && self.responses.is_empty()
             && matches!(self.phase, Phase::Status)
+    }
+
+    pub(super) fn lose_read_and_sync(&mut self, now: u32, irq: &mut Interrupts) {
+        assert!(self.read_drained());
+        self.lose_sync = true;
+        self.queue(now, irq, 0x4011, &[self.pipe]);
     }
 
     pub(super) fn interrupt_read(&mut self, now: u32, irq: &mut Interrupts, cut: usize) {
@@ -243,7 +303,7 @@ impl Bus {
         assert!(
             self.opened
                 || self.silent_startup
-                || self.identity_reads > 0 && self.identity != *b"ABCDEF"
+                || self.identity_reads > 0 && self.identity == [0; 6]
         );
         self.silent_startup = false;
         self.opened = false;
@@ -267,6 +327,11 @@ impl Bus {
         let ack = |bus: &mut Self, irq: &mut Interrupts| bus.queue(now, irq, 0x8002, &[0, 0]);
         match (frame.command, frame.payload) {
             (1, []) if !self.opened && self.silent_startup => (),
+            (1, []) if self.lose_sync => self.syncs += 1,
+            (4, []) if self.lose_sync => {
+                self.identity_reads += 1;
+                self.lose_sync = false;
+            }
             (1, []) => {
                 if self.opened {
                     self.syncs += 1;
@@ -281,11 +346,44 @@ impl Bus {
                 let identity = self.identity;
                 self.queue(now, irq, 0x8004, &identity);
             }
-            (5, []) => self.queue(now, irq, 0x8005, &[0; 8]),
+            (5, []) => {
+                self.versions += 1;
+                match core::mem::take(&mut self.version_reply) {
+                    VersionReply::Silent => (),
+                    VersionReply::Backlog { free, stale_status } => {
+                        let read = if self.pipe == 1 { 0x801f } else { 0x8211 };
+                        for _ in 0..3 {
+                            self.queue(now, irq, read, &[0; 64]);
+                        }
+                        let payload = 32 - free - if stale_status { 9 } else { 0 };
+                        self.queue(now, irq, read, &[0; 32][..payload]);
+                        if stale_status {
+                            self.queue(now, irq, 0x8001, &[1]);
+                        }
+                        assert_eq!(self.responses.len(), 256 - free);
+                        if free >= 10 {
+                            self.queue(now, irq, 0x8002, &[1, 0]);
+                        }
+                    }
+                    VersionReply::Full => self.queue(now, irq, 0x8002, &[1, 0]),
+                    VersionReply::Delayed => {
+                        self.queue(now.wrapping_add(4000), irq, 0x8005, &[0; 8])
+                    }
+                    VersionReply::Normal => self.queue(now, irq, 0x8005, &[0; 8]),
+                }
+            }
+            (0x13, [2]) if self.running_at_boot => {
+                self.queue(now, irq, 0x8002, &[4, 1]);
+            }
             (0x12, []) => {
-                assert!(self.opened);
-                self.opened = false;
+                assert!(self.opened || self.running_at_boot);
                 self.disables += 1;
+                if self.refuse_disable {
+                    self.queue(now, irq, 0x8002, &[2, 1]);
+                    return;
+                }
+                self.running_at_boot = false;
+                self.opened = false;
                 self.upstream.clear();
                 self.downstream.clear();
                 self.blocked = None;
@@ -313,6 +411,10 @@ impl Bus {
             }
             (0x25, []) => self.queue(now, irq, 0x8025, &[2]),
             (0x22, []) => self.queue(now, irq, 0x8022, &[0]),
+            (0x21, []) if self.restart_on_voltage.is_some() => {
+                self.voltage = self.restart_on_voltage.take();
+                self.restart(now, irq);
+            }
             (0x21, []) => self.queue(
                 now,
                 irq,
@@ -340,6 +442,7 @@ impl Bus {
                 }
                 ack(self, irq);
             }
+            (0x1f | 0x211, []) if self.lose_sync => self.queue(now, irq, 0x8002, &[8, 1]),
             (cmd @ (0x1f | 0x211), []) => {
                 assert_eq!(cmd, if self.pipe == 1 { 0x1f } else { 0x211 });
                 let n = self.downstream.len().min(MAX_FRAME - 8);

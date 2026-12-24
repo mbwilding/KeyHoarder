@@ -879,7 +879,7 @@ fn startup_requires_pairing_and_never_opens_after_an_error_or_restart() {
             let reply = |command, payload| Frame { command, payload };
             for frame in [
                 reply(0x8001, &[1][..]),
-                reply(0x8004, &[0; 6][..]),
+                reply(0x8004, &[42; 6][..]),
                 reply(0x8005, &[0; 8][..]),
             ]
             .into_iter()
@@ -1256,6 +1256,98 @@ fn old_acknowledgements_cannot_confirm_the_next_handshake() {
     }
 }
 
+fn held_during_sync(half: &mut Half, side: Side, base: u32) -> Radio<'_> {
+    let mut radio = connected(half, side);
+    for t in 0..=5 {
+        radio.advance(base.wrapping_add(t), t == 0, || [1; 5]);
+    }
+    read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+    send(&mut radio, side, |p| assert_eq!(p.command, 2));
+    read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+    send(&mut radio, side, |p| assert_eq!(p.payload, [1; 5]));
+    radio.receive(event(side, 0x4011)).unwrap();
+    read_request(&mut radio, side);
+    radio
+        .receive(Frame {
+            command: 0x8002,
+            payload: &[8, 1],
+        })
+        .unwrap();
+    drain_request(&mut radio);
+    radio
+}
+
+#[test]
+fn only_a_queued_final_release_shortens_both_sync_deadlines() {
+    for side in [Side::Left, Side::Right] {
+        for base in [0u32, u32::MAX - 34] {
+            for released in [false, true] {
+                let mut half = radio_startup::paired(side);
+                let mut radio = held_during_sync(&mut half, side, base);
+                let tick = |t| base.wrapping_add(t);
+                let limit = if released {
+                    dygma_protocol::FAST_DISCONNECT_MS
+                } else {
+                    200
+                };
+                let rows = if released { [0; 5] } else { [1; 5] };
+                for t in 6..5 + limit {
+                    radio.advance(tick(t), false, || rows);
+                    assert!(!radio.transmit(|_| panic!()).unwrap());
+                }
+                radio.advance(tick(5 + limit), false, || rows);
+                assert!(radio.transmit(|q| q.command == 4).unwrap());
+                radio.receive(DRAINED).unwrap();
+                radio.advance(tick(4 + 2 * limit), false, || rows);
+                assert_eq!(radio.pipe(), Pipe::Up);
+                assert_eq!(radio.wake(tick(4 + 2 * limit), true).in_ms, Some(1));
+                radio.advance(tick(5 + 2 * limit), false, || rows);
+                assert!(
+                    radio
+                        .transmit(|q| q.command == 5 && q.payload.is_empty())
+                        .unwrap()
+                );
+                radio.advance(tick(13 + 2 * limit), false, || rows);
+                assert_eq!(radio.pipe(), Pipe::Releasing);
+                send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+                assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reply_just_before_either_release_deadline_keeps_the_session() {
+    for side in [Side::Left, Side::Right] {
+        for fallback in [false, true] {
+            let mut half = radio_startup::paired(side);
+            let mut radio = held_during_sync(&mut half, side, 0);
+            let limit = dygma_protocol::FAST_DISCONNECT_MS;
+            for t in 6..5 + limit {
+                radio.advance(t, false, || [0; 5]);
+            }
+            if fallback {
+                radio.advance(5 + limit, false, || panic!());
+                assert!(radio.transmit(|q| q.command == 4).unwrap());
+                radio.receive(DRAINED).unwrap();
+                radio.advance(4 + 2 * limit, false, || panic!());
+                radio
+                    .receive(Frame {
+                        command: 0x8004,
+                        payload: &[42; 6],
+                    })
+                    .unwrap();
+            } else {
+                radio.receive(DRAINED).unwrap();
+            }
+            read_request(&mut radio, side);
+            radio.receive(incoming(side, &[])).unwrap();
+            send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+            assert_eq!(radio.pipe(), Pipe::Up);
+        }
+    }
+}
+
 #[test]
 fn a_final_release_cannot_cross_into_another_session() {
     use Pipe::{NeedsStartup, Releasing, Restarted};
@@ -1270,28 +1362,20 @@ fn a_final_release_cannot_cross_into_another_session() {
             Err(Error::UnexpectedDevice),
             NeedsStartup,
         ),
-        (reply(0x8004, &[0; 6]), Ok(()), Releasing),
+        (reply(0x8004, &[42; 6]), Ok(()), Releasing),
+        (reply(0x8005, &[0; 8]), Ok(()), Releasing),
     ] {
         let mut half = radio_startup::paired(side);
-        let mut radio = connected(&mut half, side);
-        for t in 0..=5 {
-            radio.advance(t, t == 0, || [1; 5]);
-        }
-        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
-        send(&mut radio, side, |p| assert_eq!(p.command, 2));
-        read(&mut radio, side, &controller(side, 2, &[])).unwrap();
-        send(&mut radio, side, |p| assert_eq!(p.payload, [1; 5]));
-        radio.receive(event(side, 0x4011)).unwrap();
-        read_request(&mut radio, side);
-        radio.receive(reply(0x8002, &[8, 1])).unwrap();
-        drain_request(&mut radio);
+        let mut radio = held_during_sync(&mut half, side, 0);
         radio.advance(205, false, || [1; 5]);
         assert!(radio.transmit(|q| q.command == 4).unwrap());
         radio.advance(405, false, || [1; 5]);
+        assert!(radio.transmit(|q| q.command == 5).unwrap());
+        radio.advance(413, false, || [1; 5]);
         assert_eq!(radio.pipe(), Pipe::Releasing);
-        assert_eq!(radio.wake(405, false).in_ms, Some(1));
-        assert_eq!(radio.wake(405, true).in_ms, Some(0));
-        assert!(radio.battery_request(405).is_none());
+        assert_eq!(radio.wake(413, false).in_ms, Some(1));
+        assert_eq!(radio.wake(413, true).in_ms, Some(0));
+        assert!(radio.battery_request(413).is_none());
         assert!(!radio.transmit(|_| false).unwrap());
         assert_eq!(radio.receive(late), result);
         assert_eq!(radio.pipe(), expected);
@@ -1336,9 +1420,12 @@ fn two_missing_sync_replies_stop_the_session_across_wrap_without_reissuing() {
     radio.advance(500, false, || panic!());
     assert_eq!(radio.pipe(), Pipe::NeedsStartup);
     assert_eq!(radio.wake(500, true).in_ms, None);
-    for frame in [DRAINED, event(side, 0x4012), event(side, 0x4011)] {
+    for frame in [DRAINED, event(side, 0x4012)] {
         assert_eq!(radio.receive(frame), Err(Error::UnexpectedCommand));
     }
+    radio.receive(event(side, 0x4011)).unwrap();
+    assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+    assert_eq!(radio.wake(500, true).in_ms, None);
     assert!(!radio.transmit(|_| panic!()).unwrap());
     assert!(radio.battery_request(501).is_none());
     radio
@@ -1445,6 +1532,159 @@ fn only_awake_restarts_hold_the_frame_across_clock_wrap() {
                 radio.advance(99, false, || [0; 5]);
             }
             assert!(radio.repaint().is_some());
+        }
+    }
+}
+
+#[test]
+fn pending_rf_ack_cannot_hide_a_provider_change() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 2));
+        read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 10));
+        let receive = |radio: &mut Radio<'_>, command, payload: &[u8]| {
+            radio.receive(Frame { command, payload }).unwrap();
+        };
+        receive(&mut radio, 0x4025, &[1]);
+        receive(&mut radio, 0x4022, &[0]);
+        assert_eq!(radio.battery_request(0).unwrap().command, 0x21);
+        receive(&mut radio, 0x4021, &3900_u16.to_le_bytes());
+        submit(&mut radio, side, |p| {
+            assert_eq!((p.command, p.payload), (40, &[60][..]));
+        });
+        receive(&mut radio, 0x4025, &[2]);
+        receive(&mut radio, 0x8021, &3900_u16.to_le_bytes());
+        receive(&mut radio, 0x8002, &[0, 0]);
+        send(&mut radio, side, |p| {
+            assert_eq!(
+                (p.command, p.payload),
+                (40, &[dygma_protocol::BATTERY_UNAVAILABLE][..])
+            );
+        });
+        receive(&mut radio, 0x4021, &3800_u16.to_le_bytes());
+        send(&mut radio, side, |p| {
+            assert_eq!((p.command, p.payload), (40, &[40][..]));
+        });
+    }
+}
+
+#[test]
+fn only_the_matching_startup_version_can_finish_the_last_query() {
+    enum Outcome {
+        WrongAddress,
+        WrongVersion,
+        Cable,
+        Recovered,
+    }
+    use Outcome::*;
+    for side in [Side::Left, Side::Right] {
+        for outcome in [WrongAddress, WrongVersion, Cable, Recovered] {
+            let mut half = radio_startup::paired(side);
+            let mut radio = held_during_sync(&mut half, side, 0);
+            for t in 6..=55 {
+                radio.advance(t, false, || [0; 5]);
+            }
+            assert!(radio.transmit(|q| q.command == 4).unwrap());
+            radio.advance(105, false, || [0; 5]);
+            assert!(radio.transmit(|q| q.command == 5).unwrap());
+            let reply = |command, payload| Frame { command, payload };
+            radio.receive(DRAINED).unwrap();
+            radio.receive(reply(0x8002, &[1, 0])).unwrap();
+            radio.receive(reply(0x8004, &[42; 6])).unwrap();
+            assert_eq!(
+                radio.receive(reply(0x8005, &[0; 7])),
+                Err(Error::InvalidLength)
+            );
+            assert!(!radio.transmit(|_| panic!()).unwrap());
+            match outcome {
+                WrongAddress | WrongVersion => {
+                    let wrong = if matches!(outcome, WrongAddress) {
+                        reply(0x8004, &[1; 6])
+                    } else {
+                        reply(0x8005, &[1; 8])
+                    };
+                    assert_eq!(radio.receive(wrong), Err(Error::UnexpectedDevice));
+                    assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+                }
+                Cable => {
+                    radio.cable();
+                    radio.receive(reply(0x8005, &[0; 8])).unwrap();
+                    assert!(!radio.transmit(|_| panic!()).unwrap());
+                    radio.resume(110).unwrap();
+                    assert_eq!(radio.pipe(), Pipe::Up);
+                }
+                Recovered => {
+                    radio.advance(128, false, || [0; 5]);
+                    assert_eq!(radio.wake(128, true).in_ms, Some(1));
+                    radio.receive(reply(0x8005, &[0; 8])).unwrap();
+                    read_request(&mut radio, side);
+                    radio.receive(incoming(side, &[])).unwrap();
+                    send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+                    assert_eq!(radio.pipe(), Pipe::Up);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_full_version_queue_allows_only_one_final_status() {
+    const FULL: Frame = Frame {
+        command: 0x8002,
+        payload: &[1, 0],
+    };
+    const VERSION: Frame = Frame {
+        command: 0x8005,
+        payload: &[0; 8],
+    };
+    for side in [Side::Left, Side::Right] {
+        for base in [0u32, u32::MAX - 110] {
+            for recover in [true, false] {
+                let tick = |t| base.wrapping_add(t);
+                let mut half = radio_startup::paired(side);
+                let mut radio = held_during_sync(&mut half, side, base);
+                for t in 6..=55 {
+                    radio.advance(tick(t), false, || [0; 5]);
+                }
+                assert!(radio.transmit(|q| q.command == 4).unwrap());
+                radio.advance(tick(105), false, || [0; 5]);
+                assert!(radio.transmit(|q| q.command == 5).unwrap());
+                radio.receive(FULL).unwrap();
+                radio.advance(tick(128), false, || [0; 5]);
+                radio.receive(FULL).unwrap();
+                assert_eq!(radio.wake(tick(128), true).in_ms, Some(1));
+                radio.advance(tick(129), false, || [0; 5]);
+                assert!(!radio.transmit(|_| false).unwrap());
+                radio.receive(DRAINED).unwrap();
+                drain_request(&mut radio);
+                radio.receive(VERSION).unwrap();
+                radio
+                    .receive(Frame {
+                        command: 0x8004,
+                        payload: &[42; 6],
+                    })
+                    .unwrap();
+                radio.advance(tick(136), false, || [0; 5]);
+                assert!(!radio.transmit(|_| panic!()).unwrap());
+                if recover {
+                    radio.receive(DRAINED).unwrap();
+                    read_request(&mut radio, side);
+                    radio.receive(incoming(side, &[])).unwrap();
+                    send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+                    assert_eq!(radio.pipe(), Pipe::Up);
+                } else {
+                    radio.receive(FULL).unwrap();
+                    radio.advance(tick(137), false, || [0; 5]);
+                    assert_eq!(radio.pipe(), Pipe::Releasing);
+                    radio.receive(DRAINED).unwrap();
+                    send(&mut radio, side, |p| assert_eq!(p.payload, [0; 5]));
+                    assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+                    assert!(!radio.transmit(|_| panic!()).unwrap());
+                }
+            }
         }
     }
 }

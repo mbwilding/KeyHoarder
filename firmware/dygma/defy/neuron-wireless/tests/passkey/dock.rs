@@ -1,0 +1,1468 @@
+use super::*;
+use defy_half::{
+    coprocessor::{Frame, MAX_FRAME, StartupState},
+    dock::RelayRadio,
+};
+use dygma_neuron_wireless::{
+    bluetooth::{Connection, Input, Progress},
+    bridge::dock::{Relay, Startup, serve},
+};
+use dygma_protocol::rf::Receive;
+use dygma_protocol::{HAS_KEYS, Packet, SLOT_SIZE};
+use keyboard_engine::geometry::{COLUMNS, KEYS};
+
+type Slot = [u8; SLOT_SIZE];
+
+fn slot(device: u8, command: u8, payload: &[u8]) -> Slot {
+    Packet {
+        device,
+        command,
+        payload,
+        more: false,
+    }
+    .to_spi_slot()
+    .unwrap()
+}
+
+#[derive(Default)]
+struct Harness {
+    relay: Relay,
+    pad: Keypad,
+}
+
+impl Harness {
+    fn send(&mut self, events: &Events, now: u32, slots: &[Slot]) -> Result<(), Error> {
+        self.relay.transfer(now, events, &self.pad, &[2, 1])?;
+        let mut bytes = vec![(2 + slots.len() * SLOT_SIZE) as u8, 3];
+        bytes.extend_from_slice(slots.as_flattened());
+        self.relay.transfer(now, events, &self.pad, &bytes)
+    }
+
+    fn read(&mut self, events: &Events, now: u32) -> Option<(u8, u8)> {
+        self.relay
+            .transfer(now, events, &self.pad, &[2, 2])
+            .unwrap();
+        let bytes = self.relay.response();
+        if bytes.len() == 2 {
+            return None;
+        }
+        let packet = Packet::from_spi_slot(bytes[2..].try_into().unwrap()).unwrap();
+        Some((packet.device, packet.command))
+    }
+
+    fn connect(&mut self, events: &Events) {
+        self.send(events, 0, &[slot(9, 1, &[]), slot(10, 1, &[])])
+            .unwrap();
+        assert_eq!(self.read(events, 1), Some((9, 1)));
+        assert_eq!(self.read(events, 1), Some((10, 1)));
+        self.send(events, 2, &[slot(10, 2, &[]), slot(9, 2, &[])])
+            .unwrap();
+        for cmd in [2, 51, 52] {
+            for id in [9, 10] {
+                assert_eq!(self.read(events, 3), Some((id, cmd)));
+            }
+        }
+    }
+}
+
+#[test]
+fn one_socket_accepts_both_hands_for_pairing_and_typing() {
+    let mut events = Events::new();
+    let mut map = [0; KEYS];
+    map[COLUMNS + 2] = 4;
+    map[COLUMNS + 13] = 5;
+    events.keyboard.borrow_mut().configure_keymap(&map);
+    let mut h = Harness::default();
+    h.connect(&events);
+    h.pad.request();
+    for now in 4..100 {
+        h.relay.tick(now, &events, &h.pad);
+        let down = (20..80).contains(&now) && now % 10 < 5;
+        let left = if down && now % 20 < 10 { 2 } else { 0 };
+        let right = if down && now % 20 >= 10 { 64 } else { 0 };
+        h.send(
+            &events,
+            now,
+            &[
+                slot(9, HAS_KEYS, &[left, 0, 0, 0, 0]),
+                slot(10, HAS_KEYS, &[right, 0, 0, 0, 0]),
+            ],
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        poll_once(h.pad.answer()),
+        Poll::Ready(Ok(Zeroizing::new(*b"171717")))
+    );
+    assert!(h.pad.unlock());
+    let mut remote = configured_radio(Side::Left);
+    join_radio(&mut remote);
+    let mut session = Connection::encrypted(&mut events);
+    session.subscribe(Input::Keyboard, true);
+    let mut reports = Vec::new();
+    for now in 100..1250 {
+        let events = session.events();
+        h.relay.tick(now, events, &h.pad);
+        let left = if (125..275).contains(&now) { 4 } else { 0 };
+        h.send(events, now, &[slot(9, HAS_KEYS, &[0, left, 0, 0, 0])])
+            .unwrap();
+        if now < 200 || now == 248 {
+            let data = if now == 248 {
+                let mut level = b"DP".to_vec();
+                level.extend_from_slice(&slot(4, 40, &[64])[..5]);
+                level
+            } else {
+                report(4, if now >= 150 { 4 } else { 0 })
+            };
+            radio_read(&mut remote, &data);
+            assert_eq!(
+                remote.forward(|packet| h.send(events, now, &[packet]).is_ok()),
+                Ok(Receive::Accepted(data.len()))
+            );
+            if now == 248 {
+                assert_eq!(h.relay.telemetry().right.level, Some(64));
+            }
+        }
+        loop {
+            let progress = session
+                .service(29, |kind, data| {
+                    assert_eq!(kind, Input::Keyboard);
+                    reports.push((now, data[1]));
+                    Ok::<_, ()>(())
+                })
+                .unwrap();
+            if progress == Progress::Idle {
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        reports,
+        [(100, 0), (125, 16), (150, 48), (249, 16), (275, 0)]
+    );
+}
+
+#[test]
+fn rejected_slot_does_not_block_the_other_hand() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    h.connect(&events);
+    let mut bad = slot(10, HAS_KEYS, &[0; 5]);
+    bad[3] ^= 1;
+    for (fault, err) in [
+        (bad, Error::InvalidCrc),
+        (slot(1, HAS_KEYS, &[0; 5]), Error::UnexpectedDevice),
+    ] {
+        assert_eq!(h.send(&events, 4, &[fault, slot(9, 3, &[])]), Err(err));
+        h.send(&events, 5, &[slot(9, 1, &[])]).unwrap();
+        assert!((0..64).any(|_| h.read(&events, 6) == Some((9, 1))));
+        h.send(&events, 7, &[slot(9, 2, &[])]).unwrap();
+    }
+}
+
+#[test]
+fn dock_routes_pairing_lights_and_expires_each_battery_independently() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    h.connect(&events);
+    h.pad.request();
+    h.relay.tick(4, &events, &h.pad);
+    let mut lights = vec![];
+    for _ in 0..64 {
+        let Some((id, cmd)) = h.read(&events, 4) else {
+            break;
+        };
+        if cmd == 21 {
+            lights.push(id);
+        }
+    }
+    assert_eq!(lights, [9, 10]);
+    h.send(&events, 5, &[slot(10, 40, &[68]), slot(9, 40, &[71])])
+        .unwrap();
+    let t = h.relay.telemetry();
+    assert_eq!((t.left.level, t.right.level), (Some(71), Some(68)));
+    assert_eq!((t.left.device(1), t.right.device(2)), (9, 10));
+    h.send(&events, 985, &[slot(9, 40, &[70])]).unwrap();
+    h.relay.tick(1005, &events, &h.pad);
+    let t = h.relay.telemetry();
+    assert_eq!((t.left.level, t.right.level), (Some(70), None));
+    h.relay.disconnect(1006, &events, &h.pad);
+    assert_eq!(h.relay.telemetry(), Default::default());
+    assert_eq!(h.relay.response().len(), 2);
+    h.connect(&events);
+}
+
+#[test]
+fn cold_dock_probes_as_bluetooth_neuron_only_on_a_read_grant() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    let start = u32::MAX - 50;
+    for _ in 0..4 {
+        h.relay
+            .transfer(start, &events, &h.pad, &[255, 255])
+            .unwrap();
+        assert_eq!(h.relay.response(), [2, 0x85]);
+    }
+    assert_eq!(h.read(&events, start), Some((8, 1)));
+    assert_eq!(h.read(&events, 48), None);
+    assert_eq!(h.read(&events, 49), Some((8, 1)));
+    h.send(&events, 50, &[slot(9, 2, &[])]).unwrap();
+    assert_eq!(h.read(&events, 51), Some((9, 2)));
+    assert!(!h.relay.telemetry().right.connected);
+    h.send(&events, 52, &[slot(10, 2, &[])]).unwrap();
+    assert_eq!(h.read(&events, 53), Some((10, 2)));
+}
+
+#[test]
+fn both_scanners_share_the_dock_during_passkey_entry() {
+    use defy_half::dock::Peer;
+    let mut relay = Relay::default();
+    let pad = Keypad::default();
+    let mut menu = core::pin::pin!(pad.choose([true, false, false, false, false]));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    let mut missed = None;
+    let events = Events::new();
+    let mut peers = [Side::Left, Side::Right].map(Peer::new);
+    let mut boot = Startup::default();
+    let port = (0..1000)
+        .step_by(10)
+        .find_map(|now| boot.sample(now, dock_signals([true, false])));
+    assert_eq!(port, Some(Port::One));
+    relay.transfer(0, &events, &pad, &[2, 2]).unwrap();
+    let probe = relay.response()[2..].try_into().unwrap();
+    let mut radio = configure_from_probe(Side::Left, probe);
+    peers[0].receive(probe).unwrap();
+    let mut control = Vec::new();
+    let mut lights = 0;
+    for now in 0..1450 {
+        if now == 1100 {
+            assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Pair(1)));
+            assert!(poll_once(pad.wait_ready()).is_ready());
+            pad.request();
+        }
+        if now == 600 {
+            assert!(radio.online());
+            peers[1] = Peer::new(Side::Right);
+            let mut restart = b"DP".to_vec();
+            restart.extend_from_slice(&slot(4, 1, &[])[..4]);
+            radio_read(&mut radio, &restart);
+            assert_eq!(radio.forward(|_| false), Ok(Receive::Blocked));
+            assert_eq!(
+                radio.forward(|packet| {
+                    assert_eq!(packet, slot(10, 3, &[]));
+                    relay.transfer(now, &events, &pad, &[2, 1]).unwrap();
+                    let mut tx = [0; 34];
+                    tx[..2].copy_from_slice(&[34, 3]);
+                    tx[2..].copy_from_slice(&packet);
+                    relay.transfer(now, &events, &pad, &tx).unwrap();
+                    true
+                }),
+                Ok(Receive::Accepted(6))
+            );
+            assert!(!radio.online());
+            assert!(relay.telemetry().left.connected);
+            assert!(!relay.telemetry().right.connected);
+        }
+        if now == 150 {
+            assert!(peers[0].half.online());
+            assert!(!peers[1].half.online());
+            radio_event(&mut radio, 0x4012);
+        }
+        if radio.handshake(now, |frame| {
+            let bytes = frame.payload;
+            control.push((now, bytes[2]));
+            peers[1].receive_rf(bytes).unwrap();
+            true
+        }) {
+            write_ack(&mut radio, now, 0);
+        }
+        relay.tick(now, &events, &pad);
+        relay.transfer(now, &events, &pad, &[2, 2]).unwrap();
+        if relay.response().len() > 2 {
+            let id = relay.response()[3];
+            let slot = relay.response()[2..].try_into().unwrap();
+            match id {
+                8 | 9 => peers[0].receive(slot).unwrap(),
+                10 => {
+                    assert!(radio.online());
+                    if slot[0] != 2 {
+                        assert!(!radio.send_remote(now, slot, |_| false).unwrap());
+                    }
+                    assert!(
+                        radio
+                            .send_remote(now, slot, |frame| {
+                                let bytes = frame.payload;
+                                let (packet, tail) = Packet::from_rf(bytes).unwrap();
+                                assert!(tail.is_empty());
+                                if packet.command == 21 {
+                                    lights += 1;
+                                }
+                                peers[1].receive_rf(bytes).unwrap();
+                                true
+                            })
+                            .unwrap()
+                    );
+                    if slot[0] != 2 {
+                        write_ack(&mut radio, now, 0);
+                    }
+                }
+                _ => panic!("unexpected destination"),
+            }
+        }
+        for (i, peer) in peers.iter_mut().enumerate() {
+            let mut rows = [0; 5];
+            if (950..1030).contains(&now) && i == 0 {
+                rows[0] = 4;
+            }
+            if (1150..1390).contains(&now)
+                && (now - 1150) % 40 < 20
+                && (now - 1150) / 40 % 2 == i as u32
+            {
+                rows[0] = if i == 0 { 2 } else { 64 };
+            }
+            if let Some(slot) = peer.scan(now, rows) {
+                if now == 1154 {
+                    missed = Some(slot);
+                    continue;
+                }
+                if let Some(previous) = missed.take() {
+                    assert_eq!(slot, previous);
+                    assert_eq!(now, 1155);
+                }
+                let slot = if i == 1 {
+                    let mut packet = Packet::from_spi_slot(&slot).unwrap();
+                    packet.device = 4;
+                    let mut buffer = [0; dygma_protocol::MAX_RF_SIZE];
+                    let bytes = packet.write_rf(&mut buffer).unwrap();
+                    radio_read(&mut radio, bytes);
+                    let mut output = None;
+                    assert_eq!(
+                        radio.forward(|packet| {
+                            output = Some(packet);
+                            true
+                        }),
+                        Ok(Receive::Accepted(bytes.len()))
+                    );
+                    output.unwrap()
+                } else {
+                    slot
+                };
+                relay.transfer(now, &events, &pad, &[2, 1]).unwrap();
+                let mut tx = [0; 34];
+                tx[..2].copy_from_slice(&[34, 3]);
+                tx[2..].copy_from_slice(&slot);
+                relay.transfer(now, &events, &pad, &tx).unwrap();
+                peer.accepted(now);
+            }
+            if now == 1140 {
+                assert_eq!(
+                    peer.half
+                        .lights()
+                        .strip_buffer(255)
+                        .iter()
+                        .filter(|&&v| v != 0)
+                        .count(),
+                    2
+                );
+            }
+        }
+    }
+    assert_eq!(control, [(150, 1), (151, 2), (600, 1), (601, 2)]);
+    assert!(lights > 0);
+    assert!(missed.is_none());
+    assert!(peers.iter().all(|p| p.half.online()));
+    assert_eq!(
+        poll_once(pad.answer()),
+        Poll::Ready(Ok(Zeroizing::new(*b"171717")))
+    );
+}
+
+#[test]
+fn held_keys_refresh_and_release_repeats_once() {
+    let mut peer = defy_half::dock::Peer::new(Side::Right);
+    peer.receive(&slot(8, 1, &[])).unwrap();
+    assert_eq!(peer.scan(0, [0; 5]), Some(slot(10, 2, &[])));
+    peer.accepted(0);
+    peer.receive(&slot(10, 2, &[])).unwrap();
+    let mut states = Vec::new();
+    for now in 1..=175 {
+        let mut rows = [0; 5];
+        if (10..100).contains(&now) {
+            rows[1] = 4;
+        }
+        if let Some(bytes) = peer.scan(now, rows) {
+            let packet = Packet::from_spi_slot(&bytes).unwrap();
+            if packet.command == HAS_KEYS {
+                states.push((now, packet.payload[1]));
+            }
+            peer.accepted(now);
+        }
+    }
+    assert_eq!(
+        states,
+        [
+            (1, 0),
+            (14, 4),
+            (30, 4),
+            (46, 4),
+            (62, 4),
+            (78, 4),
+            (94, 4),
+            (104, 0),
+            (107, 0)
+        ]
+    );
+}
+
+fn configured_radio(local: Side) -> RelayRadio {
+    let events = Events::new();
+    let mut h = Harness::default();
+    assert_eq!(h.read(&events, 0), Some((8, 1)));
+    configure_from_probe(local, h.relay.response()[2..].try_into().unwrap())
+}
+
+fn configure_from_probe(local: Side, probe: &Slot) -> RelayRadio {
+    let address = dygma_protocol::rf::Address::new(0x12345678).unwrap();
+    let (remote, last) = match local {
+        Side::Left => (Side::Right, "44531500090002803b"),
+        Side::Right => (Side::Left, "44531500090001e30b"),
+    };
+    for id in [5, 7, 9, 10] {
+        assert!(matches!(
+            RelayRadio::from_probe(local, address, &slot(id, 1, &[]), 0, 0, 200),
+            Err(Error::UnexpectedDevice)
+        ));
+    }
+    let mut setup = RelayRadio::from_probe(local, address, probe, 0, 1, 200).unwrap();
+    assert_eq!(setup.advance(0, |_| panic!()), StartupState::WaitMs(1));
+    for (expected, command, payload) in [
+        ("4453010008004c68", 0x8001, &[1][..]),
+        ("44530400080009d4", 0x8004, &[0; 6]),
+        ("445305000800bda2", 0x8005, &[0; 8]),
+        ("4453130009000166c6", 0x8002, &[0; 2]),
+        ("445317020900082133", 0x8002, &[0; 2]),
+        ("445319020c00785634120b21", 0x8002, &[0; 2]),
+        ("445311000800eb73", 0x8002, &[0; 2]),
+        (last, 0x8002, &[0; 2]),
+    ] {
+        assert_eq!(setup.configured_pipe(), None);
+        assert_eq!(setup.advance(1, |_| false), StartupState::Blocked);
+        assert_eq!(
+            setup.advance(1, |frame| {
+                let mut buf = [0; MAX_FRAME];
+                let wire = frame.encode(&mut buf).unwrap();
+                assert_eq!(
+                    wire.iter().map(|b| format!("{b:02x}")).collect::<String>(),
+                    expected
+                );
+                true
+            }),
+            StartupState::WaitMs(200)
+        );
+        if command == 0x8002 {
+            setup
+                .accept(
+                    1,
+                    Frame {
+                        command,
+                        payload: &[2, 0],
+                    },
+                )
+                .unwrap();
+            assert_eq!(setup.advance(1, |_| panic!()), StartupState::WaitMs(200));
+        }
+        setup.accept(1, Frame { command, payload }).unwrap();
+    }
+    assert_eq!(setup.advance(2, |_| panic!()), StartupState::Ready);
+    assert_eq!(setup.configured_pipe(), Some(remote));
+    setup
+}
+
+#[test]
+fn first_dock_probe_selects_the_stock_host_role_and_opposite_pipe() {
+    for local in [Side::Left, Side::Right] {
+        let mut setup = configured_radio(local);
+        let remote = setup.configured_pipe().unwrap();
+        let pipe = if remote == Side::Left { 1 } else { 2 };
+        let event = |command| Frame {
+            command,
+            payload: if pipe == 1 { &[1] } else { &[2] },
+        };
+        assert_eq!(
+            setup.accept(103, event(0x4011)),
+            Err(Error::UnexpectedCommand)
+        );
+        assert_eq!(
+            setup.accept(
+                103,
+                Frame {
+                    command: 0x4012,
+                    payload: &[3 - pipe]
+                }
+            ),
+            Err(Error::UnexpectedDevice)
+        );
+        setup.accept(104, event(0x4012)).unwrap();
+        assert!(!setup.request_read(106, |_| panic!()));
+        setup.accept(105, event(0x4011)).unwrap();
+        assert!(!setup.request_read(106, |_| false));
+        setup.accept(106, event(0x4012)).unwrap();
+        let expected = if remote == Side::Left {
+            [0x44, 0x53, 0x1f, 0, 8, 0, 0xb1, 0xd1]
+        } else {
+            [0x44, 0x53, 0x11, 2, 8, 0, 0x8b, 0x1d]
+        };
+        assert!(
+            setup.request_read(106, |request| request.encode(&mut [0; MAX_FRAME]).unwrap()
+                == expected)
+        );
+        assert!(!setup.request_read(106, |_| panic!()));
+        setup.accept(107, event(0x4011)).unwrap();
+        setup.accept(108, event(0x4013)).unwrap();
+        assert!(!setup.request_read(106, |_| panic!()));
+        setup.accept(109, event(0x4012)).unwrap();
+        setup.accept(110, event(0x4011)).unwrap();
+        setup
+            .accept(
+                111,
+                Frame {
+                    command: 0x4001,
+                    payload: &[],
+                },
+            )
+            .unwrap();
+        assert_eq!(setup.configured_pipe(), None);
+        assert!(!setup.request_read(106, |_| panic!()));
+    }
+}
+
+fn write_ack(radio: &mut RelayRadio, now: u32, status: u16) {
+    radio
+        .accept(
+            now,
+            Frame {
+                command: 0x8002,
+                payload: &status.to_le_bytes(),
+            },
+        )
+        .unwrap();
+}
+
+fn join_radio(radio: &mut RelayRadio) {
+    radio_event(radio, 0x4012);
+    let side = radio.configured_pipe().unwrap();
+    let id = dygma_protocol::rf::side_device(side);
+    assert!(radio.handshake(110, |data| data.payload == [68, 80, 1, 6, 0, 0x6b]));
+    write_ack(radio, 110, 0);
+    let mut data = b"DP".to_vec();
+    data.extend_from_slice(&slot(id, 2, &[])[..4]);
+    radio_read(radio, &data);
+    assert_eq!(
+        radio.forward(|packet| packet == slot(id + 6, 2, &[])),
+        Ok(Receive::Accepted(6))
+    );
+    assert!(radio.handshake(111, |data| data.payload == [68, 80, 2, 6, 0, 0x51]));
+    write_ack(radio, 111, 0);
+    assert!(radio.online());
+}
+
+fn radio_event(radio: &mut RelayRadio, command: u16) {
+    let pipe = if radio.configured_pipe() == Some(Side::Left) {
+        1
+    } else {
+        2
+    };
+    radio
+        .accept(
+            110,
+            Frame {
+                command,
+                payload: &[pipe],
+            },
+        )
+        .unwrap();
+}
+
+fn radio_read(radio: &mut RelayRadio, payload: &[u8]) {
+    radio_event(radio, 0x4011);
+    let mut command = 0;
+    assert!(radio.request_read(110, |frame| {
+        command = frame.command | 0x8000;
+        true
+    }));
+    let mut buf = [0; MAX_FRAME];
+    let bytes = Frame { command, payload }.encode(&mut buf).unwrap();
+    let (reply, tail) = Frame::parse(bytes).unwrap();
+    assert!(tail.is_empty());
+    radio.accept(110, reply).unwrap();
+}
+
+fn report(device: u8, key: u8) -> Vec<u8> {
+    let mut bytes = b"DP".to_vec();
+    bytes.extend_from_slice(&slot(device, HAS_KEYS, &[0, key, 0, 0, 0])[..9]);
+    bytes
+}
+
+#[test]
+fn remote_rf_edges_reach_bluetooth_once_even_when_split_or_blocked() {
+    for (local, id, bit) in [(Side::Left, 4, 32), (Side::Right, 3, 16)] {
+        let mut radio = configured_radio(local);
+        join_radio(&mut radio);
+        let mut events = Events::new();
+        let mut map = [0; KEYS];
+        map[COLUMNS + 2] = 4;
+        map[COLUMNS + 13] = 5;
+        events.keyboard.borrow_mut().configure_keymap(&map);
+        let mut h = Harness::default();
+        h.connect(&events);
+        assert!(h.pad.resume());
+        let mut session = Connection::encrypted(&mut events);
+        session.subscribe(Input::Keyboard, true);
+        let mut reports = Vec::new();
+        let mut expected = vec![0];
+        for now in 4..400 {
+            let events = session.events();
+            if now == 4 {
+                h.send(
+                    events,
+                    now,
+                    &[slot(9, HAS_KEYS, &[0; 5]), slot(10, HAS_KEYS, &[0; 5])],
+                )
+                .unwrap();
+            }
+            h.relay.tick(now, events, &h.pad);
+            if now >= 120 && (now - 120) % 24 == 0 {
+                let split = ((now - 120) / 24) as usize;
+                let data = [report(id, 4), report(id, 0)].concat();
+                radio_read(&mut radio, &data[..split]);
+                assert_eq!(
+                    radio.forward(|_| false),
+                    Ok(if split == 11 {
+                        Receive::Blocked
+                    } else {
+                        Receive::Incomplete
+                    })
+                );
+                radio_read(&mut radio, &data[split..]);
+                expected.extend([bit, 0]);
+            }
+            if now >= 120 && (now - 120) % 12 == 0 {
+                let key = if (now - 120) % 24 == 0 { 4 } else { 0 };
+                assert_eq!(radio.forward(|_| false), Ok(Receive::Blocked));
+                assert_eq!(
+                    radio.forward(|packet| {
+                        assert_eq!(packet, slot(id + 6, HAS_KEYS, &[0, key, 0, 0, 0]));
+                        h.send(events, now, &[packet]).unwrap();
+                        true
+                    }),
+                    Ok(Receive::Accepted(11))
+                );
+            }
+            while session
+                .service(29, |kind, data| {
+                    assert_eq!(kind, Input::Keyboard);
+                    reports.push(data[1]);
+                    Ok::<_, ()>(())
+                })
+                .unwrap()
+                != Progress::Idle
+            {}
+        }
+        assert_eq!(reports, expected);
+    }
+}
+
+#[test]
+fn dock_retains_backlog_and_clears_partial_reports_on_disconnect() {
+    let mut radio = configured_radio(Side::Left);
+    join_radio(&mut radio);
+    let press = report(4, 4);
+    let release = report(4, 0);
+    let bytes = [press.clone(), release.clone()].concat().repeat(5);
+    radio_read(&mut radio, &bytes[..64]);
+    radio_event(&mut radio, 0x4011);
+    assert!(!radio.request_read(110, |_| panic!()));
+    for i in 0..10 {
+        if i == 5 {
+            radio_read(&mut radio, &bytes[64..]);
+        }
+        assert_eq!(
+            radio.forward(|packet| packet
+                == slot(10, HAS_KEYS, &[0, if i % 2 == 0 { 4 } else { 0 }, 0, 0, 0])),
+            Ok(Receive::Accepted(11))
+        );
+    }
+    radio_read(&mut radio, &press[..9]);
+    radio_event(&mut radio, 0x4013);
+    assert_eq!(
+        radio.forward(|p| p == slot(10, 3, &[])),
+        Ok(Receive::Accepted(0))
+    );
+    join_radio(&mut radio);
+    radio_read(&mut radio, &report(3, 4));
+    assert_eq!(radio.forward(|_| panic!()), Err(Error::UnexpectedDevice));
+    let mut bad = press.clone();
+    bad[5] ^= 1;
+    radio_read(&mut radio, &[bad, release].concat());
+    assert_eq!(
+        radio.forward(|_| panic!()),
+        Ok(Receive::Discard(Error::InvalidCrc))
+    );
+    for _ in 1..11 {
+        assert!(matches!(
+            radio.forward(|_| panic!()),
+            Ok(Receive::Discard(_))
+        ));
+    }
+    assert_eq!(
+        radio.forward(|packet| packet == slot(10, HAS_KEYS, &[0; 5])),
+        Ok(Receive::Accepted(11))
+    );
+}
+
+#[test]
+fn pending_radio_read_is_bound_to_its_pipe_and_cancelled_by_restart() {
+    let mut radio = configured_radio(Side::Left);
+    join_radio(&mut radio);
+    radio_event(&mut radio, 0x4011);
+    assert!(radio.request_read(110, |_| true));
+    radio_event(&mut radio, 0x4011);
+    assert!(!radio.request_read(110, |_| panic!()));
+    let data = report(4, 4);
+    assert_eq!(
+        radio.accept(
+            110,
+            Frame {
+                command: 0x801f,
+                payload: &data
+            }
+        ),
+        Err(Error::UnexpectedDevice)
+    );
+    radio
+        .accept(
+            110,
+            Frame {
+                command: 0x8211,
+                payload: &data,
+            },
+        )
+        .unwrap();
+    assert!(radio.request_read(110, |_| true));
+    radio
+        .accept(
+            111,
+            Frame {
+                command: 0x4001,
+                payload: &[],
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        radio.forward(|p| p == slot(10, 3, &[])),
+        Ok(Receive::Accepted(0))
+    );
+    assert_eq!(radio.forward(|_| panic!()), Ok(Receive::Incomplete));
+    assert_eq!(
+        radio.accept(
+            112,
+            Frame {
+                command: 0x8211,
+                payload: &data
+            }
+        ),
+        Err(Error::UnexpectedCommand)
+    );
+}
+
+#[test]
+fn only_broadcast_and_remote_lighting_reach_the_other_pipe() {
+    let payload = core::array::from_fn::<_, 24, _>(|i| i as u8);
+    for (local, remote) in [(Side::Left, 10), (Side::Right, 9)] {
+        let mut radio = configured_radio(local);
+        for target in [remote, 8] {
+            let command = slot(target, 21, &payload);
+            assert!(!radio.send_remote(110, &command, |_| panic!()).unwrap());
+            join_radio(&mut radio);
+            assert_eq!(
+                radio.send_remote(110, &slot(19 - remote, 21, &payload), |_| panic!()),
+                Err(Error::UnexpectedDevice)
+            );
+            assert!(
+                radio
+                    .send_remote(110, &command, |frame| {
+                        let bytes = frame.payload;
+                        assert_eq!(&bytes[..6], &[0x44, 0x50, 21, 6, 24, 0x45]);
+                        assert_eq!(&bytes[6..], &payload);
+                        true
+                    })
+                    .unwrap()
+            );
+            write_ack(&mut radio, 110, 0);
+            radio_event(&mut radio, 0x4013);
+            assert_eq!(
+                radio.forward(|p| p == slot(remote, 3, &[])),
+                Ok(Receive::Accepted(0))
+            );
+        }
+    }
+}
+
+#[test]
+fn dock_waits_for_radio_ack_and_retries_only_unanswered_probes() {
+    let mut radio = configured_radio(Side::Left);
+    radio_event(&mut radio, 0x4012);
+    let start = u32::MAX - 50;
+    assert!(!radio.handshake(start, |_| false));
+    assert!(radio.handshake(start, |f| f.command == 0x18 && f.payload[2] == 1));
+    write_ack(&mut radio, start + 10, 2);
+    assert_eq!(radio.wake_in_ms(30), Some(119));
+    assert_eq!(radio.advance(30, |_| panic!()), StartupState::WaitMs(119));
+    assert!(!radio.handshake(30, |_| panic!()));
+    write_ack(&mut radio, 31, 0);
+    assert_eq!(radio.wake_in_ms(130), Some(1));
+    assert!(!radio.handshake(130, |_| panic!()));
+    assert_eq!(radio.wake_in_ms(131), Some(0));
+    assert!(radio.handshake(131, |f| f.payload[2] == 1));
+    write_ack(&mut radio, 131, 0);
+    let mut hello = b"DP".to_vec();
+    hello.extend_from_slice(&slot(4, 2, b"DFK4")[..8]);
+    radio_read(&mut radio, &hello);
+    assert_eq!(radio.forward(|_| false), Ok(Receive::Blocked));
+    assert_eq!(
+        radio.forward(|packet| packet == slot(10, 2, &[])),
+        Ok(Receive::Accepted(10))
+    );
+    assert!(!radio.online());
+    assert!(radio.handshake(132, |f| f.payload == [68, 80, 2, 6, 0, 0x51]));
+    write_ack(&mut radio, 133, 2);
+    assert!(!radio.online());
+    assert!(
+        !radio
+            .send_remote(134, &slot(10, 21, &[1; 24]), |_| panic!())
+            .unwrap()
+    );
+    write_ack(&mut radio, 135, 0);
+    assert!(radio.online());
+    assert!(
+        radio
+            .send_remote(136, &slot(10, 21, &[1; 24]), |f| f.command == 0x18)
+            .unwrap()
+    );
+    assert!(
+        !radio
+            .send_remote(137, &slot(10, 21, &[1; 24]), |_| panic!())
+            .unwrap()
+    );
+    write_ack(&mut radio, 138, 0);
+    assert!(radio.online());
+}
+
+#[test]
+fn uncertain_writes_cannot_confirm_a_new_remote() {
+    for reject in [true, false] {
+        let mut radio = configured_radio(Side::Right);
+        radio_event(&mut radio, 0x4012);
+        assert!(radio.handshake(110, |f| f.command == 0x17));
+        write_ack(&mut radio, 309, 2);
+        let expected = if reject {
+            write_ack(&mut radio, 309, 0x104);
+            StartupState::Rejected(0x104)
+        } else {
+            StartupState::TimedOut
+        };
+        assert_eq!(radio.advance(310, |_| panic!()), expected);
+        assert_eq!(radio.configured_pipe(), None);
+        assert!(!radio.handshake(311, |_| panic!()));
+        assert_eq!(
+            radio.accept(
+                312,
+                Frame {
+                    command: 0x8002,
+                    payload: &[0, 0]
+                }
+            ),
+            Err(Error::UnexpectedCommand)
+        );
+    }
+    let mut radio = configured_radio(Side::Left);
+    radio_event(&mut radio, 0x4012);
+    assert!(radio.handshake(110, |_| true));
+    radio_event(&mut radio, 0x4013);
+    radio_event(&mut radio, 0x4012);
+    assert!(!radio.handshake(111, |_| panic!()));
+    assert_eq!(
+        radio.accept(
+            112,
+            Frame {
+                command: 0x8211,
+                payload: &[]
+            }
+        ),
+        Err(Error::UnexpectedCommand)
+    );
+    assert!(!radio.handshake(112, |_| panic!()));
+    write_ack(&mut radio, 112, 0);
+    assert!(radio.handshake(113, |f| f.payload[2] == 1));
+    assert!(!radio.online());
+}
+
+fn dock_signals(connectors: [bool; 2]) -> dygma_connection::Signals {
+    dygma_connection::Signals {
+        wireless_board: true,
+        vbus: Some(false),
+        connectors,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn dock_needs_a_stable_socket_without_usb_power() {
+    for vbus in [None, Some(true), Some(false)] {
+        for connectors in [[false, false], [false, true], [true, true], [true, false]] {
+            let mut boot = Startup::default();
+            let mut signals = dock_signals(connectors);
+            signals.vbus = vbus;
+            let start = u32::MAX - 700;
+            for t in (0..=500).step_by(10) {
+                assert_eq!(boot.sample(start + t, dock_signals([true, false])), None);
+            }
+            if signals.connectors == [true, false] && vbus == Some(false) {
+                continue;
+            }
+            assert_eq!(boot.sample(start + 510, signals), None);
+            let port = (520..1400u32).step_by(10).find_map(|t| {
+                let port = boot.sample(start.wrapping_add(t), dock_signals([false, true]));
+                if t <= 1010 {
+                    assert_eq!(port, None);
+                }
+                port
+            });
+            assert_eq!(port, Some(Port::Two));
+        }
+    }
+}
+
+struct Stalled<'a>(&'a core::cell::Cell<usize>);
+
+impl dygma_neuron_wireless::bridge::Socket for Stalled<'_> {
+    async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
+        self.0.set(self.0.get() + 1);
+        if self.0.get() == 1 {
+            rx[..2].copy_from_slice(&[2, 2]);
+            return Some(2);
+        }
+        assert_eq!(&tx[2..], &slot(8, 1, &[]));
+        core::future::pending().await
+    }
+}
+
+#[test]
+fn usb_return_stops_the_menu_or_pairing_even_with_stalled_spi() {
+    use core::cell::Cell;
+    for pairing in [false, true] {
+        let events = Events::new();
+        let mut h = Harness::default();
+        if pairing {
+            h.connect(&events);
+            h.pad.request();
+        }
+        let mut choice = core::pin::pin!(h.pad.choose([false; 5]));
+        if !pairing {
+            assert!(poll_once(choice.as_mut()).is_pending());
+        }
+        let count = Cell::new(0);
+        let now = Cell::new(4);
+        let mut worker = core::pin::pin!(serve(
+            Stalled(&count),
+            &events,
+            &h.pad,
+            || now.get(),
+            |_| Some(now.get() == 20)
+        ));
+        for t in 4..20 {
+            now.set(t);
+            assert!(poll_once(worker.as_mut()).is_pending());
+        }
+        now.set(20);
+        assert!(poll_once(worker.as_mut()).is_ready());
+        assert_eq!(count.get(), 2);
+        if pairing {
+            assert!(poll_once(h.pad.wait_for_cancel()).is_ready());
+        }
+        assert_eq!(poll_once(choice.as_mut()), Poll::Ready(Choice::Exit));
+    }
+}
+
+#[test]
+fn pipe_loss_releases_only_the_remote_hand_before_rejoin() {
+    for (local, id, retained) in [(Side::Left, 4, 16), (Side::Right, 3, 32)] {
+        let mut radio = configured_radio(local);
+        join_radio(&mut radio);
+        let mut events = Events::new();
+        let mut map = [0; KEYS];
+        map[COLUMNS + 2] = 4;
+        map[COLUMNS + 13] = 5;
+        events.keyboard.borrow_mut().configure_keymap(&map);
+        let mut h = Harness::default();
+        h.connect(&events);
+        assert!(h.pad.resume());
+        let mut session = Connection::encrypted(&mut events);
+        session.subscribe(Input::Keyboard, true);
+        let mut reports = Vec::new();
+        for now in 100..140 {
+            let events = session.events();
+            h.relay.tick(now, events, &h.pad);
+            match now {
+                100 | 120 => {
+                    let key = if now == 100 { 0 } else { 4 };
+                    h.send(
+                        events,
+                        now,
+                        &[
+                            slot(9, HAS_KEYS, &[0, key, 0, 0, 0]),
+                            slot(10, HAS_KEYS, &[0, key, 0, 0, 0]),
+                        ],
+                    )
+                    .unwrap();
+                }
+                121 => {
+                    radio_event(&mut radio, 0x4013);
+                    radio_event(&mut radio, 0x4013);
+                    assert_eq!(radio.forward(|_| false), Ok(Receive::Blocked));
+                    radio_event(&mut radio, 0x4012);
+                    assert_eq!(radio.wake_in_ms(now), None);
+                    assert!(!radio.handshake(now, |_| panic!()));
+                }
+                122 => {
+                    assert_eq!(
+                        radio.forward(|packet| {
+                            assert_eq!(packet, slot(id + 6, 3, &[]));
+                            h.send(events, now, &[packet]).unwrap();
+                            true
+                        }),
+                        Ok(Receive::Accepted(0))
+                    );
+                    assert_eq!(radio.forward(|_| panic!()), Ok(Receive::Incomplete));
+                    assert_eq!(radio.wake_in_ms(now), Some(0));
+                    assert!(radio.handshake(now, |_| true));
+                }
+                _ => {}
+            }
+            while session
+                .service(29, |kind, data| {
+                    assert_eq!(kind, Input::Keyboard);
+                    reports.push((now, data[1]));
+                    Ok::<_, ()>(())
+                })
+                .unwrap()
+                != Progress::Idle
+            {}
+        }
+        assert_eq!(reports, [(100, 0), (120, 16), (120, 48), (122, retained)]);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum CableFault {
+    Grant,
+    Lost,
+    Corrupt,
+    Confirmation,
+}
+
+fn exchange_cable(
+    cable: &mut defy_half::dock::Cable,
+    h: &mut Harness,
+    events: &Events,
+    now: u32,
+    fault: Option<CableFault>,
+) -> bool {
+    let lose = fault.map(|fault| match fault {
+        CableFault::Grant => 1,
+        CableFault::Lost => 2,
+        CableFault::Corrupt | CableFault::Confirmation => 3,
+    });
+    for step in 0..8 {
+        let mut tx = Vec::new();
+        assert!(
+            !cable
+                .advance(|data| {
+                    tx.extend_from_slice(data);
+                    Ok(false)
+                })
+                .unwrap()
+        );
+        if step == 0 && lose.is_some() {
+            assert_eq!(tx, [2, 1]);
+        }
+        let result = cable.advance(|data| {
+            assert_eq!(data, tx);
+            let reply = h.relay.response().to_vec();
+            if fault == Some(CableFault::Corrupt) && step == 2 {
+                assert_eq!(data[2], HAS_KEYS);
+                data[5] ^= 1;
+                assert_eq!(
+                    h.relay.transfer(now, events, &h.pad, data),
+                    Err(Error::InvalidCrc)
+                );
+            } else if fault == Some(CableFault::Lost) && step == 2 {
+                assert_eq!(data[2], HAS_KEYS);
+            } else {
+                h.relay.transfer(now, events, &h.pad, data)?;
+            }
+            data.fill(255);
+            if lose != Some(step) || fault == Some(CableFault::Corrupt) {
+                data[..reply.len()].copy_from_slice(&reply);
+            }
+            Ok(true)
+        });
+        if lose == Some(step) {
+            assert_eq!(result, Err(dygma_protocol::Error::UnexpectedCommand));
+            cable.interrupted();
+            return true;
+        }
+        if result.unwrap() {
+            return false;
+        }
+    }
+    panic!("unbounded dock transfer")
+}
+
+#[test]
+fn scheduled_dock_delivers_both_hands_through_delayed_radio_and_cable() {
+    scheduled_dock(None);
+    for fault in [
+        CableFault::Lost,
+        CableFault::Corrupt,
+        CableFault::Confirmation,
+    ] {
+        for at in [267, 332, 374, 437, 504, 511] {
+            scheduled_dock(Some((at, fault)));
+        }
+    }
+}
+
+fn scheduled_dock(drop_at: Option<(u32, CableFault)>) {
+    for left in [4, 0xe0, hid_reports::names::MOMENTARY_LAYER + 1] {
+        scheduled_shortcut(drop_at, left);
+    }
+}
+
+fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
+    use defy_half::dock::{Peer, Scanner};
+    use dygma_protocol::{MAX_RF_SIZE, rf::Address};
+    for (local, other, pipe) in [(Side::Left, Side::Right, 2), (Side::Right, Side::Left, 1)] {
+        let mut events = Events::new();
+        let mut map = [0; KEYS];
+        map[COLUMNS + 2] = left;
+        map[COLUMNS + 13] = 5;
+        events.keyboard.borrow_mut().configure_keymap(&map);
+        let mut h = Harness::default();
+        assert!(h.pad.resume());
+        let mut cable = defy_half::dock::Cable::default();
+        exchange_cable(&mut cable, &mut h, &events, 0, None);
+        let mut scanner = None;
+        cable
+            .receive(|probe| {
+                scanner = Some(Scanner::from_probe(
+                    local,
+                    Address::new(0x12345678).unwrap(),
+                    probe,
+                    0,
+                    1,
+                    200,
+                )?);
+                Ok(true)
+            })
+            .unwrap();
+        let mut scanner = scanner.unwrap();
+        let mut remote = Peer::new(other);
+        let mut session = Connection::encrypted(&mut events);
+        session.subscribe(Input::Keyboard, true);
+        let mut reports = Vec::new();
+        let mut layers = Vec::new();
+        let mut pending = None;
+        let mut inbox = None;
+
+        let mut blocked = 0;
+        let mut faults = 0;
+        for now in 1..if drop_at.is_none() { 1250 } else { 600 } {
+            let overlap = (600..950).contains(&now) || (1100..1150).contains(&now);
+            let events = session.events();
+            h.relay.tick(now, events, &h.pad);
+            if let Some((when, command, ref payload)) = pending
+                && now == when
+            {
+                scanner
+                    .accept_radio(
+                        now,
+                        Frame {
+                            command,
+                            payload: Vec::as_slice(payload),
+                        },
+                    )
+                    .unwrap();
+                pending = None;
+            }
+            if now == 50 {
+                scanner
+                    .accept_radio(
+                        now,
+                        Frame {
+                            command: 0x4012,
+                            payload: &[pipe],
+                        },
+                    )
+                    .unwrap();
+            }
+            let rows = |on| [0, if on { 4 } else { 0 }, 0, 0, 0];
+            if inbox.is_none()
+                && let Some(packet) = remote.scan(now, rows((310..430).contains(&now) || overlap))
+            {
+                let mut packet = Packet::from_spi_slot(&packet).unwrap();
+                packet.device = pipe + 2;
+                inbox = Some(packet.write_rf(&mut [0; MAX_RF_SIZE]).unwrap().to_vec());
+                remote.accepted(now);
+                scanner
+                    .accept_radio(
+                        now,
+                        Frame {
+                            command: 0x4011,
+                            payload: &[pipe],
+                        },
+                    )
+                    .unwrap();
+            }
+            let mut enqueue = |frame: Frame| {
+                if pending.is_some() {
+                    return false;
+                }
+                let (command, data) = match frame.command {
+                    1 => (0x8001, vec![1]),
+                    4 => (0x8004, vec![0; 6]),
+                    5 => (0x8005, vec![0; 8]),
+                    0x13 | 0x217 | 0x219 | 0x11 | 0x15 => (0x8002, vec![0; 2]),
+                    0x17 | 0x18 => {
+                        remote.receive_rf(frame.payload).unwrap();
+                        (0x8002, vec![0; 2])
+                    }
+                    0x1f | 0x211 => (frame.command | 0x8000, inbox.take().unwrap()),
+                    _ => panic!(),
+                };
+                pending = Some((now + 3, command, data));
+                true
+            };
+            assert!(!matches!(
+                scanner.service_radio(now, &mut enqueue),
+                StartupState::TimedOut | StartupState::Rejected(_)
+            ));
+            cable
+                .receive(|packet| scanner.receive_cable(now, packet, &mut enqueue))
+                .unwrap();
+            scanner
+                .service_cable(
+                    now,
+                    rows(
+                        (250..370).contains(&now)
+                            || (500..507).contains(&now)
+                            || (517..524).contains(&now)
+                            || overlap,
+                    ),
+                    |packet| cable.offer(packet),
+                )
+                .unwrap();
+            if (250..265).contains(&now) || (310..330).contains(&now) || (650..750).contains(&now) {
+                blocked += 1;
+            } else {
+                let lose = match now {
+                    265 => Some(CableFault::Grant),
+                    _ if drop_at.is_some_and(|(at, _)| at == now) => {
+                        drop_at.map(|(_, fault)| fault)
+                    }
+                    374 => Some(CableFault::Confirmation),
+                    _ => None,
+                };
+                faults += usize::from(exchange_cable(&mut cable, &mut h, events, now, lose));
+            }
+            let layer = events.keyboard.borrow().top_layer();
+            if layers.last().is_none_or(|&(_, previous)| previous != layer) {
+                layers.push((now, layer));
+            }
+            while session
+                .service(29, |kind, data| {
+                    assert_eq!(kind, Input::Keyboard);
+                    reports.push((now, [data[0], data[1]]));
+                    Ok::<_, ()>(())
+                })
+                .unwrap()
+                != Progress::Idle
+            {}
+        }
+        assert_eq!(
+            faults,
+            if matches!(drop_at, None | Some((374, _))) {
+                2
+            } else {
+                3
+            }
+        );
+        assert!(blocked > 0);
+        if left == hid_reports::names::MOMENTARY_LAYER + 1 {
+            let expected: &[(u32, u8)] = if local == Side::Left {
+                &[
+                    (1, 0),
+                    (267, 1),
+                    (374, 0),
+                    (504, 1),
+                    (511, 0),
+                    (521, 1),
+                    (528, 0),
+                ]
+            } else {
+                &[(1, 0), (332, 1), (437, 0)]
+            };
+            if drop_at.is_none() {
+                let after = if local == Side::Left {
+                    [(604, 1), (686, 0), (1104, 1), (1154, 0)]
+                } else {
+                    [(607, 1), (689, 0), (1107, 1), (1158, 0)]
+                };
+                assert_eq!(layers.split_off(expected.len()), after);
+            }
+            assert_eq!(layers.len(), expected.len(), "{drop_at:?}: {layers:?}");
+            for ((when, layer), &(at, target)) in layers.into_iter().zip(expected) {
+                assert_eq!(layer, target);
+                assert!((at..=at + 1).contains(&when));
+            }
+            continue;
+        }
+        let a = if left == 4 { [0, 16] } else { [1, 0] };
+        let b = [0, 32];
+        let (first, second) = if local == Side::Left { (a, b) } else { (b, a) };
+        let both = [a[0], a[1] | b[1]];
+        let up = [0, 0];
+        if drop_at.is_none() {
+            assert_eq!(
+                reports.split_off(9),
+                [
+                    (604, first),
+                    (607, both),
+                    (686, second),
+                    (689, up),
+                    (1104, first),
+                    (1107, both),
+                    (1154, second),
+                    (1158, up),
+                ]
+            );
+        }
+        assert_eq!(
+            reports.iter().map(|&(_, keys)| keys).collect::<Vec<_>>(),
+            [up, first, both, second, up, first, up, first, up]
+        );
+        for ((when, _), expected) in reports[1..]
+            .iter()
+            .zip([267, 332, 374, 437, 504, 511, 521, 528])
+        {
+            assert!(
+                (expected..=expected + 1).contains(when),
+                "lost {drop_at:?}, got {reports:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dock_rejoin_requires_a_release_before_reusing_a_held_position() {
+    for binding in [0xe0, hid_reports::names::MOMENTARY_LAYER + 1] {
+        rejoin_with_held_key(binding);
+    }
+}
+
+fn rejoin_with_held_key(binding: u16) {
+    for (id, other, column, opposite) in [(9, 10, 2, 13), (10, 9, 13, 2)] {
+        for disconnect in [Some(1), Some(3), None] {
+            let mut events = Events::new();
+            let mut map = [0; KEYS];
+            map[COLUMNS + column] = binding;
+            map[2 * COLUMNS + column] = 4;
+            map[COLUMNS + opposite] = 5;
+            events.keyboard.borrow_mut().configure_keymap(&map);
+            let mut h = Harness::default();
+            h.connect(&events);
+            assert!(h.pad.resume());
+            let mut session = Connection::encrypted(&mut events);
+            session.subscribe(Input::Keyboard, true);
+            let mut reports = Vec::new();
+            let keys = |held, letter| slot(id, HAS_KEYS, &[0, held, letter, 0, 0]);
+            let released = if disconnect.is_none() { 170 } else { 122 };
+            for now in 100..200 {
+                let events = session.events();
+                h.relay.tick(now, events, &h.pad);
+                let packet = match now {
+                    100 => {
+                        h.send(events, now, &[slot(other, HAS_KEYS, &[0; 5])])
+                            .unwrap();
+                        Some(keys(0, 0))
+                    }
+                    110 | 140 | 170 => Some(slot(other, HAS_KEYS, &[0, 4, 0, 0, 0])),
+                    120 => Some(keys(4, 0)),
+                    122 => disconnect.map(|cmd| slot(id, cmd, &[])),
+                    171 => {
+                        if disconnect == Some(1) {
+                            assert!((0..64).any(|_| h.read(events, now) == Some((id, 1))));
+                        }
+                        Some(slot(id, 2, &[]))
+                    }
+                    172 => Some(keys(4, 0)),
+                    173 => Some(keys(4, 4)),
+                    174 => Some(keys(0, 4)),
+                    175 => Some(keys(4, 4)),
+                    176 => Some(keys(0, 4)),
+                    177 => Some(slot(other, HAS_KEYS, &[0; 5])),
+                    178 => Some(keys(0, 0)),
+                    _ => None,
+                };
+                if let Some(packet) = packet {
+                    h.send(events, now, &[packet]).unwrap();
+                }
+                if binding != 0xe0 {
+                    let active = (120..released).contains(&now) || now == 175;
+                    assert_eq!(
+                        events.keyboard.borrow().top_layer(),
+                        u8::from(active),
+                        "device {id} at {now}"
+                    );
+                }
+                while session
+                    .service(29, |kind, data| {
+                        assert_eq!(kind, Input::Keyboard);
+                        reports.push((now, data[0], data[1]));
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap()
+                    != Progress::Idle
+                {}
+            }
+            if binding != 0xe0 {
+                continue;
+            }
+            assert_eq!(
+                reports,
+                [
+                    (100, 0, 0),
+                    (110, 0, 32),
+                    (120, 1, 32),
+                    (released, 0, 32),
+                    (173, 0, 48),
+                    (175, 1, 48),
+                    (176, 0, 48),
+                    (177, 0, 16),
+                    (178, 0, 0)
+                ],
+                "device {id}, disconnect {disconnect:?}"
+            );
+        }
+    }
+}

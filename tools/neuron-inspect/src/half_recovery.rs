@@ -1,4 +1,5 @@
 mod half_port;
+mod paged_recovery;
 
 use defy_half_loader::rescue::{Mode, Side, client::Plan, product};
 use neuron_inspect::{Result, sha256_hex};
@@ -11,7 +12,10 @@ half-recovery --key-leds-SIDE stock.bin defy-wired-lab.bin [--write-SIDE <leds-s
 half-recovery --underglow-SIDE stock.bin defy-strip-lab.bin [--write-SIDE <strip-sha256>]
 half-recovery --bright-SIDE stock.bin defy-bright-lab.bin [--write-SIDE <bright-sha256>]
 half-recovery --previous-SIDE stock.bin defy-keys-verified.bin [--write-SIDE <previous-sha256>]
-Replace SIDE with left or right. Without --connect or --write-SIDE, validate local files only.";
+half-recovery --paged-SIDE folder battery|mixed|dock
+half-recovery --paged-SIDE folder wired|stock [--write-SIDE <restored-sha256>]
+half-recovery --paged-SIDE folder wired --check
+Replace SIDE with left or right. Without --check, --connect or --write-SIDE, validate local files only.";
 
 fn operation(flag: &str) -> Result<(Side, Mode)> {
     let (op, side) = flag.rsplit_once('-').ok_or(USAGE)?;
@@ -52,6 +56,9 @@ fn main() -> Result<()> {
     let [flag, backup, rest @ ..] = args.as_slice() else {
         return Err(USAGE.into());
     };
+    if matches!(*flag, "--paged-left" | "--paged-right") {
+        return paged_recovery::run(flag, backup, rest);
+    }
     let (side, mode) = operation(flag)?;
     let (keys, rest) = match (mode, rest) {
         (Mode::Stock | Mode::Check, _) => (None, rest),

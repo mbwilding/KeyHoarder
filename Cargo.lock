@@ -279,6 +279,7 @@ dependencies = [
  "semver 1.0.28",
  "serde",
  "serde_json",
+ "settings-store",
  "toml 0.9.12+spec-1.1.0",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -512,6 +513,7 @@ version = "0.1.0"
 dependencies = [
  "critical-section",
  "dygma-connection",
+ "dygma-device",
  "dygma-neuron-wireless",
  "dygma-protocol",
  "dygma-split-link",
@@ -3419,6 +3421,7 @@ dependencies = [
  "keyboard-engine",
  "keyboard-settings",
  "keyboards",
+ "settings-store",
 ]
 
 [[package]]

@@ -104,7 +104,17 @@ The Voyager keymap has 12 columns. Each [live HID row](config-protocol.md) occup
 
 The [USB tests](../crates/usb-composite/src/config.rs) exercise the firmware event for each switch with `KEYBOARD=zsa/voyager cargo test -p usb-composite --lib`. The [Configurator tests](../apps/configurator/src/tests.rs) independently build the row bytes for each press and release and check the simulator against the same bytes. Another report sets the padding bits alongside two finger keys and all four thumbs.
 
+## Startup stack check
+
+The STM32 builds keep compiler stack records outside the flash image. The firmware task pins the USB connection and constructs the event state in a separate function. Returning the USB future directly removes an extra copy. Before packaging, the build checks that the two largest stack frames plus 1 KiB fit between static RAM and the stack start. This catches oversized temporaries but cannot bound every nested call or interrupt.
+
+On 24 December 2026 the Voyager failed USB enumeration with error 71. Its main task reserved at least 14,400 bytes with only 9,256 bytes available. The corrected build booted, loaded ten layers and accepted typing. The two largest frames in the lighting build are 4,240 and 1,312 bytes with 9,296 bytes available.
+
 ## LED checks
+
+The [Voyager manifest](../keyboards/zsa/voyager/keyboard.toml) follows the [Moonlander colour groups](moonlander.md#key-colours). The main layer highlights the Enter and Space layer holds in amber. Sym+Num groups digits and brackets in green and operators in red. Brd+Sys uses yellow for navigation and tab switching, cyan for media and amber for lighting. Transparent positions stay dark. The three colour actions keep the Voyager presets. These colours are assigned to positions and remain editable.
+
+A blank settings store must apply the factory palette, colour indices, brightness and mode on the first scan. The physical Voyager reported full brightness and white keys through HID even when the engine had an empty palette. The factory lighting test checks what reaches the display before the first edit or save.
 
 The [IS31FL3731 data sheet](https://lumissil.com/assets/pdf/core/IS31FL3731_DS.pdf) describes picture mode. Both halves use frame zero. The channel test checks all 156 offsets against the wiring in ZSA's `voyager.c` and `is31fl3731.h`. The right half reverses each row and the thumb pair. Brightness scales to the vendor's `keyboard.json` maximum of 175. The four indicators show the layer number in binary as in ZSA's firmware, starting at zero for Main.
 

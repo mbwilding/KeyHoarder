@@ -12,6 +12,7 @@ keyboard-lighting.workspace = true
 dygma-protocol.workspace = true
 
 [dev-dependencies]
+dygma-device.workspace = true
 critical-section = { version = "1.2", features = ["std"] }
 dygma-connection.workspace = true
 dygma-neuron-wireless.workspace = true
@@ -23,6 +24,9 @@ usb-composite = { workspace = true, features = ["registration-replay"] }
 usb-sim.workspace = true
 
 [features]
+dock-replay = []
+dock-budget = ["dock-replay", "shared-spi", "dygma-split-link/rf-replay"]
+timed-replay = ["dygma-neuron-wireless/radio-trial", "usb-composite/compact-rf"]
 layout = []
 keys-only = ["layout"]
 shared-spi = []
@@ -40,5 +44,12 @@ bench = false
 name = "half-budget"
 path = "layout/budget.rs"
 required-features = ["shared-spi"]
+test = false
+bench = false
+
+[[bin]]
+name = "dock-guest"
+path = "layout/dock.rs"
+required-features = ["dock-replay"]
 test = false
 bench = false

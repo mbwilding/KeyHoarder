@@ -120,10 +120,36 @@ fn device_words(s: &mut State, table: Table, len: usize) -> Vec<u16> {
 }
 
 #[test]
+fn keyboard_reads_show_progress_independently_and_clear_on_failure() {
+    for size in [(320., 578.), (1360., 900.)] {
+        let mut primary = connected();
+        let key = format!("read-progress/{}", primary.id);
+        primary.loading = true;
+        primary.read_progress = (4, 10);
+        let mut rt = sized(primary, size);
+        assert!(rt.find(&key).is_some());
+        change(&mut rt, |s| s.connect_failed("Disconnected".into()));
+        assert!(rt.find(&key).is_none());
+        assert_eq!(rt.state.read_progress, (0, 0));
+
+        let mut manager = State::new();
+        let mut session = State::new();
+        session.link = Link::Connecting;
+        let key = format!("read-progress/{}", session.id);
+        manager.manager.others.push(session);
+        let rt = sized(manager, size);
+        assert!(rt.find(&key).is_some());
+        assert!(rt.find("keyboard-empty").is_none());
+    }
+}
+
+#[test]
 fn connecting_reads_every_setting() {
     let s = connected();
     assert!(matches!(s.link, Link::Connected(_)));
     assert_eq!((s.page, s.pending, s.loading), (Page::Layout, 0, false));
+    let (done, total) = s.read_progress;
+    assert!(total > 0 && done == total);
     let kb = s.ready().unwrap();
     assert_eq!(kb.keys.len(), 800);
     assert_eq!((kb.key(0, 0), kb.key(2, 1)), (41, 0x3a));
@@ -1494,6 +1520,15 @@ fn an_attached_keyboard_loads() {
     assert_eq!(s.pending, 0);
     let kb = s.ready().expect("settings");
     let layout = kb.layout.expect("a known keyboard");
+    if layout.features.lighting {
+        println!(
+            "Mode {}, brightness {:?}, palette {:?}, first LEDs {:?}",
+            kb.mode,
+            kb.settings.brightness(),
+            &kb.tables[Table::Palette as usize][..8],
+            &kb.tables[Table::Colors as usize][..8]
+        );
+    }
     assert_eq!(
         kb.positions(),
         usize::from(layout.rows) * usize::from(layout.columns)
@@ -1520,6 +1555,32 @@ fn an_attached_keyboard_loads() {
         kb.fields.len(),
         kb.save,
     );
+}
+
+#[test]
+fn reload_skips_only_an_unchanged_record() {
+    let mut s = connected();
+    let requests = |s: &State| {
+        let Port::Sim(sim) = &s.port else {
+            unreachable!()
+        };
+        sim.served
+    };
+    let first = requests(&s);
+    let baseline = s.record().unwrap();
+    s.reload();
+    assert_eq!(baseline, s.record().unwrap());
+    let cached = requests(&s) - first;
+    s.begin_rename(0);
+    s.ui.layer_name = rune::TextEdit::new("Scratch");
+    s.rename_layer();
+    let changed = s.record().unwrap();
+    assert_ne!(changed, baseline);
+    let before = requests(&s);
+    s.reload();
+    assert_eq!(requests(&s) - before, cached + 1);
+    assert_eq!(changed, s.record().unwrap());
+    assert!(s.ready().unwrap().dirty);
 }
 
 #[test]
@@ -2459,6 +2520,23 @@ fn a_virtual_voyager_loads_its_factory_layers() {
     let mut rt = runtime(s);
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.layout.unwrap().name, "ZSA Voyager");
+    let moonlander = keyboards::ZSA_MOONLANDER;
+    for (layer, position, entry) in [
+        (0, 1, 9),
+        (0, 13, 11),
+        (0, 34, 12),
+        (0, 52, 14),
+        (1, 1, 11),
+        (1, 15, 8),
+        (1, 18, 9),
+        (2, 0, 14),
+        (2, 14, 6),
+        (2, 18, 13),
+    ] {
+        let [r, g, b, _] = moonlander.palette[entry];
+        assert_eq!(kb.led_color(layer, position), Some([r, g, b]));
+    }
+    assert_eq!(kb.led_color(2, 6), None);
     assert_eq!(kb.positions(), 60);
     assert_eq!(kb.keys[..60], *keyboards::ZSA_VOYAGER.layers[0].keys);
     assert_eq!(kb.key(0, 0), kc::MULTI_ACTION);
@@ -4145,4 +4223,88 @@ fn static_lighting_has_no_animated_modes_or_speed_slider() {
     assert_eq!(rt.state.ready().unwrap().mode, 4);
     rt.state.set_mode(1);
     assert_eq!(rt.state.ready().unwrap().mode, 4);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires an approved Bluetooth trial and a matching backup"]
+fn bluetooth_record_trial() {
+    use std::{env, fs, sync::mpsc::channel, time::Duration};
+    let baseline = fs::read(env::var("DEFY_BASELINE").unwrap()).unwrap();
+    let original = keyboard_settings::Model::decode_record(&baseline).unwrap();
+    let mut trial = keyboard_settings::Model::decode_record(&baseline).unwrap();
+    trial.set_layer_name(9, "BT test").unwrap();
+    let changed = config_client::model::record(&trial).unwrap();
+    let operation = env::var("DEFY_OPERATION").unwrap();
+    let paths: Vec<_> = crate::device::native::scan()
+        .unwrap()
+        .into_iter()
+        .filter(|f| {
+            if operation == "usb-benchmark" {
+                return f.id == Some((0x35ef, 0x0012));
+            }
+            let root = std::path::Path::new("/sys/class/hidraw")
+                .join(f.path.file_name().unwrap())
+                .join("device");
+            fs::read(root.join("report_descriptor"))
+                .unwrap()
+                .ends_with(config_protocol::BLE_DESCRIPTOR)
+                && fs::read_to_string(root.join("uevent"))
+                    .unwrap()
+                    .contains("HID_ID=0005:")
+        })
+        .collect();
+    assert_eq!(paths.len(), 1);
+    let (tx, rx) = channel();
+    let (worker, name) = crate::device::native::open(
+        &paths[0].path,
+        Box::new(move |change| {
+            let _ = tx.send(change);
+        }),
+    )
+    .unwrap();
+    let mut s = State::new();
+    let start = std::time::Instant::now();
+    s.opened(Port::Native(worker), name);
+    let drain = |s: &mut State| {
+        while s.loading || s.pending > 0 || s.saving {
+            rx.recv_timeout(Duration::from_secs(12)).unwrap()(s);
+        }
+    };
+    drain(&mut s);
+    let kb = s.ready().expect("load failed");
+    assert_eq!(kb.device.model, "defy");
+    assert!(!kb.dirty);
+    let before = s.record().unwrap();
+    println!("save state {:?}, original {}", kb.save, before == baseline);
+    let (expected, name, after) = match operation.as_str() {
+        "bt-benchmark" | "usb-benchmark" => {
+            println!("First load {:?}", start.elapsed());
+            assert!(before == baseline);
+            let reload = std::time::Instant::now();
+            s.reload();
+            drain(&mut s);
+            println!("Cached load {:?}", reload.elapsed());
+            assert!(s.record().unwrap() == baseline);
+            return;
+        }
+        "read" => {
+            assert!(before == baseline || before == changed);
+            println!("Original record matches: {}", before == baseline);
+            return;
+        }
+        "rename-and-save" => (&baseline, "BT test", &changed),
+        "restore-and-save" => (&changed, original.layer_name(9).unwrap(), &baseline),
+        _ => panic!(),
+    };
+    assert!(&before == expected);
+    s.begin_rename(9);
+    s.ui.layer_name = rune::TextEdit::new(name);
+    s.rename_layer();
+    drain(&mut s);
+    assert!(&s.record().unwrap() == after && s.ready().unwrap().dirty);
+    s.save();
+    drain(&mut s);
+    println!("result {:?}", s.notice);
+    assert!(&s.record().unwrap() == after && !s.ready().unwrap().dirty);
 }

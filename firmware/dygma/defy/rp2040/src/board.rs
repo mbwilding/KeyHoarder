@@ -6,6 +6,8 @@ use dygma_protocol::Error;
 
 mod boot;
 mod dma;
+#[cfg(feature = "dock-budget")]
+mod dock;
 mod idle;
 #[cfg(any(test, feature = "shared-spi"))]
 mod shared;
@@ -94,7 +96,7 @@ impl<R: Registers> Port<R> {
         if !self.ready {
             self.reset_bus()?;
         }
-        let phase = cs != LED;
+        let phase = cs == NEURON;
         self.regs.write(SPI + 4, 0);
         self.regs.write(SPI, (11 << 8) | ((phase as u32) << 7) | 7);
         self.regs.write(SPI + 4, 2);
@@ -483,34 +485,70 @@ mod hardware {
         }
 
         /// # Safety
+        /// Requires the same power, pin and clock checks as run_rf and a docked Neuron.
+        #[cfg(feature = "dock-budget")]
+        pub unsafe fn run_dock(
+            mut self,
+            storage: &mut crate::dock::Storage,
+            address: [u8; 4],
+            quiet: u32,
+            timeout: u32,
+        ) -> Result<core::convert::Infallible, Error> {
+            let address = dygma_protocol::rf::Address::new(u32::from_le_bytes(address))
+                .ok_or(Error::UnexpectedDevice)?;
+            self.0.half.address = Some(address);
+            let mut state = super::dock::Session::new(storage.scanner.write(None), quiet, timeout);
+            let mut scheduler = self.0.scheduler();
+            loop {
+                if self.0.dock_cycle(&mut scheduler.clock, &mut state)? {
+                    idle::wait_until::<1000>(
+                        &mut self.0.matrix.0.regs,
+                        scheduler.clock.deadline(1000),
+                    );
+                }
+            }
+        }
+
+        /// # Safety
         /// Start uncabled after clock and watchdog setup. Only mixed-budget may probe a Neuron.
         /// Requires verified chip select isolation, exclusive
         /// GPIO 24 input, alarm 0 and wake interrupts, a verified radio supply and masked IRQs.
         #[cfg(feature = "shared-spi")]
+        #[cfg_attr(feature = "dock-budget", inline(always))]
         pub unsafe fn run_rf(
             self,
+            #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+            storage: &mut crate::dock::Storage,
             address: [u8; 4],
-            #[cfg(feature = "mixed-budget")] identity: [u8; 6],
             quiet_ms: u32,
             timeout_ms: u32,
         ) -> Result<core::convert::Infallible, Error> {
+            #[cfg(not(all(feature = "dock-budget", feature = "mixed-budget")))]
             let mut half = Half::with_stored_address(self.0.half.side, address);
-            let mut board = self.0.try_switch(|_| {
+            let mut board = self.0.try_switch(|_wired| {
+                #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+                let half = {
+                    let half = storage.half.write(_wired);
+                    half.address = dygma_protocol::rf::Address::new(u32::from_le_bytes(address));
+                    half
+                };
                 #[cfg(feature = "mixed-budget")]
                 let setup = half.start_link(0, quiet_ms, timeout_ms);
                 #[cfg(not(feature = "mixed-budget"))]
                 let setup = half.start_radio(0, quiet_ms, timeout_ms);
-                let setup = setup.ok_or(Error::UnexpectedDevice)?;
-                #[cfg(feature = "mixed-budget")]
-                let setup = setup.with_identity(identity)?;
-                Ok(setup)
+                setup.ok_or(Error::UnexpectedDevice)
             })?;
             let mut scheduler = board.scheduler();
             let mut board = board.connect_rf(&mut scheduler)?;
             #[cfg(feature = "mixed-budget")]
             let mut detector = super::idle::Detector::default();
+            #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+            let mut dock =
+                super::dock::Session::new(storage.scanner.write(None), quiet_ms, timeout_ms);
             loop {
-                #[cfg(feature = "mixed-budget")]
+                #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+                board.auto_cycle(&mut scheduler, &mut detector, &mut dock)?;
+                #[cfg(all(feature = "mixed-budget", not(feature = "dock-budget")))]
                 board.mixed_cycle(&mut scheduler, &mut detector)?;
                 #[cfg(not(feature = "mixed-budget"))]
                 board.cycle(&mut scheduler)?;

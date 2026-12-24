@@ -5,13 +5,13 @@ use crate::{
 };
 use dygma_protocol::{Error, MAX_RF_SIZE, Packet, ROWS, Side, rf};
 
-const DATA_READY: u16 = 0x4011;
-const PIPE_UP: u16 = 0x4012;
-const PIPE_DOWN: u16 = 0x4013;
+pub(super) const DATA_READY: u16 = 0x4011;
+pub(super) const PIPE_UP: u16 = 0x4012;
+pub(super) const PIPE_DOWN: u16 = 0x4013;
 const KEY_RECOVERY_MS: u32 = 3;
 const LIGHT_HOLD_MS: u32 = 150;
 
-fn battery_frame(command: u16) -> bool {
+pub(super) fn battery_frame(command: u16) -> bool {
     matches!(command & 0x3fff, 0x21 | 0x22 | 0x25)
 }
 
@@ -55,6 +55,9 @@ enum Drain {
     Release,
     Status,
     Address,
+    Version,
+    VersionBusy,
+    FinalStatus,
 }
 
 #[derive(Clone, Copy)]
@@ -212,16 +215,6 @@ impl<'a> RadioStartup<'a> {
         self.radio.startup.wake_in_ms(now_ms)
     }
 
-    #[cfg(any(test, feature = "mixed-budget"))]
-    #[inline(always)]
-    pub(super) fn with_identity(mut self, identity: [u8; 6]) -> Result<Self, Error> {
-        if identity == [0; 6] || identity == [255; 6] {
-            return Err(Error::UnexpectedDevice);
-        }
-        self.radio.device_address = identity;
-        Ok(self)
-    }
-
     pub fn accept(&mut self, now_ms: u32, reply: Frame<'_>) -> Result<(), Error> {
         self.radio.now = now_ms;
         self.radio.startup.expire(now_ms);
@@ -237,11 +230,14 @@ impl<'a> RadioStartup<'a> {
         self.radio.accept_setup(reply)
     }
 
-    #[cfg(any(test, feature = "mixed-budget"))]
+    #[cfg(any(test, all(target_os = "none", feature = "mixed-budget")))]
     pub(super) fn finish_or_wired(mut self) -> Option<Radio<'a>> {
         match self.outcome() {
             None if self.radio.startup.radio.is_none() => self.radio.pipe = Pipe::NeedsStartup,
-            Some(StartupState::TimedOut) => self.radio.pipe = Pipe::NeedsStartup,
+            Some(StartupState::Restarted) => self.radio.reprobe()?,
+            Some(StartupState::TimedOut | StartupState::Rejected(_)) => {
+                self.radio.pipe = Pipe::NeedsStartup
+            }
             Some(StartupState::Ready) => self.radio.device_address = self.radio.startup.identity(),
             _ => return None,
         }
@@ -263,7 +259,7 @@ impl Drop for Radio<'_> {
     }
 }
 
-fn check_pipe(side: Side, payload: &[u8]) -> Result<(), Error> {
+pub(super) fn check_pipe(side: Side, payload: &[u8]) -> Result<(), Error> {
     let [number] = payload else {
         return Err(Error::InvalidLength);
     };
@@ -326,6 +322,10 @@ impl<'a> Radio<'a> {
                 self.pipe = Pipe::NeedsStartup;
             }
             self.half.reset();
+            #[cfg(any(test, feature = "mixed-budget"))]
+            {
+                self.half.radio_unavailable = self.pipe == Pipe::NeedsStartup;
+            }
             self.half.handover_held = [0; ROWS];
             self.half.last_poll = None;
             self.light_hold = None;
@@ -375,6 +375,30 @@ impl<'a> Radio<'a> {
         if self.pipe == Pipe::Up {
             self.begin_handover(now, self.half.handover_held);
         }
+        Ok(())
+    }
+
+    #[cfg(all(
+        feature = "dock-budget",
+        any(test, target_os = "none"),
+        feature = "mixed-budget"
+    ))]
+    pub(crate) fn leave_dock(&mut self, now: u32, keys: crate::Debounce) -> Result<(), Error> {
+        let address = self.half.address.ok_or(Error::UnexpectedDevice)?;
+        self.half.reset();
+        self.half.clear_battery();
+        let held = keys.stable;
+        self.half.keys = keys;
+        self.half.handover_held = held;
+        self.leave_cable(now)?;
+        self.pipe = Pipe::Restarted;
+        self.pending = None;
+        self.read = Read::Idle;
+        self.drain = None;
+        self.startup =
+            Startup::for_radio(now, self.quiet_ms, self.timeout_ms, self.half.side, address);
+        self.startup.replace_pairing();
+        self.begin_handover(now, held);
         Ok(())
     }
 
@@ -526,8 +550,21 @@ impl<'a> Radio<'a> {
 
     fn timeout_in_ms(&self, now: u32) -> Option<u32> {
         let (sent, pending) = self.pending?;
-        let limit = if matches!(pending, Pending::Ungranted) {
+        let limit = if self.drain == Some(Drain::VersionBusy) {
+            self.timeout_ms.min(24)
+        } else if matches!(self.drain, Some(Drain::Version | Drain::FinalStatus)) {
+            self.timeout_ms.min(8)
+        } else if matches!(pending, Pending::Ungranted) {
             self.timeout_ms.min(KEY_RECOVERY_MS)
+        } else if matches!(pending, Pending::Drain)
+            && self.pipe == Pipe::Up
+            && self.half.sent.is_some_and(|rows| rows != [0; ROWS])
+            && self
+                .keys
+                .front()
+                .is_some_and(|report| report.rows == [0; ROWS])
+        {
+            self.timeout_ms.min(dygma_protocol::FAST_DISCONNECT_MS)
         } else {
             self.timeout_ms
         };
@@ -610,6 +647,17 @@ impl<'a> Radio<'a> {
                 (Some((_, Pending::Drain)), Some(Drain::Status)) => {
                     self.pending = None;
                     self.drain = Some(Drain::Address);
+                }
+                (
+                    Some((_, Pending::Drain)),
+                    Some(stage @ (Drain::Address | Drain::VersionBusy)),
+                ) if self.pipe == Pipe::Up && self.read == Read::Retry && self.half.online() => {
+                    self.pending = None;
+                    self.drain = Some(if stage == Drain::Address {
+                        Drain::Version
+                    } else {
+                        Drain::FinalStatus
+                    });
                 }
                 (Some((_, Pending::Drain)), _) => self.detach(Pipe::Releasing),
                 (Some((_, Pending::Write(Outgoing::Keys(rows)))), None)
@@ -758,6 +806,7 @@ impl<'a> Radio<'a> {
             PIPE_DOWN if self.pipe == Pipe::Releasing => self.detach(Pipe::NeedsStartup),
             PIPE_DOWN => self.detach(Pipe::Down),
             DATA_READY if self.pipe != Pipe::Down => {
+                self.note_backlog();
                 if matches!(self.read, Read::Idle | Read::Unconfirmed) {
                     self.read = Read::Ready;
                 }
@@ -767,9 +816,18 @@ impl<'a> Radio<'a> {
         Ok(())
     }
 
+    fn note_backlog(&mut self) {
+        if self.drain == Some(Drain::Version) && matches!(self.pending, Some((_, Pending::Drain))) {
+            self.drain = Some(Drain::VersionBusy);
+        }
+    }
+
     fn acknowledge(&mut self, payload: &[u8]) -> Result<(), Error> {
         let status = u16::from_le_bytes(payload.try_into().map_err(|_| Error::InvalidLength)?);
         if self.drain.is_some() {
+            if status == 1 {
+                self.note_backlog();
+            }
             return Ok(());
         }
         if let Some((_, Pending::Read { retry })) = self.pending
@@ -831,6 +889,12 @@ impl<'a> Radio<'a> {
         self.half.confirm(out);
     }
 
+    fn reprobe(&mut self) -> Option<()> {
+        let (side, address) = self.startup.radio?;
+        self.startup = Startup::for_radio(self.now, self.quiet_ms, self.timeout_ms, side, address);
+        Some(())
+    }
+
     fn restart(&mut self) {
         if !self.parked {
             let mut held = self.half.handover_held;
@@ -864,46 +928,81 @@ impl<'a> Radio<'a> {
     }
 
     fn sync_reply(&mut self, frame: Frame<'_>, drain: Drain) -> Result<(), Error> {
-        if drain == Drain::Address && frame.command == 0x8001 && frame.payload == [1] {
-            return Ok(());
-        }
-        if matches!(frame.command, 0x801f | 0x8211) {
-            frame.received(self.half.side)?;
-            if self.read == Read::Unconfirmed {
-                self.read = Read::Idle;
-            }
-            return Ok(());
-        }
-        if self.pipe != Pipe::Releasing && !matches!(self.pending, Some((_, Pending::Drain))) {
-            return Err(Error::UnexpectedCommand);
-        }
-        match (drain, frame.command) {
-            (Drain::Status, 0x8001) if frame.payload == [1] => (),
-            (Drain::Address, 0x8004) if frame.payload == self.device_address => {
-                if self.pipe == Pipe::Releasing {
-                    return Ok(());
+        let pending = matches!(self.pending, Some((_, Pending::Drain)));
+        let current = match frame.command {
+            0x801f | 0x8211 => {
+                frame.received(self.half.side)?;
+                self.note_backlog();
+                if self.read == Read::Unconfirmed {
+                    self.read = Read::Idle;
                 }
+                return Ok(());
             }
-            (Drain::Address, 0x8004) if frame.payload.len() == self.device_address.len() => {
-                self.detach(Pipe::NeedsStartup);
-                return Err(Error::UnexpectedDevice);
+            0x8001 => {
+                if frame.payload != [1] {
+                    return Err(Error::InvalidLength);
+                }
+                drain == Drain::Status || (drain == Drain::FinalStatus && pending)
             }
-            (Drain::Status, 0x8001) | (Drain::Address, 0x8004) => return Err(Error::InvalidLength),
+            0x8004 if !matches!(drain, Drain::Status | Drain::Release) => {
+                if frame.payload.len() != self.device_address.len() {
+                    return Err(Error::InvalidLength);
+                }
+                if frame.payload != self.device_address {
+                    self.detach(Pipe::NeedsStartup);
+                    return Err(Error::UnexpectedDevice);
+                }
+                drain == Drain::Address
+            }
+            0x8005
+                if matches!(
+                    drain,
+                    Drain::Version | Drain::VersionBusy | Drain::FinalStatus
+                ) =>
+            {
+                if frame.payload.len() != 8 {
+                    return Err(Error::InvalidLength);
+                }
+                if !self
+                    .startup
+                    .complete()
+                    .is_some_and(|(_, version)| frame.payload == version)
+                {
+                    self.detach(Pipe::NeedsStartup);
+                    return Err(Error::UnexpectedDevice);
+                }
+                drain != Drain::FinalStatus
+            }
             _ => return Err(Error::UnexpectedCommand),
+        };
+        if !current {
+            self.note_backlog();
+            return Ok(());
+        }
+        if self.pipe == Pipe::Releasing {
+            return Ok(());
+        }
+        if !pending {
+            return Err(Error::UnexpectedCommand);
         }
         self.pending = None;
         self.drain = None;
         Ok(())
     }
 
+    fn accepts_identity(&self, id: &[u8]) -> bool {
+        id != [0; 6]
+            && id != [255; 6]
+            && (self.device_address == [0; 6] || id == self.device_address)
+    }
+
     fn accept_setup(&mut self, reply: Frame<'_>) -> Result<(), Error> {
         if self.startup.stopping() && matches!(reply.command, DATA_READY | PIPE_UP | PIPE_DOWN) {
             return check_pipe(self.half.side, reply.payload);
         }
-        #[cfg(any(test, feature = "mixed-budget"))]
         if reply.command == 0x8004
-            && self.device_address != [0; 6]
-            && reply.payload != self.device_address
+            && reply.payload.len() == 6
+            && !self.accepts_identity(reply.payload)
         {
             return Err(Error::UnexpectedDevice);
         }
@@ -917,7 +1016,13 @@ impl<'a> Radio<'a> {
                 _ => (),
             }
         }
-        self.startup.accept(self.now, reply)
+        let learn = reply.command == 0x8004 && self.device_address == [0; 6];
+        let payload = reply.payload;
+        self.startup.accept(self.now, reply)?;
+        if learn {
+            self.device_address.copy_from_slice(payload);
+        }
+        Ok(())
     }
 
     pub fn receive(&mut self, frame: Frame<'_>) -> Result<(), Error> {
@@ -925,16 +1030,14 @@ impl<'a> Radio<'a> {
             if !frame.payload.is_empty() {
                 return Err(Error::InvalidLength);
             }
-            let (side, address) = self.startup.radio.ok_or(Error::UnexpectedDevice)?;
+            self.reprobe().ok_or(Error::UnexpectedDevice)?;
             self.restart();
-            self.startup =
-                Startup::for_radio(self.now, self.quiet_ms, self.timeout_ms, side, address);
             return Ok(());
         }
         if self.pipe == Pipe::Restarted {
             if frame.command == 0x8004
                 && frame.payload.len() == 6
-                && frame.payload != self.device_address
+                && !self.accepts_identity(frame.payload)
             {
                 self.pipe = Pipe::NeedsStartup;
                 if self.parked {
@@ -965,6 +1068,9 @@ impl<'a> Radio<'a> {
         }
         if battery_frame(frame.command) && (self.parked || !self.stopped()) {
             return self.half.battery_event(frame);
+        }
+        if self.pipe == Pipe::NeedsStartup && frame.command == DATA_READY {
+            return check_pipe(self.half.side, frame.payload);
         }
         if self.stopped() {
             return Err(Error::UnexpectedCommand);
@@ -1135,8 +1241,9 @@ impl<'a> Radio<'a> {
                     self.drain = Some(Drain::Status);
                     return Ok(true);
                 }
-                Drain::Status => APP_STATUS,
+                Drain::Status | Drain::FinalStatus => APP_STATUS,
                 Drain::Address => DEVICE_ADDRESS,
+                Drain::Version | Drain::VersionBusy => 5,
             };
             if !send(Frame {
                 command,

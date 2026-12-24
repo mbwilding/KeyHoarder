@@ -5,7 +5,7 @@ pub mod components;
 pub mod pages;
 pub mod theme;
 
-use crate::app::{Link, Page, State};
+use crate::app::{Page, State};
 use components::{controls, keyboard, nav, surface};
 use rune::{Cx, El, col, el, row, text};
 use theme::Palette;
@@ -179,13 +179,12 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
     if installing(s) {
         return pages::firmware::first_install(s, p);
     }
-    if s.loading || matches!(s.link, Link::Connecting) {
-        return surface::empty(
-            p,
-            components::Icon::Keyboard,
-            "Reading the keyboard",
-            "Loading settings…",
-        );
+    if s.is_reading() {
+        return col()
+            .grow(1.)
+            .w_full()
+            .center()
+            .child(el().w_full().max_w(480.).child(surface::reading(p, s)));
     }
     if s.ready().is_some() {
         pages::layout::view(s, p, space)

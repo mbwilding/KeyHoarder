@@ -130,6 +130,8 @@ fn hidraw_discovery_matches_the_vendor_collection_only() {
     let root = std::env::temp_dir().join(format!("hidraw-find-{}", std::process::id()));
     for (name, descriptor) in [
         ("hidraw3", config_protocol::REPORT_DESCRIPTOR),
+        ("hidraw2", config_protocol::BLE_DESCRIPTOR),
+        ("hidraw4", &config_protocol::BLE_DESCRIPTOR[..12]),
         ("hidraw1", &[0x05, 0x01, 0x09, 0x06][..]),
     ] {
         let dir = root.join(name).join("device");
@@ -138,7 +140,13 @@ fn hidraw_discovery_matches_the_vendor_collection_only() {
     }
     let found = hidraw::find(&root).unwrap();
     std::fs::remove_dir_all(&root).unwrap();
-    assert_eq!(found, vec![std::path::PathBuf::from("/dev/hidraw3")]);
+    assert_eq!(
+        found,
+        vec![
+            std::path::PathBuf::from("/dev/hidraw2"),
+            std::path::PathBuf::from("/dev/hidraw3")
+        ]
+    );
     assert!(hidraw::find(&root).unwrap().is_empty());
 }
 
@@ -148,4 +156,60 @@ fn usb_ids_come_from_the_kernel_event() {
     assert_eq!(hidraw::parse_usb_id(event), Some((0x3297, 0x1977)));
     assert_eq!(hidraw::parse_usb_id("HID_ID=0003:00003297"), None);
     assert_eq!(hidraw::parse_usb_id("DRIVER=hid-generic"), None);
+    assert_eq!(hidraw::parse_bluetooth_name(event), None);
+    let bt = "HID_ID=0005:00000000:00000000\nHID_NAME=Dygma Defy 1\n";
+    assert_eq!(hidraw::parse_usb_id(bt), None);
+    assert_eq!(hidraw::parse_bluetooth_name(bt), Some("Dygma Defy 1"));
+}
+
+#[test]
+fn bluetooth_events_can_interrupt_a_table_read() {
+    let mut session = Session::default();
+    let data = [17; MAX_CHUNK];
+    let mut buf = [0; MAX_MESSAGE];
+    let bytes = protocol::encode(&Response::Table(&data), &mut buf).unwrap();
+    let mut frames = protocol::bluetooth_frames(9, false, bytes);
+    assert!(session.accept_bluetooth(&frames.next().unwrap()).is_none());
+    let keys = Event::Keys([5; protocol::KEY_BYTES]);
+    let mut event_buf = [0; 24];
+    let event = protocol::encode(&keys, &mut event_buf).unwrap();
+    let mut parts = protocol::bluetooth_frames(0, true, event);
+    assert!(session.accept_bluetooth(&parts.next().unwrap()).is_none());
+    assert!(session.accept_bluetooth(&frames.next().unwrap()).is_none());
+    assert!(
+        matches!(session.accept_bluetooth(&parts.next().unwrap()), Some(Incoming::Event(value)) if value == keys)
+    );
+    let mut replies = frames.filter_map(|frame| session.accept_bluetooth(&frame));
+    assert!(matches!(replies.next(), Some(Incoming::Reply { id: 9, bytes: got }) if got == bytes));
+    assert!(replies.next().is_none());
+}
+
+#[test]
+fn record_stream_rejects_gaps_repeats_and_changing_lengths() {
+    for (offset, total) in [(0, 4), (3, 4), (2, 5), (2, 2), (2, 8193)] {
+        let mut session = Session::default();
+        let (id, _) = session.frames(&Request::ReadRecord).unwrap();
+        let mut part = |offset, total| {
+            let mut buf = [0; MAX_MESSAGE];
+            let raw = protocol::encode(
+                &Response::Record {
+                    offset,
+                    total,
+                    data: &[1, 2],
+                },
+                &mut buf,
+            )
+            .unwrap();
+            protocol::frames(id, false, raw).find_map(|frame| session.accept(&frame))
+        };
+        assert!(matches!(
+            part(0, 4),
+            Some(Incoming::Progress {
+                done: 2,
+                total: 4,
+                ..
+            })
+        ));
+        assert!(matches!(part(offset,total),Some(Incoming::Reply{bytes,..}) if bytes.is_empty()));
+    }
 }

@@ -3,6 +3,7 @@
 
 mod critical;
 #[cfg(any(feature = "half-probe", feature = "half-capture"))]
+#[cfg_attr(feature = "rf-runtime", allow(dead_code))]
 mod half_probe;
 mod power;
 #[cfg(feature = "radio-trial")]
@@ -49,15 +50,70 @@ async fn main(_spawner: Spawner) {
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
     light_status_led();
+    #[cfg(feature = "rf-typing-trial")]
+    let events = Events::new();
+    #[cfg(feature = "radio-trial")]
+    #[cfg(all(
+        feature = "ble-config",
+        feature = "first-save",
+        not(feature = "rf-typing-trial"),
+        feature = "radio-trial"
+    ))]
+    let mut events = Events::new();
     #[cfg(feature = "radio-trial")]
     let report = match radio_trial::take() {
-        Some(radio_trial::Mail::Run(mode)) => radio_trial::run(mode, p).await,
+        Some(radio_trial::Mail::Run(mode)) => {
+            radio_trial::run(
+                mode,
+                p,
+                #[cfg(feature = "rf-typing-trial")]
+                &events,
+                #[cfg(all(
+                    feature = "ble-config",
+                    feature = "first-save",
+                    not(feature = "rf-typing-trial"),
+                    feature = "radio-trial"
+                ))]
+                &mut events,
+            )
+            .await
+        }
         Some(radio_trial::Mail::Result(report)) => Some(report),
         None => None,
+    };
+    #[cfg(feature = "dock-runtime")]
+    let p = if report.is_none() {
+        radio_trial::dock::startup(p).await
+    } else {
+        p
     };
     #[cfg(any(feature = "half-probe", feature = "half-capture"))]
     let mut p = p;
 
+    #[cfg(feature = "rf-controller")]
+    let mut api = if report.is_none_or(|r| r.mode != dygma_device::defy::trial::Mode::Rf)
+        && pac::POWER.usbregstatus().read().vbusdetect()
+    {
+        Some(
+            radio_trial::preflight(
+                #[cfg(feature = "dock-runtime")]
+                true,
+            )
+            .unwrap_or_else(rf_failed),
+        )
+    } else {
+        None
+    };
+    #[cfg(feature = "rf-controller")]
+    let radio = api.as_mut().map(|api| {
+        let reservation = dygma_neuron_wireless::rf_resources::Reservation::reserve(
+            p.RADIO,
+            p.TIMER3,
+            p.EGU5,
+            [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
+        );
+        radio_trial::start_rf(api, reservation).unwrap_or_else(rf_failed)
+    });
     interrupt::USBD.set_priority(Priority::P2);
     let detector = power::init(Irqs);
     #[cfg(all(
@@ -76,6 +132,15 @@ async fn main(_spawner: Spawner) {
         .await;
         Timer::after_millis(250).await;
     }
+    #[cfg(not(any(
+        feature = "rf-typing-trial",
+        all(
+            feature = "ble-config",
+            feature = "first-save",
+            not(feature = "rf-typing-trial"),
+            feature = "radio-trial"
+        )
+    )))]
     let events = Events::new();
     #[cfg(feature = "radio-trial")]
     events.maintenance.radio_status.set(report);
@@ -147,6 +212,8 @@ async fn main(_spawner: Spawner) {
         );
         let now_ms = || Instant::now().as_millis() as u32;
         let mut timer = None::<Timer>;
+        #[cfg(feature = "rf-controller")]
+        let connectors = core::cell::Cell::new(levels());
         let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
             while timer
                 .as_mut()
@@ -173,6 +240,8 @@ async fn main(_spawner: Spawner) {
                             | u16::from(reset) << 4,
                     );
                 }
+                #[cfg(feature = "rf-controller")]
+                connectors.set(high);
                 events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
                 bridge.tick_with_service(now_ms(), high, service);
                 timer = Some(Timer::after_millis(1));
@@ -182,7 +251,29 @@ async fn main(_spawner: Spawner) {
         #[cfg(not(feature = "half-recovery"))]
         join(split, usb.run(driver)).await;
         #[cfg(feature = "half-recovery")]
-        embassy_futures::select::select(split, usb.run(driver)).await;
+        let io = embassy_futures::select::select(split, usb.run(driver));
+        #[cfg(all(feature = "half-recovery", not(feature = "rf-controller")))]
+        io.await;
+        #[cfg(feature = "rf-controller")]
+        if let Some(radio) = radio {
+            dygma_neuron_wireless::rf_session::serve::<false, _, _>(
+                &events,
+                radio,
+                || Instant::now().as_micros(),
+                || {
+                    (
+                        pac::POWER.usbregstatus().read().vbusdetect(),
+                        connectors.get(),
+                    )
+                },
+                || Timer::after_millis(1),
+                core::pin::pin!(io),
+            )
+            .await
+            .unwrap_or_else(rf_failed);
+        } else {
+            io.await;
+        }
     }
     #[cfg(feature = "half-recovery")]
     {
@@ -194,6 +285,7 @@ async fn main(_spawner: Spawner) {
             radio_trial::restart(radio_trial::Mail::Run(mode));
         }
         Timer::after_millis(250).await;
+        #[cfg(not(feature = "rf-runtime"))]
         if let Some(target) = events.maintenance.recovery_requested() {
             let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
             half_probe::capture(
@@ -220,11 +312,27 @@ async fn main(_spawner: Spawner) {
     }
 }
 
+#[cfg(feature = "rf-controller")]
+fn rf_failed<T>((stage, result, detail): (dygma_device::defy::trial::Stage, u32, u32)) -> T {
+    use dygma_device::defy::trial::{Mode, Report};
+    radio_trial::restart(radio_trial::Mail::Result(Report {
+        mode: Mode::Rf,
+        stage,
+        result,
+        detail,
+    }))
+}
+
 #[panic_handler]
 fn panic(_: &PanicInfo<'_>) -> ! {
-    #[cfg(feature = "radio-trial")]
-    radio_trial::abort_pair(0xffff_ff01, 0);
-    loop {
-        cortex_m::asm::wfe();
+    #[cfg(feature = "rf-typing-trial")]
+    cortex_m::peripheral::SCB::sys_reset();
+    #[cfg(not(feature = "rf-typing-trial"))]
+    {
+        #[cfg(feature = "radio-trial")]
+        radio_trial::abort_pair(0xffff_ff01, 0);
+        loop {
+            cortex_m::asm::wfe();
+        }
     }
 }

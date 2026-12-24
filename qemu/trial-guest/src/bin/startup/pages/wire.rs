@@ -130,7 +130,7 @@ pub fn controls(limit: usize, rust_end: usize, stock_end: usize) {
             prefix(&stream[..19], split);
             pages(APP, APP);
             poll_reply(ACK, 0);
-            pages(APP, end.next_multiple_of(PAGE));
+            pages(APP, super::rollback::ceiling(end));
         }
     }
     for (command, start, end) in [
@@ -153,7 +153,7 @@ pub fn replay(mut stream: &[u8], end: usize) {
     reset();
     send(&stream[..19], ACK);
     stream = &stream[19..];
-    pages(APP, end.next_multiple_of(PAGE));
+    pages(APP, super::rollback::ceiling(end));
     for start in (APP..end).step_by(PAGE) {
         let last = (start + PAGE).min(end);
         let len = last - start;

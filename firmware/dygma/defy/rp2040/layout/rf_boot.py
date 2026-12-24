@@ -22,10 +22,13 @@ from unicorn.arm_const import (
     UC_ARM_REG_PC,
     UC_ARM_REG_R0,
     UC_ARM_REG_R1,
+    UC_ARM_REG_R2,
+    UC_ARM_REG_R3,
     UC_ARM_REG_R4,
     UC_ARM_REG_R5,
     UC_ARM_REG_R6,
     UC_ARM_REG_R7,
+    UC_ARM_REG_R11,
     UC_ARM_REG_SP,
     UC_CPU_ARM_CORTEX_M4,
 )
@@ -37,6 +40,7 @@ ALARM = 0x20006000
 STACK = 0x20007C00
 RETURN = 0x39000
 WINDOW = 0x2666
+RING_SIZE = 67
 
 
 def firmware(path):
@@ -70,7 +74,29 @@ def execute(uc, start, stop, count=5000):
     )
 
 
-def setup(image):
+def setup_transport(uc):
+    saved = uc.context_save()
+    spi = 0x20005000
+    gpio = 0x50000000
+    driver = word(uc, 0x3B230)
+    uc.mem_map(gpio, 4096)
+    uc.mem_write(driver + 0x9E, b"\1")
+    uc.mem_write(driver + 0x78, b"\xff")
+    uc.mem_write(word(uc, 0x3B24C), struct.pack("<I", spi + 0x100))
+    uc.mem_write(LINK, struct.pack("<I", spi))
+    uc.reg_write(UC_ARM_REG_R4, LINK)
+    uc.reg_write(UC_ARM_REG_R5, STACK + 60)
+    uc.reg_write(UC_ARM_REG_R7, spi)
+    execute(uc, 0x3AF4E, 0x3B0D4)
+    check(word(uc, gpio + 0x50C) == 1 << 16, "loader ready initially low")
+    check(word(uc, gpio + 0x740) == 3, "loader ready pin")
+    for offset in (12, 16, 20, 24):
+        ring = word(uc, spi + offset)
+        check(word(uc, ring + 8) == RING_SIZE, "RF queue size")
+    uc.context_restore(saved)
+
+
+def machine(image):
     uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
     uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M4)
     uc.mem_map(0, 0x40000, UC_PROT_READ | UC_PROT_EXEC)
@@ -78,10 +104,16 @@ def setup(image):
     uc.mem_map(RTC, 4096)
     uc.mem_map(0xE000E000, 4096)
     uc.mem_write(RETURN, image)
+    uc.reg_write(UC_ARM_REG_SP, STACK)
+    return uc
+
+
+def setup(image):
+    uc = machine(image)
     uc.mem_write(BOOT, b"\1")
     uc.mem_write(BOOT + 16, struct.pack("<I", ALARM))
     uc.mem_write(LINK + 0x54, struct.pack("<II", BOOT, 0x3A3C5))
-    uc.reg_write(UC_ARM_REG_SP, STACK)
+    setup_transport(uc)
     uc.reg_write(UC_ARM_REG_R4, LINK)
     uc.reg_write(UC_ARM_REG_R5, STACK + 60)
     uc.reg_write(UC_ARM_REG_R6, BOOT)
@@ -102,19 +134,29 @@ def tick(uc, now, expected):
         )
 
 
-def command(uc, byte):
+def command(uc, data, start=0):
     context = uc.context_save()
     uc.reg_write(UC_ARM_REG_R0, LINK)
     uc.reg_write(UC_ARM_REG_R1, 1)
     uc.reg_write(UC_ARM_REG_LR, RETURN | 1)
     execute(uc, 0x3939C, RETURN)
-    uc.mem_write(LINK + 16, byte)
-    uc.mem_write(LINK + 0x50, b"\1\0")
-    uc.reg_write(UC_ARM_REG_R4, 0)
-    uc.reg_write(UC_ARM_REG_SP, STACK - 96)
-    execute(uc, 0x3A74A, 0x3A7BA if byte == b"I" else 0x3A7CA)
+    spi = word(uc, LINK)
+    ring, lock = word(uc, spi + 16), word(uc, spi + 28)
+    buffer = word(uc, ring + 4)
+    uc.mem_write(spi + 36, b"\1")
+    n = len(data)
+    remaining = RING_SIZE - start
+    indices = (start, (start + n) % RING_SIZE, n, RING_SIZE - 1 - n)
+    uc.mem_write(ring + 10, struct.pack("<4H", *indices))
+    uc.mem_write(buffer + start, data[:remaining])
+    uc.mem_write(buffer, data[remaining:])
+    uc.reg_write(UC_ARM_REG_LR, RETURN | 1)
+    execute(uc, 0x3A73C, 0x3A7BA if data == b"I" else 0x3A7CA)
+    check(uc.mem_read(LINK + 16, n) == data, "RF loader input")
+    check(word(uc, lock) == 0 and uc.mem_read(spi + 36, 1) == bytes(1), "RF release")
+    check(uc.reg_read(UC_ARM_REG_R4) == int(data not in (b"B", b"I", b"F")), "RF dispatch")
     reply = None
-    if byte == b"I":
+    if data == b"I":
         check(uc.reg_read(UC_ARM_REG_R1) == 44, "RF loader response length")
         reply = bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R0), 44))
     uc.context_restore(context)
@@ -159,7 +201,44 @@ def check_image(uc, package, damage):
     scanner_decision(package, reply, 7 if damage == "seal" else 17)
 
 
+def verify_bus(uc, spis, gpio):
+    pins = struct.unpack("<4I", uc.mem_read(spis + 0x508, 16))
+    check(pins == (15, 7, 20, 17), f"SCK MISO MOSI CSN {pins}")
+    for pin in range(32):
+        expected = 0 if pin in pins else 0xA5A5A5A5
+        check(word(uc, gpio + 0x700 + 4 * pin) == expected, f"GPIO {pin}")
+    check(word(uc, spis + 0x500) == 2, "SPIS0 disabled")
+    check(word(uc, spis + 0x554) == 0, "SPIS0 format")
+    for offset in (0x55C, 0x5C0):
+        check(word(uc, spis + offset) == 255, "SPIS0 padding")
+
+
+def loader_bus(image):
+    uc = machine(image)
+    spis, gpio = 0x40003000, 0x50000000
+    for page in (spis, gpio):
+        uc.mem_map(page, 0x1000)
+        uc.mem_write(page, b"\xa5" * 0x1000)
+    uc.reg_write(UC_ARM_REG_R2, STACK + 8)
+    uc.reg_write(UC_ARM_REG_R3, STACK + 12)
+    uc.reg_write(UC_ARM_REG_R4, STACK + 16)
+    uc.reg_write(UC_ARM_REG_R7, LINK)
+    uc.reg_write(UC_ARM_REG_R11, 0x20001000)
+    execute(uc, 0x3ADD8, 0x3AF4E)
+    verify_bus(uc, spis, gpio)
+    print("Historical loader SPIS0 pin selection and format passed")
+
+
 def replay(image, package):
+    loader_bus(image)
+    status = bytes.fromhex("4453010008004c68")
+    for start in range(RING_SIZE):
+        for n in range(1, len(status) + 1):
+            uc = setup(image)
+            command(uc, status[:n], start)
+            tick(uc, WINDOW - 1, 2)
+            tick(uc, WINDOW, 4)
+    print("RF loader ignored 536 full and partial application status requests")
     for connected in (False, True):
         uc = setup(image)
         if connected:

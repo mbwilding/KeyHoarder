@@ -1,19 +1,43 @@
-//! Offline rehearsal for scanner applications larger than the Neuron staging buffer.
+//! Page transfers for scanner applications larger than the Neuron staging buffer.
 use crate::{
     BASE, BLOCK, Bus, Error, Image, PAGE, Side, address, backup, compare_block, inspect, region,
     write_block,
 };
 use sha2::{Digest, Sha256};
 
+#[cfg(all(feature = "host", not(target_os = "none")))]
+pub mod client;
+
 pub const PAGE_SIZE: usize = PAGE;
+pub fn product(side: Side) -> &'static str {
+    match side {
+        Side::Left => "Defy left paged",
+        Side::Right => "Defy right paged",
+    }
+}
+
+pub fn page_tag(side: Side, index: u8) -> [u8; 8] {
+    let mut command = crate::rescue::tag(side, *b"PAGE-0-R");
+    command[5] = index;
+    command
+}
+
+#[cfg(target_os = "none")]
 const MAX_SPAN: usize = 10 * PAGE;
+#[cfg(not(target_os = "none"))]
+const MAX_SPAN: usize = 13 * PAGE;
+const CAPACITY: usize = if cfg!(target_os = "none") {
+    MAX_SPAN
+} else {
+    backup::SIZE
+};
 
 pub fn launch(bus: &mut impl Bus, side: Side) -> Result<(), Error> {
     bus.write(address(side), b"F")
 }
 
 pub struct Plan {
-    pages: [[u8; 32]; backup::SIZE / PAGE],
+    pages: [[u8; 32]; CAPACITY / PAGE],
     length: usize,
     body: [u8; 32],
 }
@@ -24,10 +48,10 @@ impl Plan {
     }
 
     fn for_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > backup::SIZE {
+        if bytes.len() > CAPACITY {
             return Err(Error::Layout);
         }
-        let mut pages = [[0; 32]; backup::SIZE / PAGE];
+        let mut pages = [[0; 32]; CAPACITY / PAGE];
         for (dst, page) in pages.iter_mut().zip(bytes.chunks(PAGE)) {
             *dst = Sha256::digest(page).into();
         }
@@ -128,12 +152,19 @@ impl<B: Bus> Transfer<'_, B> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Operation {
+    Install,
+    Stock,
+    Wired,
+}
+
 pub struct Approval {
     plan: Plan,
     package: [u8; 32],
     before: [u8; 32],
     after: [u8; 32],
-    restore: bool,
+    operation: Operation,
 }
 
 impl Approval {
@@ -154,12 +185,51 @@ impl Approval {
             package,
             before,
             after,
-            restore: false,
+            operation: Operation::Install,
+        })
+    }
+
+    #[cfg(all(feature = "host", not(target_os = "none")))]
+    pub fn wired_return(&self, saved: &[u8], interrupted: &[u8]) -> Result<Plan, Error> {
+        let approval = self.wired(saved)?;
+        if interrupted.get(self.span()..) != Some(&saved[self.span()..]) {
+            return Err(Error::Readback);
+        }
+        Ok(approval.plan)
+    }
+
+    pub fn wired(&self, saved: &[u8]) -> Result<Self, Error> {
+        if self.operation != Operation::Install
+            || saved.len() != backup::SIZE
+            || Sha256::digest(saved)[..] != self.before
+        {
+            return Err(Error::Image);
+        }
+        let span = self.span();
+        let window = &saved[..crate::rescue::WINDOW];
+        let length = crate::word(window, 16) as usize;
+        if length > window.len() - PAGE {
+            return Err(Error::Image);
+        }
+        let end = (PAGE + length).next_multiple_of(BLOCK);
+        Image::parse(&window[..end])?;
+        if window[end..].iter().any(|&b| b != 255) {
+            return Err(Error::Image);
+        }
+        Ok(Self {
+            plan: Plan::for_bytes(&saved[..span])?,
+            package: self.package,
+            before: Sha256::digest(&saved[span..]).into(),
+            after: self.before,
+            operation: Operation::Wired,
         })
     }
 
     pub fn restore(&self, stock: &[u8], digest: [u8; 32]) -> Result<Self, Error> {
-        if self.restore || stock.len() != backup::SIZE || Sha256::digest(stock)[..] != digest {
+        if self.operation != Operation::Install
+            || stock.len() != backup::SIZE
+            || Sha256::digest(stock)[..] != digest
+        {
             return Err(Error::Image);
         }
         backup::verify(stock, &stock[..backup::PACKAGE])?;
@@ -169,7 +239,7 @@ impl Approval {
             package: self.package,
             before: Sha256::digest(&stock[span..]).into(),
             after: digest,
-            restore: true,
+            operation: Operation::Stock,
         })
     }
 
@@ -191,10 +261,10 @@ impl Approval {
     pub fn request(&self, side: Side) -> [u8; 40] {
         self.command(
             side,
-            if self.restore {
-                *b"RESTOR-R"
-            } else {
-                *b"PAGING-R"
+            match self.operation {
+                Operation::Install => *b"PAGING-R",
+                Operation::Stock => *b"RESTOR-R",
+                Operation::Wired => *b"REWIRE-R",
             },
         )
     }
@@ -202,10 +272,10 @@ impl Approval {
     pub fn confirm(&self, side: Side) -> [u8; 40] {
         self.command(
             side,
-            if self.restore {
-                *b"STOCKP-R"
-            } else {
-                *b"WRITEP-R"
+            match self.operation {
+                Operation::Install => *b"WRITEP-R",
+                Operation::Stock => *b"STOCKP-R",
+                Operation::Wired => *b"WIREDP-R",
             },
         )
     }
@@ -226,7 +296,7 @@ impl Approval {
     }
 
     pub fn narrow<'a>(&'a self, catalogue: &'a [Self], changed: usize) -> Result<&'a Self, Error> {
-        if !self.restore {
+        if self.operation == Operation::Install {
             return Ok(self);
         }
         if changed == 0 {
@@ -235,7 +305,7 @@ impl Approval {
         let plan = catalogue
             .iter()
             .filter(|p| {
-                p.restore
+                p.operation == self.operation
                     && p.after == self.after
                     && (changed..=self.span()).contains(&p.span())
                     && p.plan.pages[..p.span() / PAGE] == self.plan.pages[..p.span() / PAGE]
@@ -244,7 +314,9 @@ impl Approval {
             .ok_or(Error::Image)?;
         if catalogue
             .iter()
-            .filter(|p| p.restore && p.after == self.after && p.span() == plan.span())
+            .filter(|p| {
+                p.operation == self.operation && p.after == self.after && p.span() == plan.span()
+            })
             .count()
             != 1
         {
@@ -258,7 +330,7 @@ impl Approval {
             hash: Sha256::new(),
             pages: &self.plan.pages,
             changed: 0,
-            skip: if !after && self.restore {
+            skip: if !after && self.operation != Operation::Install {
                 self.span()
             } else {
                 0

@@ -5,6 +5,20 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
+#[cfg(test)]
+const DOCK_CRC: &str = "C0002e000,00029958,503f55a5#";
+#[cfg(test)]
+const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
+#[cfg(test)]
+const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
+#[cfg(test)]
+const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
+#[cfg(test)]
+const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
+const PAGED_DOCK: &str = "a4c384710c477948fe378c7aa21bde4c6e7e5f1db1bf3543a718fa7970ae2fb6";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001b3d8,aece56f5#";
+const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
+const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";
 const KH_SURVEY_CRC: &str = "C0002e000,00016b40,55225360#";
 const SURVEY: &str = "a267e4010ab49f46299e06b64f2299811b20ecb37afffd9f8317a7506902aa11";
@@ -43,6 +57,12 @@ const RESCUE: &str = "606318c9dbb0bc071ca3146e7e1b36c9501cd91bb0267a62e5b3bbb6b2
 const RESCUE_CRC: &str = "C0002e000,00019bd0,319d4fa5#";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RADIO_CRC: &str = "C0002e000,000247b8,6b605211#";
+const BLE_CONFIG: &str = "ab342ef0675140c62a21ca5968a75bb3e94bbd93ed3cae4cfe5c81a46e3a5395";
+const BLE_FIRST_CRC: &str = "C0002e000,00026e20,086642f3#";
+const BLE_SAVE_CRC: &str = "C0002e000,00026e40,84b32c9f#";
+const BLE_PREVIOUS_CRC: &str = "C0002e000,00026f38,9764dae5#";
+const BLE_CONFIG_CRC: &str = "C0002e000,00027198,e571eeac#";
+const BLE_CONFIG_END: usize = 0x56000;
 const RADIO_TRIAL: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const RADIO_TRIAL_CRC: &str = "C0002e000,00024690,cd99466d#";
 const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
@@ -51,6 +71,34 @@ const UPGRADED: &str = "C0002e000,00014cb0,d54abd9a#";
 pub(super) enum Mode {
     Trial,
     Survey,
+    #[cfg(test)]
+    Dock,
+    #[cfg(test)]
+    DockReturn,
+    #[cfg(test)]
+    Integrated,
+    #[cfg(test)]
+    IntegratedReturn,
+    #[cfg(test)]
+    Runtime,
+    #[cfg(test)]
+    RuntimeReturn,
+    #[cfg(test)]
+    Continuous,
+    #[cfg(test)]
+    ContinuousReturn,
+    #[cfg(test)]
+    RfTyping,
+    #[cfg(test)]
+    RfReturn,
+    BleStock,
+    BleUpdate,
+    BleConfig,
+    BleReturn,
+    PagedDock,
+    PagedDockReturn,
+    Paged,
+    PagedReturn,
     KhSurvey,
     KhReturn,
     Settings,
@@ -73,6 +121,27 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
+            #[cfg(test)]
+            Self::Dock => "a090ca9edfe579dae90da373f29529874af526042a0ac0a96adbc91edd1c529b",
+            #[cfg(test)]
+            Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
+            #[cfg(test)]
+            Self::Runtime => "30429b9379368c24e9e28c642b0063f125eaafdd09191fbbdd2d5fcab6553b16",
+            #[cfg(test)]
+            Self::Continuous => "6207eb500fc16a72797b81fea41471f7d4c7791f3d9266184d5a516c7c083b2e",
+            #[cfg(test)]
+            Self::RfTyping => "8514379d710f7a0ae2a29b197e73376ca5faedb2363e62719435d37cfe6da5a1",
+            #[cfg(test)]
+            Self::RfReturn
+            | Self::ContinuousReturn
+            | Self::DockReturn
+            | Self::IntegratedReturn
+            | Self::RuntimeReturn => RADIO_TRIAL,
+            Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
+            Self::BleReturn => RADIO_TRIAL,
+            Self::PagedDock => PAGED_DOCK,
+            Self::Paged => PAGED,
+            Self::PagedDockReturn | Self::PagedReturn => RADIO_TRIAL,
             Self::KhSurvey => KH_SURVEY,
             Self::KhReturn => RADIO_TRIAL,
             Self::Settings => SETTINGS,
@@ -83,7 +152,7 @@ impl Mode {
             Self::RadioTrial => RADIO_TRIAL,
             Self::UndoRescueUpdate => PREVIOUS_RESCUE,
             Self::Capture => CAPTURE,
-            Self::Rollback => STOCK,
+            Self::Rollback | Self::BleStock => STOCK,
         }
     }
 }
@@ -132,6 +201,25 @@ fn parse<'a>(
         return Err(USAGE.into());
     };
     let (mode, elf, tail) = match (flag.to_str(), tail) {
+        (Some("--guarded-ble-update"), [elf, rest @ ..]) => {
+            (Mode::BleUpdate, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-ble-config"), [elf, rest @ ..]) => {
+            (Mode::BleConfig, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-ble-return"), [elf, rest @ ..]) => {
+            (Mode::BleReturn, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-paged-dock"), [elf, rest @ ..]) => {
+            (Mode::PagedDock, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-paged-dock-return"), [elf, rest @ ..]) => {
+            (Mode::PagedDockReturn, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-paged"), [elf, rest @ ..]) => (Mode::Paged, Some(Path::new(elf)), rest),
+        (Some("--guarded-paged-return"), [elf, rest @ ..]) => {
+            (Mode::PagedReturn, Some(Path::new(elf)), rest)
+        }
         (Some("--guarded-kh-survey"), [elf, rest @ ..]) => {
             (Mode::KhSurvey, Some(Path::new(elf)), rest)
         }
@@ -189,6 +277,7 @@ fn parse<'a>(
         (Some("--guarded-recovery-undo"), [elf, rest @ ..]) => {
             (Mode::UndoRescueUpdate, Some(Path::new(elf)), rest)
         }
+        (Some("--guarded-ble-stock"), rest) => (Mode::BleStock, None, rest),
         (Some("--guarded-rollback"), rest) => (Mode::Rollback, None, rest),
         _ => return Err(USAGE.into()),
     };
@@ -280,8 +369,40 @@ impl<'a> Guard<'a> {
             )),
             Mode::Upgrade => Some((INSTALLED_HID.into(), "installed HID application")),
             Mode::Capture | Mode::Rescue => Some((UPGRADED.into(), "sixth HID application")),
+            #[cfg(test)]
+            Mode::RfTyping | Mode::Continuous | Mode::Dock | Mode::Integrated | Mode::Runtime => {
+                Some((
+                    RADIO_TRIAL_CRC.into(),
+                    "slot cancellation trial application",
+                ))
+            }
+            #[cfg(test)]
+            Mode::DockReturn => Some((DOCK_CRC.into(), "Dock controller application")),
+            #[cfg(test)]
+            Mode::IntegratedReturn => {
+                Some((INTEGRATED_CRC.into(), "Integrated controller application"))
+            }
+            #[cfg(test)]
+            Mode::RuntimeReturn => Some((RUNTIME_CRC.into(), "RF and Bluetooth application")),
+            #[cfg(test)]
+            Mode::ContinuousReturn => Some((CONTINUOUS_CRC.into(), "continuous RF application")),
+            #[cfg(test)]
+            Mode::RfReturn => Some((RF_TYPING_CRC.into(), "RF typing application")),
+            Mode::BleUpdate => Some((
+                BLE_PREVIOUS_CRC.into(),
+                "previous Bluetooth configuration trial",
+            )),
+            Mode::BleReturn => Some((BLE_CONFIG_CRC.into(), "Bluetooth configuration application")),
+            Mode::PagedDockReturn => {
+                Some((PAGED_DOCK_CRC.into(), "dock scanner recovery application"))
+            }
+            Mode::PagedReturn => Some((PAGED_CRC.into(), "paged recovery application")),
             Mode::KhReturn => Some((KH_SURVEY_CRC.into(), "KeyHoarder survey application")),
-            Mode::KhSurvey | Mode::RadioReturn => Some((
+            Mode::BleConfig
+            | Mode::PagedDock
+            | Mode::Paged
+            | Mode::KhSurvey
+            | Mode::RadioReturn => Some((
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
@@ -294,11 +415,14 @@ impl<'a> Guard<'a> {
                 "revised strip recovery application",
             )),
             Mode::Return => Some((CAPTURE_CRC.into(), "stock capture application")),
-            Mode::Rollback => None,
+            Mode::Rollback | Mode::BleStock => None,
         }
     }
 
     fn validate(&self, plan: &Plan<'_>, digest: &str) -> Result<()> {
+        if self.mode == Mode::BleStock && plan.erase_end != BLE_CONFIG_END {
+            return Err("Wrong Bluetooth rollback extent".into());
+        }
         if plan.start != APP || digest != self.mode.digest() {
             return Err("expected the reviewed application only".into());
         }
@@ -315,17 +439,55 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
+            #[cfg(test)]
+            Mode::Dock => Some(DOCK_CRC),
+            #[cfg(test)]
+            Mode::Integrated => Some(INTEGRATED_CRC),
+            #[cfg(test)]
+            Mode::Runtime => Some(RUNTIME_CRC),
+            #[cfg(test)]
+            Mode::Continuous => Some(CONTINUOUS_CRC),
+            #[cfg(test)]
+            Mode::RfTyping => Some(RF_TYPING_CRC),
+            #[cfg(test)]
+            Mode::RfReturn
+            | Mode::ContinuousReturn
+            | Mode::DockReturn
+            | Mode::IntegratedReturn
+            | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
+            Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
+            Mode::BleReturn => Some(RADIO_TRIAL_CRC),
+            Mode::PagedDock => Some(PAGED_DOCK_CRC),
+            Mode::Paged => Some(PAGED_CRC),
             Mode::KhSurvey => Some(KH_SURVEY_CRC),
-            Mode::KhReturn | Mode::RadioTrial => Some(RADIO_TRIAL_CRC),
+            Mode::PagedDockReturn | Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => {
+                Some(RADIO_TRIAL_CRC)
+            }
             Mode::UndoRescueUpdate => Some(PREVIOUS_RESCUE_CRC),
             Mode::Capture => Some(CAPTURE_CRC),
             Mode::Survey => Some(SURVEY_CRC),
             _ => None,
         };
         let wrong_extent = match self.mode {
+            Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => plan.erase_end != BLE_CONFIG_END,
             Mode::Survey => plan.erase_end != 0x44000,
+            #[cfg(test)]
+            Mode::Dock | Mode::DockReturn => plan.erase_end != 0x58000,
+            #[cfg(test)]
+            Mode::Integrated | Mode::IntegratedReturn => plan.erase_end != 0x56000,
+            #[cfg(test)]
+            Mode::Continuous => plan.erase_end != 0x4d000,
+            #[cfg(test)]
+            Mode::RfTyping => plan.erase_end != 0x4d000,
+            #[cfg(test)]
+            Mode::RfReturn | Mode::ContinuousReturn | Mode::Runtime | Mode::RuntimeReturn => {
+                plan.erase_end != 0x53000
+            }
+            Mode::PagedDock | Mode::Paged => plan.erase_end != 0x4a000,
             Mode::KhSurvey => plan.erase_end != 0x45000,
-            Mode::KhReturn | Mode::RadioTrial => plan.erase_end != 0x53000,
+            Mode::PagedDockReturn | Mode::PagedReturn | Mode::KhReturn | Mode::RadioTrial => {
+                plan.erase_end != 0x53000
+            }
             Mode::RadioReturn => plan.erase_end != 0x53000,
             _ => plan.erase_end > PERSISTENCE_ERASE_END,
         };
@@ -408,7 +570,7 @@ pub fn check_stock(args: &[OsString]) -> Result<()> {
 }
 
 /// Installed applications a CRC verified start may hand off to.
-pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 26] {
+pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Profile); 30] {
     [
         (UPGRADED.into(), "HID", Profile::Hid),
         (INSTALLED_HID.into(), "installed HID", Profile::Hid),
@@ -477,6 +639,22 @@ pub(super) fn known_applications(stock: &Plan<'_>) -> [(String, &'static str, Pr
         (
             RADIO_TRIAL_CRC.into(),
             "slot cancellation trial",
+            Profile::Hid,
+        ),
+        (
+            BLE_FIRST_CRC.into(),
+            "First Bluetooth configuration",
+            Profile::Hid,
+        ),
+        (
+            BLE_SAVE_CRC.into(),
+            "Bluetooth save correction",
+            Profile::Hid,
+        ),
+        (BLE_PREVIOUS_CRC.into(), "Bluetooth key fix", Profile::Hid),
+        (
+            BLE_CONFIG_CRC.into(),
+            "Bluetooth configuration",
             Profile::Hid,
         ),
         (stock.crc_request(), "stock 2.6.0", Profile::Stock),
@@ -608,6 +786,10 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     } else {
         Plan::new(APP, guard.stock.data)?
     };
+    let mut plan = plan;
+    if matches!(args.mode, Mode::BleReturn | Mode::BleStock) {
+        plan.erase_end = plan.erase_end.max(BLE_CONFIG_END);
+    }
     guard.validate(&plan, args.mode.digest())?;
     println!(
         "Application only. Erase {APP:#07x}..{:#07x}, {} payload bytes, SHA256 {}, CRC32 {:08x}.",
@@ -618,6 +800,34 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     );
     println!("Require historical N2 at 0x77000, matching MBR pointer and RF prefix CRC32.");
     match args.mode {
+        #[cfg(test)]
+        Mode::RfTyping
+        | Mode::Continuous
+        | Mode::RfReturn
+        | Mode::ContinuousReturn
+        | Mode::Dock
+        | Mode::DockReturn
+        | Mode::Integrated
+        | Mode::IntegratedReturn
+        | Mode::Runtime
+        | Mode::RuntimeReturn => {
+            return Err("offline rehearsal only".into());
+        }
+        Mode::BleUpdate => {
+            println!("Require the Bluetooth key fix. Install compact configuration reads.")
+        }
+        Mode::BleConfig => println!(
+            "Require the slot cancellation build. Install Bluetooth configuration for cabled halves."
+        ),
+        Mode::BleReturn => println!(
+            "Require the Bluetooth configuration build. Return to the slot cancellation build."
+        ),
+        Mode::PagedDock | Mode::Paged => println!(
+            "Require the slot cancellation build. Temporary scanner recovery with volatile settings."
+        ),
+        Mode::PagedDockReturn | Mode::PagedReturn => println!(
+            "Require the temporary scanner recovery application. Restore the slot cancellation build."
+        ),
         Mode::KhSurvey => println!(
             "Require the slot cancellation build. Temporary pairing survey with no scanner or settings writes."
         ),
@@ -674,10 +884,15 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
                 "Require scanner recovery via {RESCUE_CRC}. Restore the sixth HID application."
             )
         }
+        Mode::BleStock => println!("Restore stock across the Bluetooth configuration trial pages."),
         Mode::Rollback => (),
     }
-    if args.mode != Mode::Rollback {
-        rehearsal::rollback(&stock, &plan)?;
+    match args.mode {
+        Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => {
+            rehearsal::check_ble_return(&stock, &plan, BLE_CONFIG_END)?
+        }
+        Mode::BleStock | Mode::Rollback => (),
+        _ => rehearsal::rollback(&stock, &plan)?,
     }
     rehearsal::rehearse(&plan)?;
     let Some((path, digest)) = args.write else {
@@ -706,9 +921,29 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     let result = guard.execute(port.as_mut(), &plan, digest, same_device);
     drop(port);
     let profile = match args.mode {
-        Mode::Rollback => Profile::Stock,
+        #[cfg(test)]
+        Mode::RfTyping
+        | Mode::Continuous
+        | Mode::RfReturn
+        | Mode::ContinuousReturn
+        | Mode::Dock
+        | Mode::DockReturn
+        | Mode::Integrated
+        | Mode::IntegratedReturn
+        | Mode::Runtime
+        | Mode::RuntimeReturn => {
+            unreachable!()
+        }
+        Mode::Rollback | Mode::BleStock => Profile::Stock,
         Mode::Upgrade
         | Mode::Survey
+        | Mode::BleUpdate
+        | Mode::BleConfig
+        | Mode::BleReturn
+        | Mode::PagedDock
+        | Mode::PagedDockReturn
+        | Mode::Paged
+        | Mode::PagedReturn
         | Mode::KhSurvey
         | Mode::KhReturn
         | Mode::Capture
@@ -809,6 +1044,26 @@ mod tests {
                 "--guarded-recovery-undo release radio candidate",
                 PREVIOUS_RESCUE,
                 RESCUE,
+            ),
+            (
+                "--guarded-paged-dock release radio candidate",
+                PAGED_DOCK,
+                RADIO_TRIAL,
+            ),
+            (
+                "--guarded-paged-dock-return release radio candidate",
+                RADIO_TRIAL,
+                PAGED_DOCK,
+            ),
+            (
+                "--guarded-paged release radio candidate",
+                PAGED,
+                RADIO_TRIAL,
+            ),
+            (
+                "--guarded-paged-return release radio candidate",
+                RADIO_TRIAL,
+                PAGED,
             ),
             (
                 "--guarded-kh-survey release radio candidate",

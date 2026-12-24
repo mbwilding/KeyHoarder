@@ -7,7 +7,7 @@ use dygma_connection::{
 };
 use dygma_protocol::{
     BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, ROWS, Side,
-    rf::{self, Incoming, QUEUE_CAPACITY, Receive, Transmit, Transmitter},
+    rf::{self, Incoming, PacketQueue, QUEUE_CAPACITY, Receive, Transmit},
 };
 use dygma_split_link::radio_delivery::RadioLighting;
 use dygma_split_link::{
@@ -55,6 +55,23 @@ pub enum Release {
     LatchedLoss,
 }
 
+pub const PIPE_CAPACITY: usize = if cfg!(feature = "compact-rf") {
+    32
+} else {
+    QUEUE_CAPACITY
+};
+
+struct LevelRetry {
+    since_ms: u32,
+    stage: LevelStage,
+}
+
+enum LevelStage {
+    Startup,
+    Handover,
+    Last,
+}
+
 pub struct Pipe {
     side: Side,
     online: bool,
@@ -63,11 +80,13 @@ pub struct Pipe {
     released: [u8; ROWS],
     last_keys: Option<rf::KeyReport>,
     tagged: bool,
+    level_start: Option<LevelStage>,
+    level_retry: Option<LevelRetry>,
     session: rf::Session,
     fresh: bool,
     link: Link,
-    rx: Deque<OwnedPacket, QUEUE_CAPACITY>,
-    tx: Transmitter,
+    rx: Deque<OwnedPacket, PIPE_CAPACITY>,
+    tx: PacketQueue<PIPE_CAPACITY>,
     pending: [u8; MAX_RF_SIZE],
     buffered: usize,
 }
@@ -91,11 +110,13 @@ impl Pipe {
             released: [0; ROWS],
             last_keys: None,
             tagged: false,
+            level_start: Some(LevelStage::Startup),
+            level_retry: None,
             session: rf::Session::default(),
             fresh: false,
             link,
             rx: Deque::new(),
-            tx: Transmitter::default(),
+            tx: PacketQueue::default(),
             pending: [0; MAX_RF_SIZE],
             buffered: 0,
         }
@@ -112,6 +133,7 @@ impl Pipe {
         self.online = online;
         self.tx.set_connected(online);
         if !online {
+            self.level_retry = None;
             self.clear_rx();
         }
     }
@@ -191,7 +213,12 @@ impl Pipe {
         self.pending
             .copy_within(received.consumed()..self.buffered, 0);
         self.buffered -= received.consumed();
-        let sent = if self.tx.queued() == 0 {
+        Ok(Some((received, self.flush(radio)?)))
+    }
+
+    pub fn flush<R: rf::Radio>(&mut self, radio: &mut R) -> Result<Transmit<()>, R::Error> {
+        let side = self.side;
+        let sent = if !self.online || self.tx.queued() == 0 {
             Ok(Transmit::Idle)
         } else {
             radio
@@ -199,7 +226,7 @@ impl Pipe {
                 .and_then(|free| self.tx.try_transmit(free, |bytes| radio.send(side, bytes)))
         };
         self.finish(matches!(sent, Ok(Transmit::Submitted(_))));
-        Ok(Some((received, sent?)))
+        sent
     }
 
     fn telemetry_ready(&self) -> bool {
@@ -211,11 +238,44 @@ impl Pipe {
             && !self.link.disconnect
     }
 
+    fn retry_level(&mut self, now: u32) {
+        let Some(retry) = &self.level_retry else {
+            return;
+        };
+        if !self.telemetry_ready() {
+            self.level_retry = None;
+            return;
+        }
+        let wait = match retry.stage {
+            LevelStage::Handover => 100,
+            LevelStage::Startup | LevelStage::Last => 1000,
+        };
+        if now.wrapping_sub(retry.since_ms) < wait || self.tx.queued() != 0 {
+            return;
+        }
+        let request = Packet {
+            device: rf::NEURON,
+            command: BATTERY_LEVEL,
+            payload: &[],
+            more: false,
+        };
+        if self.tx.enqueue(request) == Ok(true) {
+            self.level_retry = (!matches!(retry.stage, LevelStage::Last)).then_some(LevelRetry {
+                since_ms: now,
+                stage: LevelStage::Last,
+            });
+        }
+    }
+
     fn drain_samples(&mut self, battery: &mut Battery, limit: usize) -> usize {
         if !self.telemetry_ready() {
             return 0;
         }
-        samples::drain(&mut self.rx, self.side, battery, limit)
+        let (count, received_level) = samples::drain(&mut self.rx, self.side, battery, limit);
+        if received_level {
+            self.level_retry = None;
+        }
+        count
     }
 
     fn dispatch(
@@ -227,7 +287,9 @@ impl Pipe {
         registered: bool,
         release: Release,
     ) -> Result<Dispatch, Error> {
-        if registered || cable {
+        if cable {
+            self.level_start = Some(LevelStage::Handover);
+            self.level_retry = None;
             self.last_keys = None;
         }
         if cable && self.link.state == State::Detached {
@@ -244,7 +306,7 @@ impl Pipe {
             Signals {
                 rf: self.online && !lost,
                 spi: cable,
-                can_send: self.tx.queued() < QUEUE_CAPACITY,
+                can_send: self.tx.queued() < PIPE_CAPACITY,
                 command: packet.map(|p| p.command),
                 wrong_device: packet
                     .is_some_and(|p| rf::incoming(self.side, p) == Incoming::Reconnect),
@@ -272,7 +334,6 @@ impl Pipe {
                 effects.callback == Some(CONNECTED)
                     && effects.send == Some(CONNECTED)
                     && release == Release::LatchedLoss
-                    && !registered
                     && !cable
             })
             .and_then(|p| rf::Handover::decode(p.payload));
@@ -290,7 +351,6 @@ impl Pipe {
         let mut packet = packet;
         if callback == Some(rf::IDLE_STATUS)
             && self.tagged
-            && !registered
             && !cable
             && let Some(p) = packet
             && !p.more
@@ -310,12 +370,27 @@ impl Pipe {
         let result = match callback {
             Some(CONNECTED) if effects.send == Some(CONNECTED) => {
                 self.tagged = handover.is_some();
+                let stage = self
+                    .level_start
+                    .take()
+                    .or_else(|| registered.then_some(LevelStage::Handover));
+                self.level_retry = stage.filter(|_| self.tagged).map(|stage| LevelRetry {
+                    since_ms: (now_us / 1000) as u32,
+                    stage,
+                });
                 if self.tagged {
                     self.session = self.session.next();
                 } else {
                     self.last_keys = None;
                 }
-                self.released = handover.unwrap_or_default().held.rows;
+                if registered && let Some(offer) = handover {
+                    self.last_keys = Some(offer.held);
+                }
+                self.released = if registered {
+                    [0; ROWS]
+                } else {
+                    handover.unwrap_or_default().held.rows
+                };
                 // A half can lose the acknowledgement before its press reaches us.
                 let seen = self.last_keys.map_or([u8::MAX; ROWS], |r| r.rows);
                 for ((mask, down), previous) in self
@@ -331,7 +406,9 @@ impl Pipe {
             }
             Some(DISCONNECTED) => {
                 hands.disconnected(rf::side_device(self.side));
-                battery.disconnected((now_us / 1000) as u32);
+                if !cable || release != Release::LatchedLoss {
+                    battery.disconnected((now_us / 1000) as u32);
+                }
                 Ok(())
             }
             Some(BATTERY_LEVEL | BATTERY_STATUS) => samples::apply(
@@ -356,7 +433,7 @@ impl Pipe {
                             },
                             &mut self.released,
                         )?;
-                        if !registered && !cable {
+                        if !cable {
                             self.last_keys = Some(keys);
                         }
                         Ok(())
@@ -372,12 +449,18 @@ impl Pipe {
             self.rx.pop_front();
         }
         if effects.detach {
+            self.level_retry = None;
             self.parked |= cable && release == Release::LatchedLoss;
             if release != Release::Stock && effects.callback != Some(DISCONNECTED) {
                 hands.detach_rf(self.side);
             }
             self.clear_rx();
             self.tx.clear();
+        }
+        if callback == Some(BATTERY_LEVEL) && result.is_ok() {
+            self.level_retry = None;
+        } else if callback != Some(CONNECTED) {
+            self.retry_level((now_us / 1000) as u32);
         }
         result.map(|_| Dispatch {
             command: callback,
@@ -606,6 +689,12 @@ impl Pair {
                     .each_mut()
                     .map(|pipe| core::mem::take(&mut pipe.fresh));
                 if self.release == Release::LatchedLoss {
+                    if registered[i] && !cable[i] {
+                        events
+                            .inputs
+                            .borrow_mut()
+                            .rf_takeover(i, (now_us / 1000) as u32);
+                    }
                     events.rescan.set(true);
                 } else if fresh.contains(&true) {
                     events

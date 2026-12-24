@@ -23,6 +23,7 @@ use usb_sim::MockDriver;
 struct Loader {
     gate: Option<Boundary>,
     rehearsal: Option<usize>,
+    transfer_len: Option<usize>,
     bytes: Vec<u8>,
     command: u8,
     at: usize,
@@ -61,6 +62,7 @@ impl Loader {
 impl recovery::ScannerBus for Loader {
     fn select_side(&mut self, side: Side) {
         self.rehearsal = None;
+        self.transfer_len = None;
         self.gate = Some(Boundary::new(side));
     }
 
@@ -71,6 +73,7 @@ impl recovery::ScannerBus for Loader {
     ) -> Result<(), Error> {
         assert_eq!((self.erase, self.writes), (0, 0));
         self.rehearsal = Some(approval.span());
+        self.transfer_len = Some(approval.length());
         self.gate = Some(Boundary::rehearsal(side, approval));
         Ok(())
     }
@@ -141,7 +144,10 @@ impl Bus for Loader {
             b'V' => {
                 let program = u32::from_le_bytes(self.bytes[16..20].try_into().unwrap()) as usize;
                 let len = (4096 + program).next_multiple_of(256);
-                assert_eq!(self.writes * 256, len.min(self.rehearsal.unwrap_or(WINDOW)));
+                assert_eq!(
+                    self.writes * 256,
+                    self.transfer_len.unwrap_or(len.min(WINDOW))
+                );
                 Image::parse(&self.bytes[..len]).unwrap();
                 self.validated = true;
                 if self.corrupt_after {

@@ -28,6 +28,8 @@ mod loss;
 mod mixed;
 mod restart;
 mod sleep;
+#[cfg(feature = "timed-replay")]
+mod timed;
 mod timing;
 pub(super) use bus::Bus;
 

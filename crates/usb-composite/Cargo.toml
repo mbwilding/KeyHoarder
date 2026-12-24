@@ -5,13 +5,15 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+ble-config = ["ble-replay", "config-protocol/ble-config"]
 loader-key = ["keyboard-engine/loader-key"]
 radio-trial = ["maintenance", "config-protocol/radio-trial", "keyboard-engine/pairing-key"]
 ble-replay = []
 half-probe = ["config-protocol/half-probe"]
 maintenance = ["key-confirm"]
 host-model = ["rf-replay", "dygma-connection/host-model", "keyboard-settings/host-model"]
-rf-replay = ["dep:dygma-connection", "keyboard-settings/rf-replay"]
+compact-rf = ["rf-replay"]
+rf-replay = ["dep:dygma-connection", "dygma-connection/rf-replay", "keyboard-settings/rf-replay"]
 hid-tracking = []
 rearm-recovery = []
 registration-replay = []
@@ -21,6 +23,7 @@ settings-diagnostics = ["keyboard-settings/settings-diagnostics"]
 spi-diagnostics = ["keyboard-settings/spi-diagnostics"]
 
 [dependencies]
+settings-store.workspace = true
 config-protocol.workspace = true
 dygma-connection = { workspace = true, optional = true }
 dygma-device.workspace = true

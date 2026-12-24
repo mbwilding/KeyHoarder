@@ -46,6 +46,7 @@ impl From<io::Error> for Error {
 pub type Result<T> = std::result::Result<T, Error>;
 
 pub enum Incoming {
+    Progress { id: u16, done: usize, total: usize },
     Reply { id: u16, bytes: Vec<u8> },
     Event(Event),
 }
@@ -53,10 +54,35 @@ pub enum Incoming {
 #[derive(Default)]
 pub struct Session {
     next: u16,
+    record: Option<RecordStream>,
     assembler: Assembler<MAX_MESSAGE>,
+    ble_events: Assembler<24>,
+}
+
+struct RecordStream {
+    id: u16,
+    total: Option<u16>,
+    data: Vec<u8>,
 }
 
 impl Session {
+    fn next_id(&mut self, message: &[u8]) -> Result<u16> {
+        if message.len() > MAX_MESSAGE {
+            return Err(Error::Malformed);
+        }
+        self.next = self.next.wrapping_add(1).max(1);
+        self.record = matches!(
+            protocol::decode::<Request<'_>>(message),
+            Some(Request::ReadRecord)
+        )
+        .then(|| RecordStream {
+            id: self.next,
+            total: None,
+            data: Vec::new(),
+        });
+        Ok(self.next)
+    }
+
     /// Encodes a request into frames under a fresh ID.
     pub fn frames(&mut self, request: &Request<'_>) -> Result<(u16, Vec<[u8; REPORT]>)> {
         let mut buf = [0u8; MAX_MESSAGE];
@@ -66,20 +92,109 @@ impl Session {
 
     /// Frames an already encoded request under a fresh ID.
     pub fn frames_raw(&mut self, message: &[u8]) -> Result<(u16, Vec<[u8; REPORT]>)> {
-        if message.len() > MAX_MESSAGE {
-            return Err(Error::Malformed);
+        let id = self.next_id(message)?;
+        Ok((id, protocol::frames(id, false, message).collect()))
+    }
+
+    pub fn transport_frames(
+        &mut self,
+        bluetooth: bool,
+        message: &[u8],
+    ) -> Result<(u16, Vec<[u8; REPORT]>)> {
+        if !bluetooth {
+            return self.frames_raw(message);
         }
-        self.next = self.next.wrapping_add(1).max(1);
+        let (id, frames) = self.bluetooth_frames_raw(message)?;
         Ok((
-            self.next,
-            protocol::frames(self.next, false, message).collect(),
+            id,
+            frames
+                .into_iter()
+                .map(|bytes| {
+                    let mut frame = [0; REPORT];
+                    frame[..protocol::BLE_REPORT].copy_from_slice(&bytes);
+                    frame
+                })
+                .collect(),
         ))
+    }
+    pub fn transport_accept(&mut self, bluetooth: bool, frame: &[u8]) -> Option<Incoming> {
+        if bluetooth {
+            self.accept_bluetooth(frame.get(..protocol::BLE_REPORT)?)
+        } else {
+            self.accept(frame)
+        }
+    }
+    pub fn bluetooth_frames_raw(
+        &mut self,
+        message: &[u8],
+    ) -> Result<(u16, Vec<[u8; protocol::BLE_REPORT]>)> {
+        let id = self.next_id(message)?;
+        Ok((id, protocol::bluetooth_frames(id, false, message).collect()))
+    }
+
+    pub fn accept_bluetooth(&mut self, frame: &[u8]) -> Option<Incoming> {
+        let message = if frame.first()? & protocol::EVENT != 0 {
+            self.ble_events.push_bluetooth(frame)
+        } else {
+            self.assembler.push_bluetooth(frame)
+        };
+        Self::incoming(&mut self.record, message.ok()??)
     }
 
     pub fn accept(&mut self, frame: &[u8]) -> Option<Incoming> {
-        let message = self.assembler.push(frame).ok()??;
+        Self::incoming(&mut self.record, self.assembler.push(frame).ok()??)
+    }
+
+    fn incoming(
+        record: &mut Option<RecordStream>,
+        message: protocol::Message<'_>,
+    ) -> Option<Incoming> {
         if message.event {
             return protocol::decode(message.bytes).map(Incoming::Event);
+        }
+        let id = message.id;
+        if let Some(stream) = record.as_mut().filter(|s| s.id == id)
+            && let Some(Response::Record {
+                offset,
+                total,
+                data,
+            }) = protocol::decode(message.bytes)
+        {
+            if usize::from(total) > protocol::RECORD_LIMIT
+                || data.is_empty()
+                || data.len() > MAX_CHUNK
+                || usize::from(offset) != stream.data.len()
+                || stream.data.len() + data.len() > usize::from(total)
+                || *stream.total.get_or_insert(total) != total
+            {
+                *record = None;
+                return Some(Incoming::Reply {
+                    id,
+                    bytes: Vec::new(),
+                });
+            }
+            stream.data.extend_from_slice(data);
+            let done = stream.data.len();
+            if done < usize::from(total) {
+                return Some(Incoming::Progress {
+                    id,
+                    done,
+                    total: total.into(),
+                });
+            }
+            let mut bytes = vec![0; done + 16];
+            let n = protocol::encode(
+                &Response::Record {
+                    offset: 0,
+                    total,
+                    data: &stream.data,
+                },
+                &mut bytes,
+            )?
+            .len();
+            bytes.truncate(n);
+            *record = None;
+            return Some(Incoming::Reply { id, bytes });
         }
         Some(Incoming::Reply {
             id: message.id,
@@ -89,6 +204,9 @@ impl Session {
 }
 
 pub trait Transport {
+    fn bluetooth(&self) -> bool {
+        false
+    }
     fn write(&mut self, frame: &[u8; REPORT]) -> io::Result<()>;
     /// Waits up to `timeout` for one input report.
     fn read(&mut self, timeout: Duration) -> io::Result<Option<[u8; REPORT]>>;
@@ -181,7 +299,18 @@ impl<T: Transport> Client<T> {
     /// Sends an encoded request and returns the encoded reply, for callers that keep their own
     /// request queue.
     pub fn call_raw(&mut self, message: &[u8], timeout: Duration) -> Result<Vec<u8>> {
-        let (id, frames) = self.session.frames_raw(message)?;
+        self.call_with_progress(message, timeout, |_, _| {})
+    }
+
+    pub fn call_with_progress(
+        &mut self,
+        message: &[u8],
+        timeout: Duration,
+        mut progress: impl FnMut(usize, usize),
+    ) -> Result<Vec<u8>> {
+        let (id, frames) = self
+            .session
+            .transport_frames(self.transport.bluetooth(), message)?;
         for frame in &frames {
             self.transport.write(frame)?;
         }
@@ -194,7 +323,15 @@ impl<T: Transport> Client<T> {
             let Some(frame) = self.transport.read(left)? else {
                 continue;
             };
-            match self.session.accept(&frame) {
+            match self
+                .session
+                .transport_accept(self.transport.bluetooth(), &frame)
+            {
+                Some(Incoming::Progress {
+                    id: got,
+                    done,
+                    total,
+                }) if got == id => progress(done, total),
                 Some(Incoming::Event(event)) => self.events.push(event),
                 Some(Incoming::Reply { id: got, bytes }) if got == id => return Ok(bytes),
                 _ => {}
@@ -375,7 +512,9 @@ impl<T: Transport> Client<T> {
     /// Waits for pushed events without sending anything.
     pub fn listen(&mut self, timeout: Duration) -> Result<()> {
         if let Some(frame) = self.transport.read(timeout)?
-            && let Some(Incoming::Event(event)) = self.session.accept(&frame)
+            && let Some(Incoming::Event(event)) = self
+                .session
+                .transport_accept(self.transport.bluetooth(), &frame)
         {
             self.events.push(event);
         }

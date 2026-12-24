@@ -25,6 +25,19 @@ impl Mode {
     }
 }
 
+pub mod rf_typing {
+    const TAG: u32 = 0xa500_0000;
+    const MAX: u16 = 0xfff;
+
+    pub fn encode([left, right]: [u16; 2]) -> u32 {
+        TAG | u32::from(left.min(MAX)) | (u32::from(right.min(MAX)) << 12)
+    }
+
+    pub fn decode(detail: u32) -> Option<[u16; 2]> {
+        (detail >> 24 == TAG >> 24).then_some([detail as u16 & MAX, (detail >> 12) as u16 & MAX])
+    }
+}
+
 pub mod typing {
     pub const MENU_SECONDS: u32 = 30;
     pub const SECONDS: u32 = 180;
@@ -222,6 +235,14 @@ impl Mail {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rf_typing_counts_are_distinct_from_gateway_turns() {
+        assert_eq!(rf_typing::decode(0x0301_1234), None);
+        for (raw, expected) in [([0, 12], [0, 12]), ([100, 65535], [100, 4095])] {
+            assert_eq!(rf_typing::decode(rf_typing::encode(raw)), Some(expected));
+        }
+    }
+
     #[test]
     fn a_torn_request_or_result_cannot_start_a_trial() {
         for mode in [

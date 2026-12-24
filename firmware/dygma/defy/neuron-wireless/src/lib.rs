@@ -5,6 +5,8 @@
 pub use usb_composite::bluetooth;
 #[cfg(feature = "ble-replay")]
 pub mod ble_host;
+#[cfg(all(feature = "ble-config", feature = "first-save"))]
+pub mod bluetooth_settings;
 pub mod bridge;
 #[cfg(feature = "half-capture")]
 pub mod capture;
@@ -29,6 +31,8 @@ pub use nvmc::store::BondFlash;
 #[cfg(all(feature = "rf-replay", target_os = "none"))]
 pub mod rf_host;
 pub mod rf_resources;
+#[cfg(feature = "radio-trial")]
+pub mod rf_session;
 #[cfg(any(feature = "first-save", not(target_os = "none")))]
 pub mod save_timing;
 pub mod vbus;

@@ -191,3 +191,154 @@ fn a_session_retries_on_credit_and_cannot_send_after_losing_encryption() {
     assert!(!producer.online());
     assert_eq!(producer.leds(), 0);
 }
+
+#[test]
+fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
+    use config_client::{Incoming, Session as Client};
+    use config_protocol::{
+        self as protocol, LoaderStep, Maintenance, Reason, Request, Response, Table,
+    };
+    use embassy_futures::block_on;
+
+    let service = service();
+    let mut events = crate::Events::new();
+    let mut settings = keyboard_settings::Configuration::new();
+    let mut ordinary = Link::new(3, 23).unwrap();
+    assert!(matches!(
+        ordinary.receive(&service, &ENCRYPTED, |_, _| false),
+        Action::Encrypted { .. }
+    ));
+    assert!(
+        ordinary
+            .bind(&mut events)
+            .unwrap()
+            .configuration()
+            .is_none()
+    );
+
+    let mut link = Link::new(3, 23).unwrap();
+    link.secure_only = true;
+    let mut security = ENCRYPTED;
+    security[8] = 0x41;
+    assert_eq!(
+        link.receive(&service, &security, |_, _| false),
+        Action::Encrypted { payload_limit: 20 }
+    );
+    let session = link.bind(&mut events).unwrap();
+    let shared = session.events();
+    let mut channel = session.configuration().unwrap();
+    let mut client = Client::default();
+    let mut call = |request: Request<'_>| {
+        let mut buf = [0; protocol::MAX_MESSAGE];
+        let msg = protocol::encode(&request, &mut buf).unwrap();
+        let (id, packets) = client.bluetooth_frames_raw(msg).unwrap();
+        let mut reply = None;
+        for frame in packets {
+            assert!(reply.is_none());
+            reply =
+                block_on(channel.receive(&frame, &mut settings, &mut crate::NoPlatform)).unwrap();
+        }
+        let mut message = reply.unwrap();
+        let mut result = None;
+        loop {
+            for frame in message.reports() {
+                match client.accept_bluetooth(&frame) {
+                    Some(Incoming::Reply { id: got, bytes }) => {
+                        assert_eq!(id, got);
+                        assert!(result.replace(bytes).is_none());
+                    }
+                    Some(Incoming::Progress { .. }) | None => {}
+                    _ => panic!(),
+                }
+            }
+            if !message.advance(&settings) {
+                break;
+            }
+        }
+        result.unwrap()
+    };
+    assert_eq!(
+        protocol::decode(&call(Request::Save)),
+        Some(Response::Save(protocol::SaveState::Disabled))
+    );
+    for request in [
+        Request::Loader(LoaderStep::Arm),
+        Request::TriggerMacro { id: 1 },
+        Request::Maintenance(Maintenance::RestartController),
+        Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Confirm)),
+        Request::Maintenance(Maintenance::RightRecovery(LoaderStep::Arm)),
+    ] {
+        assert_eq!(
+            protocol::decode(&call(request)),
+            Some(Response::Rejected(Reason::Unsupported))
+        );
+    }
+    let data = [4u8; protocol::MAX_CHUNK];
+    assert_eq!(
+        protocol::decode(&call(Request::WriteTable {
+            table: Table::Keys,
+            offset: 0,
+            data: &data
+        })),
+        Some(Response::Done)
+    );
+    assert_eq!(
+        protocol::decode(&call(Request::ReadTable {
+            table: Table::Keys,
+            offset: 0,
+            len: data.len() as u16
+        })),
+        Some(Response::Table(&data))
+    );
+    let header = call(Request::Snapshot);
+    let Some(Response::Snapshot { checksum, len, .. }) = protocol::decode(&header) else {
+        panic!()
+    };
+    let raw = call(Request::ReadRecord);
+    let Some(Response::Record {
+        offset: 0,
+        total,
+        data,
+    }) = protocol::decode(&raw)
+    else {
+        panic!()
+    };
+    assert!(data.len() > protocol::MAX_MESSAGE);
+    assert_eq!(total, len);
+    assert_eq!(data.len(), usize::from(len));
+    assert_eq!(settings_store::crc32(data), checksum);
+    assert_eq!(
+        protocol::decode(&call(Request::WatchBattery { on: true })),
+        Some(Response::Done)
+    );
+    let mut t = dygma_split_link::wired::Telemetry::new();
+    t.left.connected = true;
+    t.right.connected = true;
+    t.left.level = Some(62);
+    t.right.level = Some(87);
+    shared.set_telemetry(t);
+    assert!(
+        matches!(protocol::decode(&call(Request::Telemetry)),Some(Response::Telemetry([l,r])) if l.level==Some(62) && r.level==Some(87))
+    );
+    let layer = channel.event().unwrap();
+    assert!(matches!(
+        client.accept_bluetooth(&layer.reports().next().unwrap()),
+        Some(Incoming::Event(protocol::Event::Layer(0)))
+    ));
+    for level in [Some(87), None, Some(0)] {
+        t.right.level = level;
+        shared.set_telemetry(t);
+        let event = channel.event().unwrap();
+        let mut reports = event.reports();
+        assert!(
+            matches!(client.accept_bluetooth(&reports.next().unwrap()),Some(Incoming::Event(protocol::Event::Battery([l,r]))) if l.level==Some(62) && r.level==level)
+        );
+        assert!(reports.next().is_none());
+        shared.set_telemetry(t);
+        assert!(channel.event().is_none());
+    }
+    drop(channel);
+    t.left.level = Some(44);
+    shared.set_telemetry(t);
+    assert!(session.configuration().unwrap().event().is_none());
+}

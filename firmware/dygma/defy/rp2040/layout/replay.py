@@ -720,7 +720,7 @@ def stock_open_pipe(package, pipe):
     check(uc.mem_read(stage, 2) == bytes(2), "stock pipe setup finished")
     check(uc.mem_read(handle + 4, 2) == bytes([1, 0]), "stock pipe opened")
     ack(0x4012, pipe)
-    stock_cable_return(uc, pipe, queue, out)
+    stock_cable_return(uc, pipe, queue, out, ack, msg)
     writes.clear()
     put(msg + 4, 0xAABBCCDD)
     uc.reg_write(UC_ARM_REG_R1, msg)
@@ -747,7 +747,7 @@ def stock_open_pipe(package, pipe):
         check(uc.mem_read(queue + 14, 2) == bytes(2), "unexpected radio traffic")
 
 
-def stock_cable_return(uc, pipe, queue, out):
+def stock_cable_return(uc, pipe, queue, out, ack, reply):
     base = FLASH + 0x5000
     stage = RAM + 0x1FE8
     link, role = RAM + 0xB6EE, RAM + 0x15BE
@@ -755,6 +755,11 @@ def stock_cable_return(uc, pipe, queue, out):
     incoming, msg = RAM + 0x33000, RAM + 0x34000
 
     spi = RAM + 0x35000
+    radio = RAM + 0x36000
+    check(word(uc, base + 0x1641C) == word(uc, base + 0x1618C) == RAM + 0x2E5C, "cable handle")
+    check(word(uc, base + 0x15824) == word(uc, base + 0x15440) == word(uc, base + 0x1537C) == RAM + 0x2E50, "radio handle")
+    uc.mem_write(RAM + 0x2E5C, struct.pack("<I", spi))
+    uc.mem_write(RAM + 0x2E50, struct.pack("<I", radio))
     callback = word(uc, base + 0x16420)
     check(callback == base + 0x1610D, "stock cable callback address")
 
@@ -769,6 +774,9 @@ def stock_cable_return(uc, pipe, queue, out):
             uc.reg_write(UC_ARM_REG_R0, 0)
         elif offset == 0x3794:
             uc.reg_write(UC_ARM_REG_R0, int(expired))
+        elif offset == 0x16D0:
+            check(uc.reg_read(UC_ARM_REG_R2) == 32, "dock packet length")
+            uc.reg_write(UC_ARM_REG_R0, 1)
         elif offset == 0x16AC:
             uc.reg_write(UC_ARM_REG_R0, incoming)
         elif offset == 0xA964:
@@ -777,6 +785,7 @@ def stock_cable_return(uc, pipe, queue, out):
 
     for offset in (
         0x16AC,
+        0x16D0,
         0xA964,
         0x33D4,
         0xD644,
@@ -826,6 +835,230 @@ def stock_cable_return(uc, pipe, queue, out):
     uc.mem_write(cable, bytes(1))
     uc.mem_write(spi, bytes([2, 0]))
     snapshot = bytes(uc.mem_read(RAM, 0x40000))
+
+    def handshake(selected, delay):
+        before = bytes(uc.mem_read(RAM, 0x40000))
+        cable_tx, radio_tx = [], []
+
+        def capture(uc, addr, size, _):
+            if addr != base + 0x579C:
+                prefix = addr == base + 0x56FC
+                data = uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 6 if prefix else 4)
+                (radio_tx if prefix else cable_tx).append(bytes(data))
+                if not prefix:
+                    return
+            uc.reg_write(UC_ARM_REG_R0, int(addr == base + 0x579C))
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        hooks = [
+            uc.hook_add(UC_HOOK_CODE, capture, begin=base + a, end=base + a)
+            for a in (0x15DE6, 0x15E1A, 0x1624A, 0x56FC, 0x579C)
+        ]
+        try:
+            local, remote = 8 + pipe, 8 + selected
+            check(not byte(RAM + 0xB6F2) and not byte(RAM + 0xB6EB), "premature dock")
+
+            def tick():
+                execute(uc, 0x5000 + 0x1073E, 0x5000 + 0x10746, 8000)
+                check(byte(cable) and byte(link) and not byte(reconfigure), "lost dock")
+
+            for cmd in (1, 2):
+                tick()
+                check(cable_tx.pop() == slot(cmd, local)[2:6], "local request")
+                uc.mem_write(incoming, ring(incoming + 32, 32))
+                uc.mem_write(incoming + 32, slot(cmd, local)[2:])
+                tick()
+                check(byte(RAM + 0xB6F2) == (cmd == 2), "local connection")
+            for _ in range(delay):
+                tick()
+            ack(0x4011, selected)
+            uc.mem_write(queue, ring(out, 0))
+            tick()
+            tick()
+            check(uc.mem_read(stage, 2) == bytes([2, 17]), "dock handshake read")
+            check(radio_tx == [b"DP" + slot(1, 6)[2:6]], "host probe")
+            source = RAM + 0x39000
+            data = b"DP" + slot(2, 2 + selected)[2:6]
+            uc.mem_write(source, ring(source + 32, len(data)))
+            uc.mem_write(source + 32, data)
+            uc.mem_write(reply + 16, struct.pack("<IHH", source, 0, len(data)))
+            ack(0x801F if selected == 1 else 0x8211, selected)
+            tick()
+            check(byte(RAM + 0xB6EB) == 1, "remote connection")
+            check(cable_tx == [slot(2, remote)[2:6]], "remote notification")
+            tick()
+            check(radio_tx[1:] == [b"DP" + slot(2, 6)[2:6]], "host confirmation")
+            check(uc.mem_read(RAM + 0x15C0, 4) == bytes([1, 4, 1, 4]), "dock phases")
+            for _ in range(8):
+                tick()
+            check(not byte(stage), "unexpected restart")
+        finally:
+            for hook in hooks:
+                uc.hook_del(hook)
+            uc.mem_write(RAM, before)
+
+    def forward_lighting(selected):
+        captured = []
+
+        def push(uc, addr, size, _):
+            captured.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 34)))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        hook = uc.hook_add(UC_HOOK_CODE, push, begin=base + 0x56FC, end=base + 0x56FC)
+        before = bytes(uc.mem_read(RAM, 0x40000))
+        payload = bytes(range(24))
+        try:
+            for enabled in (False, True):
+                for target in (8, 8 + pipe, 8 + selected):
+                    uc.mem_write(RAM, before)
+                    uc.mem_write(RAM + 0xB6EB, bytes([enabled]))
+                    uc.mem_write(incoming, ring(incoming + 32, 32))
+                    uc.mem_write(incoming + 32, slot(21, target, payload)[2:])
+                    captured.clear()
+                    call(0x15F44)
+                    expected = [b"DP" + slot(21, 6, payload)[2:]] if enabled and target != 8 + pipe else []
+                    check(captured == expected, f"stock relay lighting {pipe} {target} {captured}")
+        finally:
+            uc.hook_del(hook)
+            uc.mem_write(RAM, before)
+
+    def forward_read(selected, docked):
+        handle = word(uc, stage + 0x18)
+        source = RAM + 0x39000
+        for offset in (8, 12):
+            uc.mem_write(word(uc, handle + offset), ring(source + offset * 128, 0))
+        if docked:
+            forward_lighting(selected)
+        waiting = bytes(uc.mem_read(RAM, 0x40000))
+        for enabled, valid, key in (
+            (True, True, 4),
+            (True, True, 0),
+            (False, True, 4),
+            (True, False, 4),
+        ):
+            uc.mem_write(RAM, waiting)
+            uc.mem_write(RAM + 0xB6F2, bytes([enabled]))
+            rows = bytes([0, key, 0, 0, 0])
+            data = bytearray(b"DP" + slot(10, 2 + selected, rows)[2:11])
+            if not valid:
+                data[5] ^= 1
+            uc.mem_write(source, ring(source + 32, len(data)))
+            uc.mem_write(source + 32, bytes(data))
+            uc.mem_write(reply + 16, struct.pack("<IHH", source, 0, len(data)))
+            ack(0x801F if selected == 1 else 0x8211, selected)
+            check(not byte(stage) and byte(word(uc, handle + 12) + 14) == len(data), "stock read reply")
+            sent = []
+
+            def capture(uc, addr, size, _):
+                sent.append(bytes(uc.mem_read(uc.reg_read(UC_ARM_REG_R1), 32)))
+
+            hook = uc.hook_add(UC_HOOK_CODE, capture, begin=base + 0x1624A, end=base + 0x1624A)
+            try:
+                call(0x14FA0)
+            finally:
+                uc.hook_del(hook)
+            expected = [slot(10, 8 + selected, rows)[2:]] if docked and enabled and valid else []
+            check(sent == expected, f"stock relay output {sent} {expected}")
+
+    def after_dock_reset(docked):
+        nonlocal expired
+        for index in range(7):
+            handle = RAM + 0xB4E0 + index * 24
+            if index < 2:
+                uc.mem_write(handle, struct.pack("<I", base + 0x219C0 + index * 12))
+            for j in range(3):
+                buf = RAM + 0x37000 + (3 * index + j) * 32
+                uc.mem_write(handle + 8 + j * 4, struct.pack("<I", buf))
+        for i in range(4):
+            buf = radio + 0x200 * (i + 1)
+            uc.mem_write(radio + 0x10 + i * 4, struct.pack("<I", buf))
+            uc.mem_write(buf, ring(buf + 32, 0))
+        uc.mem_write(radio, bytes([1, 1]))
+        check(byte(spi + 1) and byte(cable), "missing cable before reset")
+        call(0x13A94)
+        check(byte(stage) == 3, "early dock restart")
+        expired = True
+        call(0x13A94)
+        expired = False
+        check(byte(radio) == 2 and not byte(radio + 1), "radio SPI reset")
+        check(byte(spi + 1) and byte(cable) and byte(relay) == docked, "cable changed during radio reset")
+        check(not byte(reconfigure), "unexpected second radio reset")
+        selected = 3 - pipe if docked else pipe
+        for step, frame, reply in (
+            (1, "4453010008004c68", 0x8001),
+            (2, "44530400080009d4", 0x8004),
+            (3, "445305000800bda2", 0x8005),
+            (7, "4453130009000166c6" if docked else "4453130009000205f6", 0x8002),
+            (9, "445317020900082133", 0x8002),
+            (11, "445319020c00785634120b21", 0x8002),
+            (13, "445311000800eb73", 0x8002),
+            (15, "44531500090001e30b" if selected == 1 else "44531500090002803b", 0x8002),
+        ):
+            check(uc.mem_read(stage, 2) == bytes([1, step]), "dock startup step")
+            uc.mem_write(queue, ring(out, 0))
+            call(0x13A94)
+            check(uc.mem_read(out, byte(queue + 14)).hex() == frame, "dock frame")
+            if reply == 0x8002:
+                ack(reply, 2)
+                check(uc.mem_read(stage, 2) == bytes([2, step]), "dock pending")
+            ack(reply, int(reply == 0x8001))
+        check(not byte(stage) and byte(role) == 1 + docked, "dock setup completion")
+        check(byte(RAM + 0xB4E4 + (selected - 1) * 24) == 1, "dock open pipe")
+        check(not byte(link) and not byte(reconfigure), "dock premature link")
+        ack(0x4012, selected)
+        check(byte(link), "dock link event")
+        uc.mem_write(RAM + 0x2E60, struct.pack("<I", RAM + 0x39800))
+        uc.mem_write(RAM + 0x39800, bytes([pipe, 8 + pipe if docked else pipe]))
+        if docked:
+            handle = RAM + 0xB4E0 + (selected - 1) * 24
+            for offset in (8, 12):
+                uc.mem_write(word(uc, handle + offset), ring(RAM + 0x39000 + offset * 128, 0))
+            for delay in (0, 1, 8):
+                handshake(selected, delay)
+        ack(0x4011, selected)
+        uc.mem_write(queue, ring(out, 0))
+        call(0x13A94)
+        check(word(uc, stage + 0x18) == RAM + 0xB4E0 + (selected - 1) * 24, "dock read pipe")
+        call(0x13A94)
+        expected = "44531f000800b1d1" if selected == 1 else "4453110208008b1d"
+        check(uc.mem_read(out, byte(queue + 14)).hex() == expected, "dock read command")
+        forward_read(selected, docked)
+
+    for docked in (False, True):
+        for sender in (5, 7, 8, 9, 10):
+            uc.mem_write(RAM, snapshot)
+            uc.mem_write(relay, bytes([docked]))
+            uc.mem_write(role, bytes([1 + docked]))
+            uc.mem_write(incoming, ring(incoming + 32, 32))
+            uc.mem_write(incoming + 32, slot(1, sender)[2:])
+            uc.mem_write(queue, ring(out, 0))
+            uc.mem_write(cable, bytes(1))
+            expired = False
+            status = 0x82
+            call(0x12DBC, spi)
+            call(0x15C80, msg)
+            restart = docked != (sender >= 8)
+            routed = sender == 8 or (docked and sender in (9, 10))
+            check(byte(cable) == 1, "dock probe detached")
+            check(byte(msg) == (4 if restart else 1), "dock probe delivery")
+            check(byte(role) == 1 + routed and byte(relay) == routed, "dock role")
+            check(byte(reconfigure) == restart, "dock reconfiguration")
+            call(0x16128)
+            check(not byte(reconfigure), "dock reconfiguration still pending")
+            if restart:
+                check(uc.mem_read(stage, 2) == bytes([1, 4]), "dock restart")
+                check(not byte(link), "dock retained old radio")
+                call(0x13A94)
+                check(
+                    uc.mem_read(out, byte(queue + 14)).hex() == "4453030008002485",
+                    "dock restart frame",
+                )
+                if sender in (5, 8):
+                    after_dock_reset(sender == 8)
+            else:
+                check(not byte(stage) and byte(link), "unexpected dock restart")
+
     for sender, enabled, connected in (
         (5, True, True),
         (5, True, False),
@@ -886,6 +1119,9 @@ def stock_frames(package):
     for pipe in (1, 2):
         stock_open_pipe(package, pipe)
         stock_pipe_events(package, pipe)
+    print("Six combined stock cable and radio handshakes stayed connected")
+    print("Stock radio reply routing matched 16 input and 12 lighting cases")
+    print("Four stock role changes reset only the radio SPI link")
     print("Stock SPI cable detection matched all 1,024 status cases")
     print(
         "Stock cable return retained enabled RF in eight cases and requested reconfiguration in four"
@@ -1170,6 +1406,9 @@ class Replay:
                 )
         if addr == SIO + 24:
             check(not value & (1 << 18), "radio selected in wired build")
+            if value in (1 << 19, 1 << 21):
+                mode = 0xB87 if value == 1 << 21 else 0xB07
+                check(self.reg.get(SPI) == mode, "wrong LED or Neuron SPI mode")
         self.reg[addr] = value
         if addr == CLK + 0x303C and self.fault != "reference":
             self.reg[CLK + 0x44] = 1

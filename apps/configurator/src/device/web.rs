@@ -157,14 +157,20 @@ async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<
     let name = format!("{} {vendor:04x}:{product:04x}", device.product_name());
     let session = Rc::new(RefCell::new(Session::default()));
     let inbox = Rc::new(Inbox::default());
+    let bluetooth = device.bluetooth();
     let decoder = session.clone();
     let pending = inbox.clone();
     let failed = handle.clone();
     let listener = device
         .listen(
-            move |bytes| match decoder.borrow_mut().accept(bytes) {
+            move |bytes| match decoder.borrow_mut().transport_accept(bluetooth, bytes) {
                 Some(Incoming::Reply { id, bytes }) if pending.expected.get() == Some(id) => {
                     pending.reply.signal(Ok(bytes));
+                }
+                Some(Incoming::Progress { id, done, total })
+                    if pending.expected.get() == Some(id) =>
+                {
+                    handle.update(move |s, _| s.route(key, move |s| s.record_progress(done, total)))
                 }
                 Some(Incoming::Event(event)) => {
                     handle.update(move |s, _| s.route(key, move |s| s.device_event(event)))
@@ -205,13 +211,18 @@ async fn call(link: &Connection, message_bytes: &[u8], timeout_ms: u32) -> Resul
     let (id, frames) = link
         .session
         .borrow_mut()
-        .frames_raw(message_bytes)
+        .transport_frames(device.bluetooth(), message_bytes)
         .map_err(|e| e.to_string())?;
     link.inbox.reply.reset();
     link.inbox.expected.set(Some(id));
     let exchange = async {
+        let len = if device.bluetooth() {
+            config_protocol::BLE_REPORT
+        } else {
+            config_protocol::REPORT
+        };
         for mut frame in frames {
-            device.write(&mut frame).await?;
+            device.write(&mut frame[..len]).await?;
         }
         link.inbox.reply.wait().await
     };

@@ -192,6 +192,17 @@ impl Keypad {
         true
     }
 
+    #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
+    pub(crate) fn leave_dock(&self) {
+        let mut state = self.state.borrow_mut();
+        state.digits.zeroize();
+        state.menu = None;
+        state.phase = Phase::Returning;
+        state.reopen = false;
+        self.choice.signal(Choice::Exit);
+        self.cancelled.signal(());
+    }
+
     pub async fn wait_for_cancel(&self) {
         self.cancelled.wait().await;
     }

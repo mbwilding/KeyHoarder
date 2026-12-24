@@ -18,12 +18,12 @@ pub(super) trait Wait: Registers {
 }
 
 pub(super) struct Scheduler {
-    clock: Schedule,
+    pub(super) clock: Schedule,
     watching: bool,
     pub(super) pressed: bool,
 }
 
-fn wait_until<const MAX_US: u32>(regs: &mut impl Wait, deadline: u32) {
+pub(super) fn wait_until<const MAX_US: u32>(regs: &mut impl Wait, deadline: u32) {
     regs.write(ALARM, deadline);
     // The alarm can expire between programming it and entering WFI. PRIMASK stays set.
     if (1..=MAX_US).contains(&deadline.wrapping_sub(regs.read(TIMER))) {
@@ -213,7 +213,11 @@ impl<R: Wait, H: Cable> Driver<R, H> {
 
 #[cfg(any(test, feature = "shared-spi"))]
 impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
-    #[cfg_attr(feature = "mixed-budget", inline(never))]
+    #[cfg_attr(
+        all(feature = "mixed-budget", not(feature = "dock-budget")),
+        inline(never)
+    )]
+    #[cfg_attr(feature = "dock-budget", inline(always))]
     pub(super) fn connect_rf(
         mut self,
         scheduler: &mut Scheduler,
@@ -225,6 +229,8 @@ impl<'a, R: Wait> Driver<R, crate::radio::RadioStartup<'a>> {
             match self.startup_cycle(scheduler) {
                 #[cfg(any(test, feature = "mixed-budget"))]
                 Err(Error::InvalidLength) if self.radio.floating() => continue,
+                #[cfg(any(test, feature = "mixed-budget"))]
+                Err(Error::InvalidCrc) => continue,
                 result => result?,
             }
         }
@@ -345,6 +351,51 @@ impl Detector {
 
 #[cfg(any(test, feature = "mixed-budget"))]
 impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
+    #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+    pub(super) fn auto_cycle(
+        &mut self,
+        scheduler: &mut Scheduler,
+        detector: &mut Detector,
+        dock: &mut super::dock::Session,
+    ) -> Result<(), Error> {
+        if dock.scanner.is_none() {
+            self.mixed_cycle(scheduler, detector)?;
+            if self.half.parked
+                && self.half.cable().dock_probe
+                && !self.radio.active()
+                && self.matrix.0.shift.is_none()
+            {
+                if scheduler.watching {
+                    Self::watch_columns(&mut self.matrix.0, false);
+                    scheduler.watching = false;
+                }
+                scheduler.pressed = false;
+                let half = self.half.cable();
+                half.dock_probe = false;
+                dock.join(half, scheduler.clock.now_ms())?;
+                self.radio.link.reset_session();
+                self.due = None;
+            }
+            return Ok(());
+        }
+        let idle = self.dock_cycle(&mut scheduler.clock, dock)?;
+        if dock.misses >= 3 {
+            let scanner = dock.scanner.take().unwrap();
+            let keys = scanner.local.half.keys;
+            self.radio.link.reset_session();
+            self.half.leave_dock(scheduler.clock.now_ms(), keys)?;
+            self.due = None;
+            self.displayed = None;
+            *detector = Detector {
+                last_probe: Some(self.matrix.0.regs.read(TIMER)),
+                ..Default::default()
+            };
+        } else if idle {
+            wait_until::<1000>(&mut self.matrix.0.regs, scheduler.clock.deadline(1000));
+        }
+        Ok(())
+    }
+
     #[inline(never)]
     pub(super) fn mixed_cycle(
         &mut self,

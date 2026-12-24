@@ -51,6 +51,14 @@ pub(super) fn cancelling() -> bool {
     scenario() == 32 || (scenario() == 33 && resumed())
 }
 
+struct IdleDock;
+
+impl dygma_neuron_wireless::bridge::Socket for IdleDock {
+    async fn exchange(&mut self, _: &[u8], _: &mut [u8]) -> Option<usize> {
+        core::future::pending().await
+    }
+}
+
 fn attempt(store: &Bonds) -> Result<Completed, Failure> {
     let p = unsafe { Peripherals::steal() };
     let core = unsafe { cortex_m::Peripherals::steal() };
@@ -61,7 +69,8 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
         Keypad::default()
     };
     let endpoint = Endpoint::new(&mut events);
-    let bridge = Bridge::pairing(endpoint.events(), &keypad);
+    let input = endpoint.events();
+    let bridge = Bridge::pairing(input, &keypad);
     bridge.tick(0, [true; 2]);
     connect(&bridge, One);
     connect(&bridge, Two);
@@ -115,6 +124,30 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
         assert_eq!(poll_once(again.as_mut()), Poll::Ready(Choice::Exit));
         exit(0);
     }
+    if scenario() == 40 || (scenario() == 41 && resumed()) {
+        assert_eq!(PHASE.load(Ordering::Relaxed), if resumed() { 4 } else { 5 });
+        let mut usb = false;
+        let mut relay = pin!(dygma_neuron_wireless::bridge::dock::serve(
+            IdleDock,
+            input,
+            &keypad,
+            || 2,
+            |_| Some(core::mem::replace(&mut usb, true))
+        ));
+        assert!(poll_once(relay.as_mut()).is_pending());
+        assert!(poll_once(relay.as_mut()).is_ready());
+        assert!(matches!(
+            poll_once(task.as_mut()),
+            Poll::Ready(Ok((None, _)))
+        ));
+        assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
+        assert_eq!(store.occupied()[slot as usize], resumed());
+        assert_eq!(
+            poll_once(keypad.choose(store.occupied())),
+            Poll::Ready(Choice::Exit)
+        );
+        exit(0);
+    }
     if resumed() {
         assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 6);
         assert_eq!(PHASE.load(Ordering::Relaxed), 4);
@@ -130,7 +163,7 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
         }
     }
     bridge.tick(2, [true; 2]);
-    send(&bridge, One, HAS_KEYS, &[0, 4, 0, 0, 0]);
+    send(&bridge, One, HAS_KEYS, &[0, 2, 0, 0, 0]);
     assert!(poll_once(task.as_mut()).is_pending());
     send(&bridge, One, HAS_KEYS, &[0; 5]);
     assert!(poll_once(task.as_mut()).is_pending());
@@ -196,7 +229,7 @@ pub(crate) fn run() -> ! {
         21 => Some((Stage::SECURITY, 4, 0x1a)),
         26 => Some((Stage::SECURITY, 8, 0x86)),
         27 => Some((Stage::SECURITY, 4, 0x13)),
-        22 => Some((Stage::CONNECT, 11, 0xb1)),
+        22 if !cfg!(feature = "ble-config") => Some((Stage::CONNECT, 11, 0xb1)),
         23 => Some((Stage::HID, 5, 0xad)),
         _ => None,
     };
@@ -254,6 +287,9 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             );
             assert_eq!(read(c + 20), if resumed() { 258 } else { 256 });
             return None;
+        }
+        0xb1 if cfg!(feature = "ble-config") && resumed() && scenario() == 22 && b == 0 => {
+            assert_eq!((a, c, d), (3, 0, 0));
         }
         0xb1 if resumed() => {
             assert_ne!(scenario(), 19);

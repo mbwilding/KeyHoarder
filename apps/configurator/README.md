@@ -4,9 +4,11 @@
 
 Settings use the [USB configuration protocol](../../docs/config-protocol.md). In the browser, the Dygma installer uses Web Serial and the ZSA installer uses WebUSB. Desktop uses serial and USB directly. Defy restore on desktop requires Linux. Stock recovery uses [desktop Bazecor](../../docs/neuron-flash.md#return-to-stock-with-bazecor). Edits apply on the keyboard at once and last until it restarts. **Save changes** writes them to flash. **Discard changes** restores the last saved or loaded values in place. It sends only the changed parts and keeps the selected layer, key and tab. It cannot identify unsaved edits made before connection.
 
-On the Defy, connect the Neuron to the computer by USB to configure it. The [Bluetooth typing trial](../../docs/connection.md#configurator-access) suspends USB until the trial ends. Its Bluetooth HID service does not expose the configuration collection. RF between the halves and a USB Neuron can use the same USB configuration path once the wireless scanner link works.
+The regular Defy firmware needs USB for configuration. The [Bluetooth configuration trial](../../docs/connection.md#configurator-access) also supports editing and saving over Bluetooth. Keep both halves cabled to the Neuron and leave USB connected for power. Select the paired keyboard in Keyboard Manager. Firmware updates still need USB.
 
 ## Workspace
+
+When a keyboard connects, the progress bar advances as its settings arrive. The percentage tracks the bytes received. Reconnecting in the same session skips the transfer if the keyboard reports the same settings. The Configurator still checks the active layer, save status and available battery readings. Keyboard Manager shows a separate bar for each keyboard still loading.
 
 The build discovers [keyboard manifests](../../docs/keyboards.md#add-a-keyboard) automatically. Rebuild after adding a manifest. In **Keyboard Manager → Add virtual**, choose a brand and then a model, or search across brands. Each board has a preview scene such as `foostan/corne-mini`.
 
@@ -124,7 +126,7 @@ The [Bazecor palettes](src/ui/theme/bazecor.rs) define the colors for each mode.
 cargo config-desktop
 ```
 
-Desktop scans at startup. One keyboard opens directly in the Layout Editor. If several are connected, the app reads them concurrently and shows their previews in Keyboard Manager. Keyboard Manager updates when keyboards are plugged in or removed. A newly attached keyboard opens automatically if it is the only one available. An existing session or open virtual chooser stays in place. **Rescan** remains available if automatic detection fails. **Disconnect** returns to the list without reconnecting automatically. Choose **Add virtual** and select a model to edit without hardware. Desktop device access is hidraw on Linux and needs read and write access to the keyboard's configuration interface.
+Desktop scans at startup. One keyboard opens directly in the Layout Editor. If several are connected, the app reads them concurrently and shows their previews in Keyboard Manager. Keyboard Manager updates when keyboards are plugged in or removed. A newly attached keyboard opens automatically if it is the only one available. An existing session or open virtual chooser stays in place. **Rescan** remains available if automatic detection fails. **Disconnect** returns to the list without reconnecting automatically. Choose **Add virtual** and select a model to edit without hardware. Desktop device access is hidraw on Linux and needs [read and write access](../../docs/linux.md) to the keyboard's configuration interface.
 
 ### Browser
 

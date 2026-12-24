@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+paged-recovery = ["rescue"]
 host = []
 keyhoarder-survey = []
 rescue = ["dep:sha2"]

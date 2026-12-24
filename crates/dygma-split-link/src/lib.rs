@@ -60,3 +60,9 @@ impl ScanMatrix for Keyboard {
         self.scan_rows(matrix.rows(), || {}, emit);
     }
 }
+
+#[cfg(all(
+    feature = "rf-replay",
+    any(not(target_os = "none"), feature = "dock-replay")
+))]
+pub mod dock;

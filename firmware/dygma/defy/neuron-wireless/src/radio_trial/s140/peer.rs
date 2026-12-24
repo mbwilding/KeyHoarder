@@ -13,6 +13,9 @@ use embassy_futures::select::{Either, select};
 use embassy_time::{Duration, Timer};
 use zeroize::Zeroizing;
 
+#[cfg(all(feature = "ble-config", feature = "first-save"))]
+#[path = "configuration.rs"]
+mod configuration;
 #[path = "saved.rs"]
 pub(crate) mod saved;
 
@@ -162,7 +165,10 @@ impl Receiver {
                 let mut system = 0u32;
                 loop {
                     match unsafe { svc::<0x4b>(output(&mut system), 0, 0, 0) } {
-                        Ok(()) => (),
+                        Ok(()) => {
+                            #[cfg(all(feature = "ble-config", feature = "first-save"))]
+                            configuration::complete(system);
+                        }
                         Err(5) => break,
                         Err(e) => return Err((Stage::EVENTS, e, 0x4b)),
                     }
@@ -301,6 +307,8 @@ async fn type_keys(
 ) -> Trial {
     let sent = Cell::new(0u32);
     let failure = Cell::new(None);
+    #[cfg(all(feature = "ble-config", feature = "first-save"))]
+    let config = configuration::Pipe::new(&session, service, handle);
     let task = session.run(
         service,
         async || match rx.next().await.and_then(|p| {
@@ -308,6 +316,8 @@ async fn type_keys(
                 return Err((Stage::HID, 2, u32::from(p.data[0])));
             }
             management(handle, p.as_ref())?;
+            #[cfg(all(feature = "ble-config", feature = "first-save"))]
+            config.accept(p.as_ref());
             Ok(p)
         }) {
             Ok(p) => Some(p),
@@ -331,6 +341,13 @@ async fn type_keys(
     );
     #[cfg(feature = "spi-diagnostics")]
     let initial = connections();
+    #[cfg(all(feature = "ble-config", feature = "first-save"))]
+    let task = async {
+        match select(task, config.run()).await {
+            Either::First(done) => done,
+            Either::Second(never) => match never {},
+        }
+    };
     let mut typing_session = core::pin::pin!(select(task, keypad.wait_for_usb()));
     let end = loop {
         if CONTINUOUS.load(Ordering::Acquire) {
@@ -342,13 +359,18 @@ async fn type_keys(
         )
         .await
         {
-            Ok(Either::First(Err(_))) => return Err((Stage::HID, 3, 0)),
+            Ok(Either::First(Err(_))) => break u32::MAX,
             Ok(Either::First(Ok(()))) => break 0,
             Ok(Either::Second(())) => break typing::CORNERS,
             Err(_) if CONTINUOUS.load(Ordering::Acquire) => continue,
             Err(_) => break typing::EXPIRED,
         }
     };
+    #[cfg(all(feature = "ble-config", feature = "first-save"))]
+    configuration::finish().await;
+    if end == u32::MAX {
+        return Err((Stage::HID, 3, 0));
+    }
     if let Some(error) = failure.get() {
         return Err(error);
     }

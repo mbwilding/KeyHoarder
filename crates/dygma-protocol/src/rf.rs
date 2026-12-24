@@ -247,17 +247,20 @@ pub enum Transmit<T> {
 }
 
 /// Stock queue semantics. A send attempt removes the frame even on an error return.
-pub struct Transmitter {
-    packets: [[u8; super::SLOT_SIZE]; QUEUE_CAPACITY],
+pub type Transmitter = PacketQueue<QUEUE_CAPACITY>;
+
+pub struct PacketQueue<const N: usize> {
+    packets: [[u8; super::SLOT_SIZE]; N],
     head: u8,
     count: u8,
     connected: bool,
 }
 
-impl Default for Transmitter {
+impl<const N: usize> Default for PacketQueue<N> {
     fn default() -> Self {
+        const { assert!(N > 0 && N <= u8::MAX as usize) };
         Self {
-            packets: [[0; super::SLOT_SIZE]; QUEUE_CAPACITY],
+            packets: [[0; super::SLOT_SIZE]; N],
             head: 0,
             count: 0,
             connected: false,
@@ -265,7 +268,7 @@ impl Default for Transmitter {
     }
 }
 
-impl Transmitter {
+impl<const N: usize> PacketQueue<N> {
     pub fn set_connected(&mut self, connected: bool) {
         self.connected = connected;
         if !connected {
@@ -283,10 +286,10 @@ impl Transmitter {
     }
 
     pub fn enqueue(&mut self, packet: Packet<'_>) -> Result<bool, Error> {
-        if !self.connected || self.queued() >= QUEUE_CAPACITY {
+        if !self.connected || self.queued() >= N {
             return Ok(false);
         }
-        let tail = (usize::from(self.head) + self.queued()) % QUEUE_CAPACITY;
+        let tail = (usize::from(self.head) + self.queued()) % N;
         self.packets[tail] = packet.to_spi_slot()?;
         self.count += 1;
         Ok(true)
@@ -294,7 +297,7 @@ impl Transmitter {
 
     fn pop_front(&mut self) {
         self.count -= 1;
-        self.head = (self.head + 1) % QUEUE_CAPACITY as u8;
+        self.head = (self.head + 1) % N as u8;
     }
 
     pub fn cancel_front_if(&mut self, matches: impl FnOnce(Packet<'_>) -> bool) -> bool {

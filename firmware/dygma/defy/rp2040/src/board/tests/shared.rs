@@ -227,6 +227,30 @@ fn arming_ready_catches_early_levels_and_short_pulses_without_spinning() {
     assert!(driver.radio.link.prepare_wait(|| (false, false)));
 }
 
+#[test]
+fn stale_idle_status_retries_once_even_without_another_edge() {
+    for stuck in [false, true] {
+        let mut driver = Driver::new(Model::new(Default::default(), false), 37).unwrap();
+        driver.matrix.0.regs.expect_radio(&[255; 2], &[2, 0x82]);
+        if stuck {
+            driver.matrix.0.regs.expect_radio(&[255; 2], &[2, 0x82]);
+        } else {
+            driver.matrix.0.regs.expect_read(&wire(0x4022, &[1]));
+        }
+        assert!(!driver.radio.link.prepare_wait(|| (true, true)));
+        drain(&mut driver).unwrap();
+        assert_eq!(driver.half.monitor.status(), (!stuck).then_some(1));
+        assert_eq!(driver.radio.link.transfer(), Transfer::Idle);
+        for _ in 0..8 {
+            assert!(driver.radio.link.prepare_wait(|| (true, false)));
+        }
+        driver.matrix.0.regs.expect_read(&wire(0x4022, &[2]));
+        assert!(!driver.radio.link.prepare_wait(|| (true, true)));
+        drain(&mut driver).unwrap();
+        assert_eq!(driver.half.monitor.status(), Some(2));
+    }
+}
+
 const IDENTITY: &[u8; 6] = b"ABCDEF";
 
 fn open_pipe<'a>(
@@ -443,5 +467,106 @@ fn lost_status_recovers_on_the_shared_bus_without_reopening_the_radio() {
             exchange(&mut driver, &mut radio, &outgoing(HAS_KEYS, &rows), &ack);
             assert!(!radio.transmit(|_| panic!()).unwrap());
         }
+    }
+}
+
+#[cfg(feature = "dock-budget")]
+#[test]
+fn dock_board_waits_for_probe_and_keeps_local_keys_live() {
+    for right in [false, true] {
+        let mut regs = Model::new(Default::default(), right);
+        regs.dock = Some(Default::default());
+        let mut board = Driver::new(regs, 37).unwrap();
+        board.half.address = dygma_protocol::rf::Address::new(0x12345678);
+        let mut storage = None;
+        let mut state = dock::Session::new(&mut storage, 8, 200);
+        let mut clock = boot::Schedule::new(ORIGIN);
+        let mut down = false;
+        for tick in (0..80000u32).step_by(50) {
+            let regs = &mut board.matrix.0.regs;
+            regs.us.set(ORIGIN.wrapping_add(tick));
+            regs.peer.borrow_mut().now = tick / 1000;
+            if matches!(tick, 40000 | 46000 | 52000 | 58000) {
+                regs.expect_read(&wire(0x4022, &[1]));
+                regs.irq.pulse = Some(regs.us.get());
+            }
+            if tick == 8000 {
+                let pipe = if right { 1 } else { 2 };
+                for (request, data, command, reply) in [
+                    (1, &[][..], 0x8001, &[1][..]),
+                    (4, &[], 0x8004, &[0; 6]),
+                    (5, &[], 0x8005, &[0; 8]),
+                    (0x13, &[1], 0x8002, &[0; 2]),
+                    (0x217, &[8], 0x8002, &[0; 2]),
+                    (0x219, &[0x78, 0x56, 0x34, 0x12], 0x8002, &[0; 2]),
+                    (0x11, &[], 0x8002, &[0; 2]),
+                    (0x15, &[pipe], 0x8002, &[0; 2]),
+                    (0x25, &[], 0x8025, &[2]),
+                    (0x22, &[], 0x8022, &[1]),
+                    (0x21, &[], 0x8021, &[0xd8, 0x0e]),
+                ] {
+                    regs.expect_write(&wire(request, data));
+                    regs.expect_read(&wire(command, reply));
+                }
+            }
+            regs.held = (40000..60000).contains(&tick);
+            board.dock_cycle(&mut clock, &mut state).unwrap();
+            let dock = board.matrix.0.regs.dock.as_ref().unwrap();
+            if tick > 30000 {
+                let t = dock.telemetry();
+                assert_eq!((t.left.connected, t.right.connected), (!right, right));
+            }
+            let pressed = dock.matrix().rows().iter().any(|&row| row != 0);
+            if tick > 70000 {
+                let t = dock.telemetry();
+                let info = if right { t.right } else { t.left };
+                assert_eq!((info.level, info.status), (Some(40), Some(1)));
+                assert!(!pressed)
+            }
+            down |= pressed;
+        }
+        assert!(down);
+    }
+}
+
+#[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+#[test]
+fn only_valid_dock_probes_switch_a_paired_offline_scanner() {
+    for (device, command, more, body, corrupt, online, paired, expected) in [
+        (8, 1, false, &[][..], false, false, true, true),
+        (8, 1, false, &[], true, false, true, false),
+        (8, 1, false, &[], false, true, true, false),
+        (8, 1, false, &[], false, false, false, false),
+        (5, 1, false, &[], false, false, true, false),
+        (8, 2, false, &[], false, false, true, false),
+        (8, 1, true, &[], false, false, true, false),
+        (8, 1, false, &[0], false, false, true, false),
+    ] {
+        let mut half = Half::new(dygma_protocol::Side::Left);
+        if paired {
+            half.address = dygma_protocol::rf::Address::new(0x12345678);
+        }
+        if online {
+            half.phase = crate::Phase::Online;
+        }
+        half.step = Step::Reply;
+        let slot = dygma_protocol::Packet {
+            device,
+            command,
+            more,
+            payload: body,
+        }
+        .to_spi_slot()
+        .unwrap();
+        half.frame[..2].copy_from_slice(&[34, 3]);
+        half.frame[2..].copy_from_slice(&slot);
+        if corrupt {
+            half.frame[5] ^= 1;
+        }
+        let result = half.complete();
+        assert_eq!(result.is_ok(), expected || device == 5);
+        assert_eq!(half.dock_probe, expected);
+        half.restart_link();
+        assert!(!half.dock_probe);
     }
 }

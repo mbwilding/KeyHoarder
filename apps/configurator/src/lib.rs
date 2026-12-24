@@ -163,6 +163,11 @@ include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
 type Scene = (&'static str, fn(&mut State));
 const SCENES: &[Scene] = scenes!(
     ("layout", demo),
+    ("reading", |s| {
+        demo(s);
+        s.loading = true;
+        s.read_progress = (62, 100);
+    }),
     ("keyboard-menu", |s| {
         demo(s);
         s.manager.menu = true;

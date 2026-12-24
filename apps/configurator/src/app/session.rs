@@ -2,12 +2,28 @@
 
 use super::{Keyboard, Link, Page, State, Tone, Ui};
 use crate::device::{Job, Port, Reply, sim::Sim};
-use config_client::{Device, TABLES};
-use config_protocol::{self as protocol, Event, MAX_CHUNK, MAX_MESSAGE, Request, Response};
+use config_client::Device;
+use config_protocol::{self as protocol, Event, MAX_MESSAGE, Request, Response};
+
+#[derive(PartialEq)]
+struct CacheKey {
+    device: Device,
+    chip: Option<[u32; 2]>,
+    checksum: u32,
+    len: u16,
+}
+
+thread_local! {
+    static CACHE: std::cell::RefCell<Vec<(CacheKey, Vec<u8>)>> = const {std::cell::RefCell::new(Vec::new())};
+}
 
 const TIMEOUT_MS: u32 = 2000;
 
 impl State {
+    pub fn is_reading(&self) -> bool {
+        self.loading || matches!(self.link, Link::Connecting)
+    }
+
     /// Queues a request. `then` runs with the reply unless the keyboard rejects it or the link
     /// fails, which are reported to the user instead.
     pub fn send(
@@ -117,6 +133,7 @@ impl State {
         self.kb = None;
         self.baseline = None;
         self.discarding = false;
+        self.read_progress = (0, 0);
         self.loading = false;
         self.saving = false;
         self.ui = Ui::default();
@@ -281,6 +298,7 @@ impl State {
 
     /// `unsaved` carries over live edits the keyboard cannot report itself.
     fn load(&mut self, name: String, unsaved: bool) {
+        self.read_progress = (0, 0);
         self.loading = true;
         self.kb = None;
         if !unsaved {
@@ -298,112 +316,129 @@ impl State {
                 ));
             }
             let device = Device::from(d);
-            let kb = Keyboard::new(device);
-            let (layers, scalars) = (kb.layers(), kb.device.scalars);
-            let sizes = kb.device.tables;
-            s.kb = Some(kb);
-            for (table, size) in TABLES.into_iter().zip(sizes) {
-                for offset in (0..size).step_by(MAX_CHUNK) {
-                    let len = (size - offset).min(MAX_CHUNK as u16);
-                    s.send(&Request::ReadTable { table, offset, len }, move |s, r| {
-                        let (Response::Table(data), Some(kb)) = (r, &mut s.kb) else {
-                            return;
-                        };
-                        let at = usize::from(offset);
-                        if let Some(slot) = kb.tables[table as usize].get_mut(at..at + data.len()) {
-                            slot.copy_from_slice(data);
-                        }
-                    });
-                }
-            }
-            for index in 0..scalars {
-                s.send(&Request::ScalarInfo { index }, move |s, response| {
-                    let Some(kb) = &mut s.kb else { return };
-                    if let Response::ScalarInfo { name, min, max } = response
-                        && kb.fields.len() == usize::from(index)
-                    {
-                        if config_client::retired_scalar(name, min, max) {
-                            kb.fields.push(None);
-                            return;
-                        }
-                        if let Some(field) = keyboard_settings::Field::from_name(name)
-                            && field.range() == (min, max)
-                            && !kb.fields.contains(&Some(field))
-                        {
-                            kb.fields.push(Some(field));
-                            return;
-                        }
-                    }
-                    s.connect_failed(
-                        "Unknown keyboard settings. Use matching firmware and Configurator builds."
-                            .into(),
+            let chip = d.chip_id;
+            s.kb = Some(Keyboard::new(device.clone()));
+            s.send(&Request::Snapshot, move |s, r| {
+                let Response::Snapshot {
+                    checksum,
+                    len,
+                    fields,
+                    top,
+                    save,
+                } = r
+                else {
+                    return s.connect_failed(
+                        "Update the keyboard firmware to load its settings.".into(),
                     );
-                });
-                s.send(&Request::ReadScalar { index }, move |s, response| {
-                    let Some(kb) = &mut s.kb else { return };
-                    if let Response::Scalar(value) = response
-                        && let Some(field) = kb.fields.get(usize::from(index))
-                        && field.is_none_or(|f| f.set(&mut kb.settings, value).is_ok())
-                    {
-                        return;
+                };
+                let Some(kb) = s.kb.as_mut() else { return };
+                if usize::from(len) > keyboard_settings::MAX_RECORD
+                    || len == 0
+                    || fields.len() != usize::from(device.scalars)
+                    || top >= kb.layers()
+                {
+                    return s.connect_failed(
+                        "The keyboard reported an invalid settings format.".into(),
+                    );
+                }
+                for &id in fields {
+                    let Some(field) = keyboard_settings::Field::from_id(id) else {
+                        return s.connect_failed("The keyboard uses an unknown setting.".into());
+                    };
+                    if kb.fields.contains(&Some(field)) {
+                        return s.connect_failed("The keyboard repeated a setting.".into());
                     }
-                    s.connect_failed("The keyboard reported an invalid setting.".into());
+                    kb.fields.push(Some(field));
+                }
+                kb.active_layer = Some(top);
+                kb.save = Some(save);
+                let key = CacheKey {
+                    device,
+                    chip,
+                    checksum,
+                    len,
+                };
+                let cached = CACHE.with(|cache| {
+                    cache
+                        .borrow()
+                        .iter()
+                        .find(|(k, _)| *k == key)
+                        .map(|(_, bytes)| bytes.clone())
                 });
-                if !s.loading {
-                    return;
+                if let Some(bytes) = cached {
+                    return s.apply_record(key, bytes, name, unsaved);
                 }
-            }
-            s.send(&Request::ReadMode, |s, r| {
-                if let (Response::Mode(mode), Some(kb)) = (r, &mut s.kb) {
-                    kb.mode = mode;
-                }
-            });
-            for layer in 0..layers {
-                s.send(&Request::ReadLayerName { layer }, move |s, r| {
-                    if let (Response::LayerName(name), Some(kb)) = (r, &mut s.kb) {
-                        kb.layer_names[usize::from(layer)] = name.into();
-                    }
-                });
-            }
-            s.send(&Request::ReadDefaultLayer, |s, r| {
-                if let (Response::DefaultLayer(layer), Some(kb)) = (r, &mut s.kb) {
-                    kb.default_layer = layer;
-                }
-            });
-            s.send(&Request::ReadKeyscan, |s, r| {
-                if let (Response::Keyscan(interval), Some(kb)) = (r, &mut s.kb) {
-                    kb.keyscan = interval;
-                }
-            });
-            s.send(&Request::Layers, |s, r| {
-                if let (Response::Layers { top, .. }, Some(kb)) = (r, &mut s.kb) {
-                    kb.active_layer = (top < kb.layers()).then_some(top);
-                }
-            });
-            s.send(&Request::SaveStatus, move |s, r| {
-                if let (Response::Save(state), Some(kb)) = (r, &mut s.kb) {
-                    kb.save = Some(state);
-                }
-                if !s.kb.as_ref().is_some_and(Keyboard::has_battery) {
-                    return s.loaded(name, unsaved);
-                }
-                s.send(&Request::WatchBattery { on: true }, move |s, reply| {
-                    if reply != Response::Done {
+                s.record_progress(0, usize::from(len));
+                s.send_within(&Request::ReadRecord, 12000, move |s, r| {
+                    let Response::Record {
+                        offset: 0,
+                        total,
+                        data,
+                    } = r
+                    else {
+                        return s.connect_failed("Could not read the keyboard settings.".into());
+                    };
+                    if total != len {
                         return s.connect_failed(
-                            "The keyboard did not confirm battery updates.".into(),
+                            "Settings changed during connection. Reconnect to try again.".into(),
                         );
                     }
-                    s.send(&Request::Telemetry, move |s, reply| {
-                        let Response::Telemetry(sides) = reply else {
-                            return s.connect_failed(
-                                "The keyboard did not report its battery state.".into(),
-                            );
-                        };
-                        if let Some(kb) = &mut s.kb {
-                            kb.sides = Some(sides);
-                        }
-                        s.loaded(name, unsaved);
-                    });
+                    s.apply_record(key, data.to_vec(), name, unsaved);
+                });
+            });
+        });
+    }
+
+    pub fn record_progress(&mut self, done: usize, total: usize) {
+        if self.loading {
+            self.read_progress = (done, total);
+        }
+    }
+
+    fn apply_record(&mut self, key: CacheKey, bytes: Vec<u8>, name: String, unsaved: bool) {
+        if bytes.len() != usize::from(key.len) || settings_store::crc32(&bytes) != key.checksum {
+            return self.connect_failed(
+                "Settings changed or the transfer was interrupted. Reconnect to try again.".into(),
+            );
+        }
+        let Some(kb) = self.kb.as_mut() else { return };
+        if kb.load_record(&bytes).is_err() {
+            return self.connect_failed("The keyboard settings could not be decoded.".into());
+        }
+        self.read_progress = (bytes.len(), bytes.len());
+        CACHE.with(|cache| {
+            let mut cache = cache.borrow_mut();
+            cache.retain(|(k, _)| k.device != key.device || k.chip != key.chip);
+            if cache.len() >= 4 {
+                cache.remove(0);
+            }
+            cache.push((key, bytes));
+        });
+        self.send(&Request::Layers, move |s, r| {
+            let Response::Layers { top, .. } = r else {
+                return s.connect_failed("Could not read the active layer.".into());
+            };
+            if let Some(kb) = s.kb.as_mut() {
+                kb.active_layer = (top < kb.layers()).then_some(top);
+            }
+            if !s.kb.as_ref().is_some_and(Keyboard::has_battery) {
+                return s.loaded(name, unsaved);
+            }
+            s.send(&Request::WatchBattery { on: true }, move |s, reply| {
+                if reply != Response::Done {
+                    return s
+                        .connect_failed("The keyboard did not confirm battery updates.".into());
+                }
+                s.send(&Request::Telemetry, move |s, reply| {
+                    let Response::Telemetry(sides) = reply else {
+                        return s.connect_failed(
+                            "The keyboard did not report its battery state.".into(),
+                        );
+                    };
+                    if let Some(kb) = &mut s.kb {
+                        kb.sides = Some(sides);
+                    }
+                    s.loaded(name, unsaved);
                 });
             });
         });

@@ -12,15 +12,13 @@ unsafe extern "C" fn run(current: u8, limit: u8) -> ! {
     let address = unsafe { (0x101f_f000 as *const u32).read_volatile() };
     #[cfg(all(feature = "rf-budget", not(feature = "mixed-budget")))]
     let address = 0x12345678u32;
-    #[cfg(feature = "rf-budget")]
-    let _ = unsafe {
-        board.run_rf(
-            address.to_le_bytes(),
-            #[cfg(feature = "mixed-budget")]
-            *b"ABCDEF",
-            8,
-            200,
-        )
-    };
+    #[cfg(all(feature="dock-budget",feature="mixed-budget"))]
+    {
+        static mut SCANNER: defy_half::dock::Storage=defy_half::dock::Storage::EMPTY;
+        let storage = &raw mut SCANNER;
+        let _ = unsafe { board.run_rf(&mut *storage, address.to_le_bytes(), 8, 200) };
+    }
+    #[cfg(all(feature = "rf-budget",not(feature="dock-budget")))]
+    let _ = unsafe { board.run_rf(address.to_le_bytes(), 8, 200) };
     halt(defy_half::StartupError::Board as u32)
 }

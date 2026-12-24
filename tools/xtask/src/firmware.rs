@@ -99,6 +99,9 @@ fn build_version(
             )
             .args(arguments(firmware))
             .args(extra);
+        if firmware.package == "stm32f303" {
+            cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
+        }
         let shared = firmware.artifact != firmware.package;
         let build_dir = if shared {
             let dir = target.join("controllers").join(firmware.artifact);
@@ -117,11 +120,62 @@ fn build_version(
                 .join(firmware.target)
                 .join("release")
                 .join(firmware.package);
+            if firmware.package == "stm32f303" {
+                check_stack(&binary)?;
+            }
             let staged = image.with_extension("tmp");
             fs::copy(binary, &staged)?;
             fs::rename(staged, &image)?;
         }
         println!("Built {}", image.display());
+    }
+    Ok(())
+}
+
+fn check_stack(binary: &Path) -> Result<()> {
+    use object::{Object, ObjectSection, ObjectSymbol};
+    let bytes = fs::read(binary)?;
+    let elf = object::File::parse(bytes.as_slice())?;
+    let address = |name: &str| {
+        elf.symbol_by_name(name)
+            .map(|s| s.address())
+            .ok_or("missing stack boundary")
+    };
+    let available = address("_stack_start")?
+        .checked_sub(address("__euninit")?)
+        .ok_or("invalid RAM layout")?;
+    let mut data = elf
+        .section_by_name(".stack_sizes")
+        .ok_or("missing stack sizes")?
+        .data()?;
+    let mut largest = [0u64; 2];
+    while !data.is_empty() {
+        data = data.get(4..).ok_or("missing stack address")?;
+        let mut size = 0u64;
+        for shift in (0..35).step_by(7) {
+            let (&byte, rest) = data.split_first().ok_or("truncated stack size")?;
+            data = rest;
+            size |= u64::from(byte & 127) << shift;
+            if byte < 128 {
+                break;
+            }
+            if shift == 28 {
+                return Err("invalid stack size".into());
+            }
+        }
+        if size > largest[0] {
+            largest[0] = size;
+            largest.sort_unstable();
+        }
+    }
+    check_frames(largest, available)
+}
+
+fn check_frames([second, first]: [u64; 2], available: u64) -> Result<()> {
+    // Screen for large temporaries. This is not a full call graph bound.
+    println!("Largest frames {first} and {second} bytes, {available} bytes available");
+    if second == 0 || first + second + 1024 > available {
+        return Err("missing stack records or insufficient STM32 stack space".into());
     }
     Ok(())
 }
@@ -213,6 +267,13 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stm32_rejects_the_oversized_usb_task() {
+        assert!(check_frames([1304, 14436], 9256).is_err());
+        assert!(check_frames([1712, 4456], 8528).is_ok());
+        assert!(check_frames([0, 0], 9256).is_err());
+    }
 
     #[test]
     fn controller_builds_rebuild_core_in_release_mode() {

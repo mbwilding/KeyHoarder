@@ -16,7 +16,7 @@ use defy_half_loader::{
     Bus, Error,
     backup::SIZE,
     paged::{BUDGET, PAGE_SIZE},
-    rescue::Side,
+    rescue::{Boundary, Side},
     survey::ResetLines,
 };
 use dygma_neuron_wireless::recovery::{ScannerBus, paged};
@@ -62,6 +62,7 @@ fn payload(index: usize) -> &'static [u8] {
         match index {
             0 => BATTERY,
             2 => RF,
+            4 | 5 => WIRED,
             _ => STOCK,
         },
         BUDGET[index].length(),
@@ -84,6 +85,7 @@ impl ResetLines for Lines {
 }
 
 struct Loader {
+    boundary: Boundary,
     memory: &'static mut [u8],
     command: u8,
     offset: usize,
@@ -98,12 +100,25 @@ struct Loader {
 impl ScannerBus for Loader {
     fn select_side(&mut self, side: Side) {
         self.address = if side == Side::Left { 0x5a } else { 0x5b };
+        self.boundary = Boundary::new(side);
+    }
+
+    fn authorise(
+        &mut self,
+        side: Side,
+        plan: &defy_half_loader::paged::Approval,
+    ) -> Result<(), Error> {
+        assert_eq!(self.span, plan.span());
+        assert_eq!(self.erases, 0);
+        self.boundary = Boundary::rehearsal(side, plan);
+        Ok(())
     }
 }
 
 impl Bus for Loader {
     fn write(&mut self, addr: u8, data: &[u8]) -> Result<(), Error> {
         assert_eq!(addr, self.address);
+        self.boundary.check(addr, data)?;
         interrupt();
         match data.len() {
             1 => self.command = data[0],
@@ -130,6 +145,7 @@ impl Bus for Loader {
     fn read_exact(&mut self, addr: u8, out: &mut [u8]) -> Result<(), Error> {
         assert_eq!(addr, self.address);
         interrupt();
+        self.boundary.check_read(addr, out.len())?;
         let start = self.offset;
         match self.command {
             b'I' => {
@@ -146,7 +162,13 @@ impl Bus for Loader {
                 &settings_store::crc32(&self.memory[start..start + 256]).to_le_bytes(),
             ),
             b'V' => {
-                if self.index % 2 == 1 {
+                if self.index >= 4 {
+                    let len = u32::from_le_bytes(self.memory[16..20].try_into().unwrap()) as usize;
+                    defy_half_loader::Image::parse(
+                        &self.memory[..(PAGE_SIZE + len).next_multiple_of(256)],
+                    )?;
+                    assert!(self.memory[..self.span] == *payload(self.index));
+                } else if self.index % 2 == 1 {
                     defy_half_loader::backup::verify(self.memory, fixture(STOCK, SIZE - 256))?;
                 } else if self.monitor {
                     defy_half_loader::Image::parse(&self.memory[..BUDGET[self.index].length()])?;
@@ -166,34 +188,45 @@ async fn main(_spawner: embassy_executor::Spawner) {
     let scenario = unsafe { ptr::read_volatile((META + 4) as *const u32) } as usize;
     let main_frame = unsafe { ptr::read_volatile((META + 8) as *const u32) };
     let index = match scenario {
+        16..=23 => 4 + scenario % 2,
         12 | 14 => 1,
         13 | 15 => 3,
         _ => scenario % 4,
     };
-    let left = scenario < 4 || (12..14).contains(&scenario);
+    let left = scenario < 4 || (scenario >= 12 && scenario % 4 < 2);
     let corrupt = (8..12).contains(&scenario);
     let side = if left { Side::Left } else { Side::Right };
     let plan = &BUDGET[index];
     let memory = unsafe { core::slice::from_raw_parts_mut(FLASH as *mut u8, SIZE) };
     memory.copy_from_slice(fixture(STOCK, SIZE));
-    if scenario >= 12 {
-        let end = if index == 1 { 3 } else { 7 } * PAGE_SIZE;
+    if (12..20).contains(&scenario) {
+        let end = if matches!(index, 1 | 4) { 3 } else { 7 } * PAGE_SIZE;
         memory[..16384].copy_from_slice(fixture(WIRED, 16384));
         memory[..256].fill(255);
         memory[256..end].copy_from_slice(&payload(2)[256..end]);
-    } else if index.is_multiple_of(2) {
+    } else if matches!(index, 0 | 2) {
         memory[..16384].copy_from_slice(fixture(WIRED, 16384));
     } else {
-        let data = payload(index - 1);
+        let data = payload(if index >= 4 {
+            (index - 4) * 2
+        } else {
+            index - 1
+        });
         memory[..plan.span()].fill(255);
         memory[..data.len()].copy_from_slice(data);
     }
-    let traffic = usb::Traffic::new(index, left, corrupt, if scenario >= 12 { 3 } else { index });
+    let requested = match scenario {
+        12..=15 => 3,
+        16..=19 => 5,
+        _ => index,
+    };
+    let traffic = usb::Traffic::new(index, left, corrupt, requested);
     let driver = usb::DriverMock {
         traffic: &traffic,
         next_in: 0,
     };
     let mut loader = Loader {
+        boundary: Boundary::new(side),
         memory,
         command: 0,
         offset: 0,
@@ -241,6 +274,11 @@ async fn main(_spawner: embassy_executor::Spawner) {
         .unwrap_or(start);
     let hits = HITS.load(Relaxed);
     assert!(hits > SIZE as u32 / 64 && hits == NESTED.load(Relaxed));
+    loader.boundary.check(loader.address, b"E").unwrap();
+    let mut outside = [0; 8];
+    outside[..4].copy_from_slice(&0x9000u32.to_le_bytes());
+    outside[4..].copy_from_slice(&(PAGE_SIZE as u32).to_le_bytes());
+    assert!(loader.boundary.check(loader.address, &outside).is_err());
     assert_eq!(traffic.accepted.get(), 1);
     assert_eq!(traffic.selections.get(), 2);
     assert_eq!(lines.0, 4);

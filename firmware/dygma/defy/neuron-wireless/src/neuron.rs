@@ -104,6 +104,11 @@ impl Platform for Neuron<'_> {
     }
 
     #[cfg(feature = "half-recovery")]
+    fn scanner_service_available(&self) -> bool {
+        !cfg!(feature = "rf-runtime")
+    }
+
+    #[cfg(feature = "half-recovery")]
     async fn drain_reply(&self) {
         #[cfg(target_arch = "arm")]
         embassy_time::Timer::after_millis(100).await;

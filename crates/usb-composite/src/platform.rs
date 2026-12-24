@@ -31,6 +31,11 @@ pub trait Platform {
     }
 
     #[cfg(feature = "maintenance")]
+    fn scanner_service_available(&self) -> bool {
+        true
+    }
+
+    #[cfg(feature = "maintenance")]
     fn maintenance_available(&self) -> bool {
         false
     }

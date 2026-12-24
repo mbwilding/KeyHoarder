@@ -195,6 +195,7 @@ pub struct State {
     /// Requests sent and not yet answered.
     pub pending: usize,
     pub loading: bool,
+    pub read_progress: (usize, usize),
     pub saving: bool,
     /// The settings as last read clean or saved, which Discard changes writes back.
     pub baseline: Option<Vec<u8>>,
@@ -231,6 +232,7 @@ impl State {
             kb: None,
             pending: 0,
             loading: false,
+            read_progress: (0, 0),
             saving: false,
             baseline: None,
             discarding: false,

@@ -21,6 +21,9 @@ type Trial = Result<u32, Failure>;
 static STEP: AtomicU32 = AtomicU32::new(0);
 static ITEM: AtomicU32 = AtomicU32::new(0);
 
+include!("../radio_trial/svc.rs");
+include!("../radio_trial/dock_power.rs");
+
 fn scenario() -> u32 {
     unsafe { ptr::read_volatile(0x2004_0000 as *const u32) }
 }
@@ -36,6 +39,24 @@ fn timeout_report(mode: Mode, detail: u32) {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    if (34..40).contains(&scenario()) {
+        let result = dock_vbus(|| {
+            assert!(matches!(scenario(), 34 | 35));
+            scenario() == 35
+        });
+        let (expected, calls) = match scenario() {
+            34 => (Ok(false), 1),
+            35 => (Ok(true), 1),
+            36 => (Ok(false), 2),
+            37 => (Ok(true), 2),
+            38 => (Err(4), 1),
+            39 => (Err(5), 2),
+            _ => exit(98),
+        };
+        assert_eq!(result, expected);
+        assert_eq!(STEP.load(Ordering::Relaxed), calls);
+        exit(0)
+    }
     s140::CONTINUOUS.store(scenario() == 31, Ordering::Relaxed);
     if scenario() >= 18 {
         pairing::saved::run();
@@ -43,8 +64,7 @@ fn main() -> ! {
     if scenario() >= 7 {
         pairing::run();
     }
-    let outcome =
-        s140::require_disabled().and_then(|()| s140::test(unsafe { Peripherals::steal() }));
+    let outcome = require_disabled().and_then(|()| s140::test(unsafe { Peripherals::steal() }));
     let expected = match scenario() {
         0 => Ok(0x2000_5000),
         1 => Err((Stage::STACK, 1, 0x12)),
@@ -57,8 +77,14 @@ fn main() -> ! {
     };
     assert_eq!(outcome, expected);
     if scenario() == 0 {
-        assert_eq!(STEP.load(Ordering::Relaxed), 32);
-        assert_eq!(ITEM.load(Ordering::Relaxed), 12);
+        assert_eq!(
+            STEP.load(Ordering::Relaxed),
+            if cfg!(feature = "ble-config") { 36 } else { 32 }
+        );
+        assert_eq!(
+            ITEM.load(Ordering::Relaxed),
+            if cfg!(feature = "ble-config") { 14 } else { 12 }
+        );
     }
     exit(0)
 }
@@ -91,6 +117,30 @@ extern "C" fn handle(frame: &mut [u32; 8]) {
 
 fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
     let case = scenario();
+    if (34..40).contains(&case) {
+        assert_eq!([b, c, d], [0; 3]);
+        match (n, id) {
+            (0, 0x12) if case == 38 => return 4,
+            (0, 0x12) => write(a, u8::from(case >= 36)),
+            (1, 0x50) if case == 39 => return 5,
+            (1, 0x50) => write(a, 2u32 | u32::from(case == 37)),
+            _ => panic!(),
+        }
+        return 0;
+    }
+    #[cfg(feature = "ble-config")]
+    let n = match n {
+        27 | 29 => 26,
+        28 | 30 => 21,
+        31.. => n - 4,
+        _ => n,
+    };
+    #[cfg(feature = "ble-config")]
+    if id == 0xad && b == 59 {
+        assert_eq!((a, read(c), d), (3, 2, 0));
+        write(read(c + 4), 0u16);
+        return 0;
+    }
     if case >= 7 && n >= 27 {
         return pairing::dispatch(id, [a, b, c, d]);
     }
@@ -138,22 +188,30 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 (0x2a4d, 14, 1),
                 (0x2a32, 14, 1),
                 (0x2a4a, 2, 4),
-                (0x2a4b, 2, hid_reports::REPORT_MAP.len() as u32),
+                (
+                    0x2a4b,
+                    2,
+                    dygma_neuron_wireless::bluetooth::gatt::Characteristic::ReportMap
+                        .initial()
+                        .len() as u32,
+                ),
                 (0x2a4e, 6, 1),
                 (0x2a4c, 4, 1),
+                (0x2a4d, 18, 20),
+                (0x2a4d, 12, 20),
             ][item as usize];
             assert_eq!((a, read(b), read(read(c))), (7, props, 0x10000 | uuid));
             assert_eq!(
                 bytes::<3>(read(c + 4)),
                 [
-                    if item == 11 { 0 } else { 0x41 },
+                    if matches!(item, 11 | 13) { 0 } else { 0x41 },
                     if props & 12 == 0 { 0 } else { 0x41 },
                     2
                 ]
             );
             assert_eq!((read(c + 8), read(c + 12)), (len, len));
             assert_ne!(read(c + 16), 0);
-            if item < 6 {
+            if item < 6 || item == 12 {
                 assert_eq!(bytes::<3>(read(b + 20)), [0x11, 0x41, 2])
             } else {
                 assert_eq!(read(b + 20), 0)
@@ -162,7 +220,15 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 return 7;
             }
             let value = 10 + 4 * item as u16;
-            write(d, [value, 0, if item < 6 { value + 1 } else { 0 }, 0]);
+            write(
+                d,
+                [
+                    value,
+                    0,
+                    if item < 6 || item == 12 { value + 1 } else { 0 },
+                    0,
+                ],
+            );
         }
         (11 | 13 | 15 | 17 | 21, 0xab) => {
             let i = ITEM.load(Ordering::Relaxed);
@@ -170,7 +236,12 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!(bytes::<3>(read(b + 4)), [0x41, 0, 2]);
             assert_eq!(
                 bytes::<2>(read(b + 16)),
-                if i == 7 { [1, 2] } else { [i as u8, 1] }
+                match i {
+                    7 => [1, 2],
+                    13 => [5, 1],
+                    14 => [5, 2],
+                    _ => [i as u8, 1],
+                }
             );
             write(c, a as u16 + 2);
         }

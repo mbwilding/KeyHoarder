@@ -14,6 +14,7 @@ const SAMPLES: usize = 60;
 pub struct Monitor {
     started: Option<u32>,
     pending: Option<(u16, u32)>,
+    discard_voltage_reply: bool,
     remaining: u8,
     events: u8,
     mode: Option<u8>,
@@ -49,9 +50,6 @@ impl Monitor {
             for age in &mut self.age {
                 *age = age.saturating_add((elapsed / PERIOD_MS).min(255) as u8);
             }
-            if self.age[0] >= 3 {
-                self.mode = None;
-            }
             if self.age[1] >= 3 {
                 self.status = None;
             }
@@ -82,6 +80,7 @@ impl Monitor {
         let i = self.remaining.trailing_zeros() as usize;
         let command = *QUERIES.get(i)?;
         self.remaining &= !(1 << i);
+        self.discard_voltage_reply = false;
         self.pending = Some((command, now_ms));
         Some(command)
     }
@@ -95,21 +94,22 @@ impl Monitor {
         };
         match (kind, payload) {
             (MODE, &[mode @ (1..=3 | 255)]) => {
+                if self.mode.is_some_and(|previous| previous != mode) {
+                    self.clear_voltage();
+                }
                 self.mode = Some(mode);
                 self.age[0] = 0;
             }
             (STATUS, &[status @ (0..=3 | 255)]) => {
                 if matches!(self.status, Some(1 | 2)) && !matches!(status, 1 | 2) {
-                    self.history = None;
-                    self.voltage = None;
-                    self.events &= !4;
+                    self.clear_voltage();
                 }
                 self.status = Some(status);
                 self.age[1] = 0;
             }
             (VOLTAGE, &[low, high]) => {
                 let mv = u16::from_le_bytes([low, high]);
-                if mv <= 2700 {
+                if mv <= 2700 || (reply && self.discard_voltage_reply) {
                     if reply {
                         self.pending = None;
                     }
@@ -133,11 +133,21 @@ impl Monitor {
         Ok(())
     }
 
+    fn clear_voltage(&mut self) {
+        self.discard_voltage_reply = matches!(self.pending, Some((VOLTAGE, _)));
+        self.history = None;
+        self.voltage = None;
+        self.events &= !4;
+    }
+
     pub fn status(&self) -> Option<u8> {
         self.status
     }
 
     pub fn level(&self) -> Option<u8> {
+        if self.mode.is_some() && self.age[0] >= 3 {
+            return None;
+        }
         let level = percent(self.voltage?);
         Some(if self.mode == Some(1) {
             adjusted(level)
@@ -277,6 +287,8 @@ mod tests {
         m.accept(0x8021, &3800_u16.to_le_bytes()).unwrap();
         assert!(matches!(m.battery(), Some(Battery::Level(40))));
         m.accept(0x4025, &[2]).unwrap();
+        assert_eq!(m.level(), None);
+        m.accept(0x4021, &3800_u16.to_le_bytes()).unwrap();
         assert_eq!(m.level(), Some(40));
         m.accept(0x4022, &[2]).unwrap();
         assert!(matches!(m.battery(), Some(Battery::Full)));
@@ -285,6 +297,8 @@ mod tests {
         m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
         assert_eq!(m.level(), Some(64));
         m.accept(0x4025, &[1]).unwrap();
+        assert_eq!(m.level(), None);
+        m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
         assert_eq!(m.level(), Some(60));
         assert_eq!(m.request(999), None);
         assert_eq!(m.wake_in_ms(999), 1);
@@ -296,6 +310,57 @@ mod tests {
         m.accept(0x8022, &[0]).unwrap();
         assert_eq!(m.wake_in_ms(2001), 0);
         assert_eq!(m.request(2001), Some(VOLTAGE));
+    }
+
+    #[test]
+    fn provider_change_waits_for_a_new_measurement() {
+        for (old, new) in [(2, 3), (3, 1), (1, 255), (255, 2)] {
+            let mut m = Monitor::default();
+            m.accept(0x4025, &[old]).unwrap();
+            m.accept(0x4021, &3800_u16.to_le_bytes()).unwrap();
+            m.accept(0x4025, &[old]).unwrap();
+            assert_eq!(m.voltage, Some(3800));
+            m.accept(0x4025, &[new]).unwrap();
+            m.accept(0x4021, &[0, 0]).unwrap();
+            assert_eq!(m.level(), None);
+            assert_eq!(m.request(0), Some(STATUS));
+            m.accept(0x8022, &[0]).unwrap();
+            assert_eq!(m.request(1), Some(VOLTAGE));
+            m.accept(0x8021, &3900_u16.to_le_bytes()).unwrap();
+            assert_eq!(m.voltage, Some(3900));
+        }
+    }
+
+    #[test]
+    fn delayed_voltage_reply_cannot_replace_a_fresh_event() {
+        for (command, value) in [(0x4025, 3), (0x4022, 0)] {
+            let mut m = Monitor::default();
+            m.accept(0x4025, &[2]).unwrap();
+            m.accept(0x4022, &[1]).unwrap();
+            assert_eq!(m.request(0), Some(VOLTAGE));
+            m.accept(command, &[value]).unwrap();
+            m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
+            m.accept(0x8021, &3800_u16.to_le_bytes()).unwrap();
+            assert_eq!(m.history.as_ref().unwrap().cursor, 1);
+            assert_eq!(m.level(), Some(64));
+            assert_eq!(m.request(1), None);
+            assert_eq!(m.wake_in_ms(1), 999);
+        }
+    }
+
+    #[test]
+    fn expired_provider_does_not_change_the_voltage_curve() {
+        let mut m = Monitor::default();
+        m.accept(0x4025, &[1]).unwrap();
+        for now in [0, 1000, 2000] {
+            m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
+            m.request(now);
+            assert_eq!(m.level(), if now == 2000 { None } else { Some(60) });
+        }
+        m.accept(0x4025, &[2]).unwrap();
+        assert_eq!(m.level(), None);
+        m.accept(0x4021, &3800_u16.to_le_bytes()).unwrap();
+        assert_eq!(m.level(), Some(40));
     }
 
     #[test]

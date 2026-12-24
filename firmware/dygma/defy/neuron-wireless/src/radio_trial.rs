@@ -1,6 +1,9 @@
+#[cfg(not(feature = "rf-typing-trial"))]
 mod s140;
 
-use core::{arch::asm, mem::MaybeUninit, ptr, sync::atomic::Ordering};
+#[cfg(not(feature = "rf-typing-trial"))]
+use core::sync::atomic::Ordering;
+use core::{arch::asm, mem::MaybeUninit, ptr};
 use cortex_m::{
     peripheral::SCB,
     register::{basepri, primask},
@@ -11,15 +14,18 @@ use dygma_device::{
     defy::trial::{Mode, Report, Stage},
 };
 use dygma_neuron_wireless::{rf_host::NeuronHost, rf_resources::Reservation};
-use dygma_protocol::{Side, rf::Radio};
+use dygma_protocol::Side;
+#[cfg(not(feature = "rf-typing-trial"))]
+use dygma_protocol::rf::Radio;
 use dygma_rf_gateway::{Api, StartError};
 use embassy_nrf::{
     Peripherals,
     interrupt::{self, InterruptExt, Priority},
     pac,
 };
+#[cfg(not(feature = "rf-typing-trial"))]
 use embassy_time::Instant;
-#[cfg(feature = "first-save")]
+#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
 use embassy_time::with_timeout;
 
 type Failure = (Stage, u32, u32);
@@ -29,6 +35,7 @@ type Trial = Result<u32, Failure>;
 #[unsafe(export_name = "RADIO_MAILBOX")]
 static mut MAILBOX: MaybeUninit<[u32; 6]> = MaybeUninit::uninit();
 
+#[cfg(not(feature = "rf-typing-trial"))]
 pub fn abort_pair(result: u32, detail: u32) {
     if s140::PAIRING.load(Ordering::Acquire) {
         restart(Mail::Result(Report {
@@ -46,7 +53,16 @@ pub fn abort_pair(result: u32, detail: u32) {
 
 #[cortex_m_rt::exception]
 unsafe fn HardFault(frame: &cortex_m_rt::ExceptionFrame) -> ! {
+    #[cfg(not(feature = "rf-typing-trial"))]
     abort_pair(0xffff_ff02, frame.pc());
+    #[cfg(feature = "rf-typing-trial")]
+    restart(Mail::Result(Report {
+        mode: Mode::Rf,
+        stage: Stage::FAULT,
+        result: 0xffff_ff02,
+        detail: frame.pc(),
+    }));
+    #[cfg(not(feature = "rf-typing-trial"))]
     loop {
         cortex_m::asm::wfe();
     }
@@ -117,21 +133,63 @@ fn deadline(mode: Mode) {
     timer.tasks_start().write_value(1);
 }
 
-pub async fn run(mode: Mode, p: Peripherals) -> ! {
-    s140::DEVICES.store(
-        matches!(mode, Mode::Devices | Mode::Bluetooth),
-        Ordering::Release,
-    );
-    s140::CONTINUOUS.store(mode == Mode::Bluetooth, Ordering::Release);
-    s140::PAIRING.store(mode.typing(), Ordering::Release);
-    let outcome = match preflight() {
+pub async fn run(
+    mode: Mode,
+    p: Peripherals,
+    #[cfg(all(
+        feature = "ble-config",
+        feature = "first-save",
+        not(feature = "rf-typing-trial"),
+        feature = "radio-trial"
+    ))]
+    events: &mut dygma_neuron_wireless::Events,
+    #[cfg(feature = "rf-typing-trial")] events: &dygma_neuron_wireless::Events,
+) -> ! {
+    #[cfg(not(feature = "rf-typing-trial"))]
+    {
+        s140::DEVICES.store(
+            matches!(mode, Mode::Devices | Mode::Bluetooth),
+            Ordering::Release,
+        );
+        s140::CONTINUOUS.store(mode == Mode::Bluetooth, Ordering::Release);
+        s140::PAIRING.store(mode.typing(), Ordering::Release);
+    }
+    let outcome = match preflight(
+        #[cfg(feature = "dock-runtime")]
+        true,
+    ) {
         Err(e) => Err(e),
         Ok(mut api) => {
             deadline(mode);
             match mode {
-                Mode::Rf => rf(p, &mut api),
+                Mode::Rf => {
+                    rf(
+                        p,
+                        &mut api,
+                        #[cfg(feature = "rf-typing-trial")]
+                        events,
+                    )
+                    .await
+                }
+                #[cfg(feature = "rf-typing-trial")]
+                _ => Err((Stage::START, 10, 0)),
+                #[cfg(not(feature = "rf-typing-trial"))]
                 Mode::Ble => s140::test(p),
-                Mode::Pair | Mode::Devices | Mode::Bluetooth => pair(p, mode).await,
+                #[cfg(not(feature = "rf-typing-trial"))]
+                Mode::Pair | Mode::Devices | Mode::Bluetooth => {
+                    pair(
+                        p,
+                        mode,
+                        #[cfg(all(
+                            feature = "ble-config",
+                            feature = "first-save",
+                            not(feature = "rf-typing-trial"),
+                            feature = "radio-trial"
+                        ))]
+                        events,
+                    )
+                    .await
+                }
             }
         }
     };
@@ -152,12 +210,16 @@ async fn pair(_: Peripherals, _: Mode) -> Trial {
     Err((Stage::SETTINGS, 1, 0))
 }
 
-#[cfg(feature = "first-save")]
-async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
+#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+async fn pair(
+    mut p: Peripherals,
+    mode: Mode,
+    #[cfg(feature = "ble-config")] events: &mut dygma_neuron_wireless::Events,
+) -> Trial {
     use crate::spis;
     use core::{pin::Pin, task::Context};
     use dygma_neuron_wireless::{
-        Events, Neuron,
+        Neuron,
         ble_host::{pairing::Keypad, startup::Resources},
         bluetooth::Endpoint,
         bridge::Bridge,
@@ -169,11 +231,12 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
     };
     use embassy_time::Timer;
 
-    let mut events = Events::new();
-    if !Neuron::load_bluetooth(&mut events, &mut Nvmc::new(p.NVMC.reborrow())) {
+    #[cfg(not(feature = "ble-config"))]
+    let events = &mut dygma_neuron_wireless::Events::new();
+    if !Neuron::load_bluetooth(events, &mut Nvmc::new(p.NVMC.reborrow())) {
         return Err((Stage::SETTINGS, 2, 0));
     }
-    let endpoint = Endpoint::new(&mut events);
+    let endpoint = Endpoint::new(events);
     let keypad = if mode == Mode::Bluetooth {
         Keypad::mapped()
     } else if mode == Mode::Devices {
@@ -217,7 +280,7 @@ async fn pair(mut p: Peripherals, mode: Mode) -> Trial {
     }
 }
 
-#[cfg(feature = "first-save")]
+#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
 async fn devices(
     mut resources: dygma_neuron_wireless::ble_host::startup::Resources,
     mut endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
@@ -274,7 +337,7 @@ async fn devices(
             match choice {
                 Choice::Exit => return Ok(removed),
                 Choice::Forget(slot) => {
-                    s140::require_disabled()?;
+                    require_disabled()?;
                     let mut flash =
                         BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
                     store
@@ -313,7 +376,12 @@ async fn devices(
     }
 }
 
-fn preflight() -> Result<Api, Failure> {
+include!("radio_trial/svc.rs");
+
+#[cfg(feature = "dock-runtime")]
+pub mod dock;
+
+pub(super) fn preflight(#[cfg(feature = "dock-runtime")] usb: bool) -> Result<Api, Failure> {
     let read = |at| unsafe { ptr::read_volatile(at as *const u32) };
     if primask::read().is_inactive()
         || basepri::read() != 0
@@ -333,8 +401,10 @@ fn preflight() -> Result<Api, Failure> {
         }
     }
     let api = unsafe { Api::bind() }.map_err(|_| (Stage::ROUTE, 2, 0))?;
-    s140::require_disabled()?;
-    if !pac::POWER.usbregstatus().read().vbusdetect()
+    require_disabled()?;
+    #[cfg(not(feature = "dock-runtime"))]
+    let usb = true;
+    if pac::POWER.usbregstatus().read().vbusdetect() != usb
         || pac::PPI.chen().read().0 != 0
         || pac::RADIO.state().read().0 != 0
         || pac::RTC2.intenset().read().0 != 0
@@ -345,23 +415,21 @@ fn preflight() -> Result<Api, Failure> {
     Ok(api)
 }
 
-fn rf(p: Peripherals, api: &mut Api) -> Trial {
+#[inline(always)]
+pub(super) fn start_rf(
+    api: &mut Api,
+    reservation: Option<Reservation>,
+) -> Result<dygma_rf_gateway::Radio<'_>, Failure> {
     if [interrupt::RADIO, interrupt::TIMER3, interrupt::EGU5_SWI5]
         .iter()
         .any(|irq| irq.is_enabled() || irq.is_pending())
     {
         return Err((Stage::RESOURCES, 2, 0));
     }
-    let reservation = Reservation::reserve(
-        p.RADIO,
-        p.TIMER3,
-        p.EGU5,
-        [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
-    );
     if !reservation.is_some_and(NeuronHost::reserve) {
         return Err((Stage::RESOURCES, 3, 0));
     }
-    let mut radio = unsafe { api.start::<NeuronHost>(Some(0)) }.map_err(|e| {
+    unsafe { api.start::<NeuronHost>(Some(0)) }.map_err(|e| {
         (
             Stage::START,
             match e {
@@ -376,7 +444,45 @@ fn rf(p: Peripherals, api: &mut Api) -> Trial {
             },
             0,
         )
-    })?;
+    })
+}
+
+async fn rf(
+    p: Peripherals,
+    api: &mut Api,
+    #[cfg(feature = "rf-typing-trial")] events: &dygma_neuron_wireless::Events,
+) -> Trial {
+    let reservation = Reservation::reserve(
+        p.RADIO,
+        p.TIMER3,
+        p.EGU5,
+        [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
+    );
+    let radio = start_rf(api, reservation)?;
+    #[cfg(not(feature = "rf-typing-trial"))]
+    {
+        listen(radio)
+    }
+    #[cfg(feature = "rf-typing-trial")]
+    {
+        use crate::spis;
+        use embassy_nrf::gpio::{Input, Pull};
+        let left = Input::new(p.P0_28, Pull::None);
+        let right = Input::new(p.P0_29, Pull::None);
+        let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
+        let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
+        typing::run(events, radio, p.USBD, p.NVMC, one, two, || {
+            [left.is_high(), right.is_high()]
+        })
+        .await
+    }
+}
+
+#[cfg(feature = "rf-typing-trial")]
+mod typing;
+
+#[cfg(not(feature = "rf-typing-trial"))]
+fn listen(mut radio: dygma_rf_gateway::Radio<'_>) -> Trial {
     let start = Instant::now();
     let mut turns = 0u32;
     let mut states = 0u32;

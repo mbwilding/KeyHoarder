@@ -39,6 +39,7 @@ class Monitor(Replay):
 
     def __init__(self, right, failure=None):
         super().__init__(MASK, None, right)
+        self.first_radio = None
         self.events = []
         self.delayed = []
         self.ready_time = None
@@ -130,7 +131,12 @@ class Monitor(Replay):
             self.delayed.clear()
             self.ready_at = None
         if base + offset == SIO + 24 and value == 1 << 18:
+            check(self.reg.get(SPI) == 0xB07, "radio requires SPI mode 0")
             check(self.selected is None and self.transfers, "radio select conflict")
+            mask = (1 << 18) | (1 << 19) | (1 << 21)
+            check(self.outputs & self.pins & mask == mask, "SPI selects not idle")
+            if self.first_radio is None:
+                self.first_radio = self.ticks
             self.selected = 18
             self.pins &= ~value
             self.tx.clear()
@@ -363,24 +369,91 @@ def refresh(loader, elf, image, right):
     )
 
 
-def cold_cable(work, loader):
-    elf = (work / "scanner.mixed-budget.elf").read_bytes()
-    image = (work / "scanner.mixed-budget").read_bytes()
+class ReadyStartup(Monitor):
+    def __init__(self, right, mixed, flags):
+        super().__init__(right, "silent")
+        self.flags = flags
+        self.mixed = mixed
+        if mixed and flags & (2 | 8):
+            self.transfers *= 2
+        self.sample = None
+        self.armed = None
+        self.stop_at_feed = None
+        if mixed:
+            self.limit = 500000
+            self.press = 410000
+            self.pairing = 0x12345678
+            self.wait_sites = 2
+            self.max_alarm = 100000
+
+    def read(self, uc, offset, size, base):
+        if base + offset == 0x400140FC:
+            check(self.ready_enabled, "sample before arming GPIO 24")
+            if self.sample is None:
+                self.sample = self.ticks
+            return self.flags
+        return super().read(uc, offset, size, base)
+
+    def write(self, uc, offset, size, value, base):
+        addr = base + offset
+        check(addr & ~0x3000 not in (0x400140C4, 0x4001C064), "ready pin reconfigured")
+        if addr == 0x4001610C and value & 8:
+            check(self.armed is None and self.ticks >= 8000, "early or repeated arm")
+            self.armed = self.ticks
+        if addr == 0x400140FC:
+            check(self.sample is not None and value == 8 and self.flags & 8,
+                  "unexpected ready acknowledgement")
+            self.flags &= ~8
+        super().write(uc, offset, size, value, base)
+        check(not self.outputs & (1 << 24), "GPIO 24 driven")
+        if addr == SIO + 24 and value == 1 << 18:
+            check(self.sample is not None and self.armed <= self.sample <= self.ticks,
+                  "missing initial ready sample")
+            check(not self.flags & 8 and not self.tx, "pending edge or premature traffic")
+            if not self.mixed:
+                uc.emu_stop()
+
+
+def ready_startup(work, loader):
+    for name in ("shared-spi", "mixed-budget"):
+        elf = (work / f"scanner.{name}.elf").read_bytes()
+        image = (work / f"scanner.{name}").read_bytes()
+        for right, flags in product((False, True), (1, 2, 9, 10)):
+            board = ReadyStartup(right, name == "mixed-budget", flags)
+            uc, run, halt, _ = board.start(loader, elf, False, FULL, False)
+            uc.emu_start(run, halt - 1, count=30000000)
+            check(board.package == image and board.first_radio in range(8000, 12000),
+                  f"{name} first select {board.first_radio}")
+            check(not board.events, "telemetry from silent radio")
+            if board.mixed:
+                check(board.ticks == board.limit and not board.transfers, "stalled fallback")
+                check(board.edges[0] in range(208000, 225000), "late wired fallback")
+                check(board.rows == [bytes(5), bytes([1, 0, 0, 0, 0]), bytes(5)],
+                      f"lost wired input {board.rows}")
+            print(f"{name} right={right} flags={flags} arm={board.armed} "
+                  f"sample={board.sample} select={board.first_radio}")
+
+
+def cold_cable(work, loader, name="mixed-budget"):
+    elf = (work / f"scanner.{name}.elf").read_bytes()
+    image = (work / f"scanner.{name}").read_bytes()
     seals(loader, image)
-    for right, fault in product(
-        (False, True), ("timeout", "silent", "checksum", "restarted", "zero", "erased")
-    ):
-        if fault in ("checksum", "restarted"):
-            board = Wireless(right, fault)
-            board.pairing = 0x12345678
-            failed_start(board, loader, elf, fault)
-            continue
+    reads = [(1, b"\x01"), (4, b"ABCDEF"), (5, bytes(8))]
+    faults = list(product(("timeout", "checksum", "restarted"), range(len(reads))))
+    faults.extend((name, None) for name in ("silent", "zero", "erased"))
+    for right, (fault, stage) in product((False, True), faults):
         unpaired = fault in ("zero", "erased")
-        board = Monitor(right, "silent" if unpaired else fault)
+        board = Monitor(right, "silent")
         board.pairing = {"zero": 0, "erased": 0xFFFFFFFF}.get(fault, 0x12345678)
-        if unpaired:
+        if unpaired or stage is not None:
             board.transfers.clear()
-        board.wait_sites = 2
+        if stage is not None:
+            for cmd, data in reads[:stage]:
+                board.queue(cmd, data)
+            board.queue(*reads[stage], fault)
+            if fault == "restarted":
+                board.queue(*reads[0], "timeout")
+        board.wait_sites = 3 if name == "dock" else 2
         board.max_alarm = 100000
         board.stop_at_feed = None
         board.limit = 500000
@@ -396,16 +469,21 @@ def cold_cable(work, loader):
             board.rows == [bytes(5), bytes([1, 0, 0, 0, 0]), bytes(5)],
             f"cold keys {board.rows}",
         )
+        window = range(20000) if unpaired else range(208000, 225000)
+        if fault == "restarted":
+            window = range(100000, 110000)
+        check(board.edges[0] in window and len(board.loads) >= 5, f"late cable recovery {board.edges}")
         check(
-            board.edges[0] in (range(15000) if unpaired else range(208000, 225000))
-            and len(board.loads) >= 5,
-            "late cable recovery",
+            board.first_radio is None if unpaired else board.first_radio in range(8000, 12000),
+            f"unexpected first radio select {board.first_radio}",
         )
-        print(f"Cold wired fallback {fault} right={right}, edges {board.edges}")
+        print(f"Cold wired fallback {fault} stage={stage} right={right}, "
+              f"radio={board.first_radio}, edges {board.edges}")
 
 
 def main(work, path):
     loader = loader_image(path)
+    ready_startup(work, loader)
     cold_cable(work, loader)
     wireless(work, loader)
     elf = (work / "scanner.shared-spi.elf").read_bytes()
@@ -435,4 +513,7 @@ def seals(loader, image):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), sys.argv[2])
+    if sys.argv[3:] == ["--dock"]:
+        cold_cable(Path(sys.argv[1]), loader_image(sys.argv[2]), "dock")
+    else:
+        main(Path(sys.argv[1]), sys.argv[2])

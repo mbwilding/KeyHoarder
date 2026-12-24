@@ -311,7 +311,31 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
         while model.remap_step() {}
         write_model(&mut client, &model).unwrap();
         let back = read_model(&mut client).unwrap();
-        assert_eq!(record(&back).unwrap(), record(&model).unwrap());
+        let expected = record(&model).unwrap();
+        assert_eq!(record(&back).unwrap(), expected);
+        client
+            .call(&Request::Snapshot, |r| match r {
+                Response::Snapshot { checksum, len, .. } => {
+                    assert_eq!(usize::from(len), expected.len());
+                    assert_eq!(checksum, settings_store::crc32(&expected));
+                    Some(())
+                }
+                _ => None,
+            })
+            .unwrap();
+        client
+            .call(&Request::ReadRecord, |r| {
+                assert_eq!(
+                    r,
+                    Response::Record {
+                        offset: 0,
+                        total: expected.len() as u16,
+                        data: &expected
+                    }
+                );
+                Some(())
+            })
+            .unwrap();
         drop(client);
         let text = String::from_utf8(request(io, poll, "keymap.custom\n")).unwrap();
         let first: Vec<u16> = text
@@ -424,6 +448,71 @@ fn no_maintenance_on_an_unsupported_controller() {
             assert_eq!(response(&reply), Response::Rejected(Reason::Unsupported));
         }
     });
+}
+
+#[cfg(feature = "half-recovery")]
+#[test]
+fn controller_only_service_rejects_scanner_operations_without_arming_a_key() {
+    use crate::{
+        configure,
+        support::{MockDriver, drain},
+    };
+    use dygma_neuron_wireless::{Events, Neuron, Platform};
+    use protocol::{LoaderStep::*, Maintenance::*};
+    struct Runtime;
+    impl Platform for Runtime {
+        fn identity(&self) -> usb_composite::Identity {
+            Neuron::default().identity()
+        }
+        fn loader_available(&self) -> bool {
+            true
+        }
+        fn maintenance_available(&self) -> bool {
+            true
+        }
+        fn scanner_service_available(&self) -> bool {
+            false
+        }
+        fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
+            config.save_state = keyboard_settings::SaveState::Loaded;
+        }
+    }
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = usb_composite::Usb::with_platform([1, 2], &events, &io, Runtime);
+    let mut usb = std::pin::pin!(device.run(driver));
+    let mut poll = || drain(usb.as_mut());
+    configure(&io, &mut poll);
+    let mut link = Link::new(&io);
+    use dygma_split_link::wired::Port;
+    let bridge = dygma_neuron_wireless::bridge::Bridge::new(&events);
+    bridge.tick(0, [true; 2]);
+    crate::typing::connect(&bridge, Port::Two, 0);
+    crate::typing::connect(&bridge, Port::One, 0);
+    for step in [Arm, Status, Confirm] {
+        for action in [LeftRecovery(step), RightRecovery(step), UpdateDefy(step)] {
+            let reply = link.ask(&mut poll, &Request::Maintenance(action));
+            assert_eq!(response(&reply), Response::Rejected(Reason::Unsupported));
+        }
+    }
+    assert_eq!(events.maintenance.recovery_requested(), None);
+    for (step, expected) in [
+        (Status, LoaderState::KeyRequired),
+        (Arm, LoaderState::Waiting),
+    ] {
+        let reply = link.ask(&mut poll, &Request::Loader(step));
+        assert_eq!(response(&reply), Response::Loader(expected));
+    }
+    crate::typing::send(
+        &bridge,
+        Port::Two,
+        1,
+        dygma_protocol::HAS_KEYS,
+        &[&[1, 0, 0, 0, 0], &[0; 5]],
+    );
+    let reply = link.ask(&mut poll, &Request::Loader(Status));
+    assert_eq!(response(&reply), Response::Loader(LoaderState::Confirmed));
 }
 
 #[cfg(feature = "half-recovery")]
@@ -766,7 +855,7 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
             100
         }
     }
-    for edited in [false, true] {
+    for (edited, blocked) in [(false, false), (true, false), (false, true), (true, true)] {
         let driver = MockDriver::default();
         let io = driver.io();
         let events = Events::new();
@@ -813,7 +902,17 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
                 Response::Done
             );
         }
-        tap(112, 1);
+        if blocked {
+            let mut link = Link::new(&io);
+            let reply = link.ask(&mut poll, &Request::WatchKeys { on: true });
+            assert_eq!(response(&reply), Response::Done);
+            link.listen(&mut poll);
+            io.limit_in(0x82, 0);
+            tap(112, 4);
+            poll();
+            assert!(io.recv(0x82).is_none());
+        }
+        tap(115, 1);
         poll();
         assert_eq!(
             events.maintenance.radio_requested(),

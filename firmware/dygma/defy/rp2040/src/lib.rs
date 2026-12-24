@@ -82,6 +82,10 @@ enum Step {
 }
 
 pub struct Half {
+    #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+    dock_probe: bool,
+    #[cfg(any(test, feature = "mixed-budget"))]
+    radio_unavailable: bool,
     #[cfg(feature = "keys-only")]
     quiet: bool,
     step: Step,
@@ -103,9 +107,14 @@ pub struct Half {
 }
 
 impl Half {
-    #[cfg_attr(feature = "layout", inline)]
+    #[cfg_attr(all(feature = "layout", not(feature = "dock-budget")), inline)]
+    #[cfg_attr(feature = "dock-budget", inline(always))]
     pub fn new(side: Side) -> Self {
         Self {
+            #[cfg(any(test, feature = "mixed-budget"))]
+            radio_unavailable: false,
+            #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+            dock_probe: false,
             #[cfg(feature = "keys-only")]
             quiet: false,
             side,
@@ -149,6 +158,10 @@ impl Half {
 
     #[cfg_attr(feature = "layout", inline)]
     fn restart_link(&mut self) {
+        #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+        {
+            self.dock_probe = false;
+        }
         #[cfg(feature = "keys-only")]
         {
             self.quiet = false;
@@ -233,6 +246,17 @@ impl Half {
             return Err(Error::InvalidLength);
         };
         let packet = Packet::from_spi_slot(&slot)?;
+        #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+        if packet.device == 8
+            && packet.command == 1
+            && packet.payload.is_empty()
+            && !packet.more
+            && !self.online()
+            && self.address.is_some()
+        {
+            self.dock_probe = true;
+            return Ok(Step::Idle);
+        }
         if packet.device != 5 {
             return Err(Error::UnexpectedDevice);
         }
@@ -305,7 +329,18 @@ impl Half {
             {
                 return Err(Error::UnexpectedCommand);
             }
+            #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+            Step::Status if self.phase == Phase::Start && header == [2, 0x85] => Step::Read,
             Step::Status if self.phase == Phase::Start => Step::Request(Outgoing::Probe),
+            #[cfg(any(test, feature = "mixed-budget"))]
+            Step::Status
+                if self.online()
+                    && self.sent.is_none()
+                    && self.radio_unavailable
+                    && self.keys.held_unsettled(self.last_poll.unwrap()) =>
+            {
+                Step::Fresh
+            }
             Step::Status if self.online() && self.sent != Some(self.keys.stable) => {
                 Step::Request(Outgoing::Keys(self.keys.stable))
             }
@@ -371,3 +406,6 @@ impl Half {
         Ok(())
     }
 }
+
+#[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
+pub mod dock;

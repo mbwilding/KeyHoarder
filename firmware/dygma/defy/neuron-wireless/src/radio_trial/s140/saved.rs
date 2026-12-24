@@ -57,7 +57,7 @@ fn restrict_to(peer: &Peer<'_>) -> Result<(), Failure> {
     check::<0x6e>(Stage::SECURITY, [address(&(identity + 16)), 1, 0, 0])
 }
 
-fn subscription(handle: u16, cccd: u16) -> Result<bool, Failure> {
+pub(super) fn subscription(handle: u16, cccd: u16) -> Result<bool, Failure> {
     let mut value = u16::MAX;
     let mut read = [2, output(&mut value)];
     check::<0xad>(
@@ -84,7 +84,7 @@ async fn rejoin(
     if attributes.is_empty() {
         return Err((Stage::CONNECT, 2, 0xb1));
     }
-    check::<0xb1>(
+    let restored = check::<0xb1>(
         Stage::CONNECT,
         [
             handle.into(),
@@ -92,7 +92,13 @@ async fn rejoin(
             attributes.len() as u32,
             0,
         ],
-    )?;
+    );
+    #[cfg(feature = "ble-config")]
+    let restored = match restored {
+        Err((Stage::CONNECT, 11, 0xb1)) => check::<0xb1>(Stage::CONNECT, [handle.into(), 0, 0, 0]),
+        other => other,
+    };
+    restored?;
     check::<0x7e>(
         Stage::SECURITY,
         [handle.into(), address(&bonded::PARAMETERS), 0, 0],

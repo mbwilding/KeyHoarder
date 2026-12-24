@@ -51,7 +51,7 @@ impl Signals {
     }
 
     fn automatic_ble(&self) -> bool {
-        !self.rf_started && self.docked()
+        !self.rf_started && self.vbus == Some(false) && self.docked()
     }
 
     pub fn requests_ble_restart(&self, key: u16, state: u8) -> bool {

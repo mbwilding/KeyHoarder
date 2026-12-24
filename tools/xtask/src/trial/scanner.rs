@@ -24,24 +24,39 @@ pub(super) fn startup(root: &Path, work: &Path) -> Result<()> {
     if !status.success() {
         return Err("monitor startup replay failed".into());
     }
-    let peer = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-        .current_dir(root)
-        .env("DEFY_SCANNER_WORK", work.canonicalize()?)
-        .args([
-            "test",
-            "--locked",
-            "-p",
-            "defy-half",
-            "--lib",
-            "board::tests::usb::arm::paired_arm_scanners",
-            "--",
-            "--exact",
-            "--ignored",
-            "--nocapture",
-        ])
-        .status()?;
-    if !peer.success() {
-        return Err("paired ARM scanner replay failed".into());
+    for (test, flags) in [
+        ("board::tests::usb::arm::paired_arm_scanners", &[][..]),
+        (
+            "board::tests::usb::arm::sync_timeout_on_arm_scanners",
+            &[][..],
+        ),
+        (
+            "board::tests::usb::timed::handshake_bounce",
+            &["--features", "timed-replay"][..],
+        ),
+        (
+            "board::tests::usb::timed::handshake_releases",
+            &["--features", "timed-replay"][..],
+        ),
+        (
+            "board::tests::usb::timed::continuous_arm_scanners",
+            &["--features", "timed-replay"][..],
+        ),
+        (
+            "board::tests::usb::timed::timed_arm_scanners",
+            &["--features", "timed-replay"][..],
+        ),
+    ] {
+        let peer = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .env("DEFY_SCANNER_WORK", work.canonicalize()?)
+            .args(["test", "--locked", "-p", "defy-half", "--lib"])
+            .args(flags)
+            .args([test, "--", "--exact", "--ignored", "--nocapture"])
+            .status()?;
+        if !peer.success() {
+            return Err(format!("{test} failed").into());
+        }
     }
     Ok(())
 }
@@ -52,6 +67,7 @@ pub(super) fn run(
     floor: u32,
     main_frame: u32,
     monitor: bool,
+    dock: bool,
 ) -> Result<()> {
     let mut wired = pinned(
         &trial.root.join("target/half/defy-bright-lab.bin"),
@@ -74,7 +90,7 @@ pub(super) fn run(
                 .to_str()
                 .ok_or("invalid manifest path")?,
             "--features",
-            "half-recovery,first-save",
+            "paged-recovery,first-save",
             "--config",
             RADIO_SIZE,
             "--bin",
@@ -88,7 +104,20 @@ pub(super) fn run(
         .join("release/scanner-guest");
     let vectors = work.join("scanner.vectors");
     fs::write(&vectors, crate::harness::section(&kernel, ".vector_table")?)?;
-    for case in 0..16 {
+    let radio = if dock {
+        "scanner.dock"
+    } else if monitor {
+        "scanner.mixed-budget"
+    } else {
+        "scanner.rf-budget"
+    };
+    let wired_image = if monitor {
+        "scanner.return"
+    } else {
+        "scanner.wired"
+    };
+    let cases = if monitor { 24 } else { 16 };
+    for case in 0..cases {
         let text = Guest {
             machine: "mps2-an386",
             kernel: &kernel,
@@ -96,8 +125,8 @@ pub(super) fn run(
                 Load::File(&vectors, 0),
                 Load::Owned(work.join("scanner.stock"), 0x2004_0000),
                 Load::Owned(work.join("scanner.shared-spi"), 0x200c_0000),
-                Load::Owned(work.join("scanner.rf-budget"), 0x200d_0000),
-                Load::Owned(work.join("scanner.wired"), 0x200e_0000),
+                Load::Owned(work.join(radio), 0x200d_0000),
+                Load::Owned(work.join(wired_image), 0x200e_0000),
                 Load::Word(0x200f_0000, floor),
                 Load::Word(0x200f_0004, case),
                 Load::Word(0x200f_0008, main_frame),
@@ -112,6 +141,32 @@ pub(super) fn run(
         check(&text, &[Expect::Prefix(&format!("case {case} stack "))])?;
         for line in text.lines().filter(|s| s.starts_with("case ")) {
             println!("{line}");
+        }
+    }
+    if monitor {
+        let cuts = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(&trial.root)
+            .env("DEFY_SCANNER_WORK", work.canonicalize()?)
+            .env("DEFY_SCANNER_PACKAGE", radio)
+            .args([
+                "test",
+                "--locked",
+                "--release",
+                "-p",
+                "defy-half-loader",
+                "--features",
+                "host,rescue",
+                "--test",
+                "recovery",
+                "mixed_scanner_interruptions",
+                "--",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .status()?;
+        if !cuts.success() {
+            return Err("mixed scanner interruption replay failed".into());
         }
     }
     Ok(())

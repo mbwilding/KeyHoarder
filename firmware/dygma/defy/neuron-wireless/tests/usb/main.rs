@@ -135,7 +135,12 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
             descriptor(0x81, 0x22, 0, 1),
             config_protocol::REPORT_DESCRIPTOR
         );
-        for (index, expected) in [(1, "Dygma"), (2, "Dygma Defy"), (3, "0123456789ABCDEF")] {
+        let product = if cfg!(feature = "ble-config") {
+            "Defy"
+        } else {
+            "Dygma Defy"
+        };
+        for (index, expected) in [(1, "Dygma"), (2, product), (3, "0123456789ABCDEF")] {
             let data = descriptor(0x80, 3, index, 9);
             assert_eq!(
                 &data[2..],
@@ -467,4 +472,31 @@ fn full_hid_pipe_refuses_partial_records_and_wraps_in_order() {
         poll();
         assert_eq!(io.recv(0x81), None);
     });
+}
+
+#[cfg(feature = "radio-trial")]
+#[test]
+fn temporary_rf_keyboard_cannot_be_mistaken_for_the_configuration_interface() {
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([1, 2], &events, &io);
+    let mut settings = keyboard_settings::Configuration::default();
+    let mut usb = pin!(device.run_keyboard_only(driver, &mut settings));
+    let mut poll = || drain(usb.as_mut());
+    io.set_vbus(true);
+    poll();
+    io.event(Event::Reset);
+    address_and_configure(&io, &mut poll);
+    io.setup([0x80, 6, 0, 2, 0, 0, 255, 0], &[]);
+    poll();
+    let descriptor = io.control().unwrap().unwrap();
+    assert_eq!(descriptor[4], 1);
+    io.setup([0x81, 6, 0, 0x22, 0, 0, 255, 0], &[]);
+    poll();
+    assert_eq!(
+        io.control().unwrap().unwrap(),
+        &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200]
+    );
+    assert!(events.online());
 }

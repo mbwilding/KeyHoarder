@@ -35,6 +35,13 @@ fn confirmation_prompt() -> String {
 
 const USAGE: &str = "cargo flash-neuron <release.hex> <radio.hex> [--elf <application.elf>] [--combined] [--write <port> <sha256> <mbr-word.bin> [uicr-word.bin]]
 cargo flash-neuron --check-stock-crc <release.hex> <radio.hex> [--port <bootloader-port>]
+cargo flash-neuron --guarded-paged <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
+cargo flash-neuron --guarded-ble-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-ble-config <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-ble-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-paged-dock <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
+cargo flash-neuron --guarded-paged-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <prior-sha256>]
+cargo flash-neuron --guarded-paged-dock-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <prior-sha256>]
 cargo flash-neuron --guarded-kh-survey <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <survey-sha256>]
 cargo flash-neuron --guarded-kh-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <prior-sha256>]
 cargo flash-neuron --guarded-pairing-survey <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <survey-sha256>]
@@ -51,6 +58,7 @@ cargo flash-neuron --guarded-radio-trial <release.hex> <radio.hex> <candidate.el
 cargo flash-neuron --guarded-radio-return <release.hex> <radio.hex> <wired.elf> [--write <bootloader-port> <wired-sha256>]
 cargo flash-neuron --guarded-recovery-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
 cargo flash-neuron --guarded-recovery-undo <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <previous-sha256>]
+cargo flash-neuron --guarded-ble-stock <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
 Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
@@ -61,6 +69,7 @@ cargo flash-neuron --identify-crc [--port <bootloader-port>]
 cargo flash-neuron --identify-s140 [--port <bootloader-port>]
 Identification previews four fixed comparisons offline unless --port is supplied.
 Defaults to an offline application plan. --combined includes the RF host.
+With --elf, append --rehearse-return to simulate clearing the larger of the two images. Offline only.
 Experimental. Do not write until bootloader erase behaviour and recovery are verified.";
 
 struct Plan<'a> {
@@ -98,6 +107,17 @@ impl<'a> Plan<'a> {
             self.data.len(),
             self.crc
         )
+    }
+
+    fn restoring_from(mut self, installed: &Plan<'_>) -> Result<Self> {
+        if self.start != installed.start
+            || installed.erase_end
+                != (installed.start + installed.data.len()).next_multiple_of(PAGE)
+        {
+            return Err("unexpected installed image range".into());
+        }
+        self.erase_end = self.erase_end.max(installed.erase_end);
+        Ok(self)
     }
 
     fn digest(&self) -> String {
@@ -254,6 +274,13 @@ fn main() -> Result<()> {
     }
     if args.iter().any(|arg| {
         arg == "--guarded-trial"
+            || arg == "--guarded-paged"
+            || arg == "--guarded-ble-update"
+            || arg == "--guarded-ble-config"
+            || arg == "--guarded-ble-return"
+            || arg == "--guarded-paged-dock"
+            || arg == "--guarded-paged-return"
+            || arg == "--guarded-paged-dock-return"
             || arg == "--guarded-kh-survey"
             || arg == "--guarded-kh-return"
             || arg == "--guarded-pairing-survey"
@@ -269,6 +296,7 @@ fn main() -> Result<()> {
             || arg == "--guarded-radio-return"
             || arg == "--guarded-recovery-update"
             || arg == "--guarded-recovery-undo"
+            || arg == "--guarded-ble-stock"
             || arg == "--guarded-rollback"
     }) {
         return guarded::run(&args);
@@ -354,11 +382,15 @@ fn main() -> Result<()> {
         "Historical N2 also programmes the existing word after each aligned chunk. Final exclusive bound {:#07x}.",
         start + plan.data.len() + 4
     );
-    if rest.is_empty() {
+    let extended = matches!(rest, [flag] if flag == "--rehearse-return") && elf.is_some();
+    if !extended && rest.iter().any(|arg| arg == "--rehearse-return") {
+        return Err(USAGE.into());
+    }
+    if rest.is_empty() || extended {
         rehearsal::rehearse(&plan)?;
         if elf.is_some() {
             let stock = build_image(&release, &radio, None)?;
-            rehearsal::rollback(&stock, &plan)?;
+            rehearsal::check_return(&stock, &plan, extended)?;
         }
         println!(
             "Simulated writes match the selected bytes and erase bounds. No device access. Actual erase behaviour unknown."

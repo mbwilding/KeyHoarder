@@ -1,0 +1,18 @@
+ACTION=="remove", GOTO="keyhoarder_end"
+
+# Dygma and ZSA USB, serial, HID and bootloaders
+SUBSYSTEM=="usb|tty|hidraw", SUBSYSTEMS=="usb", ATTRS{idVendor}=="35ef|3297", TAG+="uaccess"
+SUBSYSTEM=="usb|tty|hidraw", SUBSYSTEMS=="usb", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="2200|2201", TAG+="uaccess"
+
+# ZSA boards using shared STM32 and Teensy IDs
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="uaccess"
+SUBSYSTEM=="usb|tty|hidraw", SUBSYSTEMS=="usb", ATTRS{idVendor}=="16c0", ATTRS{idProduct}=="04[789ab]?", TAG+="uaccess"
+
+# Corne Mini with ZMK
+SUBSYSTEM=="hidraw|tty", KERNEL=="hidraw*|ttyACM*", ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="615e", ATTRS{product}==i"Corne*Mini*", TAG+="uaccess"
+
+# Defy Bluetooth configuration shares the typing interface
+SUBSYSTEM=="hidraw", IMPORT{parent}="HID_*"
+SUBSYSTEM=="hidraw", ENV{HID_ID}=="0005:00000000:00000000", ENV{HID_NAME}=="Dygma Defy [1-5]", TAG+="uaccess"
+
+LABEL="keyhoarder_end"

@@ -91,7 +91,7 @@ async fn audit<'d>(
 pub trait ScannerBus: Bus {
     fn select_side(&mut self, side: Side);
 
-    #[cfg(not(target_os = "none"))]
+    #[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
     fn authorise(
         &mut self,
         _side: Side,
@@ -199,5 +199,5 @@ pub async fn run<'d, D: Driver<'d>>(
     device.disable().await;
 }
 
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
 pub mod paged;

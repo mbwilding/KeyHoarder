@@ -353,3 +353,9 @@ impl<'a> Bridge<'a> {
         }
     }
 }
+
+#[cfg(all(
+    feature = "radio-trial",
+    any(not(target_os = "none"), feature = "dock-replay")
+))]
+pub mod dock;

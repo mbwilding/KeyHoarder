@@ -11,6 +11,7 @@ pub struct Inputs {
     cable: Telemetry,
     radio: Option<[Option<u8>; 2]>,
     sockets: [Option<usize>; 2],
+    retiring_cable: [bool; 2],
     rows: [u16; ROWS],
     pub battery: [Battery; 2],
     now: u32,
@@ -33,12 +34,14 @@ impl Inputs {
         let (now, samples) = controller.take_samples();
         self.now = now;
         for (i, sample) in samples.into_iter().enumerate() {
+            let Some(sample) = sample else { continue };
+            let retiring = core::mem::take(&mut self.retiring_cable[i]);
             match sample {
-                Some(Sample::Level(level)) => self.battery[i].level_sample(level),
-                Some(Sample::Status(status)) => {
+                Sample::Level(level) => self.battery[i].level_sample(level),
+                Sample::Status(status) => {
                     self.battery[i].status_sample([Side::Left, Side::Right][i], status)
                 }
-                Some(Sample::Disconnect) => self.battery[i].disconnected(now),
+                Sample::Disconnect if !retiring => self.battery[i].disconnected(now),
                 _ => (),
             }
         }
@@ -47,6 +50,11 @@ impl Inputs {
             return rows;
         }
         self.merge(rows, samples.map(|s| matches!(s, Some(Sample::Keys))))
+    }
+
+    pub fn rf_takeover(&mut self, i: usize, now: u32) {
+        self.retiring_cable[i] = true;
+        self.battery[i].disconnected(now);
     }
 
     pub fn request(&mut self, side: Side) {

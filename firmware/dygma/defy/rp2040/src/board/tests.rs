@@ -36,6 +36,10 @@ struct Load {
 }
 
 struct Model {
+    #[cfg(feature = "dock-budget")]
+    floating: bool,
+    #[cfg(feature = "dock-budget")]
+    dock: Option<dygma_split_link::dock::Dock>,
     bus: Option<usb::Bus>,
     irq: interrupts::Interrupts,
     strips: Vec<(u32, [u32; 53])>,
@@ -87,6 +91,10 @@ impl Model {
             reply: Vec::new(),
             radio: VecDeque::new(),
             peer,
+            #[cfg(feature = "dock-budget")]
+            floating: false,
+            #[cfg(feature = "dock-budget")]
+            dock: None,
             right,
             held: false,
             us: Cell::new(0),
@@ -117,7 +125,7 @@ impl Model {
         assert_eq!(self.pins & SELECTS, SELECTS & !(1 << pin));
         assert!(self.enabled);
         assert!(self.selected.replace(pin).is_none());
-        assert_eq!(self.mode, if pin == 19 { 0xb07 } else { 0xb87 });
+        assert_eq!(self.mode, if pin == 21 { 0xb87 } else { 0xb07 });
         if pin == 21
             && let Some(last) = self.last
         {
@@ -135,8 +143,11 @@ impl Model {
             if self.unarmed {
                 self.misses += 1;
             } else {
-                self.reply
-                    .extend_from_slice(self.peer.borrow().controller.response(self.socket()));
+                let peer = self.peer.borrow();
+                let response = peer.controller.response(self.socket());
+                #[cfg(feature = "dock-budget")]
+                let response = self.dock.as_ref().map_or(response, |dock| dock.response());
+                self.reply.extend_from_slice(response);
             }
         }
         self.tx.clear();
@@ -170,6 +181,10 @@ impl Model {
             return;
         }
         self.last = Some(self.us.get());
+        #[cfg(feature = "dock-budget")]
+        if self.floating {
+            return;
+        }
         if !self.unarmed {
             self.rearm = Some((
                 self.us.get().wrapping_add(self.load.rearm_us),
@@ -194,6 +209,14 @@ impl Model {
             .is_some_and(|(at, _)| self.us.get().wrapping_sub(*at) < 1 << 31)
         {
             let (_, bytes) = self.rearm.take().unwrap();
+            #[cfg(feature = "dock-budget")]
+            if let Some(dock) = &mut self.dock {
+                dock.transfer(*now, &bytes, display);
+                while let Some(result) = dock.dispatch(*now) {
+                    result.unwrap();
+                }
+                return;
+            }
             controller
                 .finish_lit(self.socket(), *now, &bytes, display)
                 .unwrap();
@@ -287,6 +310,10 @@ impl Registers for Model {
             DATA => {
                 let at = self.rx.get();
                 self.rx.set(at + 1);
+                #[cfg(feature = "dock-budget")]
+                if self.floating && self.selected == Some(NEURON) {
+                    return 255;
+                }
                 if matches!(self.selected, Some(18 | 21)) {
                     u32::from(*self.reply.get(at).unwrap_or(&255))
                 } else {
@@ -1118,3 +1145,33 @@ fn strip_timing_matches_the_release() {
 
 mod restart;
 mod shared;
+
+#[test]
+fn first_cable_report_waits_for_a_release_but_keeps_a_bouncing_hold() {
+    for settled in [1, 3] {
+        let mut half = Half::new(dygma_protocol::Side::Left);
+        half.radio_unavailable = true;
+        half.phase = crate::Phase::Online;
+        let status = |half: &mut Half, now, row| {
+            half.scan_cable(now, [row, 0, 0, 0, 0]);
+            half.begin(now).unwrap();
+            half.frame[..2].copy_from_slice(&[2, 0x82]);
+            half.complete().unwrap();
+        };
+        half.scan_cable(0, [3, 0, 0, 0, 0]);
+        half.scan_cable(5, [3, 0, 0, 0, 0]);
+        status(&mut half, 10, 1);
+        assert!(matches!(half.step, Step::Fresh));
+        half.frame[..2].copy_from_slice(&[2, 0x82]);
+        half.complete().unwrap();
+        status(&mut half, 11, 3);
+        assert!(matches!(half.step, Step::Fresh));
+        half.frame[..2].copy_from_slice(&[2, 0x82]);
+        half.complete().unwrap();
+        half.scan_cable(12, [settled, 0, 0, 0, 0]);
+        status(&mut half, 17, settled);
+        assert!(
+            matches!(half.step, Step::Request(crate::Outgoing::Keys([row, 0, 0, 0, 0])) if row == settled)
+        );
+    }
+}

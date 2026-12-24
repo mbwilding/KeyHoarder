@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 pub mod backup;
-#[cfg(all(feature = "rescue", not(target_os = "none")))]
+#[cfg(all(
+    feature = "rescue",
+    any(not(target_os = "none"), feature = "paged-recovery")
+))]
 pub mod paged;
 #[cfg(all(feature = "host", not(target_os = "none")))]
 pub mod receiver;

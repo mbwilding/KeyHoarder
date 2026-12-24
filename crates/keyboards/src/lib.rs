@@ -134,7 +134,7 @@ pub struct Keyboard {
     pub flash_instructions: &'static str,
     pub usb_vendor: u16,
     pub usb_product: u16,
-    /// The USB manufacturer string. The product string is `name`.
+    /// The USB manufacturer string.
     pub usb_manufacturer: &'static str,
     pub rows: u8,
     pub columns: u8,
@@ -180,6 +180,14 @@ impl Keyboard {
             i += 1;
         }
         table
+    }
+
+    pub fn usb_product_name(&self) -> &'static str {
+        self.name
+            .strip_prefix(self.usb_manufacturer)
+            .and_then(|name| name.strip_prefix(' '))
+            .filter(|name| !name.is_empty())
+            .unwrap_or(self.name)
     }
 
     /// Matrix positions per layer.
@@ -253,6 +261,7 @@ mod tests {
         let defy = find("dygma", "defy").unwrap();
         assert_eq!(defy.name, "Dygma Defy");
         assert_eq!((defy.usb_vendor, defy.usb_product), (0x35ef, 0x0012));
+        assert_eq!(defy.usb_product_name(), "Defy");
         assert_eq!((defy.usb_manufacturer, defy.name), ("Dygma", "Dygma Defy"));
         assert_eq!((defy.positions(), defy.keys.len()), (80, 70));
         assert_eq!(defy.index(&defy.keys[69]), 79);

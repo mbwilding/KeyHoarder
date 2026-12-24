@@ -217,6 +217,21 @@ fn bounds(table: Table, offset: u16, len: usize) -> Result<usize, Reason> {
     Ok(offset)
 }
 
+const _: () = assert!(keyboard_settings::MAX_RECORD <= protocol::RECORD_LIMIT);
+
+pub fn record_part<'a>(
+    model: &Model,
+    offset: usize,
+    scratch: &'a mut [u8; MAX_CHUNK],
+) -> Response<'a> {
+    let total = model.encode_part(offset, scratch);
+    Response::Record {
+        offset: offset as u16,
+        total: total as u16,
+        data: &scratch[..(total - offset).min(MAX_CHUNK)],
+    }
+}
+
 pub fn handle<'s>(
     request: Request<'_>,
     config: &mut Configuration,
@@ -244,6 +259,31 @@ pub fn handle<'s>(
                 chip_info: config.chip_info,
             })
         }
+        Request::Snapshot => {
+            let mut checksum = !0;
+            let mut len = 0;
+            loop {
+                let total = config.model().encode_part(len, scratch);
+                let n = (total - len).min(MAX_CHUNK);
+                checksum = settings_store::crc32_update(checksum, &scratch[..n]);
+                len += n;
+                if len == total {
+                    break;
+                }
+            }
+            let fields = keyboard_settings::SCHEMA.fields();
+            for (dst, field) in scratch.iter_mut().zip(fields) {
+                *dst = *field as u8;
+            }
+            Response::Snapshot {
+                checksum: !checksum,
+                len: len as u16,
+                fields: &scratch[..fields.len()],
+                top: config.layers().0,
+                save: save_state(config),
+            }
+        }
+        Request::ReadRecord => record_part(config.model(), 0, scratch),
         Request::ReadTable { table, offset, len } => {
             let len = usize::from(len);
             let Ok(offset) = bounds(table, offset, len) else {
@@ -405,6 +445,11 @@ pub fn handle<'s>(
         #[cfg(feature = "maintenance")]
         Request::Maintenance(action) if platform.maintenance_available() => {
             use protocol::Maintenance::*;
+            if matches!(action, LeftRecovery(_) | RightRecovery(_) | UpdateDefy(_))
+                && !platform.scanner_service_available()
+            {
+                return reject(Reason::Unsupported);
+            }
             let (step, target) = match action {
                 LeftRecovery(step) => (step, Recovery::Half(Side::Left)),
                 RightRecovery(step) => (step, Recovery::Half(Side::Right)),
@@ -602,6 +647,25 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
     }
 }
 
+#[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+async fn live_write(
+    events: &Events,
+    write: impl Future<Output = Result<(), EndpointError>>,
+) -> Result<bool, EndpointError> {
+    let control = async {
+        while !events.loader_requested.get() && !events.maintenance.pair_requested.get() {
+            events.config_wake.wait().await;
+        }
+    };
+    match select(control, write).await {
+        Either::First(()) => {
+            events.config_wake.signal(());
+            Ok(false)
+        }
+        Either::Second(result) => result.map(|()| true),
+    }
+}
+
 impl<'d, D: Driver<'d>> Config<'d, D> {
     fn reset_subscriptions(events: &Events) {
         events.watch_keys(false);
@@ -672,6 +736,11 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                 }
                 Either::Second(()) => {
                     while let Some(event) = events.take_config_event() {
+                        #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
+                        if !live_write(events, self.event(&event)).await? {
+                            break;
+                        }
+                        #[cfg(not(all(feature = "radio-trial", feature = "loader-key")))]
                         self.event(&event).await?;
                     }
                 }
@@ -714,6 +783,12 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         apply_settings(config, events, false);
         if !matches!(after, After::Save) {
             self.respond(id, &response).await?;
+            if let Response::Record { total, .. } = response {
+                for offset in (MAX_CHUNK..usize::from(total)).step_by(MAX_CHUNK) {
+                    self.respond(id, &record_part(config.model(), offset, &mut scratch))
+                        .await?;
+                }
+            }
         }
         match after {
             After::Nothing => {}
@@ -845,4 +920,30 @@ fn live_reports_match_every_switch_on_the_compiled_board() {
         events.scan_rows([0; keyboard_engine::geometry::ROWS], &mut || {});
         assert_eq!(events.take_config_event(), Some(up));
     }
+}
+
+#[cfg(all(test, feature = "radio-trial", feature = "loader-key"))]
+#[test]
+fn bluetooth_key_interrupts_stalled_live_reports_without_a_host_read() {
+    use core::{future::pending, pin::pin, task::Poll};
+    use embassy_futures::poll_once;
+
+    let events = Events::new();
+    events.set_configured(true);
+    let mut rows = [0; keyboard_engine::geometry::ROWS];
+    let pos = (0..keyboard_engine::geometry::POSITIONS)
+        .find(|&pos| events.keyboard.borrow().is_pairing_key(pos))
+        .unwrap();
+    rows[pos / keyboards::BOARD.columns as usize] = 1 << (pos % keyboards::BOARD.columns as usize);
+    assert!(events.take_config_event().is_some());
+    let mut send = pin!(live_write(&events, pending()));
+    assert!(poll_once(send.as_mut()).is_pending());
+    events.notify_layer(2);
+    assert!(poll_once(send.as_mut()).is_pending());
+    events.wired_sample(rows);
+    events.scan_rows(rows, &mut || {});
+    assert!(events.maintenance.pair_requested.get());
+    assert!(matches!(poll_once(send.as_mut()), Poll::Ready(Ok(false))));
+    assert!(events.config_wake.signaled());
+    assert_eq!(events.take_config_event(), Some(protocol::Event::Layer(2)));
 }

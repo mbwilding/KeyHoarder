@@ -75,7 +75,7 @@ fn bluetooth_requires_cable_power_with_usb_data_off() {
 }
 
 #[cfg(any(test, all(feature = "first-save", target_arch = "arm")))]
-fn contains<const PEERS: bool>(offset: u32, len: usize) -> bool {
+pub(crate) fn contains<const PEERS: bool>(offset: u32, len: usize) -> bool {
     use dygma_device::defy::memory::{BONDS, SETTINGS, SETTINGS_START};
     let range = if PEERS {
         BONDS

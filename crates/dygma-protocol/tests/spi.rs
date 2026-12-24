@@ -288,3 +288,27 @@ fn consecutive_polls_recheck_idle_before_granting_a_write() {
     assert_eq!(plan.reply(READ, true), None);
     assert_eq!(plan.reply(SEND, false), Some([2, 0x80]));
 }
+
+#[test]
+fn rejected_input_preserves_backpressure_and_outbound_data() {
+    let mut link = Link::default();
+    link.transfer(SEND);
+    link.transfer(&data(&[1]));
+    link.reject_received();
+    assert_eq!(link.response(), ERR);
+    link.transfer(SEND);
+    link.transfer(&data(&[2]));
+    assert_eq!(link.response(), [2, 0x83]);
+    link.reject_received();
+    assert_eq!(link.response(), ERR);
+    link.transfer(SEND);
+    link.reject_received();
+    assert_eq!(link.response(), [2, 0x84]);
+    assert_eq!(link.pop(), Some([1; SLOT_SIZE]));
+    assert_eq!(link.pop(), Some([2; SLOT_SIZE]));
+    link.transfer(POLL);
+    link.queue([3; SLOT_SIZE]).unwrap();
+    link.transfer(READ);
+    link.reject_received();
+    assert_eq!(link.response(), data(&[3]));
+}

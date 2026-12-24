@@ -34,30 +34,45 @@ fn probe_and_return() {
                         rig.connected(wired);
                     }
                 }
-                check(&reports, mask, delay, false);
+                check(&reports, mask, delay, &[], 240, false);
             });
         }
     }
 }
 
-pub(super) fn check(reports: &[(u32, u8, u8)], mask: u8, delay: u32, replace: bool) {
-    let mut shortcuts = vec![
-        [240, 270, 295, 320],
-        [2650, 2680, 2705, 2730],
-        [3100, 3130, 3155, 3180],
-    ];
-    if replace {
-        shortcuts.insert(2, [2740, 2770, 2970, 3000]);
-    }
-    let states: Vec<_> = reports.iter().map(|&(_, m, k)| (m, k)).collect();
-    assert_eq!(
-        states,
-        [(1, 0), (1, 8), (1, 0), (0, 0)].repeat(shortcuts.len()),
-        "{delay} {mask} {reports:?}"
-    );
-    for ((at, _, _), start) in reports.iter().zip(shortcuts.into_iter().flatten()) {
+pub(super) fn check(
+    reports: &[(u32, u8, u8)],
+    mask: u8,
+    delay: u32,
+    extra: &[(u32, u8, u8)],
+    first: u32,
+    loss: bool,
+) {
+    let shortcut = |start| {
+        [
+            (start, 1, 0),
+            (start + 30, 1, 8),
+            (start + 55, 1, 0),
+            (start + 80, 0, 0),
+        ]
+    };
+    let expected = [
+        shortcut(first).as_slice(),
+        &shortcut(2650),
+        extra,
+        &shortcut(3100),
+    ]
+    .concat();
+    assert_eq!(reports.len(), expected.len(), "{delay} {mask} {reports:?}");
+    for (&(at, m, k), (start, mods, key)) in reports.iter().zip(expected) {
+        assert_eq!((m, k), (mods, key), "{mask} {delay} {reports:?}");
+        let limit = if loss && matches!(start, 2805 | 2830) {
+            25
+        } else {
+            19
+        };
         assert!(
-            (start..start + 20).contains(at),
+            (start..=start + limit).contains(&at),
             "{mask} {delay} {reports:?}"
         );
     }

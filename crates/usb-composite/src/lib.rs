@@ -638,16 +638,50 @@ impl<'a, P: Platform> Usb<'a, P> {
     }
 
     /// Runs with settings the board keeps, for a board without the stack to hold them.
+    #[cfg(feature = "maintenance")]
     pub async fn run_with<D: Driver<'a>>(&'a mut self, driver: D, settings: &mut Configuration) {
+        self.run_interfaces::<D, true>(driver, settings).await;
+    }
+
+    #[cfg(not(feature = "maintenance"))]
+    pub fn run_with<D: Driver<'a>>(
+        &'a mut self,
+        driver: D,
+        settings: &mut Configuration,
+    ) -> impl Future<Output = ()> {
+        self.run_interfaces::<D, true>(driver, settings)
+    }
+
+    #[cfg(feature = "radio-trial")]
+    pub async fn run_keyboard_only<D: Driver<'a>>(
+        &'a mut self,
+        driver: D,
+        settings: &mut Configuration,
+    ) {
+        self.run_interfaces::<D, false>(driver, settings).await;
+    }
+
+    async fn run_interfaces<D: Driver<'a>, const CONFIG: bool>(
+        &'a mut self,
+        driver: D,
+        settings: &mut Configuration,
+    ) {
         let Session { events, power } = self.bus;
         self.platform.prepare(settings);
+        if !CONFIG {
+            config::apply_settings(settings, events, true);
+        }
         settings.set_device_id(self.device_id);
         settings.chip_info = self.chip_info;
         let mut config = Config::new(BOARD.usb_vendor, BOARD.usb_product);
         config.bcd_usb = UsbVersion::Two;
         config.device_release = usb::RELEASE;
         config.manufacturer = Some(BOARD.usb_manufacturer);
-        config.product = Some(BOARD.name);
+        config.product = Some(if cfg!(feature = "ble-config") {
+            BOARD.usb_product_name()
+        } else {
+            BOARD.name
+        });
         config.serial_number = Some(core::str::from_utf8(&self.serial).unwrap());
         config.self_powered = P::SELF_POWERED;
         config.supports_remote_wakeup = true;
@@ -673,7 +707,7 @@ impl<'a, P: Platform> Usb<'a, P> {
                 hid_boot_protocol: hid::HidBootProtocol::None,
             },
         );
-        let mut config = config::build(&mut builder, &mut self.config_state);
+        let mut config = CONFIG.then(|| config::build(&mut builder, &mut self.config_state));
         let mut device = builder.build();
         let transport = async {
             loop {
@@ -710,7 +744,11 @@ impl<'a, P: Platform> Usb<'a, P> {
                         yield_now().await;
                     }
                 };
-                let receive = config.run(settings, events, &mut self.platform);
+                let receive = async {
+                    if let Some(config) = &mut config {
+                        let _ = config.run(settings, events, &mut self.platform).await;
+                    }
+                };
                 select(events.changed.wait(), join(receive, send)).await;
             }
         };

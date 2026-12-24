@@ -24,7 +24,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "cargo xtask keyboards
 cargo xtask screenshots
 cargo xtask web-firmware [previous-manifest.json]
-cargo xtask scanner-budget [--replay | --monitor]
+cargo xtask scanner-budget [--replay | --monitor | --dock | --dock-catalogue]
 cargo xtask firmware [<vendor>[/<model>[/<board>]]]
 cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
 cargo xtask links [--rewrite <moves.tsv>]
@@ -38,7 +38,16 @@ cargo xtask connection
 cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
+cargo xtask trial --rf-typing-trial
+cargo xtask trial --rf-controller-check
+cargo xtask trial --dock-check
+cargo xtask trial --dock-recovery-check
+cargo xtask trial --rf-controller-trial
+cargo xtask trial --rf-runtime-check
+cargo xtask trial --rf-runtime-trial
+cargo xtask trial --rf-only-trial
 cargo xtask trial --keyhoarder-survey
+cargo xtask trial --paged-trial <scanner-budget-clock-build>
 cargo xtask trial --pairing-survey
 cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe | --half-capture | --half-recovery | --recovery-update | --radio-trial] (--upgrade | --review-sha256 <hex>)]
 cargo xtask rc [--half-probe | --half-capture | --half-recovery]
@@ -106,6 +115,10 @@ fn run(args: &[String]) -> Result<()> {
         ["keyboards"] => firmware::list(),
         ["screenshots" | "screenshot"] => screenshots(&root),
         ["scanner-budget"] => trial::scanner_budget(&root, trial::ScannerCheck::Size),
+        ["scanner-budget", "--dock-catalogue"] => {
+            trial::scanner_budget(&root, trial::ScannerCheck::DockCatalogue)
+        }
+        ["scanner-budget", "--dock"] => trial::dock_scanner(&root),
         ["scanner-budget", "--replay"] => trial::scanner_budget(&root, trial::ScannerCheck::Replay),
         ["scanner-budget", "--monitor"] => {
             trial::scanner_budget(&root, trial::ScannerCheck::Monitor)

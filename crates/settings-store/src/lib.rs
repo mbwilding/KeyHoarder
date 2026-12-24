@@ -49,7 +49,8 @@ pub fn crc32(data: &[u8]) -> u32 {
     crc32_update(!0, data) ^ !0
 }
 
-fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
+/// Advance the CRC state. Start with all bits set and complement the final state.
+pub fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
     for &byte in data {
         crc ^= u32::from(byte);
         for _ in 0..8 {

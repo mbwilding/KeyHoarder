@@ -18,6 +18,7 @@ hosted-firmware = ["firmware-installer/hosted-firmware"]
 hot = ["rune/hot"]
 
 [dependencies]
+settings-store.workspace = true
 semver = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "wasmbind"] }
 serde = { version = "1", features = ["derive"] }
@@ -64,6 +65,7 @@ web-sys = { version = "0.3", features = [
   "Element",
   "Hid",
   "HidCollectionInfo",
+  "HidReportInfo",
   "HidDevice",
   "HidDeviceFilter",
   "HidDeviceRequestOptions",

@@ -1,0 +1,173 @@
+//! One serial request stream per authenticated peer. Finish each reply before taking an event.
+use crate::{Events, Platform, config};
+use config_protocol::{
+    self as protocol, Assembler, BLE_REPORT, EVENT, FrameError, MAX_CHUNK, MAX_MESSAGE, Reason,
+    Request, Response,
+};
+use keyboard_engine::geometry::LIGHTING;
+use keyboard_settings::Configuration;
+
+pub struct Channel<'a> {
+    events: &'a Events,
+    input: Assembler<MAX_MESSAGE>,
+}
+
+pub struct Message {
+    id: u16,
+    bytes: [u8; MAX_MESSAGE],
+    len: usize,
+    next: Option<usize>,
+}
+
+fn next_offset(response: Response<'_>) -> Option<usize> {
+    let Response::Record {
+        offset,
+        total,
+        data,
+    } = response
+    else {
+        return None;
+    };
+    let end = usize::from(offset) + data.len();
+    (end < usize::from(total)).then_some(end)
+}
+
+impl Message {
+    pub fn advance(&mut self, settings: &Configuration) -> bool {
+        let Some(offset) = self.next.take() else {
+            return false;
+        };
+        let mut scratch = [0; MAX_CHUNK];
+        let part = config::record_part(settings.model(), offset, &mut scratch);
+        self.next = next_offset(part);
+        self.len = protocol::encode(&part, &mut self.bytes).unwrap().len();
+        true
+    }
+
+    pub fn reports(&self) -> impl Iterator<Item = [u8; BLE_REPORT]> + '_ {
+        protocol::bluetooth_frames(self.id, self.id == 0, &self.bytes[..self.len])
+    }
+}
+
+impl<'a> Channel<'a> {
+    pub fn authenticated(events: &'a Events) -> Self {
+        Self {
+            events,
+            input: Assembler::default(),
+        }
+    }
+
+    pub async fn next_event(&self) -> Message {
+        loop {
+            if let Some(message) = self.event() {
+                return message;
+            }
+            self.events.config_wake.wait().await;
+        }
+    }
+    pub fn event(&self) -> Option<Message> {
+        let event = self.events.take_config_event()?;
+        let mut bytes = [0; MAX_MESSAGE];
+        let len = protocol::encode(&event, &mut bytes)?.len();
+        Some(Message {
+            id: 0,
+            bytes,
+            len,
+            next: None,
+        })
+    }
+
+    pub async fn receive(
+        &mut self,
+        frame: &[u8],
+        settings: &mut Configuration,
+        platform: &mut impl Platform,
+    ) -> Result<Option<Message>, FrameError> {
+        if frame.first().is_some_and(|flags| flags & EVENT != 0) {
+            self.input = Assembler::default();
+            return Err(FrameError::Header);
+        }
+        let Some(message) = self.input.push_bluetooth(frame)? else {
+            return Ok(None);
+        };
+        let mut scratch = [0; MAX_CHUNK];
+        let response = match protocol::decode::<Request<'_>>(message.bytes) {
+            None => Response::Rejected(Reason::Malformed),
+            Some(request) if allowed(request) => {
+                let events = self.events;
+                settings.set_telemetry(events.telemetry.get());
+                if LIGHTING {
+                    settings.sync_display(&events.change_display());
+                }
+                settings.update_keyboard(&events.keyboard.borrow());
+                let (response, after) =
+                    config::handle(request, settings, events, platform, &mut scratch);
+                #[cfg(feature = "first-save")]
+                if matches!(after, config::After::Save) {
+                    settings.save_state = platform.save(settings).await;
+                }
+                debug_assert!(matches!(
+                    after,
+                    config::After::Nothing | config::After::Save
+                ));
+                while settings.remap_step() {
+                    embassy_futures::yield_now().await;
+                }
+                config::apply_settings(settings, events, false);
+                if matches!(after, config::After::Save) {
+                    Response::Save(config::save_state(settings))
+                } else {
+                    response
+                }
+            }
+            Some(_) => Response::Rejected(Reason::Unsupported),
+        };
+        let mut bytes = [0; MAX_MESSAGE];
+        let len = protocol::encode(&response, &mut bytes)
+            .ok_or(FrameError::Overflow)?
+            .len();
+        Ok(Some(Message {
+            id: message.id,
+            next: next_offset(response),
+            bytes,
+            len,
+        }))
+    }
+}
+
+impl Drop for Channel<'_> {
+    fn drop(&mut self) {
+        self.events.watch_keys(false);
+        #[cfg(has_battery)]
+        self.events.watch_battery(false);
+    }
+}
+
+fn allowed(request: Request<'_>) -> bool {
+    use Request::*;
+    matches!(
+        request,
+        Describe
+            | Snapshot
+            | ReadRecord
+            | ReadTable { .. }
+            | WriteTable { .. }
+            | ScalarInfo { .. }
+            | ReadScalar { .. }
+            | WriteScalar { .. }
+            | ReadLayerName { .. }
+            | WriteLayerName { .. }
+            | ReadMode
+            | WriteMode { .. }
+            | Layers
+            | MoveToLayer { .. }
+            | ReadDefaultLayer
+            | WriteDefaultLayer { .. }
+            | ReadKeyscan
+            | SaveStatus
+            | Save
+            | Telemetry
+            | WatchBattery { .. }
+            | WatchKeys { .. }
+    )
+}

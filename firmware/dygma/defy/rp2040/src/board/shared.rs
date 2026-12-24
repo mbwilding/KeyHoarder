@@ -222,7 +222,7 @@ impl Bus {
             Ok(false) => return Ok(()),
             Err(error) => {
                 self.release(port);
-                self.link = Link::default();
+                self.link.reset_session();
                 port.reset_peripherals(1 << 16)?;
                 return Err(error);
             }

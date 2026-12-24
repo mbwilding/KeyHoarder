@@ -437,3 +437,99 @@ fn docking_after_rf_releases_the_chord_and_discards_a_queued_press() {
         reports(io, poll, &[]);
     });
 }
+
+#[test]
+fn rf_takeover_replaces_cable_level_before_the_old_socket_times_out() {
+    use dygma_neuron_wireless::connection::{Selector, Signals};
+    for (side, port, name) in [(Left, Port::Two, "left"), (Right, Port::One, "right")] {
+        session(|io, events, poll| {
+            let mut pair = Pair::new(Release::LatchedLoss);
+            let mut selector = Selector::new(false);
+            let bridge = Bridge::new(events);
+            bridge.tick(1, [port == Port::One, port == Port::Two]);
+            typing::connect(&bridge, port, 1);
+            typing::send(&bridge, port, 2, 40, &[&[37]]);
+            let level = format!("wireless.battery.{name}.level\n");
+            assert_eq!(request(io, poll, &level), b"37 ");
+            let mut step = |pair: &mut Pair, now| {
+                let signals = Signals {
+                    wireless_board: true,
+                    rf_started: true,
+                    usb_ready: true,
+                    ..Default::default()
+                };
+                pair.step(events, &mut selector, now, signals).callbacks[usize::from(side == Right)]
+                    .unwrap()
+            };
+            pair.pipe(side).set_online(true);
+            for i in 0..=5 {
+                let data = if i == 5 {
+                    frame(side, 2, &[])
+                } else {
+                    Vec::new()
+                };
+                gateway(&mut pair, side, &data, matches!(i, 2 | 5).then_some(1));
+                assert_eq!(step(&mut pair, 3000 + i), (i == 5).then_some(2));
+            }
+            assert_eq!(request(io, poll, &level), b"");
+            gateway(&mut pair, side, &frame(side, 40, &[72]), Some(2));
+            assert_eq!(step(&mut pair, 4000), Some(40));
+            assert_eq!(request(io, poll, &level), b"72 ");
+            bridge.tick(1002, [false; 2]);
+            assert_eq!(request(io, poll, &level), b"72 ");
+            pair.disconnect(events, 1003);
+            assert_eq!(request(io, poll, &level), b"");
+        });
+    }
+}
+
+#[test]
+fn retiring_rf_link_keeps_the_new_cabled_level() {
+    for (side, port, name) in [(Left, Port::Two, "left"), (Right, Port::One, "right")] {
+        session(|io, events, poll| {
+            let mut pair = Pair::new(Release::LatchedLoss);
+            connect(&mut pair, events);
+            let bridge = Bridge::new(events);
+            bridge.tick(1, [port == Port::One, port == Port::Two]);
+            typing::connect(&bridge, port, 1);
+            use dygma_neuron_wireless::connection::{Selector, Signals};
+            let mut selector = Selector::new(false);
+            let signals = Signals {
+                wireless_board: true,
+                connectors: [port == Port::One, port == Port::Two],
+                rf_started: true,
+                usb_ready: true,
+                ..Default::default()
+            };
+            pair.step(events, &mut selector, 1000, signals);
+            assert_eq!(pair.pipe(side).state(), State::Disconnecting);
+            typing::send(&bridge, port, 2, 40, &[&[37]]);
+            pair.step(events, &mut selector, 2000, signals);
+            pair.step(events, &mut selector, 3000, signals);
+            assert_eq!(pair.pipe(side).state(), State::Detached);
+            let level = format!("wireless.battery.{name}.level\n");
+            assert_eq!(request(io, poll, &level), b"37 ");
+            bridge.tick(1002, [false; 2]);
+            assert_eq!(request(io, poll, &level), b"");
+        });
+    }
+}
+
+#[test]
+fn untagged_scanners_do_not_receive_startup_battery_queries() {
+    for release in [Release::Stock, Release::LatchedLoss] {
+        session(|_, events, _| {
+            let mut pair = Pair::new(release);
+            connect(&mut pair, events);
+            for now in (100_000..=3_000_000).step_by(100_000) {
+                for side in SIDES {
+                    gateway(&mut pair, side, &frame(side, 41, &[0]), None);
+                }
+                assert_eq!(turn(&mut pair, events, now), [Some(41); 2]);
+                for side in SIDES {
+                    gateway(&mut pair, side, &[], None);
+                }
+            }
+        });
+    }
+}

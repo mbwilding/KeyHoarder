@@ -43,6 +43,23 @@ impl<const ROWS: usize, const MS: u8> PerKey<ROWS, MS> {
         u32::from(self.window[row][bit]).saturating_sub(now.wrapping_sub(self.changed[row][bit]))
     }
 
+    /// A held switch may briefly close again during a release.
+    pub fn held_unsettled(&self, now: u32) -> bool {
+        for row in 0..ROWS {
+            let mut held = self.stable[row];
+            if held & !self.sample[row] != 0 {
+                return true;
+            }
+            while held != 0 {
+                if self.remaining(now, row, held.trailing_zeros() as usize) != 0 {
+                    return true;
+                }
+                held &= held - 1;
+            }
+        }
+        false
+    }
+
     pub fn settles_in_ms(&self, now: u32) -> Option<u32> {
         let mut next = None;
         for row in 0..ROWS {
@@ -90,6 +107,20 @@ impl<const ROWS: usize, const MS: u8> PerKey<ROWS, MS> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn held_contact_must_settle_after_reclosing_across_clock_wrap() {
+        let mut keys = PerKey::<2, 5>::default();
+        keys.scan(u32::MAX - 12, [1, 128]);
+        assert!(!keys.held_unsettled(u32::MAX - 12));
+        keys.scan(u32::MAX - 7, [1, 128]);
+        keys.scan(u32::MAX - 2, [1, 0]);
+        assert!(keys.held_unsettled(u32::MAX - 2));
+        keys.scan(u32::MAX, [1, 128]);
+        assert_eq!(keys.stable, keys.sample);
+        assert!(keys.held_unsettled(3));
+        assert!(!keys.held_unsettled(4));
+    }
 
     #[test]
     fn a_transport_change_keeps_the_original_deadline() {

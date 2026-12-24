@@ -13,9 +13,21 @@ pub enum Characteristic {
     ControlPoint,
     Input(Input),
     Leds(Protocol),
+    #[cfg(feature = "ble-config")]
+    ConfigInput,
+    #[cfg(feature = "ble-config")]
+    ConfigOutput,
 }
 
-const CHARACTERISTICS: [Characteristic; 12] = [
+#[cfg(feature = "ble-config")]
+const MAP: [u8; REPORT_MAP.len() + config_protocol::BLE_DESCRIPTOR.len()] = {
+    let mut out = [0; REPORT_MAP.len() + config_protocol::BLE_DESCRIPTOR.len()];
+    let (hid, config) = out.split_at_mut(REPORT_MAP.len());
+    hid.copy_from_slice(REPORT_MAP);
+    config.copy_from_slice(config_protocol::BLE_DESCRIPTOR);
+    out
+};
+const CHARACTERISTICS: [Characteristic; 12 + 2 * cfg!(feature = "ble-config") as usize] = [
     Characteristic::Input(Input::Keyboard),
     Characteristic::Input(Input::Mouse),
     Characteristic::Input(Input::Consumer),
@@ -28,6 +40,10 @@ const CHARACTERISTICS: [Characteristic; 12] = [
     Characteristic::ReportMap,
     Characteristic::ProtocolMode,
     Characteristic::ControlPoint,
+    #[cfg(feature = "ble-config")]
+    Characteristic::ConfigInput,
+    #[cfg(feature = "ble-config")]
+    Characteristic::ConfigOutput,
 ];
 
 const _: () = {
@@ -49,6 +65,16 @@ pub struct Properties {
 
 impl Characteristic {
     pub fn properties(self) -> Properties {
+        #[cfg(feature = "ble-config")]
+        if matches!(self, Self::ConfigInput | Self::ConfigOutput) {
+            let output = self == Self::ConfigOutput;
+            return Properties {
+                read: !output,
+                write: output,
+                write_without_response: output,
+                notify: !output,
+            };
+        }
         Properties {
             read: self != Self::ControlPoint,
             write: matches!(self, Self::Leds(_)),
@@ -62,6 +88,8 @@ impl Characteristic {
 
     pub fn uuid(self) -> u16 {
         match self {
+            #[cfg(feature = "ble-config")]
+            Self::ConfigInput | Self::ConfigOutput => 0x2a4d,
             Self::Information => 0x2a4a,
             Self::ReportMap => 0x2a4b,
             Self::ProtocolMode => 0x2a4e,
@@ -75,6 +103,10 @@ impl Characteristic {
 
     pub fn reference(self) -> Option<[u8; 2]> {
         match self {
+            #[cfg(feature = "ble-config")]
+            Self::ConfigInput => Some([config_protocol::BLE_ID, 1]),
+            #[cfg(feature = "ble-config")]
+            Self::ConfigOutput => Some([config_protocol::BLE_ID, 2]),
             Self::Input(Input::BootKeyboard | Input::BootMouse) => None,
             Self::Input(input) => Some([input as u8, 1]),
             Self::Leds(Protocol::Report) => Some([KEYBOARD_REPORT_ID, 2]),
@@ -85,6 +117,11 @@ impl Characteristic {
     pub fn initial(self) -> &'static [u8] {
         match self {
             Self::Information => &[0x11, 0x01, 0, 0],
+            #[cfg(feature = "ble-config")]
+            Self::ConfigInput | Self::ConfigOutput => &[0; config_protocol::BLE_REPORT],
+            #[cfg(feature = "ble-config")]
+            Self::ReportMap => &MAP,
+            #[cfg(not(feature = "ble-config"))]
             Self::ReportMap => REPORT_MAP,
             Self::ProtocolMode => &[1],
             Self::Input(Input::Keyboard) => &[0; KEYBOARD_REPORT_BYTES - 1],
@@ -135,6 +172,11 @@ impl Service {
         Ok(Self { handles })
     }
 
+    #[cfg(feature = "ble-config")]
+    pub fn config_handles(&self) -> (Handles, u16) {
+        let [.., input, output] = self.handles;
+        (input, output.value)
+    }
     pub fn input_handle(&self, input: Input) -> u16 {
         self.handles[input as usize - 1].value
     }
@@ -195,7 +237,7 @@ mod tests {
         let mut value = 99;
         Service::register(|item| {
             value -= 5;
-            let cccd = if matches!(item, Characteristic::Input(_)) {
+            let cccd = if item.properties().notify {
                 value + 2
             } else {
                 0
@@ -212,13 +254,31 @@ mod tests {
     #[test]
     fn map_and_report_references_match_the_shared_encoders() {
         let service = example();
-        assert_eq!(Characteristic::ReportMap.initial(), REPORT_MAP);
+        assert!(Characteristic::ReportMap.initial().starts_with(REPORT_MAP));
         assert_eq!(
             Characteristic::Leds(Protocol::Report).reference(),
             Some([1, 2])
         );
         for item in CHARACTERISTICS {
             let props = item.properties();
+            #[cfg(feature = "ble-config")]
+            if matches!(
+                item,
+                Characteristic::ConfigInput | Characteristic::ConfigOutput
+            ) {
+                assert!(
+                    Characteristic::ReportMap
+                        .initial()
+                        .ends_with(config_protocol::BLE_DESCRIPTOR)
+                );
+                assert_eq!(item.initial().len(), 20);
+                assert_eq!(
+                    item.reference(),
+                    Some([5, if props.notify { 1 } else { 2 }])
+                );
+                assert_ne!(props.write, props.notify);
+                continue;
+            }
             assert_eq!(props.read, item.uuid() != 0x2a4c);
             assert_eq!(props.write, matches!(item, Characteristic::Leds(_)));
             assert_eq!(

@@ -147,6 +147,12 @@ impl Link {
         (!self.input.empty()).then(|| &self.input.slots[self.input.next])
     }
 
+    pub fn reject_received(&mut self) {
+        if matches!(self.reply[..HEADER], [2, OK | OK_BUSY]) {
+            self.reply[1] = ERR;
+        }
+    }
+
     /// Raw slot. Validate with Packet::from_spi_slot before dispatch.
     pub fn pop(&mut self) -> Option<Slot> {
         if self.input.empty() {

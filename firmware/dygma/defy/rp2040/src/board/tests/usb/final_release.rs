@@ -1,4 +1,5 @@
 use super::*;
+use dygma_neuron_wireless::connection::rf::PIPE_CAPACITY;
 use dygma_protocol::{Packet, rf};
 
 #[test]
@@ -286,6 +287,8 @@ fn old_idle_status_cannot_release_a_key_after_reconnection() {
 
 #[test]
 fn a_queued_idle_marker_must_precede_the_next_hold() {
+    let fill_at = 1000.max(1060 - PIPE_CAPACITY as u32);
+    let release = fill_at + PIPE_CAPACITY as u32;
     for active in 0..2 {
         session(
             350,
@@ -301,7 +304,7 @@ fn a_queued_idle_marker_must_precede_the_next_hold() {
                     if (240..300).contains(&now) && rig.hands[active].bus().key_writes.len() < 5 {
                         rig.hands[active].bus().drop_keys = Some([0; 5]);
                     }
-                    if now == 1000 {
+                    if now == fill_at {
                         backlog::fill(&mut rig.pair, SIDES[active]);
                     }
                     rig.tick(now, 0, rows);
@@ -311,7 +314,12 @@ fn a_queued_idle_marker_must_precede_the_next_hold() {
                 let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
                 assert_eq!(
                     reports,
-                    [(204, m, k), (1127, 0, 0), (1128, m, k), (1204, 0, 0)]
+                    [
+                        (204, m, k),
+                        (release, 0, 0),
+                        (release + 1, m, k),
+                        (1204, 0, 0)
+                    ]
                 );
             },
         );

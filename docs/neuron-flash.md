@@ -69,6 +69,63 @@ The [identity guest](../qemu/trial-guest/src/bin/startup/pages/wire/identity.rs)
 
 On 21 December 2026 the owner confirmed entry with the top left key. The attached Neuron acknowledged the comparison. `--guarded-start` verified the loader, MBR pointer, RF prefix and installed `319d4fa5` application and started it. Both sockets returned, the attached Configurator test passed and all 7,852 settings bytes matched. No erase or upload was sent. The checksum supports using the 7.2.0 interface for [offline Bluetooth work](connection.md#s140-events). It cannot authenticate the stack or establish that Bluetooth works.
 
+## Compact RF and Bluetooth runtime
+
+For a controller with scanner updates, use the [combined rehearsal](#continuous-rf-controller-check). The optional `rf-runtime` Neuron build keeps continuous RF with USB configuration, cable operation, Bluetooth on a separate boot, scanner restarts and physical confirmation for Neuron loader entry. It omits the scanner service. Requests for left recovery, right recovery or a coordinated update return Unsupported before they can arm a key. Scanner servicing would require loading the [separate recovery application](#temporary-scanner-recovery) first. The existing live installer does not accept this new source. Neither the hosted firmware nor its update flow uses this build.
+
+Run the size check alone or the offline rehearsal with a private Bazecor export and the archived Bluetooth image.
+
+```sh
+cargo xtask trial --rf-runtime-check
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=runtime cargo xtask trial --rf-runtime-trial
+```
+
+On 24 December 2026 the application `30429b93` had CRC32 `6db15867` and used 148,288 bytes. It saved 14,728 bytes compared with the combined build below. Its page ceiling matches stock at `0x53000`. The check rejects a larger extent. Main plus the larger of settings and device selection used 26,568 of 39,400 stack bytes. These measurements exclude interrupt depth.
+
+The Bluetooth guest now shares the S140 call helpers and presses the current factory P position. The 34 simulated Bluetooth cases passed, including saved host reconnection and returning to USB. The RF startup tests passed 672 cases. The RAM rollback model restored stock after 148 simulated interruptions with the application alone and 176 with the RF prefix. The historical loader model checked 7,206 recovery states per erase limit with blank and saved settings. Its return destination was the archived Bluetooth application. These are offline checks. They do not establish RF operation on battery or Bluetooth with the Neuron docked.
+
+## Continuous RF controller check
+
+Run `cargo xtask trial --rf-controller-check` to build the combined Bluetooth and RF Neuron application offline with the bounded clock patches. It checks the retained mailbox and stack frames, validates the ELF through the normal loader inspector and compares the padded application bytes. It creates no installer. The temporary RF typing trial below still has its own smaller erase limit.
+
+The combined image `06eaa03c` keeps scanner updates and recovery. It uses 163,016 application bytes, 14,728 more than the compact variant. The application ends at `0x55cc8` with a page ceiling of `0x56000`, below the [application limit](memory.md#bluetooth-and-settings-pages) of `0x6b000`. The measured frames used 26,568 of 39,396 stack bytes. Interrupt depth and physical erase behaviour remain unmeasured.
+
+Run the full offline rehearsal with the private test fixture.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=integrated cargo xtask trial --rf-controller-trial
+```
+
+The earlier size restriction came from our restore model. The stock 2.6.0 application occupies pages through `0x53000` exclusive. Erasing just those pages would leave three pages of the combined image. The new rehearsal pins the source image and clears the larger of the old and new page ranges. Both the Bluetooth return and stock restore erase 40 pages from `0x2e000` to `0x56000` exclusive. Writes and CRC checks cover only the target bytes. The simulation checks the erased tail and the memory outside that range, including the settings and pairing pages. The live installer and its existing limits are unchanged.
+
+[Bazecor 1.13.0](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/flash/defyFlasher/NRf52833-flasher.ts#L92-L101) uses a much wider erase ending at `0x72000` when retaining stock pairings. That covers the combined application but can erase KeyHoarder pairing data. The offline rehearsal does not establish physical recovery or data preservation with Bazecor.
+
+The [continuous session](connection.md#continuous-rf-over-usb) requires compatible wireless scanners. The hosted firmware is unchanged in feature selection. Neither this check nor the test gateway provisions scanner addresses or authorises a scanner write.
+
+### Continuous RF without Bluetooth
+
+The smaller controller serves RF and the full USB interface without Bluetooth. Run this offline with the private Bazecor export and archived slot cancellation build.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=rf-only cargo xtask trial --rf-only-trial
+```
+
+The application `6207eb50` uses 125,624 bytes, CRC32 `91f04180`, with a page ceiling of `0x4d000`. The measured frames use 24,272 of 37,980 stack bytes. The installer and return fingerprints exist only under `cfg(test)`. This rehearsal cannot install either application. The RAM model restored stock after 136 interruptions with the application alone and 164 with the RF prefix included. The historical model passed 288 RC startup cases and 6,840 recovery states at each erase limit. These covered 1,013 installs, 1,203 returns to the archived Bluetooth application and 1,204 stock rollbacks with both blank and saved settings. The physical erase extent and radio operation remain unverified.
+
+## Offline RF typing trial
+
+Run this in the project shell with a private Bazecor export. The command builds a temporary Neuron application and rehearses the loader exchange with the archived Bluetooth application. Only the test binary knows the two RF typing transfer plans. This command has no device argument.
+
+```sh
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=rf-typing cargo xtask trial --rf-typing-trial
+```
+
+The [trial](../firmware/dygma/defy/neuron-wireless/src/radio_trial/typing.rs) boots wired. A separate RF request starts a ten second keyboard session. The fifteen second reset returns to the wired trial build. Returning to Bluetooth requires restoring the previous application separately. The temporary keyboard omits configuration HID so that the host waits for the full wired interface. The tester compares saved settings before and after restart.
+
+The shared session code brings the timed application to 123,584 bytes with CRC32 `eafb133b`. The previous [RF startup battery retry](defy-power.md#starting-directly-on-rf) build used 123,528 bytes with CRC32 `2ce36224`. Both use 31 pages ending at `0x4d000`. The archived Bluetooth image has CRC32 `cd99466d` and its erase range ends at `0x53000`. The trial shares one event buffer between wired and RF sessions and uses 32 packets per direction per half. Its measured main and settings frames total 24,680 of 39,560 available stack bytes. This static check cannot establish peak interrupt usage.
+
+The [session tests](../firmware/dygma/defy/neuron-wireless/tests/usb/rf/timed.rs) use the firmware loop with a simulated clock, gateway and USB driver. A right key held at 9,999 ms released at 10,000 ms, or 10,024 ms when the USB endpoint was blocked for 24 ms. A right link loss at 180 ms released P at 181 ms while left Ctrl remained held. A simulated restart passed the result through the retained mailbox, returned it on the configuration interface and typed Ctrl+P over both cable links. The reset and hardware timing remain untested. The paired scanner replay uses the real scanner instructions with a host model of the Neuron. Keep the [physical checks](defy-power.md#pins-and-remaining-checks) separate. The existing wired scanners cannot supply RF input for this test.
+
 ## Neuron radio trial
 
 **Revised on 23 December 2026.** The [test modes](connection.md#neuron-radio-tests) only run on request. Keep both scanners cabled, battery switches off, USB connected and the Neuron recovery button accessible. Save or discard live edits and close the Configurator and Bazecor. A failed install may need the internal button. These tests leave both scanner loaders untouched.
@@ -301,6 +358,59 @@ cargo xtask image bin <application.elf> <output.bin>
 The app does not check which build is installed and cannot tell whether an image includes loader entry by key; an image without it leaves the internal button as the only way back into the loader. Setting `CONFIGURATOR_FIRMWARE` to a path preloads the image on the desktop.
 
 **First install on 20 December 2026.** The desktop app reinstalled the image already on the keyboard (CRC32 `a14167c5`) with the owner's approval. Key entry, the checks, erase, write, CRC32 and start all passed, the app reconnected and reported the settings unchanged, and an independent backup matched the one from before byte for byte. The owner then ran the same install from the Pages build in Chrome over WebHID and Web Serial; it passed and an independent backup again matched. The loader is a separate USB device, so the browser asks for its serial port on the first install; later installs reuse the allowed port, and the keyboard is reopened without the chooser.
+
+## Temporary scanner recovery
+
+### Dock scanner recovery
+
+Build the [dock scanner and catalogue](connection.md#docked-bluetooth-replay) before starting the separate recovery job. These commands only use local files.
+
+```sh
+packages=target/scratch/dock-catalogue/clock-build
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=defy-dock-gateway cargo xtask trial --paged-trial "$packages"
+files=target/xtask/jobs/defy-dock-gateway/scratch/trial/clock-build
+cargo run -p neuron-inspect --features half-recovery --bin half-recovery -- --paged-right "$files" dock
+```
+
+The temporary Neuron uses a six page battery plan and a 13 page dock plan with separate wired and stock returns. The host rejects folders containing both radio packages. All 81 digest entries must match. The dock scanner package starts with SHA256 `c4baf317` and the full target starts with `1824c78b`. The source must match all 221,184 bytes of the wired reference `d1a809f0`. The desktop tool permits only a preview for the battery and dock targets.
+
+The guarded Neuron install and return use `--guarded-paged-dock` and `--guarded-paged-dock-return`. Only the archived Bluetooth application `cd99466d` and the 111,576 byte temporary controller `aece56f5` are accepted in the respective source checks. The temporary application uses volatile settings. A successful wired comparison establishes loader access and the source digest. It cannot measure the radio power or verify the charger.
+
+On 24 December 2026 the first approval expired before loader entry. The next request installed the temporary recovery application from the archived slot cancellation build. The right and left ports opened in 818 and 817 ms. Both read checks matched all 221,184 bytes of `d1a809f0` in 21.929 seconds each, then cancelled without an erase. The wired check requests the battery plan to identify the source, so these checks do not demonstrate a physical 13 page transfer.
+
+Two return confirmations expired. A desktop Start prompt allowed the owner to choose when to start the key window. The Neuron verified the Bluetooth application CRC and accepted start. USB only returned after a power cycle. Both scanner links returned, all three loader requests armed and cancelled, and all 2,324 settings bytes matched the backup. The owner confirmed the normal layout. The restart delay remains unexplained.
+
+The ARM replay covered 24 cases. Each hand recovered from 430 interrupted dock installs and 442 interruptions for each of the two return images. The Neuron rehearsal checked 6,614 states per erase limit including blank and saved settings. These results assume working loaders.
+
+### Earlier mixed scanner recovery
+
+The temporary wired Neuron application is for [six and ten page scanner recovery](defy-power.md#scanner-size-and-recovery-rehearsal). Its settings are volatile. It requires physical confirmation for recovery and loader entry. It disables the coordinated installer and uses separate USB product names for the left and right paged interfaces. The ordinary firmware keeps its four page limit.
+
+Rehearse offline with the published stock package, the saved wired scanner and the archived Bluetooth ELF described below. Keep the two job directories separate.
+
+```sh
+XTASK_JOB=scanners cargo xtask scanner-budget --monitor
+packages=target/xtask/jobs/scanners/scratch/scanner-budget/clock-build
+DYGMA_BACKUP=/private/path/export.json XTASK_JOB=gateway cargo xtask trial --paged-trial "$packages"
+files=target/xtask/jobs/gateway/scratch/trial/clock-build
+cargo run -p neuron-inspect --features half-recovery --bin half-recovery -- --paged-right "$files" wired
+```
+
+The rehearsal checks the 72 catalogue hashes against the linked image and the desktop plans. The candidate is 111,000 bytes with SHA256 `4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27`. The [guarded installer](../tools/neuron-inspect/src/guarded.rs) accepts `--guarded-paged` only from the archived Bluetooth build with CRC32 `cd99466d`. The reverse mode `--guarded-paged-return` requires recovery CRC32 `83afe49c` and the archived Bluetooth ELF. Both take the release HEX, radio HEX and destination ELF. Without a write argument both run offline.
+
+The [desktop tool](../tools/neuron-inspect/src/paged_recovery.rs) accepts `--paged-left` or `--paged-right` followed by the directory and one of `wired`, `stock`, `battery` or `mixed`. All default to local checks. The last two are preview only. Wired and stock returns require an explicit matching side and full destination SHA256. The first hardware check should use only `wired --check`. This temporarily resets the requested half, compares all 221,184 bytes against the saved wired image and declines the erase confirmation. Verify both links after restart. Compare fresh settings backups before the trial and after restoring Bluetooth.
+
+The current catalogue includes [RF queue recovery](defy-power.md#recovering-when-the-reply-queue-fills). Compared with `1cc4bdc5`, only the scanner digests and battery image length changed in the recovery controller. The battery package grew from 24,064 to 24,320 bytes. The mixed package remains 40,704 bytes. The earlier `1cc4bdc5` build included the [third synchronisation query](defy-power.md#recovery-after-a-missing-status-reply) in its scanner catalogue. Compared with `74263566`, only the catalogue hashes and mixed scanner length changed, from 40,192 to 40,704 bytes. The earlier build handles [delayed voltage replies](defy-power.md#delayed-voltage-replies). Only catalogue hashes changed from `cfbf563c`, which included the [voltage provider fix](defy-power.md#voltage-provider-selection-and-retries). Compared with `504aa205`, only the scanner hashes and mixed image length changed, from 39,936 to 40,192 bytes. This candidate has only been rehearsed offline. Build `504aa205` included the [contact bounce fix](defy-power.md#contact-bounce-during-cable-recognition). Only catalogue hashes differ from the [first cable report trial](defy-power.md#releases-during-cable-recognition) `43d3d934`. Both have only been rehearsed offline. Compared with temporary build `31821428`, the earlier `36203aba` build changed only the embedded scanner hashes and the mixed scanner length from 40,960 to 39,936 bytes. The temporary application booted on the physical Neuron. Keep the archived tool and images together for each build.
+
+**Right comparison retry, 23 December 2026.** Temporary Neuron `5cdac31f` booted with both links online. The rebuilt client opened the right diagnostic port after 816.538 ms and matched all 221,184 bytes of the wired reference in 21.929 seconds. Linux recorded 22.083 seconds from product enumeration to disconnect. No erase was requested. Both links returned before and after the guarded restore of `cd99466d`. Two fresh settings reads matched the three preflight backups of 2,324 bytes each. The previous interruption did not recur and its cause remains unknown.
+
+**Interrupted comparison, 23 December 2026.** The first confirmation expired. The next one succeeded and Linux enumerated the right diagnostic interface for 10.262 seconds on temporary Neuron `5cdac31f`. The earlier successful comparisons lasted 22.107 and 22.115 seconds. The [session](../firmware/dygma/defy/neuron-wireless/src/recovery/paged.rs) allows ten seconds for USB connection, the 48 byte opening request and its acknowledgement. The source read has a separate 90 second limit. The original BrokenPipe log cannot distinguish a handshake timeout, an interrupted read or an external disconnect. HID returned and disconnected twice before N2 returned. Restored `cd99466d` and verified all 2,324 settings bytes. No scanner erase or write was requested.
+
+The rebuilt host tool was used for the repeat comparison. It reports time to open the port, elapsed comparison time and the failed read stage with exact byte counts. A failed cancellation after the source read is reported separately. The [USB replay](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery/paged.rs) checks every truncated opening request on both halves and seven read cuts per side. No partial opening reset a scanner and no interrupted comparison sent an erase confirmation.
+
+**Physical comparison, 23 December 2026.** The guarded update from `cd99466d` verified `94ade36d`. The temporary controller reported disabled settings and active links. The first right request expired with `KeyRequired` before loader entry. With a desktop Start prompt before arming, the right and then left checks each matched all 221,184 bytes of the wired reference, SHA256 `d1a809f05793115d05f4e3dc096f63564ddd6b65dac72efa1452bf2c3de3f1da`. Neither check requested an erase. Both links returned after each comparison. The reverse update verified `cd99466d`. Settings reported Loaded. Two independent reads after return matched both original 2,324 byte records. The owner confirmed typing with both hands and normal colours after a layer hold and release.
+
+This verifies physical selection, readback and cancellation on both sides. Larger scanner writes and interrupted restores remain simulations. Check the installed firmware before attempting either direction. The Neuron recovery button cannot restore a damaged scanner loader or radio coprocessor.
 
 ## KeyHoarder pairing survey
 

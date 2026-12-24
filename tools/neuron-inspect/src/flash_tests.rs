@@ -249,6 +249,7 @@ fn capture_application_streams() -> Result<()> {
     fs::write(dir.join("s140.stream"), s140.sent)?;
     fs::write(dir.join("reinstall.guard"), [])?;
     entry_tests::capture(&dir)?;
+    let dock = env::var("DOCK_RECOVERY").as_deref() == Ok("1");
     let capture = env::var("HALF_CAPTURE").as_deref() == Ok("1");
     fs::write(dir.join("prior.stream"), [])?;
     fs::write(dir.join("prior.crc"), [])?;
@@ -257,7 +258,20 @@ fn capture_application_streams() -> Result<()> {
         .chain(capture.then_some(("prior", 0)))
     {
         let image = fs::read(dir.join(format!("{file}.bin")))?;
-        let plan = Plan::new(APP, &image[skip..])?;
+        let mut plan = Plan::new(APP, &image[skip..])?;
+        if file != "application" && env::var("RF_INTEGRATED").as_deref() == Ok("1") {
+            let source = fs::read(dir.join("application.bin"))?;
+            let installed = Plan::new(APP, &source)?;
+            let mode = if env::var("BLE_CONFIG").as_deref() == Ok("1") {
+                guarded::Mode::BleConfig
+            } else if dock {
+                guarded::Mode::Dock
+            } else {
+                guarded::Mode::Integrated
+            };
+            assert_eq!(installed.digest(), mode.digest());
+            plan = plan.restoring_from(&installed)?;
+        }
         let mut link = Mock::default();
         program(&mut link, &plan)?;
         capture_guard(&dir, file, &plan, &link.sent)?;
@@ -412,6 +426,56 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
     let stock = fs::read(dir.join("stock.bin"))?;
     let mode = if file == "stock" {
         Mode::Rollback
+    } else if env::var("BLE_CONFIG").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::BleReturn
+        } else {
+            Mode::BleConfig
+        }
+    } else if env::var("DOCK_RECOVERY").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::DockReturn
+        } else {
+            Mode::Dock
+        }
+    } else if env::var("RF_INTEGRATED").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::IntegratedReturn
+        } else {
+            Mode::Integrated
+        }
+    } else if env::var("RF_RUNTIME").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::RuntimeReturn
+        } else {
+            Mode::Runtime
+        }
+    } else if env::var("RF_CONTROLLER").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::ContinuousReturn
+        } else {
+            Mode::Continuous
+        }
+    } else if env::var("RF_TYPING").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::RfReturn
+        } else {
+            Mode::RfTyping
+        }
+    } else if env::var("PAGED_TRIAL").as_deref() == Ok("1")
+        && dir.join("clock-build/scanner.dock").is_file()
+    {
+        if file == "prior" {
+            Mode::PagedDockReturn
+        } else {
+            Mode::PagedDock
+        }
+    } else if env::var("PAGED_TRIAL").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::PagedReturn
+        } else {
+            Mode::Paged
+        }
     } else if env::var("KEYHOARDER_SURVEY").as_deref() == Ok("1") {
         if file == "prior" {
             Mode::KhReturn
@@ -478,6 +542,22 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             | Mode::UndoRescueUpdate
             | Mode::RadioTrial
             | Mode::RadioReturn
+            | Mode::RfTyping
+            | Mode::Continuous
+            | Mode::Dock
+            | Mode::Integrated
+            | Mode::Runtime
+            | Mode::BleConfig
+            | Mode::PagedDock
+            | Mode::Paged
+            | Mode::RfReturn
+            | Mode::ContinuousReturn
+            | Mode::DockReturn
+            | Mode::IntegratedReturn
+            | Mode::RuntimeReturn
+            | Mode::BleReturn
+            | Mode::PagedDockReturn
+            | Mode::PagedReturn
             | Mode::KhSurvey
             | Mode::KhReturn
     ) {
@@ -487,6 +567,14 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
                 | Mode::ExitRescue
                 | Mode::UndoRescueUpdate
                 | Mode::RadioReturn
+                | Mode::RfReturn
+                | Mode::ContinuousReturn
+                | Mode::DockReturn
+                | Mode::IntegratedReturn
+                | Mode::RuntimeReturn
+                | Mode::BleReturn
+                | Mode::PagedDockReturn
+                | Mode::PagedReturn
                 | Mode::KhReturn
         );
         let source = if returning {
@@ -502,6 +590,22 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             Mode::Capture | Mode::Rescue => Mode::Upgrade.digest(),
             Mode::ExitRescue | Mode::UndoRescueUpdate => Mode::Rescue.digest(),
             Mode::UpdateRescue => Mode::UndoRescueUpdate.digest(),
+            Mode::DockReturn => Mode::Dock.digest(),
+            Mode::Dock => Mode::DockReturn.digest(),
+            Mode::IntegratedReturn => Mode::Integrated.digest(),
+            Mode::Integrated => Mode::IntegratedReturn.digest(),
+            Mode::RuntimeReturn => Mode::Runtime.digest(),
+            Mode::Runtime => Mode::RuntimeReturn.digest(),
+            Mode::ContinuousReturn => Mode::Continuous.digest(),
+            Mode::Continuous => Mode::ContinuousReturn.digest(),
+            Mode::RfReturn => Mode::RfTyping.digest(),
+            Mode::RfTyping => Mode::RfReturn.digest(),
+            Mode::BleReturn => Mode::BleConfig.digest(),
+            Mode::BleConfig => Mode::BleReturn.digest(),
+            Mode::PagedDockReturn => Mode::PagedDock.digest(),
+            Mode::PagedDock => Mode::PagedDockReturn.digest(),
+            Mode::PagedReturn => Mode::Paged.digest(),
+            Mode::Paged => Mode::PagedReturn.digest(),
             Mode::KhReturn => Mode::KhSurvey.digest(),
             Mode::KhSurvey => Mode::KhReturn.digest(),
             Mode::RadioTrial => Mode::RadioReturn.digest(),
@@ -563,7 +667,28 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         assert!(wrong.sent.is_empty());
     }
     fs::write(dir.join(format!("{file}.guard")), &prefix.sent)?;
-    if matches!(mode, Mode::Survey | Mode::KhSurvey | Mode::KhReturn) {
+    if matches!(
+        mode,
+        Mode::Survey
+            | Mode::RfTyping
+            | Mode::Continuous
+            | Mode::Dock
+            | Mode::Integrated
+            | Mode::Runtime
+            | Mode::BleConfig
+            | Mode::PagedDock
+            | Mode::Paged
+            | Mode::RfReturn
+            | Mode::ContinuousReturn
+            | Mode::DockReturn
+            | Mode::IntegratedReturn
+            | Mode::RuntimeReturn
+            | Mode::BleReturn
+            | Mode::PagedDockReturn
+            | Mode::PagedReturn
+            | Mode::KhSurvey
+            | Mode::KhReturn
+    ) {
         let mut damaged = plan.data.to_vec();
         damaged[0x100] ^= 1;
         let mut port = Mock::default();
@@ -939,6 +1064,10 @@ fn verified_start_compares_then_starts_without_writing() -> Result<()> {
     assert_eq!(known[22].0, "C0002e000,00023840,f5c2d72f#");
     assert_eq!(known[23].0, "C0002e000,000247b8,6b605211#");
     assert_eq!(known[24].0, "C0002e000,00024690,cd99466d#");
+    assert_eq!(known[25].0, "C0002e000,00026e20,086642f3#");
+    assert_eq!(known[26].0, "C0002e000,00026e40,84b32c9f#");
+    assert_eq!(known[27].0, "C0002e000,00026f38,9764dae5#");
+    assert_eq!(known[28].0, "C0002e000,00027198,e571eeac#");
     for installed in 0..known.len() {
         let mut link = start_replies(installed);
         let profile = verified_start(&guard, &mut link, || Ok(()))?;

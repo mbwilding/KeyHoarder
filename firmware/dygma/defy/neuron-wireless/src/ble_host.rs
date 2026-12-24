@@ -198,3 +198,11 @@ impl Link {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+impl<'a> Session<'a> {
+    pub fn configuration(&self) -> Option<crate::bluetooth::configuration::Channel<'a>> {
+        (self.link.secure_only && self.link.encrypted && !self.link.closed)
+            .then(|| crate::bluetooth::configuration::Channel::authenticated(self.events()))
+    }
+}

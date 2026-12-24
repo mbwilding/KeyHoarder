@@ -4,6 +4,7 @@ use dygma_split_link::ScanMatrix;
 fn board() -> Signals {
     Signals {
         wireless_board: true,
+        vbus: Some(false),
         connectors: [true, false],
         battery_status: [0, 4],
         ..Signals::default()
@@ -526,6 +527,14 @@ fn losing_usb_before_rf_start_cancels_the_pending_request() {
 fn automatic_bluetooth_rechecks_the_dock_before_starting() {
     for changed in [
         Signals {
+            vbus: None,
+            ..board()
+        },
+        Signals {
+            vbus: Some(true),
+            ..board()
+        },
+        Signals {
             connectors: [false; 2],
             ..board()
         },
@@ -654,4 +663,39 @@ fn usb_suspend_never_selects_the_dock_and_force_cannot_start_ble_over_rf() {
     };
     assert_eq!(model.step_with_events(0, rf).action, Some(Action::Reset));
     assert_eq!(model.step_with_events(1, rf).action, None);
+}
+
+#[test]
+fn cold_boot_waits_for_confirmed_power_loss_and_one_docked_half() {
+    for vbus in [None, Some(false), Some(true)] {
+        for connectors in [[false, false], [true, false], [false, true], [true, true]] {
+            for left in 0..=4 {
+                for right in 0..=4 {
+                    let signals = Signals {
+                        vbus,
+                        connectors,
+                        battery_status: [left, right],
+                        ..board()
+                    };
+                    let eligible = vbus == Some(false)
+                        && connectors[0] != connectors[1]
+                        && ![left, right].iter().any(|s| matches!(s, 1 | 2));
+                    let mut model = start(false);
+                    let mut started = false;
+                    for now in 0..1500 {
+                        let ble = if started { Ble::Advertising } else { Ble::Off };
+                        if let Some(action) = model
+                            .step_with_events(now, Signals { ble, ..signals })
+                            .action
+                        {
+                            assert_eq!(action, Action::StartBleAndClearForce);
+                            assert!(!started && now > 500);
+                            started = true;
+                        }
+                    }
+                    assert_eq!(started, eligible, "{vbus:?} {connectors:?} {left} {right}");
+                }
+            }
+        }
+    }
 }

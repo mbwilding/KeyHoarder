@@ -28,17 +28,25 @@ fn budget(main: u32, load: u32, devices: u32, available: u32) -> Result<()> {
     let used = main.saturating_add(load.max(devices));
     if available.saturating_sub(used) < 12 * 1024 {
         return Err(format!(
-            "pairing frames use {used} of {available} bytes, insufficient stack reserve"
+            "controller frames use {used} of {available} bytes, insufficient stack reserve"
         )
         .into());
     }
     println!(
-        "Pairing frames use {used} of {available} stack bytes. Main {main}, settings {load}, devices {devices}."
+        "Controller frames use {used} of {available} stack bytes. Main {main}, settings {load}, devices {devices}."
     );
     Ok(())
 }
 
 pub(super) fn check(path: &Path) -> Result<u32> {
+    check_frames(path, false)
+}
+
+pub(super) fn check_rf(path: &Path) -> Result<u32> {
+    check_frames(path, true)
+}
+
+fn check_frames(path: &Path, rf: bool) -> Result<u32> {
     let bytes = fs::read(path)?;
     let elf = object::File::parse(&*bytes)?;
     let text = elf.section_by_name(".text").ok_or("no application text")?;
@@ -65,8 +73,16 @@ pub(super) fn check(path: &Path) -> Result<u32> {
     } else {
         measure("_RNvMs", "_____embassy_main_task_inner_function0E4poll")?
     };
-    let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
-    let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
+    let (load, devices) = if rf {
+        (
+            measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4boot")?,
+            0,
+        )
+    } else {
+        let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
+        let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
+        (load, devices)
+    };
     let top = symbol(path, "_stack_start")?;
     let floor = symbol(path, "__euninit")?;
     budget(

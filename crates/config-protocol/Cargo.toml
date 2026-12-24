@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Framed configuration messages over 64 byte HID reports, shared by firmware and clients."
 
 [features]
+ble-config = []
 half-probe = []
 radio-trial = []
 

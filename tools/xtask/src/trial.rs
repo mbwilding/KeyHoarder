@@ -52,12 +52,26 @@ pub enum HalfDiagnostic {
     RadioTrial,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RfBuild {
+    Timed,
+    Continuous,
+    Combined,
+    Runtime,
+}
+
 #[derive(Default, Clone)]
 pub struct Options {
     pub release_run: Option<u64>,
     pub candidate: bool,
     stock_survey: bool,
     keyhoarder_survey: bool,
+    rf: Option<RfBuild>,
+    rf_check: bool,
+    ble_config: bool,
+    dock_check: bool,
+    dock_recovery: bool,
+    paged_trial: Option<PathBuf>,
     pub historical: bool,
     pub bounded_clocks: bool,
     pub rc_trial: bool,
@@ -72,6 +86,55 @@ pub struct Options {
 
 impl Options {
     pub fn parse(args: &[&str]) -> Result<Self> {
+        let rf = match args {
+            ["--rf-typing-trial"] => Some(RfBuild::Timed),
+            ["--rf-only-trial"] => Some(RfBuild::Continuous),
+            ["--rf-runtime-check" | "--rf-runtime-trial"] => Some(RfBuild::Runtime),
+            [
+                "--rf-controller-check"
+                | "--rf-controller-trial"
+                | "--dock-check"
+                | "--ble-config-check"
+                | "--dock-recovery-check",
+            ] => Some(RfBuild::Combined),
+            _ => None,
+        };
+        if rf.is_some() {
+            return Ok(Self {
+                rf,
+                rf_check: matches!(
+                    args,
+                    ["--rf-runtime-check"
+                        | "--rf-controller-check"
+                        | "--dock-check"
+                        | "--ble-config-check"
+                        | "--dock-recovery-check"]
+                ),
+                ble_config: args == ["--ble-config-check"],
+                dock_check: matches!(args, ["--dock-check" | "--dock-recovery-check"]),
+                dock_recovery: args == ["--dock-recovery-check"],
+                bounded_clocks: matches!(args, ["--dock-recovery-check" | "--ble-config-check"]),
+                historical: true,
+                candidate: true,
+                rc_trial: true,
+                n2_reboot: true,
+                settings_diagnostics: true,
+                first_save: true,
+                upgrade: true,
+                half: Some(HalfDiagnostic::RadioTrial),
+                ..Self::default()
+            });
+        }
+        if let ["--paged-trial", dir] = args {
+            return Ok(Self {
+                paged_trial: Some(PathBuf::from(dir)),
+                historical: true,
+                candidate: true,
+                rc_trial: true,
+                n2_reboot: true,
+                ..Self::default()
+            });
+        }
         if args == ["--keyhoarder-survey"] {
             return Ok(Self {
                 keyhoarder_survey: true,
@@ -134,8 +197,20 @@ impl Options {
         self.spi_diagnostics.unwrap_or(self.n2_reboot)
     }
 
+    fn uses_bluetooth_baseline(&self) -> bool {
+        self.rf.is_some() || self.keyhoarder_survey || self.paged_trial.is_some()
+    }
+
+    fn confirmation_flags(&self) -> String {
+        format!(
+            "First save (1 enabled, 0 disabled) {}\nKey confirmation (1 enabled, 0 disabled) {}\n",
+            u8::from(self.first_save),
+            u8::from(self.first_save || self.uses_bluetooth_baseline())
+        )
+    }
+
     fn round_trip(&self) -> bool {
-        self.keyhoarder_survey
+        self.uses_bluetooth_baseline()
             || matches!(
                 self.half,
                 Some(
@@ -331,6 +406,13 @@ impl Trial {
             ("HALF_CAPTURE", bit(self.o.round_trip())),
             ("PAIRING_SURVEY", bit(self.o.stock_survey)),
             ("KEYHOARDER_SURVEY", bit(self.o.keyhoarder_survey)),
+            ("BLE_CONFIG", bit(self.o.ble_config)),
+            ("DOCK_RECOVERY", bit(self.o.dock_recovery)),
+            ("RF_INTEGRATED", bit(self.o.rf == Some(RfBuild::Combined))),
+            ("RF_RUNTIME", bit(self.o.rf == Some(RfBuild::Runtime))),
+            ("RF_CONTROLLER", bit(self.o.rf == Some(RfBuild::Continuous))),
+            ("RF_TYPING", bit(self.o.rf == Some(RfBuild::Timed))),
+            ("PAGED_TRIAL", bit(self.o.paged_trial.is_some())),
             (
                 "RADIO_TRIAL",
                 bit(self.o.half == Some(HalfDiagnostic::RadioTrial)),
@@ -527,7 +609,11 @@ impl Trial {
             &thumb_dir(&self.root),
             &[
                 "--features",
-                "radio-guest",
+                if self.o.ble_config {
+                    "radio-guest,first-save,ble-config"
+                } else {
+                    "radio-guest"
+                },
                 "--config",
                 RADIO_SIZE,
                 "--bin",
@@ -539,7 +625,7 @@ impl Trial {
             .join("release/radio-guest");
         let vectors = self.p("radio-vectors.bin");
         fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
-        for case in 0..34 {
+        for case in 0..42 {
             Guest {
                 machine: "mps2-an386",
                 kernel: &guest,
@@ -552,7 +638,7 @@ impl Trial {
             .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
         }
         println!(
-            "S140 SVC rehearsal passed 34 simulated cases including cancellation, pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
+            "S140 SVC rehearsal passed 42 simulated cases including dock power and USB return, cancellation, pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
         );
         Ok(())
     }
@@ -561,8 +647,8 @@ impl Trial {
         let root = &self.root;
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
-        if self.o.settings_diagnostics || self.o.keyhoarder_survey {
-            let prior = if self.o.keyhoarder_survey {
+        if self.o.settings_diagnostics || self.o.uses_bluetooth_baseline() {
+            let prior = if self.o.uses_bluetooth_baseline() {
                 SURVEY_RETURN
             } else if self.o.half == Some(HalfDiagnostic::RadioTrial) {
                 PRIOR_RADIO
@@ -870,9 +956,16 @@ impl Trial {
         let pages = fs::metadata(self.p("application.bin"))?
             .len()
             .div_ceil(4096);
-        if self.o.first_save || self.o.stock_survey || self.o.keyhoarder_survey {
+        if self.o.first_save || self.o.stock_survey || self.o.uses_bluetooth_baseline() {
             let len = fs::metadata(self.p("application.bin"))?.len() as usize;
-            let cuts = |len: usize| len.div_ceil(4096) + len.div_ceil(128);
+            let cuts = |target: usize| {
+                let erase = if self.o.rf == Some(RfBuild::Combined) {
+                    target.max(len)
+                } else {
+                    target
+                };
+                erase.div_ceil(4096) + target.div_ceil(128)
+            };
             let (install, rollback) = (cuts(len), cuts(0x52758 - 0x2e000));
             if self.o.stock_survey {
                 println!(
@@ -1070,12 +1163,66 @@ impl Trial {
             }
             Ok(out)
         })?;
-        let elf = self.link_controller(&work, rc, keyboard)?;
+        if let Some(packages) = &self.o.paged_trial {
+            let status = Command::new("python3")
+                .arg("-B")
+                .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
+                .arg(&work)
+                .arg("--paged-trial")
+                .arg(packages.canonicalize()?)
+                .current_dir(root)
+                .status()?;
+            if !status.success() {
+                return Err("paged trial catalogue rejected".into());
+            }
+        }
+        let elf = self.link_controller(&work, rc, keyboard, self.o.paged_trial.is_some())?;
+        if self.o.paged_trial.is_some() {
+            let hashes = if work.join("scanner.dock").try_exists()? {
+                81
+            } else {
+                72
+            };
+            verify_recovery_catalogue(&work, &elf, hashes)?;
+            cargo(
+                root,
+                &[
+                    "run",
+                    "--quiet",
+                    "-p",
+                    "neuron-inspect",
+                    "--features",
+                    "half-recovery",
+                    "--bin",
+                    "half-recovery",
+                    "--",
+                    "--paged-right",
+                    work.to_str().ok_or("invalid trial directory")?,
+                    "wired",
+                ],
+                &[],
+            )?;
+            if crate::image::application_image(&fs::read(&elf)?)?.len() > 0x52000 - 0x2e000 {
+                return Err("temporary recovery application exceeds reserved region".into());
+            }
+        }
         self.record_controller(elf, rc)
     }
 
-    fn link_controller(&self, work: &Path, rc: bool, keyboard: &str) -> Result<PathBuf> {
+    fn link_controller(
+        &self,
+        work: &Path,
+        rc: bool,
+        keyboard: &str,
+        paged: bool,
+    ) -> Result<PathBuf> {
         let mut features = String::from("dygma-neuron-wireless/device");
+        if paged {
+            features.push_str(",dygma-neuron-wireless/paged-recovery");
+            if self.o.half == Some(HalfDiagnostic::Recovery) || self.o.paged_trial.is_some() {
+                features.push_str(",dygma-neuron-wireless/key-confirm");
+            }
+        }
         if self.o.spi() || rc {
             features.push_str(",dygma-neuron-wireless/spi-diagnostics");
         }
@@ -1097,6 +1244,24 @@ impl Trial {
             features.push_str(match half {
                 HalfDiagnostic::Probe => ",dygma-neuron-wireless/half-probe",
                 HalfDiagnostic::Capture => ",dygma-neuron-wireless/half-capture",
+                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Continuous) => {
+                    ",dygma-neuron-wireless/rf-controller,dygma-neuron-wireless/rf-typing-trial"
+                }
+                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Runtime) => {
+                    ",dygma-neuron-wireless/rf-runtime"
+                }
+                HalfDiagnostic::RadioTrial if self.o.ble_config => {
+                    ",dygma-neuron-wireless/radio-trial,dygma-neuron-wireless/ble-config"
+                }
+                HalfDiagnostic::RadioTrial if self.o.dock_check => {
+                    ",dygma-neuron-wireless/dock-runtime"
+                }
+                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Combined) => {
+                    ",dygma-neuron-wireless/rf-controller"
+                }
+                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Timed) => {
+                    ",dygma-neuron-wireless/rf-typing-trial"
+                }
                 HalfDiagnostic::RadioTrial => ",dygma-neuron-wireless/radio-trial",
                 HalfDiagnostic::Recovery | HalfDiagnostic::RecoveryUpdate => {
                     ",dygma-neuron-wireless/half-recovery"
@@ -1152,7 +1317,14 @@ impl Trial {
                 if address < first || address + 24 > end || end > 0x2002_0000 {
                     return Err("radio mailbox does not fit retained RAM".into());
                 }
-                stack::check(&elf)?;
+                if matches!(self.o.rf, Some(RfBuild::Timed | RfBuild::Continuous)) {
+                    if crate::image::application_image(&fs::read(&elf)?)?.len() > 0x24000 {
+                        return Err("RF typing trial exceeds the reserved region".into());
+                    }
+                    stack::check_rf(&elf)?;
+                } else {
+                    stack::check(&elf)?;
+                }
                 address
             } else {
                 0
@@ -1191,10 +1363,111 @@ pub enum ScannerCheck {
     Size,
     Replay,
     Monitor,
+    DockCatalogue,
+}
+
+fn verify_recovery_catalogue(work: &Path, elf: &Path, digests: usize) -> Result<()> {
+    let expected = fs::read(work.join("catalogue.sha256"))?;
+
+    let image = flash_image(&fs::read(elf)?)?;
+    if expected.len() != digests * 32
+        || !expected
+            .as_chunks::<32>()
+            .0
+            .iter()
+            .all(|digest| image.windows(32).any(|bytes| bytes == digest))
+    {
+        return Err("missing recovery digest in linked application".into());
+    }
+    Ok(())
+}
+
+pub fn dock_scanner(root: &Path) -> Result<()> {
+    let target = "thumbv6m-none-eabi";
+    let out = thumb_dir(root);
+    for (features, limit) in [
+        ("dock-budget", 7 * 4096),
+        ("dock-budget,mixed-budget", 13 * 4096),
+    ] {
+        println!("Measuring {features} for offline tests only");
+        let board = crate::firmware::controller_command(root)
+            .env("RUSTFLAGS", "-Zemit-stack-sizes")
+            .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z")
+            .args([
+                "--offline",
+                "-p",
+                "defy-half",
+                "--bin",
+                "half-budget",
+                "--features",
+                features,
+                "--target",
+                target,
+                "--target-dir",
+            ])
+            .arg(&out)
+            .status()?;
+        if !board.success() {
+            return Err("dock board build failed".into());
+        }
+        let measured = Command::new("python3")
+            .arg("-B")
+            .arg(root.join("firmware/dygma/defy/rp2040/layout/check.py"))
+            .arg("--budget")
+            .arg(out.join(target).join("release/half-budget"))
+            .arg(limit.to_string())
+            .status()?;
+        if !measured.success() {
+            return Err("dock board exceeds scanner budget".into());
+        }
+    }
+    println!(
+        "Combined measurement exceeds the ten page recovery catalogue. No scanner installer generated."
+    );
+    let status = crate::firmware::controller_command(root)
+        .args([
+            "--offline",
+            "-p",
+            "defy-half",
+            "--bin",
+            "dock-guest",
+            "--features",
+            "dock-replay",
+            "--target",
+            target,
+            "--target-dir",
+        ])
+        .arg(&out)
+        .status()?;
+    if !status.success() {
+        return Err("dock scanner guest build failed".into());
+    }
+    Guest {
+        machine: "microbit",
+        kernel: &out.join(target).join("release/dock-guest"),
+        loads: vec![],
+        extra: vec![],
+        timeout: Duration::from_secs(5),
+        semihosting: true,
+    }
+    .run()?;
+    println!(
+        "Cortex M0 dock scanner passed both orientations, clock wrap, blocked transfers, loss and reconnection."
+    );
+    Ok(())
 }
 
 pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
-    let trial = controller(root, "scanner-budget", None)?;
+    let dock = mode == ScannerCheck::DockCatalogue;
+    let mut trial = controller(
+        root,
+        if dock {
+            "dock-catalogue"
+        } else {
+            "scanner-budget"
+        },
+        None,
+    )?;
     trial.bounded_controller(false, "dygma/defy")?;
     let work = trial.p("clock-build");
     let measure = |elf: &Path| -> Result<(usize, u64)> {
@@ -1209,23 +1482,27 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
         .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
         .arg(&work)
         .args((mode == ScannerCheck::Monitor).then_some("--monitor"))
+        .args(dock.then_some("--dock-catalogue"))
         .current_dir(root)
         .status()?;
     if !status.success() {
         return Err("scanner catalogue generation failed".into());
     }
-    let elf = trial.link_controller(&work, false, "dygma/defy")?;
-    let image = flash_image(&fs::read(&elf)?)?;
-    let expected = fs::read(work.join("catalogue.sha256"))?;
-    if expected.len() != 48 * 32
-        || !expected
-            .as_chunks::<32>()
-            .0
-            .iter()
-            .all(|digest| image.windows(32).any(|bytes| bytes == digest))
-    {
-        return Err("missing recovery digest in linked application".into());
-    }
+    let elf = trial.link_controller(&work, false, "dygma/defy", true)?;
+    let verify_catalogue = |elf: &Path| {
+        verify_recovery_catalogue(
+            &work,
+            elf,
+            if dock {
+                81
+            } else if mode == ScannerCheck::Monitor {
+                72
+            } else {
+                48
+            },
+        )
+    };
+    verify_catalogue(&elf)?;
     let after = measure(&elf)?;
     let main_frame = stack::check(&elf)?;
     println!("With scanner catalogue (flash, static RAM): {after:?}");
@@ -1238,8 +1515,21 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
             &work,
             crate::harness::symbol(&elf, "__euninit")?.try_into()?,
             main_frame,
-            mode == ScannerCheck::Monitor,
+            mode == ScannerCheck::Monitor || dock,
+            dock,
         )?;
+    }
+    if mode == ScannerCheck::Monitor || dock {
+        fs::copy(&elf, work.join("scanner-radio-measurement.elf"))?;
+        trial.o.half = Some(HalfDiagnostic::Recovery);
+        let recovery = trial.link_controller(&work, false, "dygma/defy", true)?;
+        verify_catalogue(&recovery)?;
+        let size = measure(&recovery)?;
+        let available = 0x52000usize - 0x2e000;
+        let spare = available
+            .checked_sub(size.0)
+            .ok_or("wired recovery exceeds application boundary")?;
+        println!("Wired recovery measurement (flash, static RAM): {size:?}, {spare} bytes spare");
     }
     Ok(())
 }
@@ -1259,10 +1549,79 @@ fn fresh(root: &Path, name: &str) -> Result<PathBuf> {
 }
 
 pub fn run(root: &Path, o: Options) -> Result<()> {
+    if o.rf_check {
+        let trial = Trial {
+            root: root.to_path_buf(),
+            out: fresh(
+                root,
+                if o.ble_config {
+                    "ble-config-check"
+                } else if o.dock_recovery {
+                    "dock-recovery-check"
+                } else if o.dock_check {
+                    "dock-check"
+                } else if o.rf == Some(RfBuild::Runtime) {
+                    "rf-runtime-check"
+                } else {
+                    "rf-controller-check"
+                },
+            )?,
+            o,
+        };
+        trial.bounded_build(false)?;
+        let app = neuron_inspect::inspect_application(&fs::read(trial.p("candidate.elf"))?)?;
+        if app != fs::read(trial.p("bounded.bin"))? {
+            return Err("RF controller image differs from loader input".into());
+        }
+        let end = neuron_inspect::APP + app.len().next_multiple_of(4096);
+        if end > 0x53000 {
+            if trial.o.rf == Some(RfBuild::Runtime) {
+                return Err("RF runtime exceeds the stock 2.6.0 rollback range".into());
+            }
+            println!("Returning to a shorter image must erase through {end:#x}.");
+        }
+        println!(
+            "Offline RF and Bluetooth controller uses {} application bytes. Erase end {end:#x}. No installer generated.",
+            app.len()
+        );
+        if trial.o.dock_check {
+            dock_scanner(root)?;
+            let work = trial.p("clock-build");
+            let status = Command::new("python3")
+                .arg("-B")
+                .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
+                .arg(&work)
+                .arg("--dock")
+                .current_dir(root)
+                .status()?;
+            if !status.success() {
+                return Err("sealed dock scanner build failed".into());
+            }
+            trial.radio_guest()?;
+        }
+        if trial.o.ble_config {
+            trial.radio_guest()?;
+        }
+        if trial.o.dock_recovery || trial.o.ble_config {
+            let image = stock(root)?;
+            fs::write(trial.p("stock.bin"), &image)?;
+            fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
+            fs::write(trial.p("application.bin"), app)?;
+            fs::write(
+                trial.p("symbols.rs"),
+                symbols_rs(
+                    &trial.p("candidate.elf"),
+                    &["main", "__sdata", "__edata", "__sidata", "__sbss", "__ebss"],
+                )?,
+            )?;
+            trial.loader()?;
+        }
+        return Ok(());
+    }
     if o.half.is_some() && !o.first_save {
         return Err("half diagnostics require --first-save".into());
     }
-    if o.round_trip() && !o.upgrade && !o.keyhoarder_survey {
+    if o.round_trip() && !o.upgrade && !o.uses_bluetooth_baseline() {
         return Err("capture and recovery require --upgrade".into());
     }
     if o.rc_trial && !o.stock_survey && (!o.candidate || !o.n2_reboot || !o.spi()) {
@@ -1294,7 +1653,11 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         out: fresh(root, "trial")?,
         o,
     };
-    if trial.o.half == Some(HalfDiagnostic::RadioTrial) {
+    if matches!(
+        trial.o.rf,
+        None | Some(RfBuild::Runtime | RfBuild::Combined)
+    ) && trial.o.half == Some(HalfDiagnostic::RadioTrial)
+    {
         trial.radio_guest()?;
     }
     let elf = if trial.o.candidate {
@@ -1436,6 +1799,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "--",
         ];
         full.extend(args);
+        if trial.o.rf == Some(RfBuild::Combined) && full.contains(&"--elf") {
+            full.push("--rehearse-return");
+        }
         cargo(root, &full, &[])?;
     }
     if trial.o.historical {
@@ -1489,10 +1855,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "Settings diagnostics feature (1 enabled, 0 disabled) {}\n",
             flag(trial.o.settings_diagnostics)
         ));
-        manifest.push_str(&format!(
-            "First save and key confirmation (1 enabled, 0 disabled) {}\n",
-            flag(trial.o.first_save)
-        ));
+        manifest.push_str(&trial.o.confirmation_flags());
+        if trial.o.paged_trial.is_some() {
+            manifest.push_str("Temporary wired scanner recovery. Volatile settings. Physical confirmation required. Restore the archived Bluetooth application after use.\n");
+        }
         if trial.o.keyhoarder_survey {
             manifest.push_str("KeyHoarder pairing survey. Volatile settings and key confirmed loader entry. No scanner writer.\n");
         }
@@ -1500,6 +1866,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             manifest.push_str("Stock pairing survey. No settings writer or software loader entry. Return requires the recovery button. Use the guarded survey installer only after independent review.\n");
         }
         match trial.o.half {
+            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Combined) => manifest.push_str("Offline RF, Bluetooth and scanner servicing rehearsal. Returns clear the installed image extent.\n"),
+            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Runtime) => manifest.push_str("Offline RF and Bluetooth rehearsal. Scanner servicing needs the separate recovery application.\n"),
+            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Continuous) => manifest.push_str("Offline continuous RF rehearsal. No Bluetooth or scanner writes.\n"),
+            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Timed) => manifest.push_str("Offline RF typing rehearsal. No Bluetooth or scanner writes.\n"),
             Some(HalfDiagnostic::RadioTrial) => manifest.push_str("Wired by default. RF or Bluetooth diagnostics require a separate request. Both scanner recovery paths remain available.\n"),
             Some(HalfDiagnostic::Probe) => manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n"),
             Some(HalfDiagnostic::Capture) => manifest.push_str("Stock capture enabled. Waits for a host before resetting either half. No half flash writer.\n"),
@@ -1563,6 +1933,66 @@ pub fn rc(root: &Path, half: Option<HalfDiagnostic>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rf_typing_round_trip_uses_the_bluetooth_baseline() {
+        let opts = Options::parse(&["--rf-typing-trial"]).unwrap();
+        assert!(
+            opts.rf == Some(RfBuild::Timed) && opts.round_trip() && opts.uses_bluetooth_baseline()
+        );
+        for (arg, check) in [("--rf-runtime-check", true), ("--rf-runtime-trial", false)] {
+            let runtime = Options::parse(&[arg]).unwrap();
+            assert_eq!(runtime.rf, Some(RfBuild::Runtime));
+            assert_eq!(runtime.rf_check, check);
+            assert!(runtime.uses_bluetooth_baseline() && runtime.round_trip());
+            assert!(Options::parse(&[arg, "--upgrade"]).is_err());
+        }
+        let integrated = Options::parse(&["--rf-controller-trial"]).unwrap();
+        assert_eq!(integrated.rf, Some(RfBuild::Combined));
+        assert!(!integrated.rf_check && integrated.round_trip());
+        let recovery = Options::parse(&["--dock-recovery-check"]).unwrap();
+        assert!(
+            recovery.dock_recovery
+                && recovery.bounded_clocks
+                && recovery.dock_check
+                && recovery.rf_check
+                && recovery.round_trip()
+        );
+        assert!(Options::parse(&["--dock-recovery-check", "--upgrade"]).is_err());
+        let dock = Options::parse(&["--dock-check"]).unwrap();
+        assert!(!dock.dock_recovery);
+        assert!(dock.rf_check && dock.dock_check && dock.rf == Some(RfBuild::Combined));
+        assert!(Options::parse(&["--dock-check", "--upgrade"]).is_err());
+        let check = Options::parse(&["--rf-controller-check"]).unwrap();
+        assert!(check.rf == Some(RfBuild::Combined) && check.spi());
+        let continuous = Options::parse(&["--rf-only-trial"]).unwrap();
+        assert!(continuous.rf == Some(RfBuild::Continuous));
+        assert!(continuous.round_trip() && continuous.uses_bluetooth_baseline());
+        assert!(Options::parse(&["--rf-only-trial", "--upgrade"]).is_err());
+        assert!(Options::parse(&["--rf-controller-check", "--upgrade"]).is_err());
+        assert!(opts.first_save && opts.upgrade && opts.n2_reboot && opts.spi());
+        assert_eq!(opts.half, Some(HalfDiagnostic::RadioTrial));
+        assert!(Options::parse(&["--rf-typing-trial", "--radio-trial"]).is_err());
+    }
+
+    #[test]
+    fn paged_trial_is_standalone() {
+        let opts = Options::parse(&["--paged-trial", "packages"]).unwrap();
+        assert!(
+            opts.round_trip()
+                && opts.historical
+                && opts.rc_trial
+                && opts.n2_reboot
+                && opts.candidate
+        );
+        assert!(!opts.first_save && !opts.settings_diagnostics && opts.half.is_none());
+        assert_eq!(
+            opts.confirmation_flags(),
+            "First save (1 enabled, 0 disabled) 0\nKey confirmation (1 enabled, 0 disabled) 1\n"
+        );
+        assert!(Options::parse(&["--paged-trial"]).is_err());
+        assert!(Options::parse(&["--paged-trial", "packages", "--first-save"]).is_err());
+    }
 
     #[test]
     fn keyhoarder_survey_returns_to_the_prior_controller() {

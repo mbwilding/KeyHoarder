@@ -642,3 +642,22 @@ impl Wired {
         Some(packet)
     }
 }
+
+#[cfg(all(
+    feature = "rf-replay",
+    any(not(target_os = "none"), feature = "dock-replay")
+))]
+impl Wired {
+    pub(crate) const RELAY_PROBE_MS: u32 = PROBE_MS;
+
+    pub(crate) fn relay_response(&mut self, port: Port, side: Side, sent: u32) {
+        if self.bound(port).is_none() {
+            let mut peer = Peer::new(side, true);
+            peer.phase = Phase::Waiting {
+                sent_ms: Some(sent),
+                fresh: true,
+            };
+            self.ports[port.index()] = Some(peer);
+        }
+    }
+}

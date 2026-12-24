@@ -264,3 +264,6 @@ fn top_left_bluetooth_key_reopens_the_menu_then_exits_on_a_second_tap() {
         assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Exit));
     }
 }
+
+#[path = "passkey/dock.rs"]
+mod dock;

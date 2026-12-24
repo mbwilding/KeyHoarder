@@ -47,6 +47,7 @@ pub struct Link {
     lost_grant: Option<u32>,
     ready: bool,
     high: bool,
+    retry_idle: bool,
     decoder: burst::Bursts,
 }
 
@@ -60,6 +61,7 @@ impl Default for Link {
             lost_grant: None,
             ready: false,
             high: false,
+            retry_idle: false,
             decoder: burst::Bursts::default(),
         }
     }
@@ -74,6 +76,82 @@ impl Link {
         self.queued = None;
         self.step = Step::Status;
         Ok(true)
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
+    pub fn offer_dock(
+        &mut self,
+        now: u32,
+        scanner: &mut crate::dock::Scanner,
+    ) -> Result<StartupState, Error> {
+        if scanner.restarted() {
+            self.withdraw();
+            if self.step != Step::Idle || self.decoder.waiting() {
+                return Ok(StartupState::Blocked);
+            }
+            self.lost_grant = None;
+            scanner.reconfigure(now);
+        }
+        if let Some(since) = self.lost_grant.take() {
+            scanner.unsent(since);
+        }
+        let live = self.queued.as_ref().filter(|q| q.live).map(|q| q.since);
+        self.expire_queued(now);
+        if self.queued.is_none()
+            && let Some(since) = live
+        {
+            scanner.unsent(since);
+        }
+        let mut sent = Ok(false);
+        let state = scanner.service_radio(now, |frame| {
+            sent = self.send(&frame);
+            sent == Ok(true)
+        });
+        if sent? {
+            let limit = match state {
+                StartupState::WaitMs(ms) => ms,
+                _ => scanner.timeout_ms(),
+            };
+            self.queued = Some(Queued {
+                since: now,
+                limit,
+                live: state == StartupState::Ready,
+            });
+        } else if state == StartupState::Ready
+            && self.step == Step::Idle
+            && !self.decoder.waiting()
+            && let Some(frame) = scanner.battery_request(now)
+        {
+            self.send(&frame)?;
+            self.queued = Some(Queued {
+                since: now,
+                limit: crate::power::TIMEOUT_MS,
+                live: false,
+            });
+        }
+        Ok(state)
+    }
+
+    #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
+    pub fn dock_cable(
+        &mut self,
+        now: u32,
+        scanner: &mut crate::dock::Scanner,
+        slot: &[u8; dygma_protocol::SLOT_SIZE],
+    ) -> Result<bool, Error> {
+        let mut sent = Ok(false);
+        let handled = scanner.receive_cable(now, slot, |frame| {
+            sent = self.send(&frame);
+            sent == Ok(true)
+        });
+        if sent? {
+            self.queued = Some(Queued {
+                since: now,
+                limit: scanner.timeout_ms(),
+                live: true,
+            });
+        }
+        handled
     }
 
     pub fn advance_startup(
@@ -249,6 +327,7 @@ impl Link {
         let wake = rising || (high && !self.high);
         self.high = high;
         if wake {
+            self.retry_idle = high && self.step == Step::Idle;
             self.data_ready();
         }
     }
@@ -278,9 +357,15 @@ impl Link {
     pub fn complete(&mut self, rx: &[u8], deliver: impl FnMut(Frame<'_>)) -> Result<(), Error> {
         let result = self.advance(rx, deliver);
         if result.is_err() {
-            *self = Self::default();
+            self.reset_session();
         }
         result
+    }
+
+    pub(crate) fn reset_session(&mut self) {
+        let high = self.high;
+        *self = Self::default();
+        self.high = high;
     }
 
     fn advance(&mut self, rx: &[u8], deliver: impl FnMut(Frame<'_>)) -> Result<(), Error> {
@@ -302,9 +387,15 @@ impl Link {
             }
             _ => (),
         }
+        self.header(rx)
+    }
+
+    #[inline(never)]
+    fn header(&mut self, rx: &[u8]) -> Result<(), Error> {
         let [len, status] = *rx else {
             return Err(Error::InvalidLength);
         };
+        let retry_idle = core::mem::take(&mut self.retry_idle);
         self.step = match (&self.step, status) {
             (Step::Reply { .. }, 3) if (3..=MAX_FRAME + 2).contains(&usize::from(len)) => {
                 Step::Read(usize::from(len) - 2)
@@ -315,6 +406,8 @@ impl Link {
             (Step::Reply { .. }, 0x82) => self.after_read(),
             (Step::Status, 0x80 | 0x82 | 0x85) if self.len > 0 => Step::Request,
             (Step::Status, 0x85) => Step::Receive { retry: false },
+            // The radio can preload idle before it raises ready.
+            (Step::Status, 0x82) if retry_idle && self.high && !self.ready => Step::Status,
             (Step::Status, 0x80 | 0x82) => self.after_read(),
             (Step::Status, 0x83 | 0x84) | (Step::Grant, 0x84) => {
                 if core::mem::take(&mut self.ready) {
@@ -370,6 +463,19 @@ mod tests {
             link.complete(&header, |_| panic!())?;
         }
         Ok(())
+    }
+
+    #[test]
+    fn failed_transfer_does_not_rearm_a_held_ready_level() {
+        let mut link = Link::default();
+        assert!(!link.prepare_wait(|| (true, false)));
+        assert!(link.complete(&[255; 2], |_| panic!()).is_err());
+        assert!(link.prepare_wait(|| (true, false)));
+        assert!(!link.prepare_wait(|| (true, true)));
+        link.reset_session();
+        assert!(link.prepare_wait(|| (true, false)));
+        assert!(link.prepare_wait(|| (false, false)));
+        assert!(!link.prepare_wait(|| (true, false)));
     }
 
     #[test]

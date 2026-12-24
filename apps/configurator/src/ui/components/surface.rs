@@ -5,6 +5,62 @@ use crate::app::{State, Tone};
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
+pub fn progress_bar(p: &Palette, done: usize, total: usize) -> El {
+    let fraction = if total == 0 {
+        0.0
+    } else {
+        (done as f32 / total as f32).clamp(0.0, 1.0)
+    };
+    el().w_full().h(8.0).radius(4.0).fill(p.line).child(
+        el().w_frac(fraction).h(8.0).radius(4.0).linear_gradient(
+            std::f32::consts::FRAC_PI_2,
+            [(0., p.gradient.start), (1., p.gradient.end)],
+        ),
+    )
+}
+
+pub fn reading(p: &Palette, s: &State) -> El {
+    let name = s
+        .device
+        .as_ref()
+        .map(|d| d.name.as_str())
+        .or_else(|| s.kb.as_ref()?.layout.map(|layout| layout.name))
+        .unwrap_or("keyboard");
+    let (done, total) = s.read_progress;
+    let title = format!("Reading {name}…");
+    let mut header = row()
+        .items_center()
+        .gap(10.)
+        .child(Icon::Keyboard.badge(p, 32.))
+        .child(
+            text(title.clone())
+                .font(theme::STRONG)
+                .color(p.text)
+                .grow(1.)
+                .shrink()
+                .wrap(),
+        );
+    if total > 1 {
+        let percent = (done * 100 / total).min(99);
+        header = header.child(
+            text(format!("{percent}%"))
+                .font(theme::STRONG)
+                .color(p.accent_soft),
+        );
+    }
+    p.frame(col(), p.line)
+        .key(format!("reading/{}", s.id))
+        .role("status")
+        .label(title)
+        .w_full()
+        .padding(if crate::ui::narrow() { 14. } else { 20. })
+        .gap(14.)
+        .radius(12.)
+        .fill(p.card)
+        .child(header)
+        .child(progress_bar(p, done, total).key(format!("read-progress/{}", s.id)))
+}
+
 pub fn keyboard_entry(
     p: &Palette,
     key: &str,

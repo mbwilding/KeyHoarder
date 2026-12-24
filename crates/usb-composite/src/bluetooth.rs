@@ -485,3 +485,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+pub mod configuration;

@@ -1,4 +1,5 @@
 use super::*;
+use dygma_neuron_wireless::connection::rf::PIPE_CAPACITY;
 use dygma_protocol::{
     Packet,
     rf::{self, Receive},
@@ -28,7 +29,7 @@ fn sample(side: Side) -> Packet<'static> {
 }
 
 pub(super) fn fill(pair: &mut Pair, side: Side) {
-    for i in 0..=rf::QUEUE_CAPACITY {
+    for i in 0..=PIPE_CAPACITY {
         let packet = if i % 2 == 0 {
             sample(side)
         } else {
@@ -38,7 +39,7 @@ pub(super) fn fill(pair: &mut Pair, side: Side) {
                 ..sample(side)
             }
         };
-        assert_eq!(enqueue(pair, side, packet), i < rf::QUEUE_CAPACITY);
+        assert_eq!(enqueue(pair, side, packet), i < PIPE_CAPACITY);
     }
 }
 
@@ -174,7 +175,7 @@ fn taps(
         assert_eq!(
             *count,
             if mask & (1 << i) != 0 {
-                rf::QUEUE_CAPACITY
+                PIPE_CAPACITY
             } else {
                 0
             }
@@ -194,4 +195,58 @@ fn taps(
             "tap {tap} mask {mask} fill {fill_at} unblock {unblock} {reports:?}"
         );
     }
+}
+
+#[test]
+fn battery_retries_stop_on_batched_level_or_cable_return() {
+    for side in SIDES {
+        for level in [Some(75), Some(dygma_protocol::BATTERY_UNAVAILABLE), None] {
+            for (unplug, cancel, sent) in [
+                (500, 560, 0),
+                (500, 800, 1),
+                (START_MS, 500, 0),
+                (START_MS, 1400, 1),
+            ] {
+                check_retry_cancel(side, level, unplug, cancel, sent);
+            }
+        }
+    }
+}
+
+fn check_retry_cancel(side: Side, level: Option<u8>, unplug: u32, cancel: u32, sent: usize) {
+    let i = usize::from(side == Side::Right);
+    session(
+        100,
+        11,
+        |_| {},
+        |_, rig, poll| {
+            for now in START_MS..3000 {
+                if now == unplug {
+                    rig.hands[i].bus().drop_levels = sent + 1;
+                }
+                if now == cancel {
+                    rig.connected(0);
+                    if let Some(value) = level {
+                        let packet = Packet {
+                            payload: &[value],
+                            ..sample(side)
+                        };
+                        assert!(enqueue(&mut rig.pair, side, packet));
+                        assert_eq!(rig.pair.drain_telemetry(rig.events, 1)[i], 1);
+                    }
+                }
+                let wired = now < unplug || (level.is_none() && now >= cancel);
+                rig.tick(now, if wired { 1 << i } else { 0 }, [[0; 5]; 2]);
+                poll();
+            }
+            let t = rig.events.registration_telemetry();
+            let expected = match level {
+                None => Some(64),
+                Some(dygma_protocol::BATTERY_UNAVAILABLE) => None,
+                other => other,
+            };
+            assert_eq!([t.left.level, t.right.level][i], expected);
+            assert_eq!(rig.hands[i].bus().level_requests.len(), sent);
+        },
+    );
 }

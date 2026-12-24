@@ -197,6 +197,31 @@ impl Sim {
                 chip_id: None,
                 chip_info: None,
             }),
+            Request::Snapshot | Request::ReadRecord => {
+                let model = &mut self.model;
+                model.set_keys(0, &self.keys).unwrap();
+                model.set_colors(0, &self.colors).unwrap();
+                while model.remap_step() {}
+                *scratch = config_client::model::record(model).unwrap();
+                let len = scratch.len() as u16;
+                if request == Request::Snapshot {
+                    let checksum = settings_store::crc32(scratch);
+                    *scratch = self.schema.fields().iter().map(|f| *f as u8).collect();
+                    Response::Snapshot {
+                        checksum,
+                        len,
+                        fields: scratch,
+                        top: self.top,
+                        save: self.save,
+                    }
+                } else {
+                    Response::Record {
+                        offset: 0,
+                        total: len,
+                        data: scratch,
+                    }
+                }
+            }
             Request::ReadTable { table, offset, len } => {
                 if !self.bounds(table, offset, len.into()) {
                     Response::Rejected(Reason::OutOfRange)
@@ -324,7 +349,12 @@ impl Sim {
                 Response::Rejected(Reason::Unsupported)
             }
         };
-        let mut buffer = [0u8; MAX_MESSAGE];
+        let size = if matches!(response, Response::Record { .. }) {
+            protocol::RECORD_LIMIT + 16
+        } else {
+            MAX_MESSAGE
+        };
+        let mut buffer = vec![0u8; size];
         protocol::encode(&response, &mut buffer)
             .map(|b| b.to_vec())
             .unwrap_or_default()

@@ -6,7 +6,7 @@ pub mod spi;
 
 pub const MAX_FRAME: usize = 72;
 const OVERHEAD: usize = 8;
-const MAX_PAYLOAD: usize = MAX_FRAME - OVERHEAD;
+pub(super) const MAX_PAYLOAD: usize = MAX_FRAME - OVERHEAD;
 pub(super) const APP_STATUS: u16 = 1;
 pub(super) const DEVICE_ADDRESS: u16 = 4;
 pub(super) const RESTARTED: u16 = 0x4001;
@@ -448,6 +448,14 @@ impl Startup {
             (0x8002, [lo, hi]) => {
                 let code = u16::from_le_bytes([*lo, *hi]);
                 if code == 0x0104
+                    && self.stage == Self::COMMANDS.len()
+                    && matches!(self.change, PairingChange::None)
+                {
+                    self.change = PairingChange::Disable;
+                    self.phase = Phase::Send;
+                    return Ok(());
+                }
+                if code == 0x0104
                     && let PairingChange::Selecting { delay_ms } = &mut self.change
                 {
                     let elapsed = now_ms.wrapping_sub(self.since);
@@ -479,7 +487,7 @@ impl Startup {
         Ok(())
     }
 
-    #[cfg(any(test, feature = "mixed-budget"))]
+    #[cfg(any(test, all(target_os = "none", feature = "mixed-budget")))]
     pub(super) fn identity(&self) -> [u8; 6] {
         self.reply_4
     }

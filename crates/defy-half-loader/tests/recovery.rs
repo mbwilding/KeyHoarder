@@ -153,7 +153,12 @@ impl Bus for Loader {
             b'V' => {
                 assert!(self.sealed);
                 assert_eq!(self.read_offset, 256);
-                data[0] = Image::parse(&self.flash[..self.cursor]).is_ok() as u8;
+                let length =
+                    4096 + u32::from_le_bytes(self.flash[16..20].try_into().unwrap()) as usize;
+                data[0] =
+                    self.flash
+                        .get(..length.next_multiple_of(256))
+                        .is_some_and(|bytes| Image::parse(bytes).is_ok()) as u8;
             }
             b'W' => data.copy_from_slice(
                 &crc32(&self.flash[self.write_offset..self.write_offset + 256]).to_le_bytes(),
@@ -499,7 +504,12 @@ mod paged {
         data
     }
 
-    fn send(plan: &Plan, loader: &mut Loader, side: Side, data: &[u8]) -> Result<(), Error> {
+    pub(super) fn send(
+        plan: &Plan,
+        loader: &mut Loader,
+        side: Side,
+        data: &[u8],
+    ) -> Result<(), Error> {
         let mut tx = plan.begin(loader, side)?;
         for (i, page) in data.chunks(PAGE).enumerate() {
             tx = tx.push(i * PAGE, page)?;
@@ -554,8 +564,21 @@ mod paged {
         let mut original = stock.clone();
         original.resize(backup::SIZE, 255);
         let restore = Plan::from_image(&backup::verify(&original, &stock).unwrap()).unwrap();
-        for len in [23_808, 40_960] {
-            let data = candidate(len);
+        let dock = std::env::var_os("DEFY_DOCK_IMAGE").map_or_else(
+            || candidate(51_456),
+            |path| {
+                let data = std::fs::read(path).unwrap();
+                assert_eq!(data.len().div_ceil(PAGE), 13);
+                data
+            },
+        );
+        let mut installed = original.clone();
+        for data in [23_808, 40_960, 49_664]
+            .into_iter()
+            .map(candidate)
+            .chain([dock])
+        {
+            let len = data.len();
             let plan = Plan::from_image(&Image::parse(&data).unwrap()).unwrap();
             let span = len.next_multiple_of(PAGE);
             let operations = span / PAGE + len / 256;
@@ -568,6 +591,8 @@ mod paged {
                     } else {
                         send(&plan, &mut loader, side, &data).unwrap();
                         assert_eq!(loader.flash[..len], data);
+                        assert!(loader.flash[len..span].iter().all(|&byte| byte == 255));
+                        installed.clone_from(&loader.flash);
                         assert!(loader.sealed);
                     }
                     assert!(!loader.jumped);
@@ -583,9 +608,6 @@ mod paged {
                 );
             }
         }
-        let mut installed = original.clone();
-        let data = candidate(40_960);
-        installed[..data.len()].copy_from_slice(&data);
         let operations = backup::SIZE / PAGE + stock.len() / 256;
         for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
             for cut in 0..2 * operations {
@@ -607,5 +629,117 @@ mod paged {
                 2 * operations
             );
         }
+    }
+}
+
+#[cfg(all(feature = "host", feature = "rescue"))]
+#[test]
+#[ignore = "cargo xtask scanner-budget --monitor supplies sealed ARM images"]
+fn mixed_scanner_interruptions() {
+    use defy_half_loader::paged::{Approval, PAGE_SIZE};
+    use sha2::{Digest, Sha256};
+    let work = std::path::PathBuf::from(std::env::var_os("DEFY_SCANNER_WORK").unwrap());
+    let read = |name| std::fs::read(work.join(name)).unwrap();
+    let stock = read("scanner.stock");
+    let mut wired = stock.clone();
+    let prefix = read("scanner.wired");
+    wired[..prefix.len()].copy_from_slice(&prefix);
+    let data = match std::env::var("DEFY_SCANNER_PACKAGE").as_deref() {
+        Ok("scanner.dock") => read("scanner.dock"),
+        Ok("scanner.mixed-budget") | Err(std::env::VarError::NotPresent) => {
+            read("scanner.mixed-budget")
+        }
+        _ => panic!("unexpected radio package"),
+    };
+    let mut installed = stock.clone();
+    let span = data.len().next_multiple_of(PAGE_SIZE);
+    installed[..span].fill(255);
+    installed[..data.len()].copy_from_slice(&data);
+    let digest = |bytes: &[u8]| Sha256::digest(bytes).into();
+    let install = Approval::install(
+        &Image::parse(&data).unwrap(),
+        digest(&wired),
+        digest(&installed),
+        digest(&data),
+    )
+    .unwrap();
+    let restore = install.restore(&stock, digest(&stock)).unwrap();
+    let mut damaged = wired.clone();
+    damaged[span] ^= 1;
+    assert!(matches!(
+        install.wired_return(&damaged, &installed),
+        Err(Error::Image)
+    ));
+    assert!(matches!(
+        install.wired_return(&wired, &damaged),
+        Err(Error::Readback)
+    ));
+    assert!(matches!(
+        restore.wired_return(&wired, &installed),
+        Err(Error::Image)
+    ));
+    for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
+        let send = |plan: &Approval, loader: &mut Loader, bytes: &[u8]| {
+            let mut tx = plan.begin(loader, side)?;
+            for (index, page) in bytes.chunks(PAGE_SIZE).enumerate() {
+                tx = tx.push(index * PAGE_SIZE, page)?;
+            }
+            tx.finish()
+        };
+        for (plan, start, target) in [
+            (&install, &wired, &installed),
+            (&restore, &installed, &stock),
+        ] {
+            let cuts = 2 * (plan.span() / PAGE_SIZE + plan.length() / 256);
+            for cut in 0..=cuts {
+                let mut loader = published(address, start.clone());
+                if cut != cuts {
+                    loader.cut = Some((cut / 2, cut % 2 == 0));
+                }
+                let result = send(plan, &mut loader, &target[..plan.length()]);
+                if cut == cuts {
+                    result.unwrap();
+                    assert_eq!(&loader.flash, target);
+                } else {
+                    assert_eq!(result, Err(Error::Transfer));
+                    assert_eq!(loader.operations, cut / 2 + 1);
+                }
+                assert!(!loader.jumped);
+                let rollback = install.wired_return(&wired, &loader.flash).unwrap();
+                let mut direct = published(address, loader.flash.clone());
+                paged::send(&rollback, &mut direct, side, &wired[..span]).unwrap();
+                assert_eq!(direct.flash, wired);
+                assert!(!direct.jumped);
+                let mut audit = restore.audit(false);
+                for block in loader.flash.as_chunks::<256>().0 {
+                    audit.block(block);
+                }
+                let changed = audit.finish().unwrap();
+                if changed == 0 {
+                    assert_eq!(loader.flash, stock);
+                    continue;
+                }
+                let mut reboot = published(address, loader.flash);
+                send(&restore, &mut reboot, &stock[..span]).unwrap();
+                assert_eq!(reboot.flash, stock);
+            }
+            println!("{side:?} recovered {cuts} interruptions and one complete transfer");
+        }
+        let rollback = install.wired_return(&wired, &installed).unwrap();
+        let cuts = 2 * (span / PAGE_SIZE + span / 256);
+        for cut in 0..cuts {
+            let mut loader = published(address, installed.clone());
+            loader.cut = Some((cut / 2, cut % 2 == 0));
+            assert_eq!(
+                paged::send(&rollback, &mut loader, side, &wired[..span]),
+                Err(Error::Transfer)
+            );
+            assert!(!loader.jumped);
+            let retry = install.wired_return(&wired, &loader.flash).unwrap();
+            let mut reboot = published(address, loader.flash);
+            paged::send(&retry, &mut reboot, side, &wired[..span]).unwrap();
+            assert_eq!(reboot.flash, wired);
+        }
+        println!("{side:?} recovered {cuts} interrupted wired returns");
     }
 }

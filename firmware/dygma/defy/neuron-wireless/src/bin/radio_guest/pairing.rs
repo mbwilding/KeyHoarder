@@ -70,7 +70,7 @@ pub fn run() -> ! {
         connect(&bridge, One);
     }
     connect(&bridge, Two);
-    s140::require_disabled().unwrap();
+    crate::require_disabled().unwrap();
     let mut task = pin!(s140::peer::run(s140::resources!(p), endpoint, &keypad));
     if scenario() == 13 {
         assert!(poll_once(task.as_mut()).is_pending());
@@ -140,7 +140,7 @@ pub fn run() -> ! {
     }
     assert!(next.is_pending());
     bridge.tick(2, [true; 2]);
-    send(&bridge, One, HAS_KEYS, &[0, 4, 0, 0, 0]);
+    send(&bridge, One, HAS_KEYS, &[0, 2, 0, 0, 0]);
     assert!(poll_once(task.as_mut()).is_pending());
     send(&bridge, One, HAS_KEYS, &[0; 5]);
     assert!(poll_once(task.as_mut()).is_pending());

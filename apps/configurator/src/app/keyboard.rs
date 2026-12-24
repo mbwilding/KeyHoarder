@@ -105,6 +105,28 @@ impl Keyboard {
     }
 
     /// Decodes the raw tables into the editors' form.
+    pub(super) fn load_record(&mut self, bytes: &[u8]) -> Result<(), ()> {
+        let model = keyboard_settings::Model::decode_record(bytes).map_err(|_| ())?;
+        for table in config_client::TABLES {
+            let index = table as usize;
+            let data = config_client::model::table_data(
+                &model,
+                table,
+                self.tables[Table::Keys as usize].len() / 2,
+            );
+            let len = self.tables[index].len();
+            self.tables[index].copy_from_slice(data.get(..len).ok_or(())?);
+        }
+        self.settings = *model.settings();
+        self.mode = model.mode();
+        self.keyscan = model.keyscan();
+        self.default_layer = model.default_layer().try_into().map_err(|_| ())?;
+        for (i, name) in self.layer_names.iter_mut().enumerate() {
+            *name = model.layer_name(i).ok_or(())?.into();
+        }
+        Ok(())
+    }
+
     pub fn decode(&mut self) {
         self.keys = self.words(Table::Keys);
         self.multi_actions = multi_actions::parse(&self.words(Table::MultiActions));

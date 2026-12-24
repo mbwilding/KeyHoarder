@@ -65,10 +65,10 @@ struct LightingEdits {
 impl LightingEdits {
     const fn new() -> Self {
         Self {
-            palette: false,
-            colors: false,
-            brightness: false,
-            mode: false,
+            palette: cfg!(settings_lighting),
+            colors: cfg!(settings_lighting),
+            brightness: cfg!(settings_lighting),
+            mode: cfg!(settings_lighting),
         }
     }
 }

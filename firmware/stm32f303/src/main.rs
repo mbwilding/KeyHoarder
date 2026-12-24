@@ -198,6 +198,11 @@ fn main() -> ! {
     executor.run(|spawner| spawner.spawn(run(settings).unwrap()))
 }
 
+#[inline(never)]
+fn make_events() -> Events {
+    Events::new()
+}
+
 #[embassy_executor::task]
 async fn run(settings: &'static mut Configuration) {
     let mut config = Config::default();
@@ -256,7 +261,7 @@ async fn run(settings: &'static mut Configuration) {
     let driver = usb::Driver::new(p.USB, Irqs, p.PA12, p.PA11);
     let id = uid::uid();
     let word = |at: usize| u32::from_le_bytes([id[at], id[at + 1], id[at + 2], id[at + 3]]);
-    let events = Events::new();
+    let events = make_events();
     let mut store = Store::new(Flash::new_blocking(p.FLASH));
     store.boot(settings, saved());
     let id = [word(0) ^ word(8), word(4)];
@@ -316,7 +321,8 @@ async fn run(settings: &'static mut Configuration) {
             Timer::after(SCAN_PAUSE).await;
         }
     };
-    let controller = join3(tick, scan, usb.run_with(driver, settings));
+    let connection = core::pin::pin!(usb.run_with(driver, settings));
+    let controller = join3(tick, scan, connection);
     #[cfg(not(has_audio))]
     controller.await;
     #[cfg(has_audio)]

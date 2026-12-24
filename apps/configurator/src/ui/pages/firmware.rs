@@ -4,7 +4,7 @@ use crate::app::{FirmwareStatus, Flash, State};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
 use neuron_loader::Stage;
-use rune::{El, col, el, row, text};
+use rune::{El, col, row, text};
 
 const LATEST: &str = "Get latest firmware";
 const FILE: &str = "Choose a file";
@@ -23,17 +23,7 @@ fn stage(stage: Stage) -> &'static str {
 }
 
 fn bar(p: &Palette, done: usize, total: usize) -> El {
-    let fraction = if total == 0 {
-        0.0
-    } else {
-        (done as f32 / total as f32).clamp(0.0, 1.0)
-    };
-    el().key("flash-progress")
-        .w_full()
-        .h(8.0)
-        .radius(4.0)
-        .fill(p.line)
-        .child(el().w_frac(fraction).h(8.0).radius(4.0).fill(p.accent))
+    surface::progress_bar(p, done, total).key("flash-progress")
 }
 
 fn actions() -> El {

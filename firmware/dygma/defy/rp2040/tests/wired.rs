@@ -731,3 +731,141 @@ fn losing_samples_clears_only_the_stale_reading_then_recovers() {
         }
     }
 }
+
+#[test]
+fn provider_change_clears_only_the_affected_level_until_a_valid_sample() {
+    use defy_half::coprocessor::Frame;
+    let mut n = neuron();
+    let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+    for now in 0..900 {
+        for (i, half) in halves.iter_mut().enumerate() {
+            let events: &[(u16, &[u8])] = match (i, now) {
+                (_, 100 | 150 | 200 | 250) => &[(0x4022, &[0])],
+                (_, 300) => &[
+                    (0x4025, &[2]),
+                    (0x4022, &[0]),
+                    (0x4021, &3800u16.to_le_bytes()),
+                ],
+                (1, 500) => &[(0x4025, &[3]), (0x4021, &[0, 0])],
+                (1, 700) => &[(0x4021, &3900u16.to_le_bytes())],
+                _ => &[],
+            };
+            for &(command, payload) in events {
+                half.battery_event(Frame { command, payload }).unwrap();
+            }
+            half.scan(
+                &mut Socket(&mut n, [Port::One, Port::Two][i], now),
+                now,
+                [0; 5],
+            )
+            .unwrap();
+        }
+        if matches!(now, 400 | 600 | 800) {
+            let t = n.controller.telemetry();
+            assert!(t.left.connected && t.right.connected);
+            assert_eq!((t.left.level, t.left.status), (Some(40), Some(0)));
+            assert_eq!(t.right.status, Some(0));
+            assert_eq!(
+                t.right.level,
+                match now {
+                    400 => Some(40),
+                    600 => None,
+                    _ => Some(64),
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn delayed_voltage_reply_stays_unavailable_until_the_next_query() {
+    use defy_half::coprocessor::Frame;
+    let mut n = neuron();
+    let mut half = Half::new(Side::Right);
+    for now in 0..2300 {
+        if let Some(query) = half.battery_request(now) {
+            if query.command == 0x21 && (1000..2000).contains(&now) {
+                half.battery_event(Frame {
+                    command: 0x4025,
+                    payload: &[2],
+                })
+                .unwrap();
+            }
+            let mv: u16 = if now >= 2000 { 3800 } else { 3900 };
+            let voltage = mv.to_le_bytes();
+            half.battery_event(Frame {
+                command: query.command | 0x8000,
+                payload: match query.command {
+                    0x25 => &[1],
+                    0x22 => &[0],
+                    0x21 => &voltage,
+                    _ => unreachable!(),
+                },
+            })
+            .unwrap();
+        }
+        half.scan(&mut Socket(&mut n, Port::Two, now), now, [0; 5])
+            .unwrap();
+        let expected = match now {
+            900 => Some(60),
+            1900 => None,
+            2200 => Some(40),
+            _ => continue,
+        };
+        let right = n.controller.telemetry().right;
+        assert!(right.connected);
+        assert_eq!(right.level, expected);
+    }
+}
+
+#[test]
+fn voltage_request_survives_cable_takeover_but_not_radio_restart() {
+    use defy_half::coprocessor::Frame;
+    for side in [Side::Left, Side::Right] {
+        for restart in [None, Some(0), Some(100)] {
+            let mut n = neuron();
+            let mut half = radio_startup::paired(side);
+            let mut radio = radio_startup::open(&mut half, side);
+            let receive = |radio: &mut defy_half::radio::Radio<'_>, command, payload: &[u8]| {
+                radio.receive(Frame { command, payload })
+            };
+            receive(&mut radio, 0x4025, &[1]).unwrap();
+            receive(&mut radio, 0x4022, &[0]).unwrap();
+            assert_eq!(radio.battery_request(0).unwrap().command, 0x21);
+            receive(&mut radio, 0x4021, &3900_u16.to_le_bytes()).unwrap();
+            for now in 0..300 {
+                if restart == Some(now) {
+                    receive(&mut radio, 0x4001, &[]).unwrap();
+                }
+                if now == 110 {
+                    let late = receive(&mut radio, 0x8021, &3900_u16.to_le_bytes());
+                    let expected = restart.map_or(Ok(()), |_| Err(Error::UnexpectedCommand));
+                    assert_eq!(late, expected);
+                }
+                if now == 200 && restart.is_some() {
+                    assert_eq!(radio.battery_request(now).unwrap().command, 0x25);
+                    receive(&mut radio, 0x8025, &[2]).unwrap();
+                    receive(&mut radio, 0x4021, &3800_u16.to_le_bytes()).unwrap();
+                }
+                radio
+                    .cable()
+                    .scan(&mut Socket(&mut n, Port::One, now), now, [0; 5])
+                    .unwrap();
+                if !matches!(now, 90 | 180 | 280) {
+                    continue;
+                }
+                let expected = match restart {
+                    Some(at) if now >= at => (now >= 200).then_some(40),
+                    _ => Some(60),
+                };
+                let t = n.controller.telemetry();
+                let info = if side == Side::Left { t.left } else { t.right };
+                assert!(info.connected);
+                assert_eq!(
+                    info.level, expected,
+                    "{side:?} restart {restart:?} at {now}"
+                );
+            }
+        }
+    }
+}

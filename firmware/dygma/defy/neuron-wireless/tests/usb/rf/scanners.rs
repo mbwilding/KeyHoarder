@@ -54,7 +54,7 @@ impl<'a> Scanner<'a> {
         );
         for (command, payload) in [
             (0x8001, &[1][..]),
-            (0x8004, &[0; 6]),
+            (0x8004, &[42; 6]),
             (0x8002, &[0, 0]),
             (Frame::read_pipe(side).command | 0x8000, &[1, 2, 3]),
             (0x4013, if side == Left { &[1][..] } else { &[2][..] }),
@@ -237,54 +237,80 @@ fn timed_out_read_releases_usb_even_without_a_gateway_disconnect() {
 #[test]
 fn a_short_outage_without_pipe_events_cannot_leave_a_key_held() {
     for (side, down, held) in [(Left, CTRL, (1, 0)), (Right, P, (0, 8))] {
-        for lost in 0..=2 {
-            session(|io, events, poll| {
-                let mut pair = Pair::new(Release::LatchedLoss);
-                assert_eq!(pair.notify_host(Default::default(), true), [Ok(false); 2]);
-                let mut half = radio_startup::paired(side);
-                let mut hand = Scanner::new(&mut half, side);
-                hand.link(&mut pair, true);
-                for t in 0..60 {
-                    hand.step(&mut pair, t, if t < 50 { UP } else { down });
-                    turn(&mut pair, events, u64::from(t) * 1000);
-                }
-                reports(io, poll, &[held]);
-                hand.start_read();
-                hand.input(0x8002, &[8, 1]);
-                hand.query(1);
-                for t in 60..=65 {
-                    hand.radio.advance(t, false, || [0; 5]);
-                }
-                let mut resume = 66;
-                for i in 0..lost {
-                    hand.spi.complete(&[2, 0x82], |_| panic!()).unwrap();
-                    resume = 60 + 200 * (i + 1);
-                    hand.radio.advance(resume - 1, false, || panic!());
-                    if i == 0 {
-                        hand.query(4);
-                    }
-                }
-                match lost {
-                    0 => hand.input(0x8001, &[1]),
-                    1 => hand.input(0x8004, &[0; 6]),
-                    _ => assert!(!hand.radio.transmit(|_| false).unwrap()),
-                }
-                if lost < 2 {
-                    hand.read_latched(&mut pair);
-                }
-                for t in resume..resume + 14 {
-                    hand.step(&mut pair, t, UP);
-                    turn(&mut pair, events, u64::from(t) * 1000);
-                }
-                reports(io, poll, &[(0, 0)]);
-                assert_eq!(pair.pipe(side).state(), State::Connected);
-                if lost == 2 {
-                    assert_eq!(hand.radio.pipe(), Pipe::NeedsStartup);
-                    assert!(!hand.radio.transmit(|_| panic!()).unwrap());
-                }
-            });
+        for lost in 0..=3 {
+            for start in [60, 610, 1610] {
+                check_short_outage(side, down, held, lost, start);
+            }
         }
     }
+}
+
+fn check_short_outage(side: Side, down: &[u8], held: (u8, u8), lost: u32, start: u32) {
+    session(|io, events, poll| {
+        let mut pair = Pair::new(Release::LatchedLoss);
+        assert_eq!(pair.notify_host(Default::default(), true), [Ok(false); 2]);
+        let mut half = radio_startup::paired(side);
+        let mut hand = Scanner::new(&mut half, side);
+        hand.link(&mut pair, true);
+        for t in 0..start {
+            hand.step(&mut pair, t, if t < start - 10 { UP } else { down });
+            turn(&mut pair, events, u64::from(t) * 1000);
+        }
+        reports(io, poll, &[held]);
+        hand.start_read();
+        hand.input(0x8002, &[8, 1]);
+        hand.query(1);
+        for t in start..=start + 5 {
+            hand.radio.advance(t, false, || [0; 5]);
+        }
+        let mut resume = start + 6;
+        for i in 0..lost {
+            hand.spi.complete(&[2, 0x82], |_| panic!()).unwrap();
+            resume = start + if i == 2 { 408 } else { 200 * (i + 1) };
+            hand.radio.advance(resume - 1, false, || panic!());
+            if i == 0 {
+                hand.query(4);
+            } else if i == 1 {
+                hand.query(5);
+            }
+        }
+        match lost {
+            0 => hand.input(0x8001, &[1]),
+            1 => hand.input(0x8004, &[42; 6]),
+            2 => hand.input(0x8005, &[0; 8]),
+            _ => assert!(!hand.radio.transmit(|_| false).unwrap()),
+        }
+        if lost < 3 {
+            hand.read_latched(&mut pair);
+        }
+        for t in resume..resume + 14 {
+            hand.step(&mut pair, t, UP);
+            turn(&mut pair, events, u64::from(t) * 1000);
+        }
+        reports(io, poll, &[(0, 0)]);
+        assert_eq!(pair.pipe(side).state(), State::Connected);
+        if lost == 3 {
+            assert_eq!(hand.radio.pipe(), Pipe::NeedsStartup);
+            if start > 60 {
+                let (packet, rest) = Packet::from_rf(hand.downstream.as_deref().unwrap()).unwrap();
+                assert_eq!(packet.command, 40);
+                assert!(packet.payload.is_empty() && rest.is_empty());
+            }
+            let ready = |payload| Frame {
+                command: 0x4011,
+                payload,
+            };
+            let wrong = if side == Left { [2] } else { [1] };
+            assert_eq!(
+                hand.radio.receive(ready(&wrong)),
+                Err(Error::UnexpectedDevice)
+            );
+            assert_eq!(hand.radio.receive(ready(&[])), Err(Error::InvalidLength));
+            hand.event(0x4011);
+            assert_eq!(hand.radio.pipe(), Pipe::NeedsStartup);
+            assert!(!hand.radio.transmit(|_| panic!()).unwrap());
+        }
+    });
 }
 
 #[test]
@@ -367,7 +393,7 @@ fn scanner_loss_during_ctrl_p_releases_only_that_hand_and_reconnects_cleanly() {
                             hand.radio
                                 .advance(resume, true, || rows[lost].try_into().unwrap());
                             hand.query(4);
-                            hand.input(0x8004, &[0; 6]);
+                            hand.input(0x8004, &[42; 6]);
                         }
                         turn(&mut pair, events, u64::from(resume) * 1000);
                         hand.read_latched(&mut pair);

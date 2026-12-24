@@ -184,3 +184,39 @@ fn live_event_numbers_survive_retiring_event_one() {
     }
     assert_eq!(decode::<Event>(&[1, 4, 2]), Some(Event::Reserved([4, 2])));
 }
+
+#[test]
+fn bluetooth_round_trips_and_drops_incomplete_messages() {
+    let mut rx = Assembler::<MAX_MESSAGE>::default();
+    let buf = [42; MAX_MESSAGE];
+    for size in 0..=MAX_MESSAGE {
+        for (id, event) in [(0, true), (7, false)] {
+            let mut count = 0;
+            for frame in bluetooth_frames(id, event, &buf[..size]) {
+                if let Some(m) = rx.push_bluetooth(&frame).unwrap() {
+                    assert_eq!((m.id, m.event, m.bytes), (id, event, &buf[..size]));
+                    count += 1;
+                }
+            }
+            assert_eq!(count, 1);
+        }
+    }
+    let frames: Vec<_> = bluetooth_frames(1, false, &buf[..20]).collect();
+    for (index, bad) in [
+        (0, LAST | EVENT),
+        (0, 128),
+        (1, 0),
+        (3, 0),
+        (4, 16),
+        (19, 1),
+    ] {
+        assert!(rx.push_bluetooth(&frames[0]).unwrap().is_none());
+        let mut corrupt = frames[1];
+        corrupt[index] = bad;
+        assert!(rx.push_bluetooth(&corrupt).is_err());
+        assert!(rx.push_bluetooth(&frames[1]).is_err());
+    }
+    for size in 0..BLE_REPORT {
+        assert!(rx.push_bluetooth(&frames[0][..size]).is_err());
+    }
+}

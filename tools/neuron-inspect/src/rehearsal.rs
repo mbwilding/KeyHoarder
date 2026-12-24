@@ -1,5 +1,5 @@
 use super::{Link, PAGE, Plan, program};
-use neuron_inspect::{RF, Result, crc32};
+use neuron_inspect::{APP, RF, Result, crc32};
 use std::{
     io::{self, Read, Write},
     time::Duration,
@@ -219,12 +219,32 @@ fn run(plan: &Plan<'_>, initial: &[u8], cut: Option<usize>) -> Result<Vec<u8>> {
 }
 
 pub(super) fn rollback(stock: &[u8], candidate: &Plan<'_>) -> Result<()> {
+    check_return(stock, candidate, false)
+}
+
+pub(super) fn check_return(stock: &[u8], candidate: &Plan<'_>, extended: bool) -> Result<()> {
     let restore = Plan::new(
         candidate.start,
         stock
             .get(candidate.start - RF..)
             .ok_or("missing stock bytes")?,
     )?;
+    let restore = if extended {
+        restore.restoring_from(candidate)?
+    } else {
+        restore
+    };
+    check_restore(stock, candidate, restore)
+}
+pub(super) fn check_ble_return(stock: &[u8], candidate: &Plan<'_>, end: usize) -> Result<()> {
+    let mut restore = Plan::new(APP, stock.get(APP - RF..).ok_or("missing stock bytes")?)?;
+    if candidate.erase_end != end || restore.erase_end > end || end > neuron_inspect::LIMIT {
+        return Err("Invalid Bluetooth recovery extent".into());
+    }
+    restore.erase_end = end;
+    check_restore(stock, candidate, restore)
+}
+fn check_restore(stock: &[u8], candidate: &Plan<'_>, restore: Plan<'_>) -> Result<()> {
     if candidate.erase_end > restore.erase_end {
         return Err("stock rollback would leave candidate pages behind".into());
     }
@@ -241,7 +261,7 @@ pub(super) fn rollback(stock: &[u8], candidate: &Plan<'_>) -> Result<()> {
     check(&installed)?;
     let mut cuts = 0;
     for (plan, source) in [(candidate, &initial), (&restore, &installed)] {
-        for stop in 1..=2 * plan.data.len().div_ceil(PAGE) {
+        for stop in 1..=(plan.erase_end - plan.start) / PAGE + plan.data.len().div_ceil(PAGE) {
             check(&run(plan, source, Some(stop))?)?;
             cuts += 1;
         }
@@ -293,6 +313,18 @@ mod tests {
         let candidate = vec![0x77; APP - RF + PAGE - 4];
         for base in [RF, APP] {
             rollback(&stock, &Plan::new(base, &candidate[base - RF..])?)?;
+            let larger = Plan::new(base, &[0; 9 * PAGE + 4])?;
+            check_return(&stock, &larger, true)?;
+            let target = Plan::new(base, &stock[base - RF..])?;
+            let expected = (target.digest(), target.crc);
+            let restore = target.restoring_from(&larger)?;
+            assert_eq!((restore.digest(), restore.crc), expected);
+            assert_eq!(restore.erase_end, larger.erase_end);
+            assert!(
+                Plan::new(if base == APP { RF } else { APP }, &stock)?
+                    .restoring_from(&larger)
+                    .is_err()
+            );
         }
         assert!(rollback(&stock, &Plan::new(APP, &[0; 2 * PAGE + 4])?).is_err());
         Ok(())

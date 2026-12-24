@@ -2,7 +2,7 @@
 
 KeyHoarder combines keyboard firmware with a live configurator for desktop and browser. Remap keys, edit layers, create macros and customise lighting. Try a virtual keyboard without connecting a device.
 
-[Open KeyHoarder](https://keyhoarder.com/) · [Desktop and browser guide](apps/configurator/README.md) · [Add a keyboard](docs/keyboards.md#add-a-keyboard)
+[Open KeyHoarder](https://keyhoarder.com/) · [Desktop and browser guide](apps/configurator/README.md) · [Linux permissions](docs/linux.md) · [Add a keyboard](docs/keyboards.md#add-a-keyboard)
 
 ## Build and flash keyboard firmware
 

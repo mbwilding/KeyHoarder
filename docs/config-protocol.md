@@ -6,7 +6,7 @@ Desktop tools use HID. The browser prefers WebHID and uses WebUSB when WebHID is
 
 The device has three interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
-Interface 2 uses vendor class `0xff`, subclass `0x60` and protocol `0x61`. The [browser adapter](../apps/configurator/src/device/web/bulk.rs) checks the keyboard identity and looks for a single matching interface with one 64 byte bulk endpoint in each direction. It reads endpoint addresses from the descriptors and claims only that interface. Existing firmware with two interfaces still works through WebHID.
+Interface 2 uses vendor class `0xff`, subclass `0x60` and protocol `0x61`. The [browser adapter](../apps/configurator/src/device/web/bulk.rs) checks the keyboard identity and looks for a single matching interface with one 64 byte bulk endpoint in each direction. It reads endpoint addresses from the descriptors and claims only that interface. The Configurator requires firmware with compact reads on every transport.
 
 Use one configuration client at a time. The first frame on a different transport discards any partial request, clears live subscriptions and cancels pending confirmation. Responses and events follow the selected transport. The [USB tests](../firmware/dygma/defy/neuron-wireless/tests/usb/webusb.rs) exercise keyboard input alongside bulk transfers and reject requests split between interfaces.
 
@@ -17,6 +17,8 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | Request | Reply |
 | --- | --- |
 | `Describe` | Protocol version, firmware version, keyboard, rows, columns, layer limit, scalar count, table lengths and the layer name length |
+| `Snapshot` | Live record length and CRC32, available field IDs, current layer and save state |
+| `ReadRecord` | Stream of `Record` replies carrying offset, total length and up to 448 bytes each |
 | `ReadTable`, `WriteTable` | Slices of keys, multi-action entries, chords, macros, palette or colors. Word tables are little endian and must be word aligned |
 | `ScalarInfo`, `ReadScalar`, `WriteScalar` | Name, range and value of each setting supported by the current board. Out of range writes are rejected |
 | `ReadLayerName`, `WriteLayerName` | Up to 12 bytes of UTF-8 per layer |
@@ -48,6 +50,12 @@ Events are frames with the event flag and ID 0. The firmware queues up to eight 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 
 A change marks the bitmap pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. KeyHoarder subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
+
+### Loading a keyboard
+
+After `Describe`, the Configurator requests a snapshot of live settings, including unsaved edits. One `ReadRecord` request returns consecutive messages with the same request ID. Each message starts its own frame sequence. The client checks offsets, a constant total and the 8192 byte protocol limit. It checks the length and CRC32 against the snapshot before decoding. A partial or changed record cannot populate the cache.
+
+The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID, USB bulk and authenticated Bluetooth use the same requests.
 
 ### Battery events
 

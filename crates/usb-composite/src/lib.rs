@@ -540,6 +540,11 @@ struct Session<'a> {
 }
 
 impl Handler for Session<'_> {
+    #[cfg(feature = "radio-trial")]
+    fn addressed(&mut self, _: u8) {
+        self.events.maintenance.host_seen.set(true);
+    }
+
     fn configured(&mut self, configured: bool) {
         self.events
             .set_configured(configured && self.power.begin_session());
@@ -793,6 +798,8 @@ impl<'a, P: Platform> Usb<'a, P> {
 #[cfg(feature = "maintenance")]
 #[derive(Default)]
 pub struct Maintenance {
+    #[cfg(feature = "radio-trial")]
+    host_seen: Cell<bool>,
     #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
     pair_requested: Cell<bool>,
     #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
@@ -813,6 +820,11 @@ impl Maintenance {
     #[cfg(feature = "radio-trial")]
     pub fn radio_requested(&self) -> Option<dygma_device::defy::trial::Mode> {
         self.radio.take()
+    }
+
+    #[cfg(feature = "radio-trial")]
+    pub fn host_seen(&self) -> bool {
+        self.host_seen.get()
     }
 
     #[cfg(feature = "radio-trial")]

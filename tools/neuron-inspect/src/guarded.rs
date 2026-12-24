@@ -6,10 +6,10 @@ use super::{
 use std::{ffi::OsString, fs, path::Path};
 
 const DOCK_END: usize = 0x5a000;
-const DOCK_TRACE: &str = "58afae3151d8f8b9374762f66d59af07658dfa37f4ca0e1f375fefaacdeab246";
-const DOCK_TRACE_CRC: &str = "C0002e000,0002bf80,0867b770#";
 const POWERED_DOCK: &str = "3a51ae271707a30c6f9ebe0d0c842c0970f09d3a4609a7753834e81a70ceaddb";
 const POWERED_DOCK_CRC: &str = "C0002e000,0002bdf0,3ab1fbb8#";
+const GATED_DOCK: &str = "1f1f43484c423daa57b2886f220f37955cf828f551a75df74bd55238983602f2";
+const GATED_DOCK_CRC: &str = "C0002e000,0002bfa0,ea8fd976#";
 const DOCK: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
 const DOCK_CRC: &str = "C0002e000,0002bd60,79e8f0ad#";
 #[cfg(test)]
@@ -125,7 +125,7 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
-            Self::Dock => POWERED_DOCK,
+            Self::Dock => GATED_DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
             #[cfg(test)]
@@ -139,7 +139,7 @@ impl Mode {
             | Self::ContinuousReturn
             | Self::IntegratedReturn
             | Self::RuntimeReturn => RADIO_TRIAL,
-            Self::DockReturn => DOCK_TRACE,
+            Self::DockReturn => POWERED_DOCK,
             Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
@@ -385,8 +385,8 @@ impl<'a> Guard<'a> {
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
-            Mode::DockReturn => Some((POWERED_DOCK_CRC.into(), "powered dock application")),
-            Mode::Dock => Some((DOCK_TRACE_CRC.into(), "dock trace application")),
+            Mode::DockReturn => Some((GATED_DOCK_CRC.into(), "gated dock application")),
+            Mode::Dock => Some((POWERED_DOCK_CRC.into(), "powered dock application")),
             Mode::PagedDock => Some((DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
@@ -448,7 +448,7 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            Mode::DockReturn => Some(DOCK_TRACE_CRC),
+            Mode::DockReturn => Some(POWERED_DOCK_CRC),
             Mode::PagedDockReturn => Some(DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
@@ -463,7 +463,7 @@ impl<'a> Guard<'a> {
             | Mode::ContinuousReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
-            Mode::Dock => Some(POWERED_DOCK_CRC),
+            Mode::Dock => Some(GATED_DOCK_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
@@ -823,9 +823,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::RuntimeReturn => {
             return Err("offline rehearsal only".into());
         }
-        Mode::Dock => println!("Require dock trace trial. Install powered dock trial."),
+        Mode::Dock => println!("Require powered dock trial. Install gated dock trial."),
         Mode::DockReturn => {
-            println!("Require powered dock trial. Restore dock trace trial.")
+            println!("Require gated dock trial. Restore powered dock trial.")
         }
         Mode::DockStock => println!("Restore stock across the combined Neuron trial pages."),
         Mode::BleUpdate => {
@@ -1058,13 +1058,13 @@ mod tests {
         for (prefix, digest, other) in [
             (
                 "--guarded-dock-config release radio candidate",
+                GATED_DOCK,
                 POWERED_DOCK,
-                DOCK_TRACE,
             ),
             (
                 "--guarded-dock-return release radio candidate",
-                DOCK_TRACE,
                 POWERED_DOCK,
+                GATED_DOCK,
             ),
             ("--guarded-dock-stock release radio", STOCK, DOCK),
             (

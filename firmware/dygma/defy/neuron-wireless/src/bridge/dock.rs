@@ -91,18 +91,27 @@ use dygma_split_link::wired::Port;
 
 #[derive(Default)]
 pub struct PoweredDock {
-    disabled: bool,
     since: Option<u32>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum StartupRoute {
+    Wait,
+    Wired,
+    Dock,
+}
+
 impl PoweredDock {
-    pub fn sample(&mut self, ms: u32, pins: [bool; 2], host: bool, cable: bool) -> bool {
-        self.disabled |= host || cable || ms > 4000;
-        if self.disabled || pins != [false, true] {
-            self.since = None;
-            return false;
+    pub fn sample(&mut self, ms: u32, pins: [bool; 2], host: bool) -> StartupRoute {
+        if host || ms > 4000 || pins == [true, true] {
+            return StartupRoute::Wired;
         }
-        ms.wrapping_sub(*self.since.get_or_insert(ms)) >= 1500
+        if pins != [false, true] {
+            self.since = None;
+        } else if ms.wrapping_sub(*self.since.get_or_insert(ms)) >= 1500 {
+            return StartupRoute::Dock;
+        }
+        StartupRoute::Wait
     }
 }
 

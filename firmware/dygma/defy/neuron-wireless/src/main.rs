@@ -231,57 +231,71 @@ async fn main(_spawner: Spawner) {
         #[cfg(feature = "rf-controller")]
         let connectors = core::cell::Cell::new(levels());
         #[cfg(feature = "powered-dock")]
-        let mut dock = dygma_neuron_wireless::bridge::dock::PoweredDock::default();
-        #[cfg(feature = "powered-dock")]
         let mut enter_dock = false;
-        let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
-            while timer
-                .as_mut()
-                .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
-            {
-                #[cfg(feature = "half-recovery")]
-                let high = {
-                    if restart.tick(&mut lines, now_ms(), events.maintenance.take_half_restart()) {
-                        bridge.disconnect_halves();
-                    }
-                    lines.levels()
-                };
-                #[cfg(not(feature = "half-recovery"))]
-                let high = levels();
-                #[cfg(feature = "spi-diagnostics")]
-                for (port, regs, reset) in [
-                    (dygma_split_link::wired::Port::One, pac::SPIS1, high[0]),
-                    (dygma_split_link::wired::Port::Two, pac::SPIS2, high[1]),
-                ] {
-                    dygma_split_link::diagnostics::port(port).sample(
-                        regs.semstat().read().0 as u16
-                            | (regs.events_acquired().read() as u16) << 2
-                            | (regs.events_end().read() as u16) << 3
-                            | u16::from(reset) << 4,
-                    );
-                }
-                #[cfg(feature = "rf-controller")]
-                connectors.set(high);
-                #[cfg(feature = "powered-dock")]
-                if report.is_none()
-                    && dock.sample(
+        let split = async {
+            #[cfg(feature = "powered-dock")]
+            if report.is_none() {
+                use dygma_neuron_wireless::bridge::dock::{PoweredDock, StartupRoute};
+                let mut dock = PoweredDock::default();
+                loop {
+                    let pins = lines.levels();
+                    connectors.set(pins);
+                    match dock.sample(
                         now_ms(),
-                        high,
-                        events.online(),
-                        bridge
-                            .connected(dygma_split_link::wired::Port::Two)
-                            .is_some(),
-                    )
-                {
-                    enter_dock = true;
-                    events.maintenance.stop_for_dock();
+                        pins,
+                        events.maintenance.host_seen() || events.online(),
+                    ) {
+                        StartupRoute::Wired => break,
+                        StartupRoute::Wait => Timer::after_millis(5).await,
+                        StartupRoute::Dock => {
+                            enter_dock = true;
+                            events.maintenance.stop_for_dock();
+                            core::future::pending::<()>().await;
+                        }
+                    }
                 }
-                events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
-                bridge.tick_with_service(now_ms(), high, service);
-                timer = Some(Timer::after_millis(1));
             }
+            let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
+                while timer
+                    .as_mut()
+                    .is_none_or(|delay| Pin::new(delay).poll(cx).is_ready())
+                {
+                    #[cfg(feature = "half-recovery")]
+                    let high = {
+                        if restart.tick(
+                            &mut lines,
+                            now_ms(),
+                            events.maintenance.take_half_restart(),
+                        ) {
+                            bridge.disconnect_halves();
+                        }
+                        lines.levels()
+                    };
+                    #[cfg(not(feature = "half-recovery"))]
+                    let high = levels();
+                    #[cfg(feature = "spi-diagnostics")]
+                    for (port, regs, reset) in [
+                        (dygma_split_link::wired::Port::One, pac::SPIS1, high[0]),
+                        (dygma_split_link::wired::Port::Two, pac::SPIS2, high[1]),
+                    ] {
+                        dygma_split_link::diagnostics::port(port).sample(
+                            regs.semstat().read().0 as u16
+                                | (regs.events_acquired().read() as u16) << 2
+                                | (regs.events_end().read() as u16) << 3
+                                | u16::from(reset) << 4,
+                        );
+                    }
+                    #[cfg(feature = "rf-controller")]
+                    connectors.set(high);
+                    events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
+                    bridge.tick_with_service(now_ms(), high, service);
+                    timer = Some(Timer::after_millis(1));
+                }
+            };
+            bridge
+                .run_with_housekeeping(one, two, now_ms, housekeeping)
+                .await
         };
-        let split = bridge.run_with_housekeeping(one, two, now_ms, housekeeping);
         #[cfg(not(feature = "half-recovery"))]
         join(split, usb.run(driver)).await;
         #[cfg(feature = "half-recovery")]

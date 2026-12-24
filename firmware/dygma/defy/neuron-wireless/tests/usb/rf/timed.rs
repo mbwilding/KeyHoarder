@@ -143,17 +143,22 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
         use dygma_split_link::wired::Port;
         let tick = ms.get() as u32;
         if previous.replace(tick) != Some(tick) {
-            bridge.tick(tick, pins);
-            if case == Case::Dock
-                && dock.sample(
+            if case == Case::Dock {
+                use dygma_neuron_wireless::bridge::dock::StartupRoute;
+                match dock.sample(
                     tick,
                     pins,
-                    events.online(),
-                    bridge.connected(Port::Two).is_some(),
-                )
-            {
-                events.maintenance.stop_for_dock();
+                    events.maintenance.host_seen() || events.online(),
+                ) {
+                    StartupRoute::Wait => return Poll::Pending,
+                    StartupRoute::Dock => {
+                        events.maintenance.stop_for_dock();
+                        return Poll::Pending;
+                    }
+                    StartupRoute::Wired => panic!("unexpected wired probe"),
+                }
             }
+            bridge.tick(tick, pins);
             if case == Case::Mixed {
                 if tick == 98 {
                     crate::typing::connect(&bridge, Port::Two, tick);
@@ -511,5 +516,33 @@ fn simultaneous_read_gaps_preserve_the_shortcut() {
     assert_eq!(
         replay_with::<false>(Case::Busy),
         replay_with::<false>(Case::Continuous)
+    );
+}
+
+#[test]
+fn usb_address_prevents_docking_even_before_configuration() {
+    use dygma_neuron_wireless::bridge::dock::{PoweredDock, StartupRoute};
+    let driver = MockDriver::default();
+    let io = driver.io();
+    let events = Events::new();
+    let mut device = Usb::new([1, 2], &events, &io);
+    let mut settings = shortcut_settings();
+    let mut usb = pin!(device.run_with(driver, &mut settings));
+    io.set_vbus(true);
+    drain(usb.as_mut());
+    io.event(Event::Reset);
+    drain(usb.as_mut());
+    let mut gate = PoweredDock::default();
+    let pins = [false, true];
+    assert_eq!(
+        gate.sample(0, pins, events.maintenance.host_seen()),
+        StartupRoute::Wait
+    );
+    io.setup([0, 5, 1, 0, 0, 0, 0, 0], &[]);
+    drain(usb.as_mut());
+    assert!(!events.online());
+    assert_eq!(
+        gate.sample(1500, pins, events.maintenance.host_seen()),
+        StartupRoute::Wired
     );
 }

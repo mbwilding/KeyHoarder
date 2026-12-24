@@ -1488,27 +1488,23 @@ fn rejoin_with_held_key(binding: u16) {
 }
 
 #[test]
-fn powered_dock_requires_an_uninterrupted_p101_without_host_or_cable() {
-    use dygma_neuron_wireless::bridge::dock::PoweredDock;
-    let dock = [false, true];
-    for pins in [[false, false], [true, false], [true, true]] {
+fn powered_dock_waits_for_stable_pins_and_yields_to_usb() {
+    use dygma_neuron_wireless::bridge::dock::{PoweredDock, StartupRoute::*};
+    let pins = [false, true];
+    for other in [[false, false], [true, false]] {
         let mut startup = PoweredDock::default();
-        assert!(!startup.sample(0, dock, false, false));
-        assert!(!startup.sample(1499, pins, false, false));
-        assert!(!startup.sample(1500, dock, false, false));
-        assert!(!startup.sample(2999, dock, false, false));
-        assert!(startup.sample(3000, dock, false, false));
+        assert_eq!(startup.sample(0, pins, false), Wait);
+        assert_eq!(startup.sample(1499, other, false), Wait);
+        assert_eq!(startup.sample(1500, pins, false), Wait);
+        assert_eq!(startup.sample(2999, pins, false), Wait);
+        assert_eq!(startup.sample(3000, pins, false), Dock);
     }
-    for (host, cable) in [(true, false), (false, true), (true, true)] {
+    for (inputs, host) in [(pins, true), ([true, true], false)] {
         let mut startup = PoweredDock::default();
-        assert!(!startup.sample(0, dock, false, false));
-        assert!(!startup.sample(1500, dock, host, cable));
-        assert!(!startup.sample(1501, dock, false, false));
-        assert!(!startup.sample(4000, dock, false, false));
+        assert_eq!(startup.sample(0, pins, false), Wait);
+        assert_eq!(startup.sample(1500, inputs, host), Wired);
     }
     let mut late = PoweredDock::default();
-    assert!(!late.sample(2501, dock, false, false));
-    assert!(!late.sample(4001, dock, false, false));
-    assert!(!late.sample(0, dock, false, false));
-    assert!(!late.sample(1500, dock, false, false));
+    assert_eq!(late.sample(2501, pins, false), Wait);
+    assert_eq!(late.sample(4001, pins, false), Wired);
 }

@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 24 December 2026. Installed [Neuron startup trial](docs/connection.md#docked-configuration-check) `ea8fd976`. USB returned automatically with both halves and the original settings. Recovery simulation passed 8,222 states per limit. Wired and RF typing passed. The owner saw no dock menu and the 110 second scan saw no diagnostic on the paired address. Back on USB both RF links reported 100%, all settings matched and the radio status query returned Busy. Next, instrument startup before RF initialisation to distinguish an early failure from a missing relay handshake.
+
 * 24 December 2026. Installed `3ab1fbb8`. Wired typing and settings passed after a power cycle. The single cable test failed. Verify wired recovery and distinguish power retention from dock detection. Wired recovery, right cable only startup with switches off and both RF links passed. Docked slot 1 still failed. Both wired links and settings verified afterwards. Next, trace startup and relay stages.
 
 * 24 December 2026. Restored `0867b770` after the dock power check. Verified USB, both scanner links and all 2,324 settings bytes.

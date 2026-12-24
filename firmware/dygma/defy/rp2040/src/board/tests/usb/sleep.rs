@@ -245,3 +245,50 @@ fn plugging_in_during_sleep_restores_typing_on_both_transports() {
         }
     }
 }
+
+#[test]
+fn partial_release_across_sleep() {
+    for (delay, fragment) in REPLIES {
+        for active in 0..2 {
+            for keep in 1..10 {
+                for attempt in 0..3 {
+                    session(delay, fragment, idle, |io, rig, poll| {
+                        let mut reports = Vec::new();
+                        let mut armed = false;
+                        for now in START_MS..2700 {
+                            let mut rows = [[0; 5]; 2];
+                            if (200..240).contains(&now) || (2500..2530).contains(&now) {
+                                rows[active] = DOWN[active];
+                            }
+                            let bus = rig.hands[active].bus();
+                            if now >= 240 && !armed && bus.key_writes.len() == 2 + attempt {
+                                bus.key_ack = KeyAck::Truncate(keep);
+                                armed = true;
+                            }
+                            rig.tick(now, 0, rows);
+                            poll();
+                            keyboard_reports(io, now, &mut reports);
+                            match now {
+                                1500 => check_lights(rig, false, false),
+                                2499 => {
+                                    assert!(armed);
+                                    assert_eq!(rig.hands[active].bus().key_ack, KeyAck::Normal);
+                                    check_lights(rig, true, false);
+                                }
+                                2699 => check_lights(rig, false, true),
+                                _ => (),
+                            }
+                        }
+                        rig.connected(0);
+                        let (m, k) = if active == 0 { (1, 0) } else { (0, 8) };
+                        assert_eq!(
+                            reports,
+                            [(204, m, k), (244, 0, 0), (2504, m, k), (2534, 0, 0)],
+                            "{delay} {active} {keep} {attempt}"
+                        );
+                    });
+                }
+            }
+        }
+    }
+}

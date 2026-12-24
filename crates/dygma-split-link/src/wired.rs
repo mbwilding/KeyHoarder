@@ -19,7 +19,7 @@ pub const KEYSCAN_INTERVAL: u8 = 11;
 pub const BATTERY_LEVEL: u8 = 40;
 pub const BATTERY_STATUS: u8 = 41;
 const CONFIGURATION: u8 = 51;
-const HOST_CONNECTION: u8 = 52;
+pub(crate) const HOST_CONNECTION: u8 = 52;
 const HOST_CONNECTION_STATUS: u8 = 53;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -481,6 +481,7 @@ impl Wired {
         &mut self,
         port: Port,
         state: &Lighting,
+        cable_power: bool,
     ) -> Option<[u8; SLOT_SIZE]> {
         let peer = self.ports[port.index()].as_mut()?;
         #[cfg(feature = "rf-replay")]
@@ -504,7 +505,7 @@ impl Wired {
             .packet(
                 peer.side,
                 update,
-                self.both_wired,
+                cable_power,
                 self.host_connected,
                 more,
                 &mut [0; MAX_PAYLOAD],

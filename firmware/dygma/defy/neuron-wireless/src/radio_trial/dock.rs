@@ -1,12 +1,13 @@
 use super::*;
 use crate::spis;
 use core::{pin::Pin, task::Poll};
+#[cfg(not(feature = "powered-dock"))]
 use dygma_connection::Signals;
 use dygma_neuron_wireless::{
     Events, Neuron,
     ble_host::{pairing::Keypad, startup::Resources},
     bluetooth::Endpoint,
-    bridge::dock::{Startup, serve},
+    bridge::dock::serve,
 };
 use dygma_split_link::wired::Port;
 use embassy_nrf::{
@@ -17,10 +18,66 @@ use embassy_time::Timer;
 
 include!("dock_power.rs");
 
+#[cfg(feature = "dock-trace")]
+fn pins() -> u8 {
+    b'0' + ((pac::P0.in_().read().0 >> 28) & 3) as u8
+}
+
+#[cfg(feature = "dock-trace")]
+pub(super) fn status(missing: u8) -> [u8; 3] {
+    [
+        pins(),
+        b'0' + dygma_neuron_wireless::bridge::dock::progress(),
+        b'0' + missing,
+    ]
+}
+
+#[cfg(feature = "dock-power-trace")]
+pub async fn probe(mut p: Peripherals) -> ! {
+    let one = Input::new(p.P0_28.reborrow(), Pull::None);
+    let two = Input::new(p.P0_29.reborrow(), Pull::None);
+    Timer::after_millis(600).await;
+    let usb = pac::POWER.usbregstatus().read().vbusdetect();
+    let mode = Mode::Ble;
+    let outcome = preflight(usb).and_then(|_| {
+        deadline(mode);
+        let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
+        s140::power_trace(
+            s140::resources!(p),
+            &core.NVIC,
+            usb,
+            [one.is_high(), two.is_high()],
+        )
+    });
+    let (stage, result, detail) = match outcome {
+        Ok(detail) => (Stage::COMPLETE, 0, detail),
+        Err(error) => error,
+    };
+    restart(Mail::Result(Report {
+        mode,
+        stage,
+        result,
+        detail,
+    }))
+}
+
 fn now() -> u32 {
     Instant::now().as_millis() as u32
 }
 
+#[cfg(feature = "powered-dock")]
+pub async fn powered(mut p: Peripherals, events: &mut Events) -> ! {
+    let one = Input::new(p.P0_28.reborrow(), Pull::None);
+    let two = Input::new(p.P0_29.reborrow(), Pull::None);
+    Timer::after_millis(100).await;
+    if one.is_high() || !two.is_high() {
+        SCB::sys_reset()
+    }
+    drop((one, two));
+    enter(p, Port::Two, events).await
+}
+
+#[cfg(not(feature = "powered-dock"))]
 pub async fn startup(
     mut p: Peripherals,
     #[cfg(feature = "ble-config")] events: &mut Events,
@@ -31,7 +88,7 @@ pub async fn startup(
     let port = {
         let one = Input::new(p.P0_28.reborrow(), Pull::None);
         let two = Input::new(p.P0_29.reborrow(), Pull::None);
-        let mut startup = Startup::default();
+        let mut startup = dygma_neuron_wireless::bridge::dock::Startup::default();
         loop {
             if pac::POWER.usbregstatus().read().vbusdetect() {
                 break None;
@@ -45,10 +102,31 @@ pub async fn startup(
             if let Some(port) = startup.sample(now(), signals) {
                 break Some(port);
             }
+            #[cfg(feature = "dock-trace")]
+            if now() >= 5000 && preflight(false).is_ok() {
+                deadline(Mode::Bluetooth);
+                let core = cortex_m::Peripherals::take().unwrap();
+                let _ = s140::trace(s140::resources!(p), &core.NVIC, [pins(), b'X', b'X']);
+                SCB::sys_reset()
+            }
             Timer::after_millis(10).await;
         }
     };
     let Some(port) = port else { return p };
+    enter(
+        p,
+        port,
+        #[cfg(feature = "ble-config")]
+        events,
+    )
+    .await
+}
+
+async fn enter(
+    p: Peripherals,
+    port: Port,
+    #[cfg(feature = "ble-config")] events: &mut Events,
+) -> ! {
     let mode = Mode::Bluetooth;
     let (stage, result, detail) = match run(
         p,
@@ -74,7 +152,7 @@ async fn run(
     port: Port,
     #[cfg(feature = "ble-config")] events: &mut Events,
 ) -> Trial {
-    preflight(false)?;
+    preflight(cfg!(feature = "powered-dock"))?;
     s140::DOCKED.store(true, Ordering::Release);
     s140::DEVICES.store(true, Ordering::Release);
     s140::CONTINUOUS.store(true, Ordering::Release);
@@ -113,7 +191,11 @@ async fn run(
         if check {
             last = now();
         }
-        Some(check && dock_vbus(|| pac::POWER.usbregstatus().read().vbusdetect()).unwrap_or(true))
+        Some(
+            check
+                && dock_vbus(|| pac::POWER.usbregstatus().read().vbusdetect())
+                    != Ok(cfg!(feature = "powered-dock")),
+        )
     });
     let mut split = core::pin::pin!(split);
     let mut stopped = false;

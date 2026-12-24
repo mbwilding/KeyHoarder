@@ -160,7 +160,7 @@ impl Controller {
             link.replace_tx(None);
             link.transfer_with(
                 rx,
-                lighting.map(|display| || self.wired.lighting_slot(port, &display.state)),
+                lighting.map(|display| || self.wired.lighting_slot(port, &display.state, true)),
             );
         }
 

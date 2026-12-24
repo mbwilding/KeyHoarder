@@ -5,20 +5,29 @@ use rune::{Color, El, el, row};
 pub struct Gauge {
     level: Option<u8>,
     ink: Color,
+    full: bool,
 }
 
 impl Gauge {
     pub fn new(p: &Palette, side: &Side) -> Self {
-        let level = side.level.filter(|&n| side.connected && n <= 100);
+        let full = side.connected && side.status == Some(2);
+        let level = if full {
+            Some(100)
+        } else {
+            side.level.filter(|&n| side.connected && n <= 100)
+        };
         let ink = match level {
             Some(n @ 0..=50) => p.bad.mix(p.warn, f32::from(n) / 50.),
             Some(n) => p.warn.mix(p.battery_full, f32::from(n - 50) / 50.),
             None => p.muted,
         };
-        Self { level, ink }
+        Self { level, ink, full }
     }
 
     pub fn label(&self) -> String {
+        if self.full {
+            return "Full".into();
+        }
         self.level
             .map_or_else(|| "No battery reading".into(), |n| format!("{n}%"))
     }
@@ -82,4 +91,24 @@ fn battery_gauge_distinguishes_unknown_empty_and_full() {
             assert!((ink.b - target.b).abs() < 1e-6);
         }
     }
+}
+
+#[test]
+fn full_charge_takes_priority_over_a_stale_level() {
+    use crate::ui::theme::Theme;
+    let p = Theme::Dark.palette(false);
+    let mut side = Side {
+        connected: true,
+        level: Some(1),
+        status: Some(2),
+        ..Side::default()
+    };
+    let full = Gauge::new(&p, &side);
+    assert_eq!(full.label(), "Full");
+    assert_eq!(full.level, Some(100));
+    side.connected = false;
+    assert_eq!(Gauge::new(&p, &side).level, None);
+    side.connected = true;
+    side.status = Some(0);
+    assert_eq!(Gauge::new(&p, &side).label(), "1%");
 }

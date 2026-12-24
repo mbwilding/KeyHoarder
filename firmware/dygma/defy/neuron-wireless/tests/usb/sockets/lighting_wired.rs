@@ -351,7 +351,7 @@ fn suspend_blanks_and_resume_restores_both_halves() {
 }
 
 #[test]
-fn brightness_follows_settings_and_the_reset_inputs() {
+fn cabled_peers_keep_their_brightness_when_either_socket_changes() {
     with_halves(|io, bridge, halves, ms, poll| {
         startup_both(halves, poll);
         for command in [
@@ -362,20 +362,25 @@ fn brightness_follows_settings_and_the_reset_inputs() {
         ] {
             request(io, poll, command);
         }
-        for (time, wired, brightness) in [
-            (1, true, [187, 48]),
-            (2, false, [82, 29]),
-            (3, true, [187, 48]),
+        for (time, inputs) in [
+            (1, [true, true]),
+            (2, [true, false]),
+            (3, [true, true]),
+            (4, [false, true]),
+            (5, [true, true]),
         ] {
             ms.set(time);
-            bridge.tick(ms.get(), [true, wired]);
+            bridge.tick(ms.get(), inputs);
             for hand in [LEFT, RIGHT] {
                 let mut peer = master(halves, hand, poll);
                 peer.clock(&POLL);
                 if time > 1 {
-                    assert_eq!(peer.read(52, true), [1, 0, u8::from(wired), 0]);
+                    assert_eq!(
+                        peer.read(52, true),
+                        [1, 0, u8::from(inputs == [true; 2]), 0]
+                    );
                 }
-                assert_eq!(peer.read(20, false), [brightness[0], brightness[1], 0, 1]);
+                assert_eq!(peer.read(20, false), [187, 48, 0, 1]);
             }
         }
     });
@@ -944,7 +949,7 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
                 match time {
                     1 => {
                         assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
-                        assert_eq!(peer.read(20, false), [128, 128, 0, 1]);
+                        assert_eq!(peer.read(20, false), [255, 255, 0, 1]);
                     }
                     1001 => assert_eq!(peer.read(20, false), [0, 0, 0, 1]),
                     2002 => assert!(peer.read(4, false).is_empty()),
@@ -957,7 +962,7 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
         for hand in [LEFT, RIGHT] {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
-            assert_eq!(peer.read(20, true), [128, 128, 0, 1]);
+            assert_eq!(peer.read(20, true), [255, 255, 0, 1]);
             mode(&mut peer, 0);
             assert_eq!(peer.clock(&POLL), [2, 0x82]);
         }
@@ -976,7 +981,7 @@ fn wake_cancels_sleep_before_the_second_hand_reads_it() {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
             assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
-            assert_eq!(peer.read(20, false), [128, 128, 0, 1]);
+            assert_eq!(peer.read(20, false), [255, 255, 0, 1]);
         }
         master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
         master(halves, LEFT, poll).send(HAS_KEYS, UP);

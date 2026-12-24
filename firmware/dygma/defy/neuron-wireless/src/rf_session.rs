@@ -33,6 +33,7 @@ pub async fn serve<const TIMED: bool, G: Gateway, D: Future<Output = ()>>(
     let mut reports = [0u16; 2];
     let drive = async {
         let start = now_us();
+        let mut last_good = [start as u32; 2];
         loop {
             let now = now_us();
             let (vbus, connectors) = inputs();
@@ -43,7 +44,18 @@ pub async fn serve<const TIMED: bool, G: Gateway, D: Future<Output = ()>>(
             if TIMED && now.wrapping_sub(start) >= 10_000_000 {
                 break;
             }
+            let sides = [Side::Left, Side::Right];
             let links = radio.exchange(&mut pair);
+            for (i, result) in links.iter().enumerate() {
+                if !TIMED && *result == Err(1) {
+                    // Both gateway queues can be busy while the radio links stay up.
+                    if (now as u32).wrapping_sub(last_good[i]) >= 32_000 {
+                        pair.pipe(sides[i]).set_online(false);
+                    }
+                } else {
+                    last_good[i] = now as u32;
+                }
+            }
             let turn = pair.step(
                 events,
                 &mut selector,
@@ -66,13 +78,19 @@ pub async fn serve<const TIMED: bool, G: Gateway, D: Future<Output = ()>>(
             pair.drain_telemetry(events, 15);
             let lighting = pair.poll_lighting(events);
             for (i, link) in links.into_iter().enumerate() {
+                if !TIMED && link == Err(1) {
+                    continue;
+                }
                 link.map_err(|error| (Stage::RECEIVE, error, i as u32))?;
                 let command = turn.callbacks[i].map_err(|_| (Stage::RECEIVE, 0, i as u32))?;
                 if lighting[i].is_some() {
-                    let side = [Side::Left, Side::Right][i];
-                    radio
-                        .flush(side, pair.pipe(side))
-                        .map_err(|error| (Stage::RECEIVE, error, i as u32))?;
+                    let side = sides[i];
+                    let pipe = pair.pipe(side);
+                    match radio.flush(side, pipe) {
+                        Err(1) if !TIMED => (),
+                        Err(error) => return Err((Stage::RECEIVE, error, i as u32)),
+                        Ok(()) => (),
+                    }
                 }
                 if TIMED && command == Some(dygma_protocol::HAS_KEYS) {
                     reports[i] = reports[i].saturating_add(1);

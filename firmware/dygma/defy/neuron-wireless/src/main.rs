@@ -78,11 +78,22 @@ async fn main(_spawner: Spawner) {
             )
             .await
         }
+        #[cfg(feature = "powered-dock")]
+        Some(radio_trial::Mail::Dock) => radio_trial::dock::powered(p, &mut events).await,
+        #[cfg(not(feature = "powered-dock"))]
+        Some(radio_trial::Mail::Dock) => None,
         Some(radio_trial::Mail::Result(report)) => Some(report),
         None => None,
     };
-    #[cfg(feature = "dock-runtime")]
-    let p = if report.is_none() {
+    #[cfg(feature = "dock-power-trace")]
+    if report.is_none() {
+        radio_trial::dock::probe(p).await;
+    }
+    #[cfg(all(feature = "dock-runtime", not(feature = "powered-dock")))]
+    let p = if report.is_none()
+        || (cfg!(feature = "dock-power-trace")
+            && report.is_some_and(|r| r.mode == dygma_device::defy::trial::Mode::Ble))
+    {
         radio_trial::dock::startup(
             p,
             #[cfg(feature = "ble-config")]
@@ -219,6 +230,10 @@ async fn main(_spawner: Spawner) {
         let mut timer = None::<Timer>;
         #[cfg(feature = "rf-controller")]
         let connectors = core::cell::Cell::new(levels());
+        #[cfg(feature = "powered-dock")]
+        let mut dock = dygma_neuron_wireless::bridge::dock::PoweredDock::default();
+        #[cfg(feature = "powered-dock")]
+        let mut enter_dock = false;
         let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
             while timer
                 .as_mut()
@@ -247,6 +262,20 @@ async fn main(_spawner: Spawner) {
                 }
                 #[cfg(feature = "rf-controller")]
                 connectors.set(high);
+                #[cfg(feature = "powered-dock")]
+                if report.is_none()
+                    && dock.sample(
+                        now_ms(),
+                        high,
+                        events.online(),
+                        bridge
+                            .connected(dygma_split_link::wired::Port::Two)
+                            .is_some(),
+                    )
+                {
+                    enter_dock = true;
+                    events.maintenance.stop_for_dock();
+                }
                 events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
                 bridge.tick_with_service(now_ms(), high, service);
                 timer = Some(Timer::after_millis(1));
@@ -278,6 +307,10 @@ async fn main(_spawner: Spawner) {
             .unwrap_or_else(rf_failed);
         } else {
             io.await;
+        }
+        #[cfg(feature = "powered-dock")]
+        if enter_dock {
+            radio_trial::restart(radio_trial::Mail::Dock);
         }
     }
     #[cfg(feature = "half-recovery")]

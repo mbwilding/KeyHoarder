@@ -20,6 +20,38 @@ use keyboard_engine::lighting::{
 };
 use keyboard_settings::SideEvent;
 
+#[cfg(all(feature = "compact-rf", feature = "spi-diagnostics"))]
+pub mod diagnostics {
+    use core::sync::atomic::{AtomicU16, Ordering::Relaxed};
+    use dygma_protocol::Side;
+
+    static COUNTS: [[AtomicU16; 4]; 2] = [const { [const { AtomicU16::new(0) }; 4] }; 2];
+
+    pub enum Event {
+        Connected,
+        Disconnected,
+        ReadError,
+        SendError,
+    }
+
+    pub fn record(side: Side, event: Event) {
+        let counter = &COUNTS[usize::from(side == Side::Right)][event as usize];
+        counter.store(counter.load(Relaxed).wrapping_add(1), Relaxed);
+    }
+
+    pub(crate) fn append(out: &mut [u8], len: usize) -> usize {
+        for (dst, count) in out[len..]
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(COUNTS.as_flattened())
+        {
+            dst.copy_from_slice(&count.load(Relaxed).to_le_bytes());
+        }
+        len + 16
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SideEvents {
     mode: Cell<u8>,
@@ -206,7 +238,12 @@ impl Pipe {
         let side = self.side;
         let space = &mut self.pending[self.buffered..];
         if !space.is_empty() {
-            self.buffered += radio.read(side, space)?;
+            let read = radio.read(side, space);
+            #[cfg(all(feature = "compact-rf", feature = "spi-diagnostics"))]
+            if read.is_err() {
+                diagnostics::record(side, diagnostics::Event::ReadError);
+            }
+            self.buffered += read?;
         }
         let data = self.pending;
         let received = self.receive([&data[..self.buffered], &[]], MAX_RF_SIZE + 1);
@@ -225,6 +262,10 @@ impl Pipe {
                 .free(side)
                 .and_then(|free| self.tx.try_transmit(free, |bytes| radio.send(side, bytes)))
         };
+        #[cfg(all(feature = "compact-rf", feature = "spi-diagnostics"))]
+        if sent.is_err() {
+            diagnostics::record(side, diagnostics::Event::SendError);
+        }
         self.finish(matches!(sent, Ok(Transmit::Submitted(_))));
         sent
     }
@@ -609,11 +650,15 @@ impl Pair {
         });
     }
 
+    fn use_wired_levels(&self) -> bool {
+        self.release != Release::LatchedLoss && self.status[2] != 0 && self.status[1] == 0
+    }
+
     fn brightness(&mut self, events: &crate::Events, levels: Option<[[u8; 2]; 2]>) {
         if self.release == Release::LatchedLoss && events.keyboard.borrow().idle.sleeping() {
             return;
         }
-        let both_wired = self.status[2] != 0 && self.status[1] == 0;
+        let both_wired = self.use_wired_levels();
         let levels = levels
             .or_else(|| events.rf.levels.get())
             .unwrap_or(DEFAULT_LEVELS);
@@ -642,7 +687,7 @@ impl Pair {
 
     pub fn poll_lighting(&mut self, events: &crate::Events) -> [Option<Update>; 2] {
         self.cancel_sleep(events);
-        let both_wired = self.status[2] != 0 && self.status[1] == 0;
+        let both_wired = self.use_wired_levels();
         self.delivery.service(
             &mut events.display.borrow_mut(),
             self.status[0] != 0,
@@ -791,4 +836,47 @@ impl Pair {
         self.before_reporting(events, now_us);
         self.dispatch_sides(events, now_us, [false; 2])
     }
+}
+
+#[cfg(all(test, feature = "compact-rf", feature = "spi-diagnostics"))]
+#[test]
+fn rf_snapshot_keeps_gateway_events_and_io_errors_separate() {
+    use diagnostics::{Event, append, record};
+    struct Fault;
+    impl rf::Radio for Fault {
+        type Error = ();
+        fn read(&mut self, _: Side, _: &mut [u8]) -> Result<usize, ()> {
+            Err(())
+        }
+        fn free(&mut self, _: Side) -> Result<usize, ()> {
+            Ok(64)
+        }
+        fn send(&mut self, _: Side, _: &[u8]) -> Result<(), ()> {
+            Err(())
+        }
+    }
+    let mut out = [0xaa; 176];
+    let mut left = Pipe::new(Side::Left);
+    let mut right = Pipe::new(Side::Right);
+    record(Side::Left, Event::Connected);
+    record(Side::Right, Event::Disconnected);
+    left.set_online(true);
+    right.set_online(true);
+    assert!(left.service(&mut Fault).is_err());
+    assert!(
+        right
+            .tx
+            .enqueue(Packet {
+                device: 0,
+                command: IS_ALIVE,
+                more: false,
+                payload: &[]
+            })
+            .unwrap()
+    );
+    assert!(right.flush(&mut Fault).is_err());
+    assert_eq!(right.tx.queued(), 1);
+    assert_eq!(append(&mut out, 160), 176);
+    assert_eq!(out[..160], [0xaa; 160]);
+    assert_eq!(out[160..], [1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
 }

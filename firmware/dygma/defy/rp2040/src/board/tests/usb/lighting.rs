@@ -79,9 +79,9 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
             }
         }
         assert!(rig.hands[active].bus().drop_keys.is_none());
-        for (hand, (keys, glow)) in rig.hands.iter().zip(before) {
+        for (i, (hand, (keys, glow))) in rig.hands.iter().zip(before).enumerate() {
             let regs = &hand.driver.matrix.0.regs;
-            let level = if mask == 3 { 204 } else { 102 };
+            let level = if mask & (1 << i) != 0 { 204 } else { 102 };
             let [on, off] = &regs.frames[keys..] else {
                 panic!("expected two key frames");
             };
@@ -110,4 +110,36 @@ fn check_layer(delay: u32, fragment: usize, mask: u8, active: usize, press: u32,
             );
         }
     });
+}
+
+#[test]
+fn battery_underglow_follows_each_cable_independently() {
+    fn configure(model: &mut keyboard_settings::Model) {
+        layers(model);
+        model
+            .set(keyboard_settings::Field::WirelessUnderglow, 0)
+            .unwrap();
+    }
+    for (delay, fragment) in REPLIES {
+        session(delay, fragment, configure, |_, rig, poll| {
+            let mut now = START_MS;
+            for mask in [3, 1, 3, 2, 0, 1, 0, 3] {
+                for _ in 0..300 {
+                    rig.tick(now, mask, [[0; 5]; 2]);
+                    poll();
+                    now += 1;
+                }
+                rig.connected(mask);
+                for (i, hand) in rig.hands.iter().enumerate() {
+                    let regs = &hand.driver.matrix.0.regs;
+                    assert!(regs.frames.last().unwrap()[2..].iter().any(|&v| v != 0));
+                    assert_eq!(
+                        regs.strips.last().unwrap().1.iter().any(|&v| v != 0),
+                        mask & (1 << i) != 0,
+                        "mask {mask}, hand {i}, delay {delay}"
+                    );
+                }
+            }
+        });
+    }
 }

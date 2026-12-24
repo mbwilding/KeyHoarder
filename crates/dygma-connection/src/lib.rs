@@ -50,7 +50,11 @@ impl Signals {
             && self.dock_ready()
     }
 
-    fn automatic_ble(&self) -> bool {
+    pub fn automatic_ble_after(&self, stable_ms: u32) -> bool {
+        stable_ms > USB_TIMEOUT_MS && self.automatic_ble()
+    }
+
+    pub fn automatic_ble(&self) -> bool {
         !self.rf_started && self.vbus == Some(false) && self.docked()
     }
 

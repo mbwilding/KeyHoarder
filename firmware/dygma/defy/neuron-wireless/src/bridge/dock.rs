@@ -2,6 +2,17 @@ use crate::{Events, ble_host::pairing::Keypad};
 use dygma_protocol::Error;
 use dygma_split_link::dock::Dock;
 
+#[cfg(feature = "dock-trace")]
+use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+#[cfg(feature = "dock-trace")]
+static PROGRESS: AtomicU8 = AtomicU8::new(0);
+
+#[cfg(feature = "dock-trace")]
+pub fn progress() -> u8 {
+    PROGRESS.load(Relaxed)
+}
+
 #[derive(Default)]
 pub struct Relay(Dock);
 
@@ -55,32 +66,67 @@ impl Relay {
             result = result.and(received);
             self.scan(now, events, keypad);
         }
+        #[cfg(feature = "dock-trace")]
+        {
+            let t = self.telemetry();
+            let stage = if t.left.connected && t.right.connected {
+                5
+            } else if t.left.connected || t.right.connected {
+                4
+            } else if rx.len() > 2 {
+                3
+            } else if self.response().len() > 2 {
+                2
+            } else {
+                1
+            };
+            PROGRESS.fetch_max(stage, Relaxed);
+        }
         result
     }
 }
 
-use dygma_connection::{Action, Selector, Signals};
+use dygma_connection::Signals;
 use dygma_split_link::wired::Port;
 
 #[derive(Default)]
-pub struct Startup(Option<(Port, u32, Selector)>);
+pub struct PoweredDock {
+    disabled: bool,
+    since: Option<u32>,
+}
+
+impl PoweredDock {
+    pub fn sample(&mut self, ms: u32, pins: [bool; 2], host: bool, cable: bool) -> bool {
+        self.disabled |= host || cable || ms > 4000;
+        if self.disabled || pins != [false, true] {
+            self.since = None;
+            return false;
+        }
+        ms.wrapping_sub(*self.since.get_or_insert(ms)) >= 1500
+    }
+}
+
+#[derive(Default)]
+pub struct Startup(Option<(Port, u32)>);
 
 impl Startup {
     pub fn sample(&mut self, now: u32, signals: Signals) -> Option<Port> {
-        let port = match (signals.vbus, signals.connectors) {
-            (Some(false), [true, false]) => Port::One,
-            (Some(false), [false, true]) => Port::Two,
-            _ => {
-                self.0 = None;
-                return None;
-            }
-        };
-        if self.0.as_ref().is_none_or(|s| s.0 != port) {
-            self.0 = Some((port, now, Selector::new(false)));
+        if !signals.automatic_ble() {
+            self.0 = None;
+            return None;
         }
-        let (_, since, selector) = self.0.as_mut()?;
-        let effect = selector.step_with_events(now.wrapping_sub(*since), signals);
-        (effect.action == Some(Action::StartBleAndClearForce)).then_some(port)
+        let port = if signals.connectors[0] {
+            Port::One
+        } else {
+            Port::Two
+        };
+        if self.0.is_none_or(|(previous, _)| previous != port) {
+            self.0 = Some((port, now));
+        }
+        let (_, since) = self.0?;
+        signals
+            .automatic_ble_after(now.wrapping_sub(since))
+            .then_some(port)
     }
 }
 
@@ -98,6 +144,11 @@ pub async fn serve(
     let mut rx = [0; MAX_TRANSFER];
     let mut tx = [0; MAX_TRANSFER];
     loop {
+        socket.prepare(Some((
+            relay.0.rearm(),
+            now(),
+            dygma_protocol::FAST_DISCONNECT_MS / 2,
+        )));
         let len = relay.response().len();
         tx[..len].copy_from_slice(relay.response());
         let received = {
@@ -123,5 +174,47 @@ pub async fn serve(
             Some(None) => {}
         }
         embassy_futures::yield_now().await;
+    }
+}
+
+#[cfg(all(test, feature = "dock-trace"))]
+#[test]
+fn dock_trace_retains_peer_discovery_without_key_data() {
+    use dygma_protocol::{Packet, SLOT_SIZE};
+
+    let events = Events::new();
+    let pad = Keypad::mapped();
+    let mut relay = Relay::default();
+    let mut send = |now, rx: &[u8]| relay.transfer(now, &events, &pad, rx).unwrap();
+    assert_eq!(progress(), 0);
+    send(0, &[255, 255]);
+    assert_eq!(progress(), 1);
+    send(1, &[2, 2]);
+    assert_eq!(progress(), 2);
+    for (now, device, command, expected) in [
+        (1, 9, 3, 3),
+        (2, 9, 1, 4),
+        (4, 9, 2, 4),
+        (5, 10, 2, 5),
+        (6, 10, 3, 5),
+    ] {
+        let mut rx = [0; 2 + SLOT_SIZE];
+        rx[..2].copy_from_slice(&[(2 + SLOT_SIZE) as u8, 3]);
+        rx[2..].copy_from_slice(
+            &Packet {
+                device,
+                command,
+                payload: &[],
+                more: false,
+            }
+            .to_spi_slot()
+            .unwrap(),
+        );
+        send(now, &[2, 1]);
+        send(now, &rx);
+        assert_eq!(progress(), expected);
+        if now == 2 {
+            send(3, &[2, 2]);
+        }
     }
 }

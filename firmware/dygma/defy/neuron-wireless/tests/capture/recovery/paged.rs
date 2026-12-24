@@ -568,6 +568,12 @@ fn desktop_checks_target_and_follows_the_selected_return_size() {
                 });
             (result, loader)
         };
+        for (source, op, dest) in [(&wired, 2, &original), (&original, 0, &wired)] {
+            let (result, loader) = run(source.clone(), op, dest);
+            assert_eq!(result, Some(plans[1].span()));
+            assert_eq!(loader.erase, plans[1].span() / PAGE_SIZE);
+            assert!(loader.finished && loader.bytes == *dest);
+        }
         for (index, data) in [(4, &battery), (5, &rf)] {
             let mut target = wired.clone();
             let span = plans[index].span();

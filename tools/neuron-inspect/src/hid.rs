@@ -22,6 +22,7 @@ use std::{
 
 pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
 cargo flash-neuron --half-loaders [--device <hidraw>]
+cargo flash-neuron --battery --device <hidraw>
 cargo flash-neuron --half-links [--device <hidraw>]
 cargo flash-neuron --watch-half-links [--device <hidraw>]
 cargo flash-neuron --check-switches [--device <hidraw> [--remaining <hex-mask>]]
@@ -193,6 +194,18 @@ pub fn run(args: &[OsString]) -> Result<()> {
         | ["--save"]
         | ["--enter-bootloader"] => list(),
         ["--half-loaders", "--device", device] => half_loaders(&mut open(device)?),
+        ["--battery", "--device", device] => {
+            let mut client = open(device)?;
+            require_defy(&mut client)?;
+            let sides = client.call(&Request::Telemetry, |reply| match reply {
+                Response::Telemetry(sides) => Some(sides),
+                _ => None,
+            })?;
+            for (name, side) in ["Left", "Right"].into_iter().zip(sides) {
+                println!("{name} {}", battery_summary(side));
+            }
+            Ok(())
+        }
         ["--half-links", "--device", device] => half_links(&mut open(device)?),
         ["--watch-half-links", "--device", device] => watch_links(&mut open(device)?),
         ["--check-loader-keys", "--device", device] => check_loader_keys(&mut open(device)?, false),
@@ -746,6 +759,10 @@ fn link_report(bytes: &[u8]) -> Option<LinkReport> {
     use dygma_device::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, VERSION};
     use std::fmt::Write;
 
+    let (bytes, rf) = bytes.split_at_checked(2 * (6 + 2 * 11 + EXTRA_WORDS))?;
+    if !matches!(rf.len(), 0 | 16) {
+        return None;
+    }
     let (words, tail) = bytes.as_chunks::<2>();
     let words: &[[u8; 2]; 6 + 2 * 11 + EXTRA_WORDS] = words.try_into().ok()?;
     let words = words.map(u16::from_le_bytes);
@@ -800,6 +817,15 @@ fn link_report(bytes: &[u8]) -> Option<LinkReport> {
         .ok()?;
         report.push('\n');
     }
+    for (hand, data) in ["Left", "Right"].into_iter().zip(rf.as_chunks::<8>().0) {
+        let [up, down, read, send] =
+            core::array::from_fn(|i| u16::from_le_bytes([data[2 * i], data[2 * i + 1]]));
+        let line = format!(
+            "{hand} RF connections {up}, disconnects {down}, read errors {read}, send errors {send}\n"
+        );
+        counters.push_str(&line);
+        report.push_str(&line);
+    }
     Some(LinkReport {
         details: report,
         counters,
@@ -817,6 +843,53 @@ fn read_links(client: &mut Client<impl Transport>) -> Result<LinkReport> {
             link_report(bytes)
         })?,
     )
+}
+
+fn battery_summary(side: config_protocol::Side) -> String {
+    if !side.connected {
+        return "disconnected".into();
+    }
+    let link = match side.device {
+        1 | 2 => "cable",
+        3 | 4 => "RF",
+        9 | 10 => "relay",
+        _ => "unknown link",
+    };
+    let level = side
+        .level
+        .filter(|&n| n <= 100)
+        .map_or_else(|| "unknown".to_owned(), |n| format!("{n}%"));
+    let status = match side.status {
+        Some(0) => "on battery",
+        Some(1) => "charging",
+        Some(2) => "full",
+        _ => "status unknown",
+    };
+    format!("{link} ({}), battery {level}, {status}", side.device)
+}
+
+#[test]
+fn battery_summary_distinguishes_link_and_charge() {
+    let mut side = config_protocol::Side {
+        connected: true,
+        device: 2,
+        level: Some(1),
+        status: Some(2),
+        ..Default::default()
+    };
+    assert_eq!(battery_summary(side), "cable (2), battery 1%, full");
+    side.device = 4;
+    side.level = Some(100);
+    side.status = Some(0);
+    assert_eq!(battery_summary(side), "RF (4), battery 100%, on battery");
+    side.level = Some(255);
+    side.status = Some(4);
+    assert_eq!(
+        battery_summary(side),
+        "RF (4), battery unknown, status unknown"
+    );
+    side.connected = false;
+    assert_eq!(battery_summary(side), "disconnected");
 }
 
 fn half_links(client: &mut Client<impl Transport>) -> Result<()> {
@@ -944,6 +1017,18 @@ fn link_snapshot_keeps_socket_order_and_wide_counts() {
     assert!(two.contains(" invalid=11"));
     assert!(link_report(&bytes[..158]).is_none());
     assert!(link_report(&bytes[..159]).is_none());
+    bytes.extend((256u16..264).flat_map(u16::to_le_bytes));
+    assert!(link_report(&bytes[..175]).is_none());
+    let rf = link_report(&bytes).unwrap();
+    assert!(
+        rf.details
+            .contains("Left RF connections 256, disconnects 257, read errors 258, send errors 259")
+    );
+    assert!(
+        rf.counters.contains(
+            "Right RF connections 260, disconnects 261, read errors 262, send errors 263"
+        )
+    );
     bytes[0] = 1;
     assert!(link_report(&bytes).is_none());
 }

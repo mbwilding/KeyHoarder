@@ -106,6 +106,8 @@ The paired ARM replay also cut both acknowledgements as the cables came out duri
 
 The [restart simulation](../firmware/dygma/defy/rp2040/src/board/tests/usb/restart.rs) covered 216 combinations of partial acknowledgements, reply timing, scanner side, disconnect visibility and release timing. No held shortcut repeated and the second tap always reached USB. When the Neuron saw the disconnect at 240 ms, USB released the shortcut at 241 ms. Without a visible disconnect, a physical release at 242 ms reached USB at 253, 254 or 265 ms depending on fragmentation. This includes the decoder’s 4 ms wait to distinguish a restart from an incomplete reply. A later release at 340 ms reached USB at 344 ms.
 
+The [sleep test](../firmware/dygma/defy/rp2040/src/board/tests/usb/sleep.rs) cut each of the three release acknowledgements at all nine partial lengths on both hands with three reply schedules. All 162 runs released at 244 ms, dimmed, slept and woke for a second tap at 2500 ms. USB reported the second tap at 2504 ms and released it at 2534 ms.
+
 ### Watchdog and cable recovery
 
 After each failed RF probe the [watchdog model](../firmware/dygma/defy/rp2040/layout/replay.py) checks the two second timeout, reset selection and scratch marker. It runs the stock loader decision and starts the same image with the modelled reset reason and retained marker. If the radio responds on that attempt, both sides resume the full key, lighting and battery sequence. A second failure consumes the retry. The next startup stops before any peripheral writes or watchdog reload. The model supplies the reset and scratch state. It cannot verify physical retention through the loader.

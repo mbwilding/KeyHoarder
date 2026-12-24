@@ -201,6 +201,7 @@ impl Report {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mail {
+    Dock,
     Run(Mode),
     Result(Report),
 }
@@ -208,6 +209,7 @@ pub enum Mail {
 impl Mail {
     pub fn encode(self) -> [u32; 6] {
         let [a, b, c, d] = match self {
+            Self::Dock => [6, 0, 0, 0],
             Self::Run(mode) => [mode as u32, 0, 0, 0],
             Self::Result(report) => report.words(),
         };
@@ -227,6 +229,7 @@ impl Mail {
             [3, 0, 0, 0] => Some(Self::Run(Mode::Pair)),
             [4, 0, 0, 0] => Some(Self::Run(Mode::Devices)),
             [5, 0, 0, 0] => Some(Self::Run(Mode::Bluetooth)),
+            [6, 0, 0, 0] => Some(Self::Dock),
             data => Report::decode(data).map(Self::Result),
         }
     }
@@ -260,7 +263,7 @@ mod tests {
             };
             assert_eq!(Report::from_bytes(&report.bytes()), Some(report));
             assert!(Report::from_bytes(&report.bytes()[..15]).is_none());
-            for mail in [Mail::Run(mode), Mail::Result(report)] {
+            for mail in [Mail::Run(mode), Mail::Result(report), Mail::Dock] {
                 assert_eq!(Mail::decode(mail.encode()), Some(mail));
                 for i in 0..192 {
                     let mut words = mail.encode();

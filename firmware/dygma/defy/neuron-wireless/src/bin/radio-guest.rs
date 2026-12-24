@@ -58,6 +58,31 @@ fn main() -> ! {
         exit(0)
     }
     s140::CONTINUOUS.store(scenario() == 31, Ordering::Relaxed);
+    if scenario() >= 42 {
+        use dygma_neuron_wireless::ble_host::startup::Resources;
+        require_disabled().unwrap();
+        let p = unsafe { Peripherals::steal() };
+        let core = cortex_m::Peripherals::take().unwrap();
+        if scenario() >= 44 {
+            let bits = scenario() - 44;
+            assert_eq!(
+                s140::power_trace(
+                    s140::resources!(p),
+                    &core.NVIC,
+                    bits & 4 != 0,
+                    [bits & 2 != 0, bits & 1 != 0]
+                ),
+                Ok(0x2000_5000)
+            );
+            exit(0)
+        }
+        let status = if scenario() == 42 { *b"0XX" } else { *b"143" };
+        assert_eq!(
+            s140::trace(s140::resources!(p), &core.NVIC, status),
+            Ok(0x2000_5000)
+        );
+        exit(0)
+    }
     if scenario() >= 18 {
         pairing::saved::run();
     }
@@ -141,7 +166,7 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         write(read(c + 4), 0u16);
         return 0;
     }
-    if case >= 7 && n >= 27 {
+    if (7..42).contains(&case) && n >= 27 {
         return pairing::dispatch(id, [a, b, c, d]);
     }
     match (n, id) {
@@ -248,11 +273,49 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         (27, 0x72) => {
             assert_eq!(bytes::<1>(a), [255]);
             assert_eq!(read(b + 4), 14);
-            assert_eq!(bytes::<14>(read(b)), *b"\x02\x01\x04\x0a\x09Defy Test");
+            assert_eq!(
+                bytes::<14>(read(b)),
+                match case {
+                    42 => *b"\x02\x01\x04\x0a\x09Defy D0XX",
+                    43 => *b"\x02\x01\x04\x0a\x09Defy D143",
+                    44 => *b"\x02\x01\x04\x0a\x09Defy P000",
+                    45 => *b"\x02\x01\x04\x0a\x09Defy P001",
+                    46 => *b"\x02\x01\x04\x0a\x09Defy P010",
+                    47 => *b"\x02\x01\x04\x0a\x09Defy P011",
+                    48 => *b"\x02\x01\x04\x0a\x09Defy P100",
+                    49 => *b"\x02\x01\x04\x0a\x09Defy P101",
+                    50 => *b"\x02\x01\x04\x0a\x09Defy P110",
+                    51 => *b"\x02\x01\x04\x0a\x09Defy P111",
+                    _ => *b"\x02\x01\x04\x0a\x09Defy Test",
+                }
+            );
             assert_eq!(
                 bytes::<24>(c),
                 [
-                    5, 0, 0, 0, 0, 0, 0, 0, 160, 0, 0, 0, 232, 3, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0
+                    5,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    160,
+                    0,
+                    0,
+                    0,
+                    if case >= 44 { 44 } else { 232 },
+                    if case >= 44 { 1 } else { 3 },
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    0
                 ]
             );
             if case == 4 {

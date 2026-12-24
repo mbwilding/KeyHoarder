@@ -12,10 +12,13 @@ use std::{
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
     Continuous,
+    Dock,
     Held,
     Silent,
     BusLoss,
     Fault,
+    Offline(Side),
+    Busy,
     LightingFault(Side),
     StopFailure,
     LostRelease,
@@ -45,10 +48,14 @@ impl<'a> Gateway for Air<'a> {
                 continue;
             }
             pipe.set_online(true);
+            if self.case == Case::Offline(side) && (180..280).contains(&ms) {
+                continue;
+            }
             let bytes = match (ms, side) {
                 (10001, Left) => frame(side, 40, &[63]),
                 (10001, Right) => frame(side, 40, &[76]),
                 (10010, Right) => frame(side, HAS_KEYS, UP),
+                (285, _) if self.case == Case::Offline(side) => frame(side, 2, &[]),
                 (5, _) => frame(side, 2, &[]),
                 (285, Right) if self.case == Case::Reconnect => frame(side, 2, &[]),
                 _ if self.case == Case::Silent => Vec::new(),
@@ -62,6 +69,14 @@ impl<'a> Gateway for Air<'a> {
                 .gateway([&bytes, &[]], 64, MAX_RF_SIZE, |_| ())
                 .unwrap();
             assert_eq!(rx.consumed(), bytes.len());
+        }
+        if self.case == Case::Busy && ((110..124).contains(&ms) || (165..179).contains(&ms)) {
+            return [Err(1); 2];
+        }
+        if let Case::Offline(side) = self.case
+            && (180..280).contains(&ms)
+        {
+            return SIDES.map(|hand| if hand == side { Err(1) } else { Ok(()) });
         }
         if self.case == Case::Fault && ms == 165 {
             return [Ok(()), Err(9)];
@@ -121,13 +136,24 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
     let polls = Cell::new(0);
     let delay = || next_tick(&ms);
     let bridge = dygma_neuron_wireless::bridge::Bridge::new(&events);
-    let pins = [false, case == Case::Mixed];
+    let pins = [false, matches!(case, Case::Mixed | Case::Dock)];
+    let mut dock = dygma_neuron_wireless::bridge::dock::PoweredDock::default();
     let mut previous = None;
     let split = poll_fn(|_| {
         use dygma_split_link::wired::Port;
         let tick = ms.get() as u32;
         if previous.replace(tick) != Some(tick) {
             bridge.tick(tick, pins);
+            if case == Case::Dock
+                && dock.sample(
+                    tick,
+                    pins,
+                    events.online(),
+                    bridge.connected(Port::Two).is_some(),
+                )
+            {
+                events.maintenance.stop_for_dock();
+            }
             if case == Case::Mixed {
                 if tick == 98 {
                     crate::typing::connect(&bridge, Port::Two, tick);
@@ -167,7 +193,9 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
     io.set_vbus(true);
     drain(session.as_mut());
     io.event(Event::Reset);
-    address_and_configure(&io, &mut || drain(session.as_mut()));
+    if case != Case::Dock {
+        address_and_configure(&io, &mut || drain(session.as_mut()));
+    }
     let mut reports = Vec::new();
     for tick in 1..=10150 {
         ms.set(tick);
@@ -203,10 +231,19 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
             let count = if case == Case::StopFailure { 0 } else { 50 };
             assert_eq!(polls.get(), count);
             assert_eq!(tick, stopped.get() + 50);
+            if case == Case::Dock {
+                assert_eq!(stopped.get(), 1500);
+                assert!(events.maintenance.recovery_requested().is_none());
+            }
             return (result, reports);
         }
     }
     panic!("trial outlasted shutdown window")
+}
+
+#[test]
+fn powered_dock_stops_rf_without_waiting_for_a_usb_host() {
+    assert_eq!(replay_with::<false>(Case::Dock), (Ok(0), vec![]));
 }
 
 #[test]
@@ -442,5 +479,37 @@ fn continuous_rf_stops_before_handing_both_cabled_halves_to_the_updater() {
     assert_eq!(
         events.maintenance.recovery_requested(),
         Some(dygma_protocol::Recovery::Update)
+    );
+}
+
+#[test]
+fn offline_gateway_retains_the_other_hand_and_recovers() {
+    for side in SIDES {
+        let (result, reports) = replay_with::<false>(Case::Offline(side));
+        assert_eq!(result, Ok(0));
+        let (release, up) = if side == Left {
+            ((200, 1, 0), 212)
+        } else {
+            ((212, 1, 0), 250)
+        };
+        assert_eq!(
+            reports,
+            [
+                (100, 1, 0),
+                (150, 1, 8),
+                release,
+                (up, 0, 0),
+                (9999, 0, 8),
+                (10010, 0, 0)
+            ]
+        );
+    }
+}
+
+#[test]
+fn simultaneous_read_gaps_preserve_the_shortcut() {
+    assert_eq!(
+        replay_with::<false>(Case::Busy),
+        replay_with::<false>(Case::Continuous)
     );
 }

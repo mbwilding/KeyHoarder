@@ -361,7 +361,7 @@ The app does not check which build is installed and cannot tell whether an image
 
 ## Combined Neuron trial
 
-The [combined image](connection.md#docked-configuration-check) keeps Bluetooth configuration and starts the RF gateway on USB power. The following commands preview the Neuron application paths without touching hardware. Use the stock 2.6.0 HEX files, the combined ELF from the recovery rehearsal and the archived compact Bluetooth ELF.
+The [combined image](connection.md#docked-configuration-check) keeps Bluetooth configuration and starts the RF gateway on USB power. The following commands preview the Neuron application paths without touching hardware. Use the stock 2.6.0 HEX files, the powered dock ELF from the rehearsal and the archived dock trace ELF. If the temporary power diagnostic is installed, first use its matching archived installer and return image.
 
 ```sh
 cargo flash-neuron --guarded-dock-config release.hex radio.hex candidate.elf
@@ -369,7 +369,7 @@ cargo flash-neuron --guarded-dock-return release.hex radio.hex return.elf
 cargo flash-neuron --guarded-dock-stock release.hex radio.hex
 ```
 
-Each write requires the loader port and the full reviewed target SHA256. The installer checks the historical N2 layout, S140 and RF prefix before erasing. Installation requires application CRC32 `e571eeac`. The return requires `79e8f0ad`. Stock recovery accepts an interrupted application. All three use the same 44 pages from `0x2e000` to `0x5a000` exclusive and leave the pairing and settings pages outside that range. Stock firmware can change those pages after startup.
+Each write requires the loader port and the full reviewed target SHA256. The installer checks the historical N2 layout, S140 and RF prefix before erasing. Installation requires application CRC32 `0867b770`. The return requires `3ab1fbb8`. The powered dock trial is 179,696 bytes, SHA256 `3a51ae271707a30c6f9ebe0d0c842c0970f09d3a4609a7753834e81a70ceaddb`. The temporary dock power build is 180,080 bytes, SHA256 `4c3bf5f4bf9020240219e38edc4e3ef903155bc40ae9a05ff01fa03d9f1eb4ad`. The dock trace build is 180,096 bytes, SHA256 `58afae3151d8f8b9374762f66d59af07658dfa37f4ca0e1f375fefaacdeab246`. The dock status build is 180,040 bytes, SHA256 `17c6b149e3fb1d2668a3ca80e8b883e920333dd86976896fd19b7dc8729c7f1c`. The retry build is 179,944 bytes, SHA256 `c1e7d128b483384fa85b2a9f0fbd707efe45c379ae6893fff4ecee123c998f62`. The RF diagnostics build is 180,016 bytes, SHA256 `55d3c20537627147ee2d3864768ad5462679879f28ba517356d5f48e5de18e83`. The USB timing build is 180,016 bytes, SHA256 `b2786371ba6b0f9c34c46bffc4c1fc9b2387d9571eaecfda322a57054999fee9`. The RF recovery build is 179,976 bytes, SHA256 `29f072103a0b40affb55856e058c2ff59b2a8d2dfe1b7f9464a4a68a768cbc74`. The temporary scanner recovery commands still require `79e8f0ad`. Use the matching archived installers to return from `0867b770` through `c578c862`, `08b4573e`, `09c117f5`, `b78a842f` and `e50dcf1d` to `79e8f0ad`. Stock recovery accepts an interrupted application. All three use the same 44 pages from `0x2e000` to `0x5a000` exclusive and leave the pairing and settings pages outside that range. Stock firmware can change those pages after startup.
 
 On 24 December the Neuron acknowledged the 179,552 byte application CRC and start. USB returned with both cabled scanners online and all 2,324 settings bytes unchanged. The owner confirmed typing and layer lighting, including after a cold start. Both links returned and a second read matched the original settings. Neither half was flashed. A busy response to `--radio-status` means no completed trial report is available. It does not verify RF traffic.
 
@@ -399,7 +399,7 @@ cargo flash-neuron --guarded-dock-stock "$release" "$radio"
 
 These previews use the release and radio HEX files and the archived combined application ELF. Installation requires the combined application CRC32 `79e8f0ad`. Return requires the 114,776 byte temporary application CRC32 `df3d9d6c`, SHA256 `5504fda1ef9a5f80c882e95c03810918c06fe8b8175c781e8b3256208948732d`. All three plans cover exactly 44 pages from `0x2e000` to `0x5a000` exclusive and require the S140 comparison for live writes. The simulations assume the loader remains accessible. They cannot verify radio supply or charger behaviour.
 
-The emulator passed 288 startup cases. Under each erase limit it recovered all 7,198 interruption states across installation, return and stock rollback with blank and populated settings. No physical trial of this controller pair has run.
+The emulator passed 288 startup cases. Under each erase limit it recovered all 7,198 interruption states across installation, return and stock rollback with blank and populated settings. On 24 December the temporary application verified all 221,184 bytes of each installed wired scanner before separate stock installs. Each stock install used six pages and verified all 221,184 bytes. The combined Neuron returned after each install with all 2,324 settings bytes unchanged. This exercised the stock and wired comparison paths. Neither custom wireless scanner was installed.
 
 #### Earlier physical comparison
 

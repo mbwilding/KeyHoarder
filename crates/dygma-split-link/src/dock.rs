@@ -65,6 +65,10 @@ impl Dock {
         }
     }
 
+    pub fn rearm(&self) -> dygma_protocol::spi::Rearm {
+        self.link.rearm()
+    }
+
     pub fn response(&self) -> &[u8] {
         self.link.response()
     }
@@ -133,9 +137,12 @@ impl Dock {
             let slot = if let Some(packet) = self.peers.pop(port) {
                 packet.to_spi_slot().ok()?
             } else {
-                self.peers.lighting_slot(port, &display.state)?
+                self.peers.lighting_slot(port, &display.state, false)?
             };
             let mut packet = Packet::from_spi_slot(&slot).ok()?;
+            if packet.command == crate::wired::HOST_CONNECTION {
+                packet.payload = &[1, 1, 0, 0];
+            }
             packet.device = LEFT + index as u8;
             packet.more |= ready[1 - index] || self.peers.has_lighting(port, &display.state);
             self.next = 1 - index;

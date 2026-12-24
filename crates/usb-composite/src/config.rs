@@ -523,6 +523,8 @@ fn diagnostics<'s>(
         #[cfg(feature = "spi-diagnostics")]
         protocol::Diagnostic::Spi => {
             let len = config.spi_words(scratch);
+            #[cfg(feature = "compact-rf")]
+            let len = crate::rf::diagnostics::append(scratch, len);
             Response::Table(&scratch[..len])
         }
         #[allow(unreachable_patterns)]

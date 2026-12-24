@@ -815,6 +815,11 @@ impl Maintenance {
         self.radio.take()
     }
 
+    #[cfg(feature = "radio-trial")]
+    pub fn stop_for_dock(&self) {
+        self.stop.signal(());
+    }
+
     pub fn recovery_requested(&self) -> Option<dygma_protocol::Recovery> {
         self.recover.get()
     }

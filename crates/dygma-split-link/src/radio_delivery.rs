@@ -29,7 +29,7 @@ impl RadioLighting {
     }
 
     pub fn broadcast_brightness(&mut self, display: &mut Display, accepted: [bool; 2]) {
-        if display.radio_dirty() & BRIGHTNESS != 0 {
+        if display.radio_dirty() & BRIGHTNESS != 0 || accepted.contains(&false) {
             display.clear_radio_dirty(BRIGHTNESS);
             for (hand, sent) in self.0.iter_mut().zip(accepted) {
                 if sent {

@@ -60,6 +60,19 @@ impl Harness {
         for cmd in [2, 51, 52] {
             for id in [9, 10] {
                 assert_eq!(self.read(events, 3), Some((id, cmd)));
+                if cmd == 52 {
+                    let packet =
+                        Packet::from_spi_slot(self.relay.response()[2..].try_into().unwrap())
+                            .unwrap();
+                    assert_eq!(
+                        packet.payload,
+                        dygma_connection::Signals {
+                            ble: dygma_connection::Ble::Initialised,
+                            ..dock_signals([true, false])
+                        }
+                        .host_status(true)
+                    );
+                }
             }
         }
     }
@@ -946,6 +959,13 @@ fn dock_needs_a_stable_socket_without_usb_power() {
 struct Stalled<'a>(&'a core::cell::Cell<usize>);
 
 impl dygma_neuron_wireless::bridge::Socket for Stalled<'_> {
+    fn prepare(&mut self, plan: Option<(dygma_protocol::spi::Rearm, u32, u32)>) {
+        let (plan, _, limit) = plan.unwrap();
+        assert_eq!(limit, 25);
+        assert_eq!(plan.reply(&[2, 1], false), Some([2, 0x80]));
+        assert_eq!(plan.reply(&[2, 2], false), None);
+    }
+
     async fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> Option<usize> {
         self.0.set(self.0.get() + 1);
         if self.0.get() == 1 {
@@ -1465,4 +1485,30 @@ fn rejoin_with_held_key(binding: u16) {
             );
         }
     }
+}
+
+#[test]
+fn powered_dock_requires_an_uninterrupted_p101_without_host_or_cable() {
+    use dygma_neuron_wireless::bridge::dock::PoweredDock;
+    let dock = [false, true];
+    for pins in [[false, false], [true, false], [true, true]] {
+        let mut startup = PoweredDock::default();
+        assert!(!startup.sample(0, dock, false, false));
+        assert!(!startup.sample(1499, pins, false, false));
+        assert!(!startup.sample(1500, dock, false, false));
+        assert!(!startup.sample(2999, dock, false, false));
+        assert!(startup.sample(3000, dock, false, false));
+    }
+    for (host, cable) in [(true, false), (false, true), (true, true)] {
+        let mut startup = PoweredDock::default();
+        assert!(!startup.sample(0, dock, false, false));
+        assert!(!startup.sample(1500, dock, host, cable));
+        assert!(!startup.sample(1501, dock, false, false));
+        assert!(!startup.sample(4000, dock, false, false));
+    }
+    let mut late = PoweredDock::default();
+    assert!(!late.sample(2501, dock, false, false));
+    assert!(!late.sample(4001, dock, false, false));
+    assert!(!late.sample(0, dock, false, false));
+    assert!(!late.sample(1500, dock, false, false));
 }

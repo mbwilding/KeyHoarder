@@ -681,6 +681,8 @@ fn cold_boot_waits_for_confirmed_power_loss_and_one_docked_half() {
                         && connectors[0] != connectors[1]
                         && ![left, right].iter().any(|s| matches!(s, 1 | 2));
                     let mut model = start(false);
+                    assert!(!signals.automatic_ble_after(500));
+                    assert_eq!(signals.automatic_ble_after(501), eligible);
                     let mut started = false;
                     for now in 0..1500 {
                         let ble = if started { Ble::Advertising } else { Ble::Off };

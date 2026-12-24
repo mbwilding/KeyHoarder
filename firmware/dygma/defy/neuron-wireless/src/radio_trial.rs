@@ -315,12 +315,25 @@ async fn devices(
             pac::POWER.tasks_constlat().write_value(1);
             #[cfg(feature = "spi-diagnostics")]
             let initial = s140::peer::connections();
+            let menu_seconds = if docked {
+                if cfg!(feature = "dock-trace") {
+                    15
+                } else {
+                    typing::SECONDS
+                }
+            } else {
+                typing::MENU_SECONDS
+            };
             let choice = with_timeout(
-                Duration::from_secs(typing::MENU_SECONDS.into()),
+                Duration::from_secs(menu_seconds.into()),
                 keypad.choose(store.occupied()),
             )
             .await;
             pac::POWER.tasks_lowpwr().write_value(1);
+            #[cfg(feature = "dock-trace")]
+            if docked && choice.is_err() {
+                return s140::trace(resources, &core.NVIC, dock::status(keypad.missing()));
+            }
             if choice.is_err() && removed != 0 {
                 return Ok(removed);
             }

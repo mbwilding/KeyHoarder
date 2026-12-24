@@ -212,9 +212,9 @@ fn register() -> Result<Service, Failure> {
 
 static mut AD: [u8; 14] = *b"\x02\x01\x04\x0a\x09Defy Test";
 
-fn advertise() -> Result<u8, Failure> {
+fn advertise(duration: u32) -> Result<u8, Failure> {
     let data = [(&raw mut AD) as u32, 14, 0, 0];
-    let params = [5u32, 0, 160, 1000, 0, 1 << 8];
+    let params = [5u32, 0, 160, duration, 0, 1 << 8];
     let mut handle = 0xffu8;
     unsafe { svc::<0x72>(output(&mut handle), address(&data), address(&params), 0) }
         .map_err(|e| (Stage::ADVERTISING, e, 0))?;
@@ -301,14 +301,42 @@ pub(crate) use resources;
 pub(super) mod peer;
 
 pub(super) fn test(p: Peripherals) -> Trial {
-    interrupt::RTC1.disable();
     let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
-    let resources = resources!(p);
+    broadcast(resources!(p), &core.NVIC, 1000)
+}
+
+#[cfg(any(feature = "dock-trace", feature = "radio-guest"))]
+pub(super) fn trace(
+    resources: Resources,
+    nvic: &cortex_m::peripheral::NVIC,
+    status: [u8; 3],
+) -> Trial {
+    let mut packet = *b"\x02\x01\x04\x0a\x09Defy D000";
+    packet[11..].copy_from_slice(&status);
+    unsafe { AD = packet };
+    broadcast(resources, nvic, 1000)
+}
+
+#[cfg(any(feature = "dock-power-trace", feature = "radio-guest"))]
+pub(super) fn power_trace(
+    resources: Resources,
+    nvic: &cortex_m::peripheral::NVIC,
+    usb: bool,
+    pins: [bool; 2],
+) -> Trial {
+    let mut packet = *b"\x02\x01\x04\x0a\x09Defy P000";
+    packet[11..].copy_from_slice(&[usb, pins[0], pins[1]].map(|v| b'0' + u8::from(v)));
+    unsafe { AD = packet };
+    broadcast(resources, nvic, 300)
+}
+
+fn broadcast(resources: Resources, nvic: &cortex_m::peripheral::NVIC, duration: u32) -> Trial {
+    interrupt::RTC1.disable();
     let mut enabled = resources
-        .start(Stack::default(), Storage::Volatile, &core.NVIC)
+        .start(Stack::default(), Storage::Volatile, nvic)
         .map_err(startup_failure)?;
     let _service = register()?;
-    wait(advertise()?)?;
+    wait(advertise(duration)?)?;
     unsafe { svc::<0x11>(0, 0, 0, 0) }.map_err(|e| (Stage::STOP, e, 0))?;
     Ok(enabled.backend().used)
 }

@@ -648,6 +648,27 @@ fn expired_disconnect_is_visible_to_connector_selection_in_the_same_cycle() {
 }
 
 #[test]
+fn active_rf_uses_battery_levels_even_before_socket_signals_settle() {
+    for connectors in [[true, true], [true, false], [false, true], [false, false]] {
+        session(|io, events, poll| {
+            let mut pair = Pair::new(Release::LatchedLoss);
+            connect(&mut pair, events);
+            let signals = dygma_neuron_wireless::connection::Signals {
+                connectors,
+                ..Default::default()
+            };
+            assert_eq!(pair.notify_host(signals, true), [Ok(true); 2]);
+            super::request(io, poll, "lighting.wireless.underglow_brightness 0\n");
+            turn(&mut pair, events, 6);
+            for side in SIDES {
+                outgoing(&mut pair, side, 52, &signals.host_status(true), false);
+                outgoing(&mut pair, side, 20, &[128, 0, 0, 1], false);
+            }
+        });
+    }
+}
+
+#[test]
 fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor() {
     use dygma_neuron_wireless::connection::{Ble, Signals};
     for bits in 0..8 {

@@ -341,3 +341,34 @@ fn wake_between_queueing_and_submission_preserves_following_edits() {
         }
     }
 }
+
+#[test]
+fn full_queue_retries_only_the_missing_brightness_after_partner_rejoins() {
+    for blocked in SIDES {
+        session(|io, events, poll| {
+            upload_colors(io, poll);
+            let mut pair = Pair::new(Release::LatchedLoss);
+            connect(&mut pair, events);
+            drain(&mut pair, events, stream(false));
+            let other = if blocked == Left { Right } else { Left };
+            for _ in 0..PIPE_CAPACITY {
+                let accepted = pair.send(Packet {
+                    command: 6,
+                    device: rf::side_device(blocked),
+                    more: false,
+                    payload: &[],
+                });
+                assert_eq!(accepted, SIDES.map(|s| Ok(s == blocked)));
+            }
+            gateway(&mut pair, other, &frame(other, 2, &[]), None);
+            turn(&mut pair, events, 6);
+            for _ in 0..PIPE_CAPACITY {
+                gateway(&mut pair, blocked, &[], Some(6));
+            }
+            let i = usize::from(blocked == Right);
+            assert_eq!(pair.poll_lighting(events)[i], Some(Brightness));
+            read(&mut pair, blocked, Brightness);
+            assert_eq!(pair.poll_lighting(events)[i], None);
+        });
+    }
+}

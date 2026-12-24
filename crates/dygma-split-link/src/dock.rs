@@ -10,13 +10,24 @@ const NEURON: u8 = 8;
 const LEFT: u8 = 9;
 const RIGHT: u8 = 10;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Selector {
+    #[default]
+    Hidden,
+    Choosing,
+    Connecting,
+}
+
 #[derive(Default)]
 pub struct Dock {
     link: Link,
     peers: Wired,
+    selector: Selector,
     next: usize,
     probe: Option<u32>,
+    menu_refresh: [Option<u32>; 2],
     keys: [DockKeys; 2],
+    counters: [Counters; 2],
 }
 
 #[derive(Default)]
@@ -40,15 +51,40 @@ impl DockKeys {
     }
 }
 
+#[derive(Default, Copy, Clone)]
+struct Counters {
+    joins: u8,
+    requests: u8,
+    status: u8,
+    menu: u8,
+    normal: u8,
+}
+
+fn count(value: &mut u8) {
+    *value = value.saturating_add(1);
+}
+
 impl Dock {
+    pub fn counters(&self) -> [[u8; 5]; 2] {
+        self.counters
+            .map(|c| [c.joins, c.requests, c.status, c.menu, c.normal])
+    }
+
     pub fn matrix(&self) -> &crate::Matrix {
         self.peers.matrix()
     }
 
     pub fn telemetry(&self) -> crate::wired::Telemetry {
         let mut telemetry = self.peers.telemetry();
-        for (info, device) in [(&mut telemetry.left, LEFT), (&mut telemetry.right, RIGHT)] {
-            info.wireless_device = info.connected.then_some(device);
+        for (port, info, device) in [
+            (Port::One, &mut telemetry.left, LEFT),
+            (Port::Two, &mut telemetry.right, RIGHT),
+        ] {
+            if self.peers.connected(port).is_some() {
+                info.wireless_device = Some(device);
+            } else {
+                *info = Default::default();
+            }
         }
         telemetry
     }
@@ -78,7 +114,7 @@ impl Dock {
         }
         if self
             .probe
-            .is_some_and(|sent| now.wrapping_sub(sent) >= Wired::RELAY_PROBE_MS)
+            .is_some_and(|sent| now.wrapping_sub(sent) >= crate::wired::DISCONNECT_MS)
         {
             self.probe = None;
         }
@@ -88,9 +124,24 @@ impl Dock {
         self.peers.reported_columns()
     }
 
-    pub fn advertise(&mut self, lights: Option<crate::half_lighting::PairingLights>) {
-        if self.peers.advertise_bluetooth(lights) && lights.is_none() {
-            self.peers.refresh_dock_host();
+    pub fn set_selector(&mut self, visible: Selector) {
+        if self.selector != visible {
+            self.selector = visible;
+            self.peers.refresh_modes();
+        }
+    }
+
+    pub fn advertise(&mut self, now: u32, lights: Option<crate::half_lighting::PairingLights>) {
+        let changed = self.peers.advertise_bluetooth(lights);
+        for port in PORTS {
+            let retry = &mut self.menu_refresh[port.index()];
+            if changed {
+                *retry = lights.map(|_| now);
+                self.peers.refresh_dock_host(port);
+            } else if retry.is_some_and(|start| now.wrapping_sub(start) >= 300) {
+                *retry = None;
+                self.peers.refresh_dock_host(port);
+            }
         }
     }
 
@@ -106,7 +157,11 @@ impl Dock {
         self.peers.set_host_connected(true);
         self.peers
             .mark_lighting(core::mem::take(&mut display.dirty), display.sleep.take());
-        if self.probe.is_none() && PORTS.iter().all(|&port| self.peers.bound(port).is_none()) {
+        if self
+            .probe
+            .is_none_or(|sent| now.wrapping_sub(sent) >= Wired::RELAY_PROBE_MS)
+            && PORTS.iter().all(|&port| self.peers.bound(port).is_none())
+        {
             self.link.transfer_with(
                 rx,
                 Some(|| {
@@ -136,10 +191,31 @@ impl Dock {
             let slot = if let Some(packet) = self.peers.pop(port) {
                 packet.to_spi_slot().ok()?
             } else {
-                self.peers.lighting_slot(port, &display.state, false)?
+                const SOLID_BLUE: u8 = 6;
+                const SOLID_GREEN: u8 = 5;
+                let mode = display.state.mode;
+                if display.state.active() {
+                    display.state.mode = match self.selector {
+                        Selector::Hidden => mode,
+                        Selector::Choosing => SOLID_BLUE,
+                        Selector::Connecting => SOLID_GREEN,
+                    };
+                }
+                let slot = self.peers.lighting_slot(port, &display.state, false);
+                display.state.mode = mode;
+                slot?
             };
             let mut packet = Packet::from_spi_slot(&slot).ok()?;
+            let counters = &mut self.counters[index];
+            if packet.command == 21 {
+                if self.peers.showing_menu() || self.selector != Selector::Hidden {
+                    count(&mut counters.menu);
+                } else {
+                    count(&mut counters.normal);
+                }
+            }
             if packet.command == crate::wired::HOST_CONNECTION {
+                count(&mut counters.status);
                 packet.payload = &[1, 1, 0, 0];
             }
             packet.device = LEFT + index as u8;
@@ -182,9 +258,19 @@ impl Dock {
                     .relay_response(port, side, self.probe.unwrap_or(now));
             }
         }
+        let was_connected = self.peers.connected(port).is_some();
         self.peers.receive(port, now, packet)?;
+        let counters = &mut self.counters[port.index()];
+        if was_connected && matches!(packet.command, 21 | 53) {
+            count(&mut counters.requests);
+        }
         if self.peers.connected(port).is_none() {
+            self.menu_refresh[port.index()] = None;
             self.keys[port.index()].release();
+        } else if !was_connected {
+            count(&mut counters.joins);
+            self.probe = None;
+            self.menu_refresh[port.index()] = self.peers.showing_menu().then_some(now);
         }
         Ok(())
     }

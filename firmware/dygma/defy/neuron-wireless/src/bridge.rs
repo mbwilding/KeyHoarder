@@ -55,9 +55,7 @@ impl<'a> Bridge<'a> {
         let rows = controller.matrix().rows();
         #[cfg(feature = "radio-trial")]
         let rows = if let Some(keypad) = self.keypad {
-            keypad.filter_mapped(rows, controller.reported_columns(), _now_ms(), |pos| {
-                self.events.keyboard.borrow().is_pairing_key(pos)
-            })
+            keypad.filter_keyboard(rows, controller.reported_columns(), _now_ms(), self.events)
         } else {
             rows
         };

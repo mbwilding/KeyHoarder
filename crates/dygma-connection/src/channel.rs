@@ -46,17 +46,28 @@ impl Menu {
         matches!(self.gesture, Gesture::Selecting(_))
     }
 
+    pub fn after_release() -> Self {
+        Self {
+            gesture: Gesture::Ready,
+            ..Self::default()
+        }
+    }
+
     pub fn docked(
         &mut self,
         rows: [u16; 5],
         columns: u16,
         previous_columns: u16,
+        toggle: bool,
         occupied: [bool; 5],
     ) -> Option<Choice> {
         let previous = core::mem::take(&mut self.gesture);
         if columns != 0 && rows == [0; 5] {
             self.gesture = Gesture::Ready;
             return None;
+        }
+        if toggle && matches!(previous, Gesture::Ready) {
+            return Some(Choice::Exit);
         }
         let [top, 0, 0, 0, 0] = rows else { return None };
         if !matches!(previous, Gesture::Ready)

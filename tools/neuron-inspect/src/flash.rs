@@ -322,6 +322,8 @@ fn main() -> Result<()> {
                 | "--update-defy"
                 | "--half-loaders"
                 | "--battery"
+                | "--dock-links"
+                | "--watch-dock"
                 | "--half-links"
                 | "--watch-half-links"
                 | "--check-switches"

@@ -1704,3 +1704,243 @@ fn leaving_menu_resends_host_state_to_both_peers_once() {
         }
     }
 }
+
+#[test]
+fn dock_menu_retries_both_lights_once_after_startup() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    h.connect(&events);
+    let mut modes = Vec::new();
+    for now in 4..850 {
+        h.relay.tick(now, &events, &h.pad);
+        if let Some((id, 21)) = h.read(&events, now) {
+            modes.push((id, now >= 304));
+        }
+    }
+    modes.sort();
+    assert_eq!(modes, [(9, false), (9, true), (10, false), (10, true)]);
+}
+
+#[test]
+fn connected_menu_returns_to_typing_even_if_the_second_tap_is_lost() {
+    for close in [Some(1), Some(2), None] {
+        let mut events = Events::new();
+        let mut map = [0; KEYS];
+        map[0] = hid_reports::names::BLUETOOTH_PAIRING;
+        map[2] = 4;
+        events.keyboard.borrow_mut().configure_keymap(&map);
+        let mut session = Connection::encrypted(&mut events);
+        session.subscribe(Input::Keyboard, true);
+        let events = session.events();
+        let mut h = Harness {
+            pad: Keypad::docked(),
+            ..Harness::default()
+        };
+        h.connect(events);
+        let occupied = [true, true, false, false, false];
+        let press = |h: &mut Harness, now, bits| {
+            h.send(events, now, &[slot(9, HAS_KEYS, &[bits, 0, 0, 0, 0])])
+                .unwrap();
+        };
+        {
+            let mut menu = core::pin::pin!(h.pad.choose(occupied));
+            assert!(poll_once(menu.as_mut()).is_pending());
+            for (now, bits) in [(5, 0), (6, 2)] {
+                h.relay.transfer(now, events, &h.pad, &[2, 1]).unwrap();
+                let mut rx = vec![(2 + SLOT_SIZE) as u8, 3];
+                rx.extend_from_slice(&slot(9, HAS_KEYS, &[bits, 0, 0, 0, 0]));
+                h.relay.transfer(now, events, &h.pad, &rx).unwrap();
+            }
+            assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+        }
+        assert!(h.pad.resume());
+        press(&mut h, 7, 0);
+        for now in 8..100 {
+            h.relay.tick(now, events, &h.pad);
+            h.read(events, now);
+        }
+        press(&mut h, 100, 1);
+        press(&mut h, 101, 0);
+        let mut modes = [Vec::new(), Vec::new()];
+        for now in 102..=16_100 {
+            h.relay.tick(now, events, &h.pad);
+            if now % 250 == 0 {
+                h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap();
+            }
+            if let Some(key) = close {
+                if now == 5010 {
+                    press(&mut h, now, key);
+                }
+                if now == 5050 {
+                    press(&mut h, now, 0);
+                }
+            }
+            if let Some((hand, command)) = h.read(events, now) {
+                assert_eq!(command, 21);
+                let packet =
+                    Packet::from_spi_slot(h.relay.response()[2..].try_into().unwrap()).unwrap();
+                modes[usize::from(hand - 9)].push(packet.payload.to_vec());
+            }
+            assert!(poll_once(h.pad.wait_for_usb()).is_pending());
+            assert!(poll_once(h.pad.wait_for_cancel()).is_pending());
+        }
+        press(&mut h, 16_101, 4);
+        press(&mut h, 16_102, 0);
+        let mut reports = Vec::new();
+        while session
+            .service(29, |_, data| {
+                reports.push(data.iter().any(|&v| v != 0));
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            != Progress::Idle
+        {}
+        assert!(reports.ends_with(&[true, false]), "{reports:?}");
+        for hand in modes {
+            assert_eq!(hand.len(), 2, "{close:?} {hand:?}");
+            assert_eq!(
+                hand[0],
+                [0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 255, 0]
+            );
+            assert_eq!(hand[1][..4], 0x244792f5u32.to_le_bytes());
+        }
+    }
+}
+
+#[test]
+fn dock_accepts_late_probe_replies_until_link_timeout() {
+    for device in [9, 10] {
+        for delay in [99, 100, 101, 999, 1000] {
+            let events = Events::new();
+            let mut h = Harness::default();
+            let start = u32::MAX - 50;
+            assert_eq!(h.read(&events, start), Some((8, 1)));
+            let now = start.wrapping_add(delay);
+            h.send(&events, now, &[slot(device, 2, &[])]).unwrap();
+            let expected = if delay < 1000 { 2 } else { 1 };
+            assert_eq!(
+                h.read(&events, now),
+                Some((device, expected)),
+                "delay {delay}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dock_retries_menu_for_each_hand_even_when_the_other_is_late() {
+    for first in [9, 10] {
+        let events = Events::new();
+        let mut h = Harness::default();
+        assert_eq!(h.read(&events, 0), Some((8, 1)));
+        let mut modes = Vec::new();
+        for now in 1..950 {
+            h.relay.tick(now, &events, &h.pad);
+            if now == 1 || now == 501 {
+                let device = if now == 1 { first } else { 19 - first };
+                h.send(&events, now, &[slot(device, 2, &[])]).unwrap();
+            }
+            if let Some((device, 21)) = h.read(&events, now) {
+                modes.push((device, now / 250));
+            }
+        }
+        assert_eq!(
+            modes,
+            [(first, 0), (first, 1), (19 - first, 2), (19 - first, 3)]
+        );
+    }
+}
+
+#[test]
+fn dock_disconnect_retires_the_answered_probe() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    assert_eq!(h.read(&events, 0), Some((8, 1)));
+    h.send(&events, 120, &[slot(9, 2, &[])]).unwrap();
+    assert_eq!(h.read(&events, 121), Some((9, 2)));
+    h.send(&events, 122, &[slot(9, 3, &[])]).unwrap();
+    h.send(&events, 123, &[slot(9, 2, &[])]).unwrap();
+    assert!(!h.relay.telemetry().left.connected);
+    assert_eq!(h.read(&events, 124), Some((9, 1)));
+}
+
+#[cfg(feature = "ble-config")]
+#[test]
+fn dock_counters_separate_early_presses_from_mode_requests() {
+    let events = Events::new();
+    let mut h = Harness {
+        pad: Keypad::docked(),
+        ..Harness::default()
+    };
+    assert_eq!(events.dock_counters.get(), None);
+    h.connect(&events);
+    assert!(poll_once(h.pad.choose([true; 5])).is_pending());
+    h.send(
+        &events,
+        4,
+        &[
+            slot(9, HAS_KEYS, &[2, 0, 0, 0, 0]),
+            slot(10, HAS_KEYS, &[0; 5]),
+        ],
+    )
+    .unwrap();
+    for now in 5..450 {
+        h.relay.tick(now, &events, &h.pad);
+        h.read(&events, now);
+    }
+    let [left, right] = events.dock_counters.get().unwrap();
+    assert_eq!(left, [1, 0, 1, 1, 0, 1]);
+    assert_eq!(right, [1, 0, 1, 1, 0, 0]);
+    h.send(&events, 451, &[slot(10, 21, &[0])]).unwrap();
+    assert_eq!(events.dock_counters.get().unwrap()[1], [1, 1, 1, 1, 0, 0]);
+    h.send(&events, 452, &[slot(9, HAS_KEYS, &[0; 5])]).unwrap();
+    h.send(&events, 453, &[slot(9, HAS_KEYS, &[2, 0, 0, 0, 0])])
+        .unwrap();
+    assert!(h.pad.resume());
+    for now in 454..550 {
+        h.relay.tick(now, &events, &h.pad);
+        h.read(&events, now);
+    }
+    let [left, right] = events.dock_counters.get().unwrap();
+    assert_eq!(left, [1, 0, 1, 1, 1, 1]);
+    assert_eq!(right, [1, 1, 1, 1, 1, 0]);
+}
+
+#[test]
+fn powered_dock_selects_a_saved_host_without_refreshing_the_link() {
+    let events = Events::new();
+    let mut h = Harness {
+        pad: Keypad::docked(),
+        ..Harness::default()
+    };
+    h.connect(&events);
+    assert!(poll_once(h.pad.choose([true; 5])).is_pending());
+    let mut modes = [Vec::new(), Vec::new()];
+    for now in 4..850 {
+        match now {
+            50 | 460 => h.send(&events, now, &[slot(9, HAS_KEYS, &[0; 5])]).unwrap(),
+            450 => h
+                .send(&events, now, &[slot(9, HAS_KEYS, &[2, 0, 0, 0, 0])])
+                .unwrap(),
+            520 => assert!(h.pad.resume()),
+            _ => (),
+        }
+        h.relay.tick(now, &events, &h.pad);
+        if let Some((device, cmd)) = h.read(&events, now) {
+            if now >= 450 {
+                assert_eq!(cmd, 21, "unexpected command at {now}");
+            }
+            if cmd == 21 {
+                let packet =
+                    Packet::from_spi_slot(h.relay.response()[2..].try_into().unwrap()).unwrap();
+                modes[usize::from(device - 9)].push(packet.payload.to_vec());
+            }
+        }
+    }
+    for hand in modes {
+        assert_eq!(hand.len(), 3, "{hand:?}");
+        assert_eq!(hand[0][8..], [0, 0, 255, 0]);
+        assert_eq!(hand[1][8..], [0, 255, 0, 0]);
+        assert_eq!(hand[2][..4], 0x244792f5u32.to_le_bytes());
+    }
+}

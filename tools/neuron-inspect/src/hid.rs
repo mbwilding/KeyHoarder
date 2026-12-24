@@ -1,6 +1,7 @@
 //! Settings and loader entry over the HID configuration interface. Backups are the same versioned
 //! record the firmware stores, built on the host through the typed model.
 
+mod dock;
 mod switches;
 mod update;
 
@@ -23,6 +24,8 @@ use std::{
 pub const USAGE: &str = "cargo flash-neuron --identify [--device <hidraw>]
 cargo flash-neuron --half-loaders [--device <hidraw>]
 cargo flash-neuron --battery --device <hidraw>
+cargo flash-neuron --dock-links --device <hidraw>
+cargo flash-neuron --watch-dock <slot>
 cargo flash-neuron --half-links [--device <hidraw>]
 cargo flash-neuron --watch-half-links [--device <hidraw>]
 cargo flash-neuron --check-switches [--device <hidraw> [--remaining <hex-mask>]]
@@ -206,6 +209,8 @@ pub fn run(args: &[OsString]) -> Result<()> {
             }
             Ok(())
         }
+        ["--watch-dock", slot] => dock::watch(slot),
+        ["--dock-links", "--device", device] => dock::read(device),
         ["--half-links", "--device", device] => half_links(&mut open(device)?),
         ["--watch-half-links", "--device", device] => watch_links(&mut open(device)?),
         ["--check-loader-keys", "--device", device] => check_loader_keys(&mut open(device)?, false),

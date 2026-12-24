@@ -22,11 +22,18 @@ impl Relay {
     }
 
     fn scan(&self, now: u32, events: &Events, keypad: &Keypad) {
-        let rows = keypad.filter_mapped(self.0.matrix().rows(), self.0.columns(), now, |pos| {
-            events.keyboard.borrow().is_pairing_key(pos)
-        });
+        let rows = keypad.filter_keyboard(self.0.matrix().rows(), self.0.columns(), now, events);
         events.scan_rows(rows, &mut || {});
         events.set_telemetry(self.telemetry());
+        #[cfg(feature = "ble-config")]
+        {
+            let counts = self.0.counters();
+            let early = keypad.early_presses();
+            events.dock_counters.set(Some(core::array::from_fn(|i| {
+                let [joins, requests, status, menu, normal] = counts[i];
+                [joins, requests, status, menu, normal, early[i]]
+            })));
+        }
     }
 
     pub fn telemetry(&self) -> dygma_split_link::wired::Telemetry {
@@ -42,7 +49,8 @@ impl Relay {
         self.0.tick(now);
         self.0
             .configure(events.keyscan.take(), events.take_battery_saving());
-        self.0.advertise(keypad.advertising());
+        self.0.advertise(now, keypad.advertising());
+        self.0.set_selector(keypad.selector());
         if events.online() {
             events
                 .keyboard
@@ -202,7 +210,7 @@ fn dock_trace_retains_peer_discovery_without_key_data() {
     assert_eq!(progress(), 2);
     for (now, device, command, expected) in [
         (1, 9, 3, 3),
-        (2, 9, 1, 4),
+        (2, 9, 1, 3),
         (4, 9, 2, 4),
         (5, 10, 2, 5),
         (6, 10, 3, 5),

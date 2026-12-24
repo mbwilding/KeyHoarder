@@ -281,8 +281,8 @@ pub enum Diagnostic {
     /// SPI link counters as little endian words, in the `diagnostic_wire` order.
     Spi,
     SettingsPages,
-    #[cfg(feature = "half-probe")]
     HalfLoaders,
+    Dock,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

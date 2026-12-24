@@ -37,6 +37,20 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 25 December 2026. Prepared Neuron `f947bfad` and a Linux dock watcher. The saved host replay now checks that selecting and connecting send only lighting mode updates after the initial handshake. Verify first insertion with the left half already on. Count a left restart as recovery only.
+
+* 25 December 2026. The connected Defy menu replay now checks solid blue on each half and layer restoration after cancellation, current slot selection and the 15 second timeout. Installed `954980d0`. Both halves turned blue on reopening and typing resumed. The initial dock menu still uses the stock effect. First connection with the halves already on remains unreliable. The left level jumped from 1% cabled to 100% on RF. The reading stayed at 100% after reconnecting the cable and switching the battery off. Check raw level samples at startup.
+
+* 25 December 2026. Added separate per hand counts for dock discovery, lighting and early menu input in installed Neuron `79c25121`. Check the physical reports against slot selection and red lights.
+
+* 25 December 2026. Reproduced delayed dock responses and a shared lighting retry missing one peer. Installed `b0e1d497`. It keeps the 100 ms retry interval and schedules separate refreshes. The second attempt connected with the left half red. First dock selection remains open.
+
+* 25 December 2026. Installed `02162705`. Docked menu selection worked after restarting the left half. Investigate the failed first connection and intermittent red lights.
+
+* 25 December 2026. Installed `e1b970f7` after recovery checks. The docked Bluetooth button still caused a BlueZ timeout. Left restart and slot 1 recovered typing. Isolate the connected menu lighting command next.
+
+* 24 December 2026. Docked slot 1 worked after a left restart. Reopening the menu lost the desktop link on `c9e52d76`. Added a bounded menu and a saved slot retry. Simulated Bluetooth reports resumed on cancellation, current slot selection and timeout. Verify on hardware and check both menu lights.
+
 * 24 December 2026. [Docked desktop slot 1](docs/connection.md#docked-configuration-check) on `dcb4b6e1` passed the physical hold and release checks. USB and isolated Bluetooth backups matched. Left menu lighting and silent remote loss remain open.
 
 * 24 December 2026. `2aac3aba` still released holds early on hardware. [Peer timeout trial](docs/connection.md#docked-configuration-check) `dcb4b6e1` passed sparse polls, link loss and menu exit replays. Verify physical holds and right lighting.

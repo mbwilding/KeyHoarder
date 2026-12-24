@@ -982,3 +982,88 @@ fn dock_trace_distinguishes_activity_without_identifying_an_empty_slot() {
         assert!(poll_once(menu.as_mut()).is_pending());
     }
 }
+
+#[test]
+fn dock_menu_keeps_the_host_until_a_different_saved_slot_is_chosen() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::docked();
+    let occupied = [true, true, false, false, false];
+    let empty = [0; 5];
+    let letter = [0, 0, 8, 0, 0];
+    let mut menu = core::pin::pin!(pad.choose(occupied));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    assert!(pad.advertising().is_none());
+    pad.filter(empty, u16::MAX, 0);
+    pad.filter([2, 0, 0, 0, 0], u16::MAX, 1);
+    assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+    assert!(pad.advertising().is_none());
+    assert!(pad.resume());
+    pad.filter(empty, u16::MAX, 2);
+    for (position, choice) in [(0, 1), (0, 2), (17, 0), (0, 4)] {
+        let mut key = empty;
+        key[position / 16] = 1 << (position % 16);
+        let scan = |rows, ms| pad.filter_mapped(rows, 0xff, ms, |p| p == position);
+        assert_eq!(scan(key, 3), empty);
+        assert_eq!(scan(empty, 4), empty);
+        assert!(poll_once(pad.wait_for_usb()).is_pending());
+        assert!(pad.pairing());
+        assert!(pad.advertising().is_none());
+        assert_eq!(scan(letter, 5), empty);
+        scan(empty, 6);
+        scan([8, 0, 0, 0, 0], 7);
+        scan(empty, 8);
+        assert!(pad.pairing());
+        assert!(pad.advertising().is_none());
+        let selected = if choice == 0 {
+            key
+        } else {
+            [choice, 0, 0, 0, 0]
+        };
+        assert_eq!(scan(selected, 9), empty);
+        if choice == 4 {
+            assert!(poll_once(pad.wait_for_usb()).is_ready());
+            assert!(pad.reopen());
+            assert_eq!(
+                poll_once(pad.choose(occupied)),
+                Poll::Ready(Choice::Reconnect(1))
+            );
+            assert!(pad.resume());
+        }
+        assert_eq!(scan(selected, 10), empty);
+        assert_eq!(scan(empty, 11), empty);
+        assert!(poll_once(pad.wait_for_usb()).is_pending());
+        assert!(pad.advertising().is_none());
+        assert_eq!(scan(letter, 12), letter);
+        scan(empty, 13);
+    }
+}
+
+#[test]
+fn dropped_host_in_dock_menu_retries_only_the_active_saved_slot() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::docked();
+    let occupied = [true, true, false, false, false];
+    let empty = [0; 5];
+    let mut menu = core::pin::pin!(pad.choose(occupied));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    assert!(!pad.retry_dock_menu());
+    pad.filter(empty, 255, 0);
+    pad.filter([4, 0, 0, 0, 0], 255, 1);
+    assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(1)));
+    assert!(pad.resume());
+    pad.filter(empty, 255, 2);
+    assert!(!pad.retry_dock_menu());
+    pad.filter_mapped([1, 0, 0, 0, 0], 255, 3, |pos| pos == 0);
+    pad.filter(empty, 255, 4);
+    assert!(pad.retry_dock_menu());
+    assert!(!pad.retry_dock_menu());
+    assert_eq!(
+        poll_once(pad.choose(occupied)),
+        Poll::Ready(Choice::Reconnect(1))
+    );
+    pad.filter(empty, 255, 5);
+    assert!(poll_once(pad.wait_ready()).is_ready());
+    assert!(pad.resume());
+    pad.filter(empty, 255, 6);
+    assert_eq!(pad.filter([0, 0, 8, 0, 0], 255, 7), [0, 0, 8, 0, 0]);
+}

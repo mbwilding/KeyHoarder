@@ -1001,8 +1001,8 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::RadioTrial, "C0002e000,000247b8,6b605211#"),
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
-        (Mode::Dock, "C0002e000,0002bf68,2aac3aba#"),
-        (Mode::DockReturn, "C0002e000,0002bf78,dcb4b6e1#"),
+        (Mode::Dock, "C0002e000,0002bc50,954980d0#"),
+        (Mode::DockReturn, "C0002e000,0002bc58,f947bfad#"),
         (Mode::PagedDock, "C0002e000,0002bd60,79e8f0ad#"),
         (Mode::PagedDockReturn, "C0002e000,0001c058,df3d9d6c#"),
     ] {

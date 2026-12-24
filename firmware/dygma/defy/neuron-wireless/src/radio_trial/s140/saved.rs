@@ -202,6 +202,14 @@ async fn session(
         disconnect(&mut rx, handle).await?;
     }
     let mut attributes = Zeroizing::new([0; MAX_ATTRIBUTES]);
+    if docked() {
+        return Ok(Completed {
+            pending,
+            attributes,
+            len: 0,
+            detail,
+        });
+    }
     let mut len = MAX_ATTRIBUTES as u16;
     check::<0xb2>(
         Stage::STOP,
@@ -238,6 +246,7 @@ pub(crate) async fn run(
     .await
     {
         Either::First(()) => Ok(None),
+        Either::Second(_) if keypad.retry_dock_menu() => Ok(None),
         Either::Second(outcome) => outcome.map(Some),
     };
     let resources = enabled.stop(|_| {

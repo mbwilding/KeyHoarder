@@ -6,10 +6,10 @@ use super::{
 use std::{ffi::OsString, fs, path::Path};
 
 const DOCK_END: usize = 0x5a000;
-const HOLD_DOCK: &str = "0d6690924284d31023e6290e91cdb158428c4489cb8727a146ee27326c11d5c9";
-const HOLD_DOCK_CRC: &str = "C0002e000,0002bf68,2aac3aba#";
-const PEER_DOCK: &str = "79ea3391b051d91295d7c5a6cf0edf6e8a04570ac764c7d1bb40055732921cb1";
-const PEER_DOCK_CRC: &str = "C0002e000,0002bf78,dcb4b6e1#";
+const BLUE_DOCK: &str = "89c0433eafd0395a125ad405137ce9c82ae547c17c1577ad1f0808bd70949484";
+const BLUE_DOCK_CRC: &str = "C0002e000,0002bc50,954980d0#";
+const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
+const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
 const DOCK: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
 const DOCK_CRC: &str = "C0002e000,0002bd60,79e8f0ad#";
 #[cfg(test)]
@@ -125,7 +125,7 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
-            Self::Dock => PEER_DOCK,
+            Self::Dock => HOT_DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
             #[cfg(test)]
@@ -139,7 +139,7 @@ impl Mode {
             | Self::ContinuousReturn
             | Self::IntegratedReturn
             | Self::RuntimeReturn => RADIO_TRIAL,
-            Self::DockReturn => HOLD_DOCK,
+            Self::DockReturn => BLUE_DOCK,
             Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
@@ -385,8 +385,8 @@ impl<'a> Guard<'a> {
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
-            Mode::DockReturn => Some((PEER_DOCK_CRC.into(), "peer timeout application")),
-            Mode::Dock => Some((HOLD_DOCK_CRC.into(), "dock hold application")),
+            Mode::DockReturn => Some((HOT_DOCK_CRC.into(), "hot dock application")),
+            Mode::Dock => Some((BLUE_DOCK_CRC.into(), "blue selector application")),
             Mode::PagedDock => Some((DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
@@ -448,7 +448,7 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            Mode::DockReturn => Some(HOLD_DOCK_CRC),
+            Mode::DockReturn => Some(BLUE_DOCK_CRC),
             Mode::PagedDockReturn => Some(DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
@@ -463,7 +463,7 @@ impl<'a> Guard<'a> {
             | Mode::ContinuousReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
-            Mode::Dock => Some(PEER_DOCK_CRC),
+            Mode::Dock => Some(HOT_DOCK_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
@@ -823,9 +823,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::RuntimeReturn => {
             return Err("offline rehearsal only".into());
         }
-        Mode::Dock => println!("Require dock hold trial. Install peer timeout trial."),
+        Mode::Dock => println!("Require blue selector trial. Install hot dock trial."),
         Mode::DockReturn => {
-            println!("Require peer timeout trial. Restore dock hold trial.")
+            println!("Require hot dock trial. Restore blue selector trial.")
         }
         Mode::DockStock => println!("Restore stock across the combined Neuron trial pages."),
         Mode::BleUpdate => {
@@ -1058,13 +1058,13 @@ mod tests {
         for (prefix, digest, other) in [
             (
                 "--guarded-dock-config release radio candidate",
-                PEER_DOCK,
-                HOLD_DOCK,
+                HOT_DOCK,
+                BLUE_DOCK,
             ),
             (
                 "--guarded-dock-return release radio candidate",
-                HOLD_DOCK,
-                PEER_DOCK,
+                BLUE_DOCK,
+                HOT_DOCK,
             ),
             ("--guarded-dock-stock release radio", STOCK, DOCK),
             (

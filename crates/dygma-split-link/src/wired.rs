@@ -174,19 +174,27 @@ impl Wired {
             return false;
         }
         self.advertising = channel;
+        self.refresh_modes();
+        true
+    }
+
+    #[cfg(feature = "rf-replay")]
+    pub(crate) fn refresh_modes(&mut self) {
         for peer in self.ports.iter_mut().flatten() {
             peer.lighting.mode();
         }
-        true
     }
 
     #[cfg(all(
         feature = "rf-replay",
         any(not(target_os = "none"), feature = "dock-replay")
     ))]
-    pub(crate) fn refresh_dock_host(&mut self) {
-        self.broadcast(Reply::HostStatus);
-        for peer in self.ports.iter_mut().flatten() {
+    pub(crate) fn refresh_dock_host(&mut self, port: Port) {
+        if let Some(peer) = &mut self.ports[port.index()]
+            && let Phase::Connected(next) = &mut peer.phase
+        {
+            next.get_or_insert(Reply::HostStatus);
+            peer.lighting.mode();
             peer.lighting.brightness();
         }
     }
@@ -661,6 +669,10 @@ impl Wired {
 ))]
 impl Wired {
     pub(crate) const RELAY_PROBE_MS: u32 = PROBE_MS;
+
+    pub(crate) fn showing_menu(&self) -> bool {
+        self.advertising.is_some()
+    }
 
     pub(crate) fn relay_response(&mut self, port: Port, side: Side, sent: u32) {
         if self.bound(port).is_none() {

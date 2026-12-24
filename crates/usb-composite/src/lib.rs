@@ -82,6 +82,8 @@ pub struct Events {
     battery_saving: Cell<Option<u8>>,
     #[cfg(feature = "key-confirm")]
     pub boot_key: keyboard_settings::boot_key::BootKey,
+    #[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+    pub dock_counters: Cell<Option<[[u8; 6]; 2]>>,
     telemetry: Cell<dygma_split_link::wired::Telemetry>,
     #[cfg(has_battery)]
     watching_battery: Cell<bool>,
@@ -130,6 +132,8 @@ impl Default for Events {
             rf: Default::default(),
             #[cfg(feature = "rf-replay")]
             inputs: Default::default(),
+            #[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+            dock_counters: Cell::default(),
             telemetry: Cell::default(),
             #[cfg(has_battery)]
             watching_battery: Cell::default(),

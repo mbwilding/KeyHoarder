@@ -184,8 +184,11 @@ impl Wired {
         feature = "rf-replay",
         any(not(target_os = "none"), feature = "dock-replay")
     ))]
-    pub(crate) fn selecting_host(&self) -> bool {
-        self.advertising.is_some_and(|lights| !lights.entering_code)
+    pub(crate) fn refresh_dock_host(&mut self) {
+        self.broadcast(Reply::HostStatus);
+        for peer in self.ports.iter_mut().flatten() {
+            peer.lighting.brightness();
+        }
     }
 
     #[cfg(feature = "rf-replay")]
@@ -268,17 +271,6 @@ impl Wired {
     pub(crate) fn reset_port(&mut self, port: Port) {
         self.activity_ms[port.index()] = None;
         self.disconnect(port);
-    }
-
-    #[cfg(all(
-        feature = "rf-replay",
-        any(not(target_os = "none"), feature = "dock-replay")
-    ))]
-    pub(crate) fn expire_keys(&mut self, port: Port) {
-        if let Some(peer) = &mut self.ports[port.index()] {
-            peer.reported_keys = false;
-            self.matrix.release(peer.side);
-        }
     }
 
     pub fn disconnect(&mut self, port: Port) {

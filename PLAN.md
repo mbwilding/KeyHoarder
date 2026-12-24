@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 24 December 2026. `2aac3aba` still released holds early on hardware. [Peer timeout trial](docs/connection.md#docked-configuration-check) `dcb4b6e1` passed sparse polls, link loss and menu exit replays. Verify physical holds and right lighting.
+
 * 24 December 2026. Both hands typed in the dock on `7243c5b9`. [Held key replay](docs/connection.md#docked-configuration-check) reproduced early release and passed on `2aac3aba`. Check physical holds and silent remote loss.
 
 * 24 December 2026. Installed [dock key expiry](docs/connection.md#docked-configuration-check) `7243c5b9` after confirmation. Restart and settings comparison passed. Docked typing remains unverified.

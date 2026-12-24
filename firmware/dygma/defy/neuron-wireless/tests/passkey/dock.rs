@@ -151,7 +151,7 @@ fn one_socket_accepts_both_hands_for_pairing_and_typing() {
     }
     assert_eq!(
         reports,
-        [(100, 0), (125, 16), (150, 48), (249, 16), (275, 0)]
+        [(100, 0), (125, 16), (150, 48), (275, 32), (1248, 0)]
     );
 }
 
@@ -1344,9 +1344,9 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
             };
             if drop_at.is_none() {
                 let after = if local == Side::Left {
-                    [(604, 1), (699, 0), (1104, 1), (1154, 0)]
+                    [(604, 1), (954, 0), (1104, 1), (1154, 0)]
                 } else {
-                    [(607, 1), (699, 0), (1107, 1), (1158, 0)]
+                    [(607, 1), (957, 0), (1107, 1), (1158, 0)]
                 };
                 assert_eq!(layers.split_off(expected.len()), after);
             }
@@ -1363,18 +1363,19 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
         let both = [a[0], a[1] | b[1]];
         let up = [0, 0];
         if drop_at.is_none() {
-            let mut expected = vec![(604, first), (607, both)];
-            if a[0] != 0 {
-                expected.push((699, a));
-            }
-            expected.extend([
-                (699, up),
-                (1104, first),
-                (1107, both),
-                (1154, second),
-                (1158, up),
-            ]);
-            assert_eq!(reports.split_off(9), expected);
+            assert_eq!(
+                reports.split_off(9),
+                [
+                    (604, first),
+                    (607, both),
+                    (954, second),
+                    (957, up),
+                    (1104, first),
+                    (1107, both),
+                    (1154, second),
+                    (1158, up)
+                ]
+            );
         }
         assert_eq!(
             reports.iter().map(|&(_, keys)| keys).collect::<Vec<_>>(),
@@ -1415,8 +1416,8 @@ fn rejoin_with_held_key(binding: u16) {
             session.subscribe(Input::Keyboard, true);
             let mut reports = Vec::new();
             let keys = |held, letter| slot(id, HAS_KEYS, &[0, held, letter, 0, 0]);
-            let released = if disconnect.is_none() { 170 } else { 122 };
-            for now in 100..200 {
+            let released = if disconnect.is_none() { 1120 } else { 122 };
+            for now in 100..1150 {
                 let events = session.events();
                 h.relay.tick(now, events, &h.pad);
                 let packet = match now {
@@ -1425,29 +1426,29 @@ fn rejoin_with_held_key(binding: u16) {
                             .unwrap();
                         Some(keys(0, 0))
                     }
-                    110 | 140 | 170 => Some(slot(other, HAS_KEYS, &[0, 4, 0, 0, 0])),
+                    110 | 140 | 1000 | 1120 => Some(slot(other, HAS_KEYS, &[0, 4, 0, 0, 0])),
                     120 => Some(keys(4, 0)),
                     122 => disconnect.map(|cmd| slot(id, cmd, &[])),
-                    171 => {
+                    1121 => {
                         if disconnect == Some(1) {
                             assert!((0..64).any(|_| h.read(events, now) == Some((id, 1))));
                         }
                         Some(slot(id, 2, &[]))
                     }
-                    172 => Some(keys(4, 0)),
-                    173 => Some(keys(4, 4)),
-                    174 => Some(keys(0, 4)),
-                    175 => Some(keys(4, 4)),
-                    176 => Some(keys(0, 4)),
-                    177 => Some(slot(other, HAS_KEYS, &[0; 5])),
-                    178 => Some(keys(0, 0)),
+                    1122 => Some(keys(4, 0)),
+                    1123 => Some(keys(4, 4)),
+                    1124 => Some(keys(0, 4)),
+                    1125 => Some(keys(4, 4)),
+                    1126 => Some(keys(0, 4)),
+                    1127 => Some(slot(other, HAS_KEYS, &[0; 5])),
+                    1128 => Some(keys(0, 0)),
                     _ => None,
                 };
                 if let Some(packet) = packet {
                     h.send(events, now, &[packet]).unwrap();
                 }
                 if binding != 0xe0 {
-                    let active = (120..released).contains(&now) || now == 175;
+                    let active = (120..released).contains(&now) || now == 1125;
                     assert_eq!(
                         events.keyboard.borrow().top_layer(),
                         u8::from(active),
@@ -1474,11 +1475,11 @@ fn rejoin_with_held_key(binding: u16) {
                     (110, 0, 32),
                     (120, 1, 32),
                     (released, 0, 32),
-                    (173, 0, 48),
-                    (175, 1, 48),
-                    (176, 0, 48),
-                    (177, 0, 16),
-                    (178, 0, 0)
+                    (1123, 0, 48),
+                    (1125, 1, 48),
+                    (1126, 0, 48),
+                    (1127, 0, 16),
+                    (1128, 0, 0)
                 ],
                 "device {id}, disconnect {disconnect:?}"
             );
@@ -1587,16 +1588,16 @@ fn dock_idle_polls_preserve_holds_until_link_silence() {
     }
     assert_eq!(h.pad.missing(), 0);
     h.relay.tick(5111, &events, &h.pad);
-    assert_eq!(h.pad.missing(), 1);
+    assert_eq!(h.pad.missing(), 0);
     h.send(&events, 5112, &[slot(10, 3, &[])]).unwrap();
     idle(&mut h, 5113);
-    assert_eq!(h.pad.missing(), 3);
+    assert_eq!(h.pad.missing(), 2);
     assert!(h.relay.telemetry().left.connected);
     assert!(!h.relay.telemetry().right.connected);
-    h.send(&events, 5114, &[slot(9, HAS_KEYS, &[0; 5])])
-        .unwrap();
+    h.relay.tick(6112, &events, &h.pad);
     assert_eq!(h.pad.missing(), 2);
-    h.relay.tick(6114, &events, &h.pad);
+    h.relay.tick(6113, &events, &h.pad);
+    assert_eq!(h.pad.missing(), 3);
     assert_eq!(h.relay.telemetry(), Default::default());
 }
 
@@ -1631,7 +1632,10 @@ fn dock_holds_across_idle_polls_until_release_or_disconnect() {
                         .unwrap(),
                     2020 => h.send(events, now, &[slot(id, HAS_KEYS, &[0; 5])]).unwrap(),
                     4040 => h.send(events, now, &[slot(id, 3, &[])]).unwrap(),
-                    _ => h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap(),
+                    _ if now % 250 == 0 => {
+                        h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap()
+                    }
+                    _ => {}
                 }
                 if binding == layer {
                     assert_eq!(
@@ -1661,6 +1665,42 @@ fn dock_holds_across_idle_polls_until_release_or_disconnect() {
                     ]
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn leaving_menu_resends_host_state_to_both_peers_once() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    h.connect(&events);
+    h.relay.tick(4, &events, &h.pad);
+    for _ in 0..64 {
+        if h.read(&events, 4).is_none() {
+            break;
+        }
+    }
+    assert!(h.pad.resume());
+    h.send(
+        &events,
+        5,
+        &[slot(9, HAS_KEYS, &[0; 5]), slot(10, HAS_KEYS, &[0; 5])],
+    )
+    .unwrap();
+    let mut packets = Vec::new();
+    for now in 6..90 {
+        h.relay.tick(now, &events, &h.pad);
+        if let Some(packet) = h.read(&events, now) {
+            packets.push(packet);
+        }
+    }
+    for id in [9, 10] {
+        for cmd in [52, keyboard_engine::lighting::BRIGHTNESS, 21] {
+            assert_eq!(
+                packets.iter().filter(|&&p| p == (id, cmd)).count(),
+                1,
+                "{packets:?}"
+            );
         }
     }
 }

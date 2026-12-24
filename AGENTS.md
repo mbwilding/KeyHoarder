@@ -4,6 +4,8 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Dock hold timing, 24 December 2026.** Installed [Neuron `2aac3aba`](docs/connection.md#docked-configuration-check) after confirmation. Restart and backup matched. Slot 1 connected and both peers reported 100%. The owner could type but holds still released early and the right side stayed red. Trial `dcb4b6e1` uses the peer timeout and resends host status when the menu closes. Passed 27 passkey, 257 USB and 57 controller tests and 52 S140 cases. Silent remote loss may leave a held key down. Both builds matched. Passed 894 default and 56 installer tests, ARM Clippy, links, three previews, 288 startup cases and 8,226 recovery states per limit. Next, verify physical holds and lighting after an authorised update.
+
 **Dock holds, 24 December 2026.** On `7243c5b9` both hands typed and both batteries reported 100% for over 100 seconds. Bluetooth settings matched USB. The owner reported momentary layers, Shift and Backspace released early. Reproduced at 50 ms. Trial `2aac3aba` renews held keys on shared polls. Silent remote loss could leave a key down. Passed 26 passkey, 257 USB, 57 controller, 56 installer and 894 default tests, ARM Clippy, links, 52 S140 cases, 288 startup cases and 8,226 recovery states per limit. Next, verify the three holds and release in a scratch window.
 
 **Dock key expiry installed, 24 December 2026.** Committed `a455a07` before the confirmed Neuron update. Application CRC `7243c5b9`, automatic USB restart, both cable links and the 2,324 byte settings comparison passed. Both RF read error counters were 120 after startup and stayed there while cabled. No scanner writes. Next, observe desktop slot 1 in the dock after ten seconds idle.

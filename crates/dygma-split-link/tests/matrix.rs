@@ -51,7 +51,7 @@ fn dock_timeout_across_clock_wrap_requires_independent_releases() {
 
     let mut dock = Dock::default();
     let mut display = Display::default();
-    let start = u32::MAX - 24;
+    let start = u32::MAX - (dygma_split_link::wired::DISCONNECT_MS - 26);
     let all = [255; ROWS];
     dock.transfer(start, &[2, 2], &mut display);
     for id in [9, 10] {

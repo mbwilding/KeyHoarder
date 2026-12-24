@@ -10,7 +10,7 @@ const RUST_END: usize = if RAW_END % PAGE == 0 {
 };
 const STOCK_END: usize = 0x52758;
 pub(super) const fn ceiling(end: usize) -> usize {
-    if matches!(PRIOR.len(), 179_552 | 180_056) {
+    if matches!(PRIOR.len(), 179_552 | 180_072) {
         0x5a000
     } else if RUST_END > STOCK_END.next_multiple_of(PAGE) && RUST_END > end {
         RUST_END.next_multiple_of(PAGE)
@@ -72,7 +72,7 @@ const ROUND_TRIP: bool = matches!(
         | 149_432
         | 160_152
         | 179_552
-        | 180_056
+        | 180_072
 );
 const SURVEY: bool = cfg!(feature = "stock-survey");
 const _: () = assert!(!SURVEY || PRIOR.is_empty());
@@ -112,7 +112,7 @@ pub fn prepare() {
                 || (matches!(RUST_END, 0x4a058 | 0x59f08)
                     && PRIOR.len() == 179_552
                     && TOP == 0x5a000)
-                || (RUST_END == 0x59f68 && PRIOR.len() == 180_056 && TOP == 0x5a000)
+                || (RUST_END == 0x59f78 && PRIOR.len() == 180_072 && TOP == 0x5a000)
                 || (RUST_END == 0x59d60 && PRIOR.len() == 160_152 && TOP == 0x5a000)
                 || matches!(RUST_END, 0x54e40 | 0x54f38 | 0x55198 | 0x55cc8 | 0x57958))
             && TOP <= dygma_device::defy::memory::APP_LIMIT as usize
@@ -224,7 +224,7 @@ fn settings(limit: usize, saved: bool) {
     }
     // Occupied pages get a synthetic pattern; any content must survive install and rollback.
     let protected = dygma_device::defy::memory::APP_LIMIT as usize;
-    let limit = if SURVEY || matches!(PRIOR.len(), 149_136 | 160_152 | 179_552 | 180_056) {
+    let limit = if SURVEY || matches!(PRIOR.len(), 149_136 | 160_152 | 179_552 | 180_072) {
         0x77000
     } else {
         limit

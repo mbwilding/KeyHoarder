@@ -21,20 +21,17 @@ pub struct Dock {
 
 #[derive(Default)]
 struct DockKeys {
-    last: Option<u32>,
     down: [u8; ROWS],
     blocked: [u8; ROWS],
 }
 
 impl DockKeys {
     fn release(&mut self) {
-        self.last = None;
         self.blocked = self.down;
     }
 
-    fn update(&mut self, now: u32, mut rows: [u8; ROWS]) -> [u8; ROWS] {
+    fn update(&mut self, mut rows: [u8; ROWS]) -> [u8; ROWS] {
         self.down = rows;
-        self.last = (rows != [0; ROWS]).then_some(now);
         for (row, blocked) in rows.iter_mut().zip(&mut self.blocked) {
             *blocked &= *row;
             *row &= !*blocked;
@@ -74,17 +71,9 @@ impl Dock {
     }
 
     pub fn tick(&mut self, now: u32) {
-        let expired = self.peers.tick(now);
-        for (i, port) in PORTS.into_iter().enumerate() {
-            if expired[i] {
-                self.keys[i].release();
-            } else if !self.peers.selecting_host()
-                && self.keys[i].last.is_some_and(|last| {
-                    now.wrapping_sub(last) >= dygma_protocol::FAST_DISCONNECT_MS
-                })
-            {
-                self.keys[i].release();
-                self.peers.expire_keys(port);
+        for (keys, expired) in self.keys.iter_mut().zip(self.peers.tick(now)) {
+            if expired {
+                keys.release();
             }
         }
         if self
@@ -100,7 +89,9 @@ impl Dock {
     }
 
     pub fn advertise(&mut self, lights: Option<crate::half_lighting::PairingLights>) {
-        self.peers.advertise_bluetooth(lights);
+        if self.peers.advertise_bluetooth(lights) && lights.is_none() {
+            self.peers.refresh_dock_host();
+        }
     }
 
     pub fn transfer(&mut self, now: u32, rx: &[u8], display: &mut Display) {
@@ -108,9 +99,6 @@ impl Dock {
         if rx == [0xff, 0xff] {
             for port in PORTS {
                 if self.peers.connected(port).is_some() {
-                    if let Some(last) = &mut self.keys[port.index()].last {
-                        *last = now;
-                    }
                     self.peers.activity(port, now);
                 }
             }
@@ -183,7 +171,7 @@ impl Dock {
         if packet.command == dygma_protocol::HAS_KEYS {
             let (_, rows) = packet.key_state()?;
             if self.peers.connected(port) == Some(side) {
-                filtered = self.keys[port.index()].update(now, rows);
+                filtered = self.keys[port.index()].update(rows);
                 packet.payload = &filtered;
             }
         }

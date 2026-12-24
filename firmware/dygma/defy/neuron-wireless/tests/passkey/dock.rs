@@ -1344,9 +1344,9 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
             };
             if drop_at.is_none() {
                 let after = if local == Side::Left {
-                    [(604, 1), (686, 0), (1104, 1), (1154, 0)]
+                    [(604, 1), (699, 0), (1104, 1), (1154, 0)]
                 } else {
-                    [(607, 1), (689, 0), (1107, 1), (1158, 0)]
+                    [(607, 1), (699, 0), (1107, 1), (1158, 0)]
                 };
                 assert_eq!(layers.split_off(expected.len()), after);
             }
@@ -1363,19 +1363,18 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
         let both = [a[0], a[1] | b[1]];
         let up = [0, 0];
         if drop_at.is_none() {
-            assert_eq!(
-                reports.split_off(9),
-                [
-                    (604, first),
-                    (607, both),
-                    (686, second),
-                    (689, up),
-                    (1104, first),
-                    (1107, both),
-                    (1154, second),
-                    (1158, up),
-                ]
-            );
+            let mut expected = vec![(604, first), (607, both)];
+            if a[0] != 0 {
+                expected.push((699, a));
+            }
+            expected.extend([
+                (699, up),
+                (1104, first),
+                (1107, both),
+                (1154, second),
+                (1158, up),
+            ]);
+            assert_eq!(reports.split_off(9), expected);
         }
         assert_eq!(
             reports.iter().map(|&(_, keys)| keys).collect::<Vec<_>>(),
@@ -1561,7 +1560,7 @@ fn check_slot_hold(device: u8, key: u8, missing: u8, delay: u32, keep_alive: boo
 }
 
 #[test]
-fn dock_idle_polls_keep_quiet_peers_ready_but_never_refresh_held_keys() {
+fn dock_idle_polls_preserve_holds_until_link_silence() {
     let events = Events::new();
     let mut h = Harness::default();
     h.connect(&events);
@@ -1586,15 +1585,82 @@ fn dock_idle_polls_keep_quiet_peers_ready_but_never_refresh_held_keys() {
     for now in 5012..=5061 {
         idle(&mut h, now);
     }
+    assert_eq!(h.pad.missing(), 0);
+    h.relay.tick(5111, &events, &h.pad);
     assert_eq!(h.pad.missing(), 1);
-    h.send(&events, 5062, &[slot(10, 3, &[])]).unwrap();
-    idle(&mut h, 5063);
+    h.send(&events, 5112, &[slot(10, 3, &[])]).unwrap();
+    idle(&mut h, 5113);
     assert_eq!(h.pad.missing(), 3);
     assert!(h.relay.telemetry().left.connected);
     assert!(!h.relay.telemetry().right.connected);
-    h.send(&events, 5064, &[slot(9, HAS_KEYS, &[0; 5])])
+    h.send(&events, 5114, &[slot(9, HAS_KEYS, &[0; 5])])
         .unwrap();
     assert_eq!(h.pad.missing(), 2);
-    h.relay.tick(6064, &events, &h.pad);
+    h.relay.tick(6114, &events, &h.pad);
     assert_eq!(h.relay.telemetry(), Default::default());
+}
+
+#[test]
+fn dock_holds_across_idle_polls_until_release_or_disconnect() {
+    let layer = hid_reports::names::MOMENTARY_LAYER + 1;
+    for (id, column) in [(9, 2), (10, 13)] {
+        for binding in [0xe1, 42, layer] {
+            let mut events = Events::new();
+            let mut map = [0; KEYS];
+            map[COLUMNS + column] = binding;
+            events.keyboard.borrow_mut().configure_keymap(&map);
+            let mut h = Harness::default();
+            h.connect(&events);
+            assert!(h.pad.resume());
+            let mut session = Connection::encrypted(&mut events);
+            session.subscribe(Input::Keyboard, true);
+            let mut reports = Vec::new();
+            for now in (10..=4050).step_by(10) {
+                let events = session.events();
+                h.relay.tick(now, events, &h.pad);
+                match now {
+                    10 => h
+                        .send(
+                            events,
+                            now,
+                            &[slot(9, HAS_KEYS, &[0; 5]), slot(10, HAS_KEYS, &[0; 5])],
+                        )
+                        .unwrap(),
+                    20 | 2040 => h
+                        .send(events, now, &[slot(id, HAS_KEYS, &[0, 4, 0, 0, 0])])
+                        .unwrap(),
+                    2020 => h.send(events, now, &[slot(id, HAS_KEYS, &[0; 5])]).unwrap(),
+                    4040 => h.send(events, now, &[slot(id, 3, &[])]).unwrap(),
+                    _ => h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap(),
+                }
+                if binding == layer {
+                    assert_eq!(
+                        events.keyboard.borrow().top_layer(),
+                        u8::from((20..2020).contains(&now) || (2040..4040).contains(&now))
+                    );
+                }
+                while session
+                    .service(29, |kind, data| {
+                        assert_eq!(kind, Input::Keyboard);
+                        reports.push((now, data.iter().any(|&v| v != 0)));
+                        Ok::<_, ()>(())
+                    })
+                    .unwrap()
+                    != Progress::Idle
+                {}
+            }
+            if binding != layer {
+                assert_eq!(
+                    reports,
+                    [
+                        (10, false),
+                        (20, true),
+                        (2020, false),
+                        (2040, true),
+                        (4040, false)
+                    ]
+                );
+            }
+        }
+    }
 }

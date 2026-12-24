@@ -37,6 +37,10 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 24 December 2026. Both hands typed in the dock on `7243c5b9`. [Held key replay](docs/connection.md#docked-configuration-check) reproduced early release and passed on `2aac3aba`. Check physical holds and silent remote loss.
+
+* 24 December 2026. Installed [dock key expiry](docs/connection.md#docked-configuration-check) `7243c5b9` after confirmation. Restart and settings comparison passed. Docked typing remains unverified.
+
 * 24 December 2026. [Dock relay](docs/connection.md#docked-configuration-check) on `89d4966b` returned real battery readings then lost both peers while Bluetooth remained connected. Reproduced premature disconnect on held key expiry. Candidate `7243c5b9` passed replay, startup and 8,226 recovery states per limit. Confirmation expired. Verify docked typing after a pause and check for stale battery readings.
 
 * 24 December 2026. Installed [dock press trial](docs/connection.md#docked-configuration-check) `5f0b5a8e` after 8,230 simulated recovery states per limit. Both cables and settings verified. The slot press starts authentication before release.

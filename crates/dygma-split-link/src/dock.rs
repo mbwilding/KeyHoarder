@@ -107,7 +107,10 @@ impl Dock {
         self.tick(now);
         if rx == [0xff, 0xff] {
             for port in PORTS {
-                if self.keys[port.index()].last.is_none() && self.peers.connected(port).is_some() {
+                if self.peers.connected(port).is_some() {
+                    if let Some(last) = &mut self.keys[port.index()].last {
+                        *last = now;
+                    }
                     self.peers.activity(port, now);
                 }
             }

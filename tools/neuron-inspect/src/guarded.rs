@@ -6,10 +6,10 @@ use super::{
 use std::{ffi::OsString, fs, path::Path};
 
 const DOCK_END: usize = 0x5a000;
-const POLL_DOCK: &str = "f9813de976a54f75bb5682705cc49547f9388e64006e801434a1808500d7805e";
-const POLL_DOCK_CRC: &str = "C0002e000,0002bf28,89d4966b#";
 const EXPIRY_DOCK: &str = "670d749264e7bde77814379d3c045185a367f4b004c3964615fd91b97292ab1b";
 const EXPIRY_DOCK_CRC: &str = "C0002e000,0002bf58,7243c5b9#";
+const HOLD_DOCK: &str = "0d6690924284d31023e6290e91cdb158428c4489cb8727a146ee27326c11d5c9";
+const HOLD_DOCK_CRC: &str = "C0002e000,0002bf68,2aac3aba#";
 const DOCK: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
 const DOCK_CRC: &str = "C0002e000,0002bd60,79e8f0ad#";
 #[cfg(test)]
@@ -125,7 +125,7 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
-            Self::Dock => EXPIRY_DOCK,
+            Self::Dock => HOLD_DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
             #[cfg(test)]
@@ -139,7 +139,7 @@ impl Mode {
             | Self::ContinuousReturn
             | Self::IntegratedReturn
             | Self::RuntimeReturn => RADIO_TRIAL,
-            Self::DockReturn => POLL_DOCK,
+            Self::DockReturn => EXPIRY_DOCK,
             Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
@@ -385,8 +385,8 @@ impl<'a> Guard<'a> {
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
-            Mode::DockReturn => Some((EXPIRY_DOCK_CRC.into(), "key expiry application")),
-            Mode::Dock => Some((POLL_DOCK_CRC.into(), "idle poll application")),
+            Mode::DockReturn => Some((HOLD_DOCK_CRC.into(), "dock hold application")),
+            Mode::Dock => Some((EXPIRY_DOCK_CRC.into(), "key expiry application")),
             Mode::PagedDock => Some((DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
@@ -448,7 +448,7 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            Mode::DockReturn => Some(POLL_DOCK_CRC),
+            Mode::DockReturn => Some(EXPIRY_DOCK_CRC),
             Mode::PagedDockReturn => Some(DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
@@ -463,7 +463,7 @@ impl<'a> Guard<'a> {
             | Mode::ContinuousReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
-            Mode::Dock => Some(EXPIRY_DOCK_CRC),
+            Mode::Dock => Some(HOLD_DOCK_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
@@ -823,9 +823,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::RuntimeReturn => {
             return Err("offline rehearsal only".into());
         }
-        Mode::Dock => println!("Require idle poll trial. Install key expiry trial."),
+        Mode::Dock => println!("Require key expiry trial. Install dock hold trial."),
         Mode::DockReturn => {
-            println!("Require key expiry trial. Restore idle poll trial.")
+            println!("Require dock hold trial. Restore key expiry trial.")
         }
         Mode::DockStock => println!("Restore stock across the combined Neuron trial pages."),
         Mode::BleUpdate => {
@@ -1058,13 +1058,13 @@ mod tests {
         for (prefix, digest, other) in [
             (
                 "--guarded-dock-config release radio candidate",
+                HOLD_DOCK,
                 EXPIRY_DOCK,
-                POLL_DOCK,
             ),
             (
                 "--guarded-dock-return release radio candidate",
-                POLL_DOCK,
                 EXPIRY_DOCK,
+                HOLD_DOCK,
             ),
             ("--guarded-dock-stock release radio", STOCK, DOCK),
             (

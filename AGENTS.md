@@ -4,6 +4,10 @@ Read [PLAN.md](PLAN.md) and the [2.6.0 evidence](docs/defy-2.6.0.md) before maki
 
 ## Handover
 
+**Dock holds, 24 December 2026.** On `7243c5b9` both hands typed and both batteries reported 100% for over 100 seconds. Bluetooth settings matched USB. The owner reported momentary layers, Shift and Backspace released early. Reproduced at 50 ms. Trial `2aac3aba` renews held keys on shared polls. Silent remote loss could leave a key down. Passed 26 passkey, 257 USB, 57 controller, 56 installer and 894 default tests, ARM Clippy, links, 52 S140 cases, 288 startup cases and 8,226 recovery states per limit. Next, verify the three holds and release in a scratch window.
+
+**Dock key expiry installed, 24 December 2026.** Committed `a455a07` before the confirmed Neuron update. Application CRC `7243c5b9`, automatic USB restart, both cable links and the 2,324 byte settings comparison passed. Both RF read error counters were 120 after startup and stayed there while cabled. No scanner writes. Next, observe desktop slot 1 in the dock after ten seconds idle.
+
 **Dock relay expiry, 24 December 2026.** Installed [Neuron `89d4966b`](docs/connection.md#docked-configuration-check) with confirmation. The owner typed briefly. Linux saw two slot 1 connections and both batteries at 100% once. The second connection returned both halves disconnected for over a minute. Both cables returned and all 2,324 settings bytes matched. Shared idle polls may mask silent peer loss.
 
 Trial `7243c5b9` clears stale key reports independently of peer state. The new replay failed before the change and passed afterwards. Passed 894 default, 257 USB, 25 passkey, 57 controller, 56 installer, ARM Clippy, formatting, links, three previews, 52 S140 cases, 288 startup cases and 8,226 recovery states per limit. Both builds matched. Two physical prompts expired without writing. Next, recheck both cables and backup, install the Neuron only with confirmation and watch slot 1 across a pause. No repeat wired or RF typing checks requested.

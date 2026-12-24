@@ -181,19 +181,33 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
             device.run_with(driver, &mut settings).await;
         }
     }));
-    let session = rf_session::serve::<TIMED, _, _>(
-        &events,
-        Air {
-            case,
-            ms: &ms,
-            stopped: &stopped,
-            polls: &polls,
-        },
-        || ms.get() * 1000,
-        || (case != Case::BusLoss || ms.get() < 160, pins),
-        delay,
-        keyboard,
-    );
+    let air = || Air {
+        case,
+        ms: &ms,
+        stopped: &stopped,
+        polls: &polls,
+    };
+    let now = || ms.get() * 1000;
+    let inputs = || (case != Case::BusLoss || ms.get() < 160, pins);
+    let session = async {
+        if TIMED {
+            rf_session::serve::<true, _, _>(&events, air(), now, inputs, delay, keyboard).await
+        } else {
+            rf_session::start_when_ready(
+                &events,
+                || events.maintenance.host_seen(),
+                || {
+                    assert!(case != Case::Dock);
+                    Ok(air())
+                },
+                now,
+                inputs,
+                delay,
+                keyboard,
+            )
+            .await
+        }
+    };
     let mut session = pin!(session);
     io.set_vbus(true);
     drain(session.as_mut());
@@ -233,13 +247,16 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
             reports.push((tick, report[1], report[4]));
         }
         if let Poll::Ready(result) = result {
+            if case == Case::Dock {
+                assert_eq!(tick, 1500);
+                assert_eq!(stopped.get(), u64::MAX);
+                assert_eq!(polls.get(), 0);
+                assert!(events.maintenance.recovery_requested().is_none());
+                return (result, reports);
+            }
             let count = if case == Case::StopFailure { 0 } else { 50 };
             assert_eq!(polls.get(), count);
             assert_eq!(tick, stopped.get() + 50);
-            if case == Case::Dock {
-                assert_eq!(stopped.get(), 1500);
-                assert!(events.maintenance.recovery_requested().is_none());
-            }
             return (result, reports);
         }
     }
@@ -247,7 +264,7 @@ fn replay_with<const TIMED: bool>(case: Case) -> (Outcome, Vec<(u64, u8, u8)>) {
 }
 
 #[test]
-fn powered_dock_stops_rf_without_waiting_for_a_usb_host() {
+fn powered_dock_reaches_handoff_without_starting_rf() {
     assert_eq!(replay_with::<false>(Case::Dock), (Ok(0), vec![]));
 }
 

@@ -18,18 +18,14 @@ use embassy_time::Timer;
 
 include!("dock_power.rs");
 
-#[cfg(feature = "dock-trace")]
+#[cfg(all(feature = "dock-trace", not(feature = "powered-dock")))]
 fn pins() -> u8 {
     b'0' + ((pac::P0.in_().read().0 >> 28) & 3) as u8
 }
 
 #[cfg(feature = "dock-trace")]
-pub(super) fn status(missing: u8) -> [u8; 3] {
-    [
-        pins(),
-        b'0' + dygma_neuron_wireless::bridge::dock::progress(),
-        b'0' + missing,
-    ]
+pub(super) fn status(keypad: &Keypad) -> [u8; 3] {
+    keypad.dock_trace(dygma_neuron_wireless::bridge::dock::progress())
 }
 
 #[cfg(feature = "dock-power-trace")]
@@ -164,7 +160,7 @@ async fn run(
         return Err((Stage::SETTINGS, 2, 0));
     }
     let endpoint = Endpoint::new(events);
-    let keypad = Keypad::mapped();
+    let keypad = Keypad::docked();
     let _one = Input::new(p.P0_28, Pull::None);
     let _two = Input::new(p.P0_29, Pull::None);
     let socket = match port {

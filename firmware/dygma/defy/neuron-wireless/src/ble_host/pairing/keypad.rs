@@ -37,6 +37,7 @@ struct Entry {
     slot: Option<u8>,
     paired: u8,
     columns: u16,
+    selection: u16,
     ready: bool,
     last: Rows,
     missing_since: [Option<u32>; 2],
@@ -50,6 +51,7 @@ struct Entry {
 #[derive(Default)]
 pub struct Keypad {
     mapped: bool,
+    docked: bool,
     state: RefCell<Entry>,
     choice: Signal<NoopRawMutex, Choice>,
     ready: Signal<NoopRawMutex, ()>,
@@ -59,6 +61,13 @@ pub struct Keypad {
 }
 
 impl Keypad {
+    pub fn docked() -> Self {
+        Self {
+            docked: true,
+            ..Self::mapped()
+        }
+    }
+
     pub fn mapped() -> Self {
         Self {
             mapped: true,
@@ -89,6 +98,7 @@ impl Keypad {
                 self.changed.reset();
             }
             state.menu_flags = 0;
+            state.selection = 0;
             state.slot = None;
             state.paired = occupied
                 .iter()
@@ -97,6 +107,16 @@ impl Keypad {
             state.menu = Some((Menu::default(), occupied));
         }
         self.choice.wait().await
+    }
+
+    #[cfg(feature = "dock-trace")]
+    pub fn dock_trace(&self, progress: u8) -> [u8; 3] {
+        let flags = self.menu_detail();
+        [
+            b'A' + ((flags >> 2) & 15) as u8,
+            b'0' + progress,
+            b'0' + (flags & 3) as u8,
+        ]
     }
 
     pub fn menu_detail(&self) -> u32 {
@@ -125,7 +145,7 @@ impl Keypad {
     }
 
     pub async fn wait_ready(&self) {
-        while !self.state.borrow().ready {
+        while !self.state.borrow().ready && self.state.borrow().selection == 0 {
             self.ready.wait().await;
         }
     }
@@ -265,9 +285,14 @@ impl Keypad {
             }
             return [0; ROWS];
         }
-        entry.columns = columns;
+        let previous_columns = core::mem::replace(&mut entry.columns, columns);
+        let idle = rows == [0; ROWS] && (both || self.docked && columns != 0);
         if let Some((menu, occupied)) = &mut entry.menu {
-            let choice = menu.sample(rows, columns, *occupied, now_ms);
+            let choice = if self.docked {
+                menu.docked(rows, columns, previous_columns, *occupied)
+            } else {
+                menu.sample(rows, columns, *occupied, now_ms)
+            };
             let selecting = menu.selecting();
             if both && rows == [0; ROWS] {
                 entry.menu_flags |= menu::READY;
@@ -283,9 +308,12 @@ impl Keypad {
             if let Some(choice) = choice {
                 if let Choice::Pair(slot) | Choice::Reconnect(slot) = choice {
                     entry.slot = Some(slot);
+                    if self.docked {
+                        entry.selection = rows[0];
+                    }
                 }
                 entry.menu = None;
-                entry.ready = both && rows == [0; ROWS];
+                entry.ready = idle;
                 self.choice.signal(choice);
             }
             return [0; ROWS];
@@ -301,7 +329,7 @@ impl Keypad {
             return [0; ROWS];
         }
         if matches!(entry.phase, Phase::Locked) {
-            let ready = both && rows == [0; ROWS];
+            let ready = idle;
             if ready && !entry.ready {
                 self.ready.signal(());
             }
@@ -312,7 +340,8 @@ impl Keypad {
             return [0; ROWS];
         }
         if matches!(entry.phase, Phase::Drain) {
-            if both && rows == [0; ROWS] {
+            if idle && columns & entry.selection == entry.selection {
+                entry.selection = 0;
                 entry.last = rows;
                 entry.phase = Phase::Typing;
             }

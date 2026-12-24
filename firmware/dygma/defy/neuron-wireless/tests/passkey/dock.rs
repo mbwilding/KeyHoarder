@@ -1508,3 +1508,93 @@ fn powered_dock_waits_for_stable_pins_and_yields_to_usb() {
     assert_eq!(late.sample(2501, pins, false), Wait);
     assert_eq!(late.sample(4001, pins, false), Wired);
 }
+
+#[test]
+fn dock_reconnects_a_saved_slot_when_only_one_peer_reports_keys() {
+    for (device, key, missing) in [(9, 2, 2), (10, 32, 1)] {
+        for delay in [2, 49, 50, 51, 150, 1000] {
+            check_slot_hold(device, key, missing, delay, true);
+        }
+        check_slot_hold(device, key, missing, 1000, false);
+    }
+}
+
+fn check_slot_hold(device: u8, key: u8, missing: u8, delay: u32, keep_alive: bool) {
+    let events = Events::new();
+    let mut h = Harness {
+        pad: Keypad::docked(),
+        ..Harness::default()
+    };
+    h.connect(&events);
+    let mut menu = core::pin::pin!(h.pad.choose([true, false, false, false, false]));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    for (now, packet) in [
+        (5, slot(device, HAS_KEYS, &[0; 5])),
+        (6, slot(device, HAS_KEYS, &[key, 0, 0, 0, 0])),
+        (6 + delay / 2, slot(device, 40, &[90])),
+        (6 + delay, slot(device, HAS_KEYS, &[0; 5])),
+    ] {
+        if !keep_alive && now == 6 + delay / 2 {
+            continue;
+        }
+        h.relay.tick(now, &events, &h.pad);
+        if now <= 6 {
+            assert!(poll_once(menu.as_mut()).is_pending());
+        }
+        let mut rx = [0; 2 + SLOT_SIZE];
+        rx[..2].copy_from_slice(&[(2 + SLOT_SIZE) as u8, 3]);
+        rx[2..].copy_from_slice(&packet);
+        h.relay.transfer(now, &events, &h.pad, &[2, 1]).unwrap();
+        h.relay.transfer(now, &events, &h.pad, &rx).unwrap();
+        if now == 6 {
+            assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+            assert!(poll_once(h.pad.wait_ready()).is_ready());
+        }
+    }
+    if !keep_alive {
+        assert_eq!(h.pad.missing(), 3);
+        return;
+    }
+    assert_eq!(h.pad.missing(), missing);
+    h.relay.tick(7 + delay, &events, &h.pad);
+    assert!(poll_once(h.pad.wait_ready()).is_ready());
+}
+
+#[test]
+fn dock_idle_polls_keep_quiet_peers_ready_but_never_refresh_held_keys() {
+    let events = Events::new();
+    let mut h = Harness::default();
+    h.connect(&events);
+    assert!(h.pad.resume());
+    let idle = |h: &mut Harness, now| {
+        h.relay.tick(now, &events, &h.pad);
+        h.relay.transfer(now, &events, &h.pad, &[255, 255]).unwrap();
+    };
+    for now in (10..=5010).step_by(10) {
+        idle(&mut h, now);
+    }
+    h.send(
+        &events,
+        5011,
+        &[
+            slot(9, HAS_KEYS, &[0, 4, 0, 0, 0]),
+            slot(10, HAS_KEYS, &[0; 5]),
+        ],
+    )
+    .unwrap();
+    assert_eq!(h.pad.missing(), 0);
+    for now in 5012..=5061 {
+        idle(&mut h, now);
+    }
+    assert_eq!(h.pad.missing(), 1);
+    h.send(&events, 5062, &[slot(10, 3, &[])]).unwrap();
+    idle(&mut h, 5063);
+    assert_eq!(h.pad.missing(), 3);
+    assert!(h.relay.telemetry().left.connected);
+    assert!(!h.relay.telemetry().right.connected);
+    h.send(&events, 5064, &[slot(9, HAS_KEYS, &[0; 5])])
+        .unwrap();
+    assert_eq!(h.pad.missing(), 2);
+    h.relay.tick(6064, &events, &h.pad);
+    assert_eq!(h.relay.telemetry(), Default::default());
+}

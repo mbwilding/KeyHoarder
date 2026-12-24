@@ -922,3 +922,63 @@ fn cancelling_during_passkey_entry_allows_a_fresh_slot_selection() {
     }
     assert!(pad.resume());
 }
+
+#[test]
+fn dock_starts_saved_reconnect_on_press_but_waits_for_the_selecting_hand_to_type() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::docked();
+    let mut menu = core::pin::pin!(pad.choose([true, false, false, false, false]));
+    assert!(poll_once(menu.as_mut()).is_pending());
+    let left = 0xff;
+    let right = 0xff00;
+    for (ms, columns, top, below) in [
+        (0, left, 2, 0),
+        (1, left, 0, 0),
+        (2, left, 4, 0),
+        (3, left, 0, 0),
+        (4, left, 0, 2),
+        (3100, left, 0, 2),
+        (3101, left, 0, 0),
+        (3102, left, 6, 0),
+        (3103, right, 0, 0),
+        (3104, u16::MAX, 2, 0),
+        (3105, u16::MAX, 0, 0),
+        (3106, u16::MAX, 2, 1),
+        (3107, u16::MAX, 2, 1),
+        (3108, left, 0, 0),
+    ] {
+        assert_eq!(pad.filter([top, below, 0, 0, 0], columns, ms), [0; 5]);
+        assert!(poll_once(menu.as_mut()).is_pending());
+    }
+    pad.filter([2, 0, 0, 0, 0], left, 3109);
+    assert!(poll_once(pad.wait_ready()).is_ready());
+    assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+    assert!(pad.resume());
+    pad.filter([0; 5], right, 3110);
+    let letter = [0, 0, 4, 0, 0];
+    assert_eq!(pad.filter(letter, left, 3111), [0; 5]);
+    pad.filter([0; 5], left, 3112);
+    assert_eq!(pad.filter(letter, left, 3113), letter);
+    let other = [0, 0, 0x400, 0, 0];
+    assert_eq!(pad.filter(other, u16::MAX, 3114), other);
+}
+
+#[cfg(feature = "dock-trace")]
+#[test]
+fn dock_trace_distinguishes_activity_without_identifying_an_empty_slot() {
+    for column in 1..=5 {
+        let pad = Keypad::docked();
+        let mut menu = core::pin::pin!(pad.choose([false; 5]));
+        assert!(poll_once(menu.as_mut()).is_pending());
+        pad.filter([0; 5], 0xff, 0);
+        assert_eq!(pad.dock_trace(5), *b"A52");
+        pad.filter([0, 0, 2, 0, 0], 0xff, 1);
+        assert_eq!(pad.dock_trace(5), *b"C52");
+        pad.filter([0; 5], 0xff, 2);
+        pad.filter([1 << column, 0, 0, 0, 0], 0xff, 3);
+        assert_eq!(pad.dock_trace(5), *b"C52");
+        pad.filter([0; 5], 0, 4);
+        assert_eq!(pad.dock_trace(5), *b"C53");
+        assert!(poll_once(menu.as_mut()).is_pending());
+    }
+}

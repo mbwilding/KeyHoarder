@@ -180,6 +180,14 @@ impl Wired {
         true
     }
 
+    #[cfg(all(
+        feature = "rf-replay",
+        any(not(target_os = "none"), feature = "dock-replay")
+    ))]
+    pub(crate) fn selecting_host(&self) -> bool {
+        self.advertising.is_some_and(|lights| !lights.entering_code)
+    }
+
     #[cfg(feature = "rf-replay")]
     pub(crate) fn reported_columns(&self) -> u16 {
         let mut mask = 0;
@@ -260,6 +268,17 @@ impl Wired {
     pub(crate) fn reset_port(&mut self, port: Port) {
         self.activity_ms[port.index()] = None;
         self.disconnect(port);
+    }
+
+    #[cfg(all(
+        feature = "rf-replay",
+        any(not(target_os = "none"), feature = "dock-replay")
+    ))]
+    pub(crate) fn expire_keys(&mut self, port: Port) {
+        if let Some(peer) = &mut self.ports[port.index()] {
+            peer.reported_keys = false;
+            self.matrix.release(peer.side);
+        }
     }
 
     pub fn disconnect(&mut self, port: Port) {

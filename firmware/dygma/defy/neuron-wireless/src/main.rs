@@ -120,16 +120,6 @@ async fn main(_spawner: Spawner) {
     } else {
         None
     };
-    #[cfg(feature = "rf-controller")]
-    let radio = api.as_mut().map(|api| {
-        let reservation = dygma_neuron_wireless::rf_resources::Reservation::reserve(
-            p.RADIO,
-            p.TIMER3,
-            p.EGU5,
-            [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
-        );
-        radio_trial::start_rf(api, reservation).unwrap_or_else(rf_failed)
-    });
     interrupt::USBD.set_priority(Priority::P2);
     let detector = power::init(Irqs);
     #[cfg(all(
@@ -231,6 +221,8 @@ async fn main(_spawner: Spawner) {
         #[cfg(feature = "rf-controller")]
         let connectors = core::cell::Cell::new(levels());
         #[cfg(feature = "powered-dock")]
+        let wired = core::cell::Cell::new(false);
+        #[cfg(feature = "powered-dock")]
         let mut enter_dock = false;
         let split = async {
             #[cfg(feature = "powered-dock")]
@@ -255,6 +247,8 @@ async fn main(_spawner: Spawner) {
                     }
                 }
             }
+            #[cfg(feature = "powered-dock")]
+            wired.set(true);
             let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
                 while timer
                     .as_mut()
@@ -303,10 +297,24 @@ async fn main(_spawner: Spawner) {
         #[cfg(all(feature = "half-recovery", not(feature = "rf-controller")))]
         io.await;
         #[cfg(feature = "rf-controller")]
-        if let Some(radio) = radio {
-            dygma_neuron_wireless::rf_session::serve::<false, _, _>(
+        if let Some(api) = api.as_mut() {
+            dygma_neuron_wireless::rf_session::start_when_ready(
                 &events,
-                radio,
+                || {
+                    #[cfg(feature = "powered-dock")]
+                    return wired.get();
+                    #[cfg(not(feature = "powered-dock"))]
+                    true
+                },
+                || {
+                    let reservation = dygma_neuron_wireless::rf_resources::Reservation::reserve(
+                        p.RADIO,
+                        p.TIMER3,
+                        p.EGU5,
+                        [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
+                    );
+                    radio_trial::start_rf(api, reservation)
+                },
                 || Instant::now().as_micros(),
                 || {
                     (

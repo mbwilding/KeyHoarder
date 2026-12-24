@@ -311,7 +311,7 @@ pub(super) fn trace(
     nvic: &cortex_m::peripheral::NVIC,
     status: [u8; 3],
 ) -> Trial {
-    let mut packet = *b"\x02\x01\x04\x0a\x09Defy D000";
+    let mut packet = *b"\x02\x01\x04\x0a\x09Defy K000";
     packet[11..].copy_from_slice(&status);
     unsafe { AD = packet };
     broadcast(resources, nvic, 1000)

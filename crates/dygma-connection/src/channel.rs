@@ -46,6 +46,33 @@ impl Menu {
         matches!(self.gesture, Gesture::Selecting(_))
     }
 
+    pub fn docked(
+        &mut self,
+        rows: [u16; 5],
+        columns: u16,
+        previous_columns: u16,
+        occupied: [bool; 5],
+    ) -> Option<Choice> {
+        let previous = core::mem::take(&mut self.gesture);
+        if columns != 0 && rows == [0; 5] {
+            self.gesture = Gesture::Ready;
+            return None;
+        }
+        let [top, 0, 0, 0, 0] = rows else { return None };
+        if !matches!(previous, Gesture::Ready)
+            || !top.is_power_of_two()
+            || top & columns & previous_columns == 0
+        {
+            return None;
+        }
+        let column = top.trailing_zeros() as u8;
+        if matches!(column, 0 | 9) {
+            return Some(Choice::Exit);
+        }
+        let id = slot(column)?;
+        occupied[usize::from(id)].then_some(Choice::Reconnect(id))
+    }
+
     pub fn sample(
         &mut self,
         rows: [u16; 5],

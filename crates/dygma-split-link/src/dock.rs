@@ -78,12 +78,13 @@ impl Dock {
         for (i, port) in PORTS.into_iter().enumerate() {
             if expired[i] {
                 self.keys[i].release();
-            } else if self.keys[i]
-                .last
-                .is_some_and(|last| now.wrapping_sub(last) >= dygma_protocol::FAST_DISCONNECT_MS)
+            } else if !self.peers.selecting_host()
+                && self.keys[i].last.is_some_and(|last| {
+                    now.wrapping_sub(last) >= dygma_protocol::FAST_DISCONNECT_MS
+                })
             {
                 self.keys[i].release();
-                self.peers.disconnect(port);
+                self.peers.expire_keys(port);
             }
         }
         if self
@@ -104,6 +105,13 @@ impl Dock {
 
     pub fn transfer(&mut self, now: u32, rx: &[u8], display: &mut Display) {
         self.tick(now);
+        if rx == [0xff, 0xff] {
+            for port in PORTS {
+                if self.keys[port.index()].last.is_none() && self.peers.connected(port).is_some() {
+                    self.peers.activity(port, now);
+                }
+            }
+        }
         self.peers.set_host_connected(true);
         self.peers
             .mark_lighting(core::mem::take(&mut display.dirty), display.sleep.take());

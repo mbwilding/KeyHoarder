@@ -332,7 +332,7 @@ async fn devices(
             pac::POWER.tasks_lowpwr().write_value(1);
             #[cfg(feature = "dock-trace")]
             if docked && choice.is_err() {
-                return s140::trace(resources, &core.NVIC, dock::status(keypad.missing()));
+                return s140::trace(resources, &core.NVIC, dock::status(keypad));
             }
             if choice.is_err() && removed != 0 {
                 return Ok(removed);

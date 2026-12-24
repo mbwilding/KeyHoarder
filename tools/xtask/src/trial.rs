@@ -37,7 +37,7 @@ const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
 const DOCK_INSTALLED: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
-const DOCK_RETURN: &str = "3a51ae271707a30c6f9ebe0d0c842c0970f09d3a4609a7753834e81a70ceaddb";
+const DOCK_RETURN: &str = "f9813de976a54f75bb5682705cc49547f9388e64006e801434a1808500d7805e";
 const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
@@ -1274,7 +1274,7 @@ impl Trial {
                     ",dygma-neuron-wireless/rf-runtime"
                 }
                 HalfDiagnostic::RadioTrial if self.o.ble_config && self.o.dock_check => {
-                    ",dygma-neuron-wireless/powered-dock,dygma-neuron-wireless/dock-trace,dygma-neuron-wireless/ble-config"
+                    ",dygma-neuron-wireless/powered-dock,dygma-neuron-wireless/ble-config"
                 }
                 HalfDiagnostic::RadioTrial if self.o.ble_config => {
                     ",dygma-neuron-wireless/radio-trial,dygma-neuron-wireless/ble-config"
@@ -1307,6 +1307,14 @@ impl Trial {
                 r#"profile.release.package.usb-composite.opt-level="z""#,
                 "--config",
                 r#"profile.release.package.keyboard-engine.opt-level="z""#,
+            ]);
+        }
+        if self.o.ble_config && self.o.dock_check {
+            args.extend([
+                "--config",
+                r#"profile.release.package.dygma-split-link.opt-level="z""#,
+                "--config",
+                r#"profile.release.package.dygma-connection.opt-level="z""#,
             ]);
         }
         self.build_neuron_for(&work.join("target"), &args, keyboard)?;

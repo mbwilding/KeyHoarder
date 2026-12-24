@@ -20,6 +20,32 @@ pub trait Gateway {
     fn poll_stop(stopping: &mut Self::Shutdown);
 }
 
+pub async fn start_when_ready<G: Gateway, D: Future<Output = ()>>(
+    events: &Events,
+    ready: impl Fn() -> bool,
+    start: impl FnOnce() -> Result<G, (Stage, u32, u32)>,
+    now_us: impl Fn() -> u64,
+    inputs: impl Fn() -> (bool, [bool; 2]),
+    delay: impl Fn() -> D,
+    mut io: Pin<&mut impl Future>,
+) -> Outcome {
+    use core::task::Poll;
+    let done = core::future::poll_fn(|cx| {
+        if io.as_mut().poll(cx).is_ready() {
+            Poll::Ready(true)
+        } else if ready() {
+            Poll::Ready(false)
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    if done {
+        return Ok(0);
+    }
+    serve::<false, _, _>(events, start()?, now_us, inputs, delay, io).await
+}
+
 pub async fn serve<const TIMED: bool, G: Gateway, D: Future<Output = ()>>(
     events: &Events,
     mut radio: G,

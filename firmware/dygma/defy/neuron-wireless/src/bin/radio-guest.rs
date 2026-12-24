@@ -276,8 +276,8 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!(
                 bytes::<14>(read(b)),
                 match case {
-                    42 => *b"\x02\x01\x04\x0a\x09Defy D0XX",
-                    43 => *b"\x02\x01\x04\x0a\x09Defy D143",
+                    42 => *b"\x02\x01\x04\x0a\x09Defy K0XX",
+                    43 => *b"\x02\x01\x04\x0a\x09Defy K143",
                     44 => *b"\x02\x01\x04\x0a\x09Defy P000",
                     45 => *b"\x02\x01\x04\x0a\x09Defy P001",
                     46 => *b"\x02\x01\x04\x0a\x09Defy P010",

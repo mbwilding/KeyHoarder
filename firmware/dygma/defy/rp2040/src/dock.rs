@@ -551,6 +551,40 @@ impl Scanner {
         }
     }
 
+    /// Close the remote pipe and open it again after a pause. The local half stays docked.
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(crate) fn recover_radio(&mut self, now: u32) {
+        const PAUSE_MS: u32 = 250;
+        let r = &mut self.radio;
+        r.disconnect();
+        r.pending = None;
+        r.fault = None;
+        if let Some((side, address)) = r.setup.radio {
+            r.setup = Startup::for_radio(now, PAUSE_MS, r.timeout_ms, side, address);
+            r.setup.replace_pairing();
+        }
+        self.local.half.clear_battery();
+    }
+
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(crate) fn radio_configured(&self) -> bool {
+        self.radio.configured_pipe().is_some()
+    }
+
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(crate) fn radio_quiet(&self, now: u32) -> bool {
+        self.radio.setup.quiet(now)
+    }
+
+    /// Joined, radio open, remote pipe up and remote half online, from bit 0.
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(crate) fn progress(&self) -> u32 {
+        u32::from(self.local.half.online())
+            | u32::from(self.radio_configured()) << 1
+            | u32::from(!matches!(self.radio.state, Remote::Offline)) << 2
+            | u32::from(self.radio.online()) << 3
+    }
+
     pub(crate) fn unsent(&mut self, since: u32) {
         let Some((sent, op)) = self.radio.pending else {
             return;
@@ -578,7 +612,9 @@ impl Scanner {
 
     pub fn accept_radio(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
         if crate::radio::battery_frame(frame.command) {
-            return self.local.half.battery_event(frame);
+            // Late and unlisted readings expire in the monitor. They say nothing about the link.
+            let _ = self.local.half.battery_event(frame);
+            return Ok(());
         }
         let restart = frame.command == RESTARTED;
         self.radio.accept(now, frame)?;
@@ -615,6 +651,12 @@ impl Scanner {
     ) -> Result<bool, Error> {
         let packet = Packet::from_spi_slot(slot)?;
         if packet.device != self.local.device() && packet.device != 8 {
+            // A half that left cannot take this. Holding it would block the local half.
+            if matches!(self.radio.state, Remote::Offline)
+                || matches!(self.radio.join, Join::Probe | Join::Waiting(_))
+            {
+                return Ok(true);
+            }
             return self.radio.send_remote(now, slot, send);
         }
         if packet.device == 8 && self.radio.online() && !self.radio.send_remote(now, slot, send)? {

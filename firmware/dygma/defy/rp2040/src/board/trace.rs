@@ -17,6 +17,8 @@ pub(super) struct Trace {
     since: u32,
     wired: bool,
     shown: u32,
+    /// Sent instead of the run without a cable once the half has been docked.
+    pub(super) docked: Option<(u32, u32)>,
 }
 
 impl Trace {
@@ -31,6 +33,7 @@ impl Trace {
             since: 0,
             wired: false,
             shown: 0,
+            docked: None,
         };
         if trace.record >> 24 != MAGIC >> 24 {
             trace.record = MAGIC;
@@ -91,11 +94,13 @@ impl Trace {
         }
         if step >= Self::VALUES {
             self.shown = Self::VALUES + 1;
+            self.docked = None;
             half.pending_level = half.monitor.level();
             half.pending_status = half.monitor.status();
             return;
         }
-        let word = if step < 8 { self.record } else { self.time };
+        let (record, time) = self.docked.unwrap_or((self.record, self.time));
+        let word = if step < 8 { record } else { time };
         let level = (word >> (4 * (7 - (step & 7))) & 15) as u8 + 50 * (step as u8 & 1);
         if self.shown != step + 1 {
             self.shown = step + 1;

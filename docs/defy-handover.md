@@ -62,6 +62,35 @@ After the cable link returns, the half sends the record as battery levels, one e
 
 A power loss clears everything, so digits 3 to 16 then describe only the moments between the restart and the cable link. A time close to the length of the test means the scanner kept running. A restart count above zero with a long time means it crashed.
 
+Once a half has been docked, the next cable link sends this record instead. It lives in RAM, so any restart or power loss clears it.
+
+| Digits | Meaning |
+| --- | --- |
+| 1 to 2 | Always `5e`, shown as 5% then 64%. |
+| 3 | Docked sessions since power on. |
+| 4 | First fault while docked, numbered as above. 7 covers timed out and rejected. |
+| 5 | Faults contained while docked. |
+| 6 | Sessions that ended. |
+| 8 | Last state: 1 joined, 2 radio open, 4 remote pipe up, 8 remote half online. |
+| 9 to 12 | Radio command or SPI detail at the first fault. |
+| 13 to 16 | Length of the last session in units of 256 ms. |
+
+A record starting `5d` after docking means the half never joined the dock.
+
+### Dock fault
+
+On 26 December, the first dock attempt with `4911a5c7` on both halves stayed dark. Restarting the left half on battery with the Neuron docked showed red underglow for a moment, then dark. Undocking cleared the run record, so the cause on hardware is not confirmed. Back on USB both halves linked at once.
+
+The [docked tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) run a scanner against the dock relay with a responsive simulated radio. Each of these ended the session on the installed sources:
+
+* A late battery reply. The same tolerance added for wireless on 25 December was missing in the dock.
+* One unexpected or corrupt radio message.
+* A Neuron that is busy for a few milliseconds. Three missed replies in a row ended the session. Stock polls again for up to 400 ms.
+
+The half then answered as a normal cabled half, which the docked Neuron rejects. A message for a remote half that had left could also hold up everything for the local half. That one comes from reading the code and has no test of its own.
+
+Scanner `f7a1d229` keeps the local half docked through all of these. It reopens the remote radio after 250 ms and leaves the dock after 400 ms without a reply, so returning to RF takes that much longer.
+
 ### SPI faults found from the record
 
 Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/trace.rs) failed on `64b39802` sources.
@@ -81,7 +110,8 @@ Next steps:
 6. Done on 26 December. The owner confirmed layer and Shift holds, the first key after two idle minutes and a switch off and on. The RF link held for three and a half minutes until the switch went off and returned about two seconds later on battery alone.
 7. Done on 26 December. Installed `4911a5c7` on the left half directly from stock with approval. All 221,184 bytes verified. With both halves unplugged the owner confirmed typing. Both moved to RF at 100% on battery. The underglow was dark because the saved wireless underglow brightness is 0. Wired is 255.
 8. Done on 26 December. The owner raised the wireless underglow to a very low level in the Configurator and confirmed it works.
-9. Test a longer session, battery life and the dock.
+9. The first dock attempt failed. See [the dock fault](#dock-fault). With the owner's agreement to each write, install scanner `f7a1d229` on both halves from `~/Documents/Dygma/defy-2026-12-26-dock-pqavmT`. Each half returns to stock first, so that takes six writes: `run.sh temp`, `write-right-stock`, `write-right-dock`, `write-left-stock`, `write-left-dock` and `normal`. Then repeat the dock test.
+10. Test a longer session and battery life.
 
 The private archive `~/Documents/Dygma/defy-2026-12-26-right5-7LPtYU` holds the images, tools and fresh backups for `4911a5c7`. `defy-2026-12-25-right4-mYxDme` beside it holds those for `64b39802` and the recorded run in `wireless.log`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.
 

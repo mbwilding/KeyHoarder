@@ -1,6 +1,6 @@
 use super::*;
 
-const INJECTED: [(u16, &[u8]); 12] = [
+pub(super) const INJECTED: [(u16, &[u8]); 12] = [
     (0x8021, &[0x3b, 0x10]),
     (0x8022, &[1]),
     (0x8025, &[2]),
@@ -16,7 +16,7 @@ const INJECTED: [(u16, &[u8]); 12] = [
 ];
 
 #[derive(Clone, Copy, Debug)]
-enum Fault {
+pub(super) enum Fault {
     Frame(u16, &'static [u8]),
     Corrupt,
     Header,

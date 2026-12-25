@@ -151,7 +151,9 @@ impl Model {
         if self.radio_blank {
             self.radio_blanks += 1;
             self.reply.clear();
-        } else if let Some(bus) = &mut self.bus {
+        } else if let Some(bus) = &mut self.bus
+            && !(pin == NEURON && bus.docked)
+        {
             self.reply = bus.select(pin, self.us.get());
         } else if pin == 18 {
             self.reply
@@ -185,6 +187,7 @@ impl Model {
         }
         if pin != LED
             && let Some(bus) = &mut self.bus
+            && !(pin == NEURON && bus.docked)
         {
             if pin == NEURON {
                 self.last = Some(self.us.get());

@@ -394,7 +394,9 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             }
             self.recover(scheduler.clock.now_ms())?;
         }
-        if dock.scanner.is_none() {
+        if dock.scanner.is_some() {
+            trace.docked = Some(dock.record.words());
+        } else {
             trace.update(
                 &mut self.matrix.0.regs,
                 scheduler.clock.now_ms(),
@@ -410,7 +412,7 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         feature = "mixed-budget",
         any(test, target_os = "none")
     ))]
-    fn recover(&mut self, now: u32) -> Result<(), Error> {
+    pub(super) fn recover(&mut self, now: u32) -> Result<(), Error> {
         self.matrix.0.shift = None;
         self.matrix.0.release_bus()?;
         self.radio.abandon();
@@ -450,6 +452,7 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         }
         let idle = dock.misses < 3 && self.dock_cycle(&mut scheduler.clock, dock)?;
         if dock.misses >= 3 {
+            dock.record.exit();
             let scanner = dock.scanner.take().unwrap();
             let keys = scanner.local.half.keys;
             self.radio.link.reset_session();

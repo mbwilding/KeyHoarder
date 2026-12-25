@@ -22,6 +22,8 @@ mod arm;
 mod backlog;
 mod bus;
 mod delivery;
+#[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+mod docked;
 mod faults;
 mod final_release;
 mod lighting;

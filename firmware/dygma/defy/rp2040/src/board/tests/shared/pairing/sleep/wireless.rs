@@ -328,7 +328,7 @@ fn cable_after_rf_probe_timeout_restores_keys_and_layer_lighting() {
 #[test]
 fn automatic_dock_and_return() {
     for press in 105..=115 {
-        for release in [120, 160] {
+        for release in [120, 560] {
             for side in [Side::Left, Side::Right] {
                 let address = [0x78, 0x56, 0x34, 0x12];
                 let mut half = Half::with_stored_address(side, address);
@@ -381,10 +381,21 @@ fn automatic_dock_and_return() {
                     held: rf::KeyReport::new([1, 0, 0, 0, 0], [255; 5]),
                     queued: false,
                 };
-                expect_output(regs, side, 2, held.encode(&mut [0; 14]), true);
+                let held = held.encode(&mut [0; 14]).to_vec();
+                expect_output(
+                    regs,
+                    side,
+                    2,
+                    if release == 560 {
+                        &held
+                    } else {
+                        rf::Handover::OFFER
+                    },
+                    true,
+                );
                 regs.expect_write(&wire(read, &[]));
                 regs.expect_read(&wire(read | 0x8000, &packet(rf::NEURON, 2, &[])));
-                if release == 160 {
+                if release == 560 {
                     expect_output(regs, side, HAS_KEYS, &[1, 0, 0, 0, 0], false);
                 } else {
                     expect_output(regs, side, HAS_KEYS, &[0; 5], false);
@@ -399,7 +410,7 @@ fn automatic_dock_and_return() {
                         expect_output(regs, side, 40, &[100], false);
                     }
                 }
-                if release == 160 {
+                if release == 560 {
                     expect_output(regs, side, HAS_KEYS, &[0; 5], false);
                 }
                 for _ in 0..100_000 {
@@ -412,7 +423,7 @@ fn automatic_dock_and_return() {
                         if regs.selected.is_none() {
                             regs.floating = (114..116).contains(&ms);
                         }
-                        transient |= state.misses == 2;
+                        transient |= state.misses != 0;
                         down |= d.matrix().rows().iter().any(|&r| r != 0);
                         if ms >= 120 && regs.selected.is_none() {
                             assert!(down, "press={press}");

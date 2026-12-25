@@ -1021,7 +1021,7 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::Dock, "C0002e000,0002bc50,954980d0#"),
         (Mode::DockReturn, "C0002e000,0002bc58,f947bfad#"),
         (Mode::PagedDock, "C0002e000,0002bc58,f947bfad#"),
-        (Mode::PagedDockReturn, "C0002e000,0001c028,5f4945b7#"),
+        (Mode::PagedDockReturn, "C0002e000,0001c028,06548ab4#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();

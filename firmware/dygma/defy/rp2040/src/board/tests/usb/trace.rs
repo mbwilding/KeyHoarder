@@ -185,3 +185,23 @@ fn a_radio_still_rearming_is_asked_again() {
         types_wirelessly(|regs| regs.radio_rearm_us = us);
     }
 }
+
+#[test]
+fn a_docked_session_is_reported_in_place_of_the_last_run() {
+    for i in 0..2 {
+        session(
+            100,
+            11,
+            |_| {},
+            |_, rig, poll| {
+                attach(rig, i);
+                drive(rig, poll, START_MS..700, 0);
+                rig.hands[i].trace.as_mut().unwrap().docked = Some((0x5e12_3407, 0x8021_0042));
+                let seen = levels(rig, poll, i, 700);
+                assert_eq!(seen, [5, 14, 1, 2, 3, 4, 0, 7, 8, 0, 2, 1, 0, 0, 4, 2]);
+                drive(rig, poll, 66_300..66_400, 1 << i);
+                assert!(rig.hands[i].trace.as_ref().unwrap().docked.is_none());
+            },
+        );
+    }
+}

@@ -45,6 +45,8 @@ pub(super) enum VersionReply {
 #[derive(Default)]
 pub(in crate::board::tests) struct Bus {
     pub(in crate::board::tests) sleep: Option<u32>,
+    /// The register model's dock answers the cable. This radio can host the other half.
+    pub(in crate::board::tests) docked: bool,
     pub(super) rows: [u8; 5],
     pub(super) cable: Option<Vec<u8>>,
     pub(super) sent: Option<Vec<u8>>,
@@ -154,12 +156,16 @@ impl Bus {
         );
     }
 
-    pub(super) fn gateway(&mut self, pair: &mut Pair, side: Side, now: u32, irq: &mut Interrupts) {
+    pub(super) fn late(&mut self, now: u32, irq: &mut Interrupts) {
         while let Some(i) = (self.later.iter()).position(|(at, ..)| now.wrapping_sub(*at) < 1 << 31)
         {
             let (_, command, payload) = self.later.remove(i);
             self.queue(now, irq, command, &payload);
         }
+    }
+
+    pub(super) fn gateway(&mut self, pair: &mut Pair, side: Side, now: u32, irq: &mut Interrupts) {
+        self.late(now, irq);
         if let Some(bytes) = self.in_flight.take() {
             let (rx, _) = pair
                 .pipe(side)
@@ -397,7 +403,7 @@ impl Bus {
                 self.queue(now, irq, 0x8002, &[4, 1]);
             }
             (0x12, []) => {
-                assert!(self.opened || self.running_at_boot);
+                assert!(self.opened || self.running_at_boot || self.docked);
                 self.disables += 1;
                 if self.refuse_disable {
                     self.queue(now, irq, 0x8002, &[2, 1]);
@@ -422,7 +428,13 @@ impl Bus {
                 assert_eq!(address, self.expected_address);
                 ack(self, irq);
             }
+            (0x13, [1]) if self.docked => ack(self, irq),
             (0x13, [2]) | (0x217, [8]) | (0x11, []) => ack(self, irq),
+            (0x15, [pipe]) if self.docked && *pipe != self.pipe => {
+                self.opened = true;
+                self.opens += 1;
+                ack(self, irq);
+            }
             (0x15, [pipe]) => {
                 assert_eq!(*pipe, self.pipe);
                 self.opened = true;
@@ -447,6 +459,7 @@ impl Bus {
                 0x8021,
                 &self.voltage.unwrap_or(3900).to_le_bytes(),
             ),
+            (0x17 | 0x18, _) if self.docked => ack(self, irq),
             (cmd @ (0x17 | 0x18), data) => {
                 assert_eq!(cmd, 0x16 + u16::from(self.pipe));
                 self.upstream.push_back(data.to_vec());
@@ -477,6 +490,7 @@ impl Bus {
                 ack(self, irq);
             }
             (0x1f | 0x211, []) if self.lose_sync => self.queue(now, irq, 0x8002, &[8, 1]),
+            (cmd @ (0x1f | 0x211), []) if self.docked => self.queue(now, irq, cmd | 0x8000, &[]),
             (cmd @ (0x1f | 0x211), []) => {
                 assert_eq!(cmd, if self.pipe == 1 { 0x1f } else { 0x211 });
                 let n = self.downstream.len().min(MAX_FRAME - 8);

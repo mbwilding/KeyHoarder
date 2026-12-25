@@ -810,3 +810,19 @@ On the diagnostic build, compare `--half-links` with `--battery` using the same 
 The optional `BAT1` suffix follows the RF counters. Eight 12 byte samples are ordered by hand (left then right), link (cable then RF) and command (40 then 41). Each contains a little endian 32 bit count and timestamp, payload length and up to three payload bytes padded with zeroes. Length zero means no sample. Command 40 can include a little endian millivolt reading after the percentage. Command 41 carries the raw charge state before filtering. The trace does not request extra samples. It cannot measure supply rails, validate the charger or determine the actual charge from conflicting readings alone.
 
 Both preview directions passed 169 simulated interruptions each. The ARM rehearsal passed 52 S140 cases, 288 clock starts and 8,210 interruption states per erase limit. These simulations assume an accessible loader. Neither scanner was updated.
+
+#### Battery readings by switch position
+
+Hardware capture on 25 December 2026 with diagnostic `bb441766` and stock 2.6.0 on both halves. The Neuron stayed on computer USB apart from the restarts below.
+
+| State | Command 40 | Command 41 |
+| --- | --- | --- |
+| Cable in, switch off, both halves | 1% | 1 at first, then 2 |
+| Cable in, switch on, both halves | 100% | 1, then 2 |
+| Left on battery over RF | 100% | 0 |
+
+Turning on the left switch changed only the left level. Turning on the right switch then changed only the right level. Fresh samples arrived about once a second, so the 1% comes from the scanner and is not a cached Neuron value. A likely explanation is that the switch isolates the battery from the measurement. The circuit was not inspected. No packet included millivolts, so the 100% was not checked against a voltage. RF was tested on the left only.
+
+Full with 1% together matched a switched off battery. Charging with 1% also appeared with the switch off, and a flat battery could report the same.
+
+USB disconnected four times from 15:05:25 to 15:05:40 around the left switch change and once at 15:10:08 around the left cable removal. The controller clock restarted. The right switch change and the left cable return caused none. Plug movement and a reset are both possible.

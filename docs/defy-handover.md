@@ -9,9 +9,9 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Both halves | Dygma 2.6.0. Each stock install matched all 221,184 bytes. The working wireless tests used these scanners. The custom RP2040 scanner still uses Dygma's radio coprocessor firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
-| Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. It has **not** been installed. No update is armed. |
+| Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
-The last read found both halves cabled, each reporting full and 1% together. Switch positions are unknown. The owner has one Defy, no instruments or spare, and wants to avoid opening it. Do not install the wired scanner as a shortcut. It would remove wireless operation. The [13 page recovery rehearsal](neuron-flash.md#dock-scanner-recovery) does not establish radio supply limits, SPI isolation, independent charger protection or independent processor recovery.
+The last read found both halves cabled at 100%. The earlier full and 1% readings matched the switch off state on both halves. The owner has one Defy, no instruments or spare, and wants to avoid opening it. Do not install the wired scanner as a shortcut. It would remove wireless operation. The [13 page recovery rehearsal](neuron-flash.md#dock-scanner-recovery) does not establish radio supply limits, SPI isolation, independent charger protection or independent processor recovery.
 
 ## Recreate the return image on another PC
 
@@ -46,6 +46,8 @@ cargo flash-neuron --guarded-battery-return "$release" "$radio" "$prior"
 If a digest differs, investigate the revision, inputs and toolchain before proceeding. Both previews should end at `0x5a000`. A clean export on the original PC with local vendor fixtures reproduced the return digest and passed 52 Bluetooth simulations. The diagnostic rehearsal passed 8,210 recovery states per erase limit.
 
 ## Next hardware session
+
+The battery capture below is complete. Reuse the steps for another trial. The open question is why the Neuron restarted around the left switch change and left cable removal.
 
 1. Confirm the owner is present for the temporary Neuron update and return. No hardware confirmation carries across sessions. Use short chat prompts with a Done button. The owner asked to skip repeated wired and RF typing checks.
 2. Rediscover the configuration node with `cargo flash-neuron --identify`. Check both links, take two fresh private backups and compare them. Use the current record if the owner has edited the layout. Keep both halves cabled with switches off for updates, apps closed and the Neuron recovery button accessible.

@@ -47,7 +47,9 @@ Next steps:
 3. If it still goes dark, suspect power. Add fault reporting to the Neuron before another trial.
 4. Leave the left on stock until the right works wirelessly.
 
-The private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
+The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. Then use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order.
+
+The earlier private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
 
 ## Recreate the return image on another PC
 

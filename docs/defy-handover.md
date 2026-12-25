@@ -47,7 +47,7 @@ If a digest differs, investigate the revision, inputs and toolchain before proce
 
 ## Next hardware session
 
-The battery capture below is complete. Reuse the steps for another trial. The open question is why the Neuron restarted around the left switch change and left cable removal.
+The battery capture below is complete. Reuse the steps for another trial. The top left key is mapped to Bluetooth and restarts the Neuron into its menu when both halves are cabled. Press it only while the installer is waiting.
 
 1. Confirm the owner is present for the temporary Neuron update and return. No hardware confirmation carries across sessions. Use short chat prompts with a Done button. The owner asked to skip repeated wired and RF typing checks.
 2. Rediscover the configuration node with `cargo flash-neuron --identify`. Check both links, take two fresh private backups and compare them. Use the current record if the owner has edited the layout. Keep both halves cabled with switches off for updates, apps closed and the Neuron recovery button accessible.

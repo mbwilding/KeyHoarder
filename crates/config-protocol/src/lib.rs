@@ -294,6 +294,16 @@ pub struct Side {
     pub version: Option<u32>,
 }
 
+impl Side {
+    /// Stock Defy halves report full with 1% on cable while the battery switch is off.
+    pub fn battery_switch_off(&self) -> bool {
+        self.connected
+            && matches!(self.device, 1 | 2)
+            && self.status == Some(2)
+            && self.level == Some(1)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pages {
     Unknown,

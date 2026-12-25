@@ -941,6 +941,12 @@ fn battery_summary(side: config_protocol::Side) -> String {
         9 | 10 => "relay",
         _ => "unknown link",
     };
+    if side.battery_switch_off() {
+        return format!(
+            "{link} ({}), battery level unknown, check the battery switch (reports full and 1%)",
+            side.device
+        );
+    }
     if side.status == Some(2)
         && let Some(raw @ 0..=99) = side.level
     {
@@ -973,8 +979,16 @@ fn battery_summary_distinguishes_link_and_charge() {
     };
     assert_eq!(
         battery_summary(side),
-        "cable (2), battery full (separate level reading 1%)"
+        "cable (2), battery level unknown, check the battery switch (reports full and 1%)"
     );
+    side.level = Some(20);
+    assert_eq!(
+        battery_summary(side),
+        "cable (2), battery full (separate level reading 20%)"
+    );
+    side.level = Some(1);
+    side.status = Some(1);
+    assert_eq!(battery_summary(side), "cable (2), battery 1%, charging");
     side.device = 4;
     side.level = Some(100);
     side.status = Some(0);

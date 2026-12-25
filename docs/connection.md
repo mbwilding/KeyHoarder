@@ -825,4 +825,6 @@ Turning on the left switch changed only the left level. Turning on the right swi
 
 Full with 1% together matched a switched off battery. Charging with 1% also appeared with the switch off, and a flat battery could report the same.
 
-USB disconnected four times from 15:05:25 to 15:05:40 around the left switch change and once at 15:10:08 around the left cable removal. The controller clock restarted. The right switch change and the left cable return caused none. Plug movement and a reset are both possible.
+USB disconnected four times from 15:05:25 to 15:05:40 around the left switch change and once at 15:10:08 around the left cable removal. The owner's top left key is mapped to Bluetooth, which restarts the Neuron into the device menu when both halves are cabled. A deliberate press and return at 15:25:31 dropped USB for six seconds and `--radio-status` reported a menu exit without slot changes. The read error counters stayed near zero afterwards, as they did after the earlier drops, against about 135 after a normal start. The earlier presses were not recorded.
+
+The Configurator shows **Check battery switch** and `--battery` reports an unknown level when a cabled half sends full with exactly 1%. Other readings are unchanged.

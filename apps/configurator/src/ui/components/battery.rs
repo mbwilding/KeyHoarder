@@ -6,12 +6,16 @@ pub struct Gauge {
     level: Option<u8>,
     ink: Color,
     full: bool,
+    switch_off: bool,
 }
 
 impl Gauge {
     pub fn new(p: &Palette, side: &Side) -> Self {
-        let full = side.connected && side.status == Some(2);
-        let level = if full {
+        let switch_off = side.battery_switch_off();
+        let full = side.connected && side.status == Some(2) && !switch_off;
+        let level = if switch_off {
+            None
+        } else if full {
             Some(100)
         } else {
             side.level.filter(|&n| side.connected && n <= 100)
@@ -21,10 +25,18 @@ impl Gauge {
             Some(n) => p.warn.mix(p.battery_full, f32::from(n - 50) / 50.),
             None => p.muted,
         };
-        Self { level, ink, full }
+        Self {
+            level,
+            ink,
+            full,
+            switch_off,
+        }
     }
 
     pub fn label(&self) -> String {
+        if self.switch_off {
+            return "Check battery switch".into();
+        }
         if self.full {
             return "Full".into();
         }
@@ -99,7 +111,7 @@ fn full_charge_takes_priority_over_a_stale_level() {
     let p = Theme::Dark.palette(false);
     let mut side = Side {
         connected: true,
-        level: Some(1),
+        level: Some(20),
         status: Some(2),
         ..Side::default()
     };
@@ -110,5 +122,32 @@ fn full_charge_takes_priority_over_a_stale_level() {
     assert_eq!(Gauge::new(&p, &side).level, None);
     side.connected = true;
     side.status = Some(0);
-    assert_eq!(Gauge::new(&p, &side).label(), "1%");
+    assert_eq!(Gauge::new(&p, &side).label(), "20%");
+}
+
+#[test]
+fn full_with_one_percent_on_cable_asks_for_the_battery_switch() {
+    use crate::ui::theme::Theme;
+    let p = Theme::Dark.palette(false);
+    let label = |device, level, status| {
+        Gauge::new(
+            &p,
+            &Side {
+                connected: true,
+                device,
+                level: Some(level),
+                status: Some(status),
+                ..Side::default()
+            },
+        )
+        .label()
+    };
+    for device in [1, 2] {
+        assert_eq!(label(device, 1, 2), "Check battery switch");
+        assert_eq!(label(device, 100, 2), "Full");
+        assert_eq!(label(device, 1, 1), "1%");
+        assert_eq!(label(device, 1, 0), "1%");
+    }
+    assert_eq!(label(3, 1, 0), "1%");
+    assert_eq!(label(3, 1, 2), "Full");
 }

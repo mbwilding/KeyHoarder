@@ -124,9 +124,20 @@ impl<R: Registers> Port<R> {
 
     fn progress(&mut self, bytes: &mut [u8]) -> Result<bool, Error> {
         let shift = self.shift.as_mut().unwrap();
+        #[cfg(not(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        )))]
         if self.regs.read(TIMER).wrapping_sub(shift.start) >= 100 + 10 * bytes.len() as u32 {
             return Err(Error::Truncated);
         }
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        let (now, from) = (self.regs.read(TIMER), (shift.sent, shift.received));
         for _ in 0..8 {
             let status = self.regs.read(STATUS);
             if shift.received == bytes.len() && status & 16 == 0 {
@@ -145,6 +156,19 @@ impl<R: Registers> Port<R> {
             }
             if !advanced {
                 break;
+            }
+        }
+        // Judge the bus by its progress, not by how late the scanner looked.
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        {
+            if from != (shift.sent, shift.received) {
+                shift.start = now;
+            } else if now.wrapping_sub(shift.start) >= 100 + 10 * bytes.len() as u32 {
+                return Err(Error::Truncated);
             }
         }
         Ok(false)
@@ -241,6 +265,13 @@ trait Cable: Sized {
     fn watch_ready(&self, _now: u32) -> bool {
         false
     }
+
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    fn note_transport(&mut self, _fault: (u32, u16)) {}
 
     fn cable(&mut self) -> &mut Half;
 

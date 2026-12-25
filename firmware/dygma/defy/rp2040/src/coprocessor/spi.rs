@@ -4,6 +4,14 @@ use super::{Frame, MAX_FRAME, StartupState};
 use crate::radio::{Pipe, Radio, RadioStartup};
 use dygma_protocol::Error;
 
+/// About 13 ms at the retry interval.
+#[cfg(all(
+    feature = "dock-budget",
+    feature = "mixed-budget",
+    any(test, target_os = "none")
+))]
+const WAITS: u8 = 100;
+
 #[derive(Debug, PartialEq)]
 pub enum Transfer<'a> {
     Idle,
@@ -48,6 +56,12 @@ pub struct Link {
     ready: bool,
     high: bool,
     retry_idle: bool,
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    waits: u8,
     decoder: burst::Bursts,
 }
 
@@ -62,6 +76,12 @@ impl Default for Link {
             ready: false,
             high: false,
             retry_idle: false,
+            #[cfg(all(
+                feature = "dock-budget",
+                feature = "mixed-budget",
+                any(test, target_os = "none")
+            ))]
+            waits: 0,
             decoder: burst::Bursts::default(),
         }
     }
@@ -397,8 +417,65 @@ impl Link {
         self.header(rx)
     }
 
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    pub(crate) fn waiting(&self) -> bool {
+        self.waits != 0
+    }
+
+    /// Fault group for the run record.
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    pub(crate) fn phase(&self) -> u32 {
+        match self.step {
+            Step::Header | Step::Confirm => 13,
+            Step::Receive { .. } | Step::Reply { .. } => 14,
+            Step::Read(_) | Step::Write => 12,
+            _ => 11,
+        }
+    }
+
+    /// A blank header means the radio was not ready, so nothing was exchanged. Ask again.
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    fn wait(&mut self, rx: &[u8]) -> bool {
+        let step = match (&self.step, rx) {
+            (_, [255, 255]) | (Step::Grant, [2, 0x83]) | (Step::Confirm, [2, 0x84]) => None,
+            (Step::Status | Step::Grant, [2, 0x81]) => Some(Step::Status),
+            _ => {
+                self.waits = 0;
+                return false;
+            }
+        };
+        if self.waits == WAITS {
+            return false;
+        }
+        self.waits += 1;
+        if let Some(step) = step {
+            self.step = step;
+        }
+        true
+    }
+
     #[inline(never)]
     fn header(&mut self, rx: &[u8]) -> Result<(), Error> {
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        if self.wait(rx) {
+            return Ok(());
+        }
         let [len, status] = *rx else {
             return Err(Error::InvalidLength);
         };
@@ -476,13 +553,42 @@ mod tests {
     fn failed_transfer_does_not_rearm_a_held_ready_level() {
         let mut link = Link::default();
         assert!(!link.prepare_wait(|| (true, false)));
-        assert!(link.complete(&[255; 2], |_| panic!()).is_err());
+        assert!(link.complete(&[2, 0], |_| panic!()).is_err());
         assert!(link.prepare_wait(|| (true, false)));
         assert!(!link.prepare_wait(|| (true, true)));
         link.reset_session();
         assert!(link.prepare_wait(|| (true, false)));
         assert!(link.prepare_wait(|| (false, false)));
         assert!(!link.prepare_wait(|| (true, false)));
+    }
+
+    #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+    #[test]
+    fn a_radio_that_is_not_ready_is_asked_again_within_a_limit() {
+        let mut link = Link::default();
+        let frame = Frame {
+            command: 1,
+            payload: &[],
+        };
+        assert!(link.send(&frame).unwrap());
+        for (request, answer) in [
+            ([255, 255], [2, 0x81]),
+            ([255, 255], [2, 0x82]),
+            ([2, 1], [2, 0x82]),
+            ([255, 255], [2, 0x83]),
+            ([255, 255], [2, 0x81]),
+            ([255, 255], [2, 0x82]),
+            ([2, 1], [2, 0x82]),
+            ([255, 255], [2, 0x80]),
+        ] {
+            assert_eq!(link.transfer(), Transfer::Header(request));
+            link.complete(&answer, |_| panic!()).unwrap();
+        }
+        for n in 0..=WAITS {
+            assert!(matches!(link.transfer(), Transfer::Header([10, 3])));
+            assert_eq!(link.complete(&[255; 2], |_| panic!()).is_err(), n == WAITS);
+        }
+        assert_eq!(link.transfer(), Transfer::Idle);
     }
 
     #[test]

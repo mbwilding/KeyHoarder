@@ -135,3 +135,53 @@ fn a_record_survives_a_restart_but_not_a_power_loss() {
     assert_eq!(regs.scratch, [0x5d00_0000, 0]);
     assert_ne!(regs.scratch, kept);
 }
+
+fn types_wirelessly(prepare: impl Fn(&mut Model)) {
+    for i in 0..2 {
+        session(
+            100,
+            11,
+            |_| {},
+            |io, rig, poll| {
+                attach(rig, i);
+                drive(rig, poll, START_MS..700, 1 << i);
+                prepare(&mut rig.hands[i].driver.matrix.0.regs);
+                let mut reports = Vec::new();
+                keyboard_reports(io, 0, &mut reports);
+                reports.clear();
+                for now in 700..14_000 {
+                    let mut rows = [[0; 5]; 2];
+                    if now >= 2000 && now % 1000 < 40 {
+                        rows[i] = DOWN[i];
+                    }
+                    rig.tick(now, 0, rows);
+                    poll();
+                    keyboard_reports(io, now, &mut reports);
+                }
+                assert_eq!(reports.len(), 24, "{i} {reports:?}");
+                assert!(
+                    reports
+                        .iter()
+                        .enumerate()
+                        .all(|(n, r)| (r.0 % 1000).saturating_sub(40 * (n as u32 & 1)) < 20),
+                    "{i} {reports:?}"
+                );
+                let hand = &mut rig.hands[i];
+                assert_eq!(hand.driver.half.progress() >> 20, 8);
+                assert_eq!(hand.driver.half.first_fault, 0);
+            },
+        );
+    }
+}
+
+#[test]
+fn a_slow_scan_during_a_radio_transfer_is_not_a_fault() {
+    types_wirelessly(|regs| regs.scan_us = 40);
+}
+
+#[test]
+fn a_radio_still_rearming_is_asked_again() {
+    for us in [30, 120, 400] {
+        types_wirelessly(|regs| regs.radio_rearm_us = us);
+    }
+}

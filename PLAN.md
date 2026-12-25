@@ -37,7 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
-* 25 December 2026. Built and rehearsed scanner `64b39802`, which keeps a [record of its last run without a cable](docs/defy-handover.md#run-record) and survives driver errors once running. It is a diagnostic for the wireless fault, not a fix. Not installed.
+* 26 December 2026. The run record ruled out a power loss and a crash. The radio session failed on an [SPI fault](docs/defy-handover.md#spi-faults-found-from-the-record). Two causes reproduced and fixed in scanner `4911a5c7`. Not installed.
+* 25 December 2026. Built and rehearsed scanner `64b39802`, which keeps a [record of its last run without a cable](docs/defy-handover.md#run-record) and survives driver errors once running. It is a diagnostic for the wireless fault, not a fix. Installed on the right half the same day.
 * 25 December 2026. Reproduced the uncabled scanner stop in host tests. Built and rehearsed scanner `e73cd28d`, which survives radio faults with bounded retries. Installed on the right half the same day and linked on cable. It still went dark without the cable. The radio connects briefly on battery but no session completes. Separate a scanner stop from a power loss next.
 * 25 December 2026. Tried the right half on battery. It typed on cable with the switch on and reported 100%, but went dark within seconds of unplugging, twice. The [cause is unconfirmed](docs/defy-handover.md#wireless-fault-on-the-right-half). Wireless on the KeyHoarder scanner does not work yet.
 * 25 December 2026. Installed the updated scanner `71073b93` on the right half. It connected at the first start.

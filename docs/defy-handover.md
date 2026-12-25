@@ -8,7 +8,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | Dygma 2.6.0. Never written with the wireless scanner. |
-| Right half | KeyHoarder dock scanner `e73cd28d`, verified over all 221,184 bytes. Types on cable. Wireless fails on this build too. Its radio coprocessor still runs Dygma's firmware. |
+| Right half | KeyHoarder diagnostic scanner `64b39802`, verified over all 221,184 bytes. Types on cable. Wireless fails on this build too. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -52,26 +52,35 @@ After the cable link returns, the half sends the record as battery levels, one e
 | --- | --- |
 | 1 to 2 | Always `5d`, shown as 5% then 63%. |
 | 3 | Radio setup retries left, from 8. |
-| 4 | First radio fault: 0 none, 1 to 6 the [protocol error](../crates/dygma-protocol/src/lib.rs) in order from truncated, 7 timed out, 8 rejected, 9 SPI transfer or driver recovery. |
+| 4 | First radio fault: 0 none, 1 to 6 the [protocol error](../crates/dygma-protocol/src/lib.rs) in order from truncated, 7 timed out, 8 rejected, 9 driver recovery, or any SPI fault on `64b39802`. From `4911a5c7`: 10 SPI stalled, 11 rejected status or request, 12 bad reply body, 13 rejected write or confirmation, 14 rejected read. |
 | 5 | Scanner restarts since power on. |
 | 6 | Last driver error, numbered as above. 0 for none. |
 | 7 | Progress bits: 1 pipe up, 2 read sent, 4 connection reply accepted by the radio, 8 session online. |
 | 8 | Pipe state, plus 8 while online: 0 down, 1 up, 2 awaiting release, 3 timed out, 4 rejected, 5 releasing, 6 needs startup, 7 restarted. |
-| 9 to 12 | Radio frame at the first fault, or the status if rejected. |
+| 9 to 12 | Radio frame at the first fault, or the status if rejected. For 10, bytes expected then received. For 11 to 14, the first two bytes from the radio. |
 | 13 to 16 | Time without a cable in units of 256 ms. |
 
 A power loss clears everything, so digits 3 to 16 then describe only the moments between the restart and the cable link. A time close to the length of the test means the scanner kept running. A restart count above zero with a long time means it crashed.
+
+### SPI faults found from the record
+
+Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/trace.rs) failed on `64b39802` sources.
+
+* The radio answers `ff ff` while it is still preparing for the next transfer. The scanner treated that as a fault and restarted setup. With a simulated 30 µs preparation time no key ever arrived, as on hardware. The [stock scanner](stock-half.md#transactions) polls again, and the Neuron link already tolerates it.
+* The driver checked its 120 µs deadline before looking at the finished transfer. A key scan during a transfer could fail it.
+
+Scanner `4911a5c7` asks again after 131 µs, up to 100 times, and only times out when the bus stops moving. It also returns to a status check on `81`, as stock does. Which of the two happened on hardware is not confirmed.
 
 Next steps:
 
 1. Done on 25 December. Recovery Neuron `fb845926`, right half to stock, scanner `e73cd28d`, then Neuron `f947bfad`. USB needed a reconnect after both Neuron writes.
 2. Done. On cable the pipe stayed up and the level read 100%. Unplugged, the half went red then dark. The pipe lasted about six seconds and did not reconnect until the cable returned.
 3. Done. Started on battery alone, the half flashed red once then went dark. The RF pipe connected without the cable and dropped within about four seconds. The scanner and radio do start on battery. The Neuron never completed a wireless session in either test, even with the pipe up.
-4. The owner reports the battery is full. With their agreement to each write, install scanner `64b39802` on the right half. Repeat the unplug for 20 seconds, reconnect and log the levels for 70 seconds.
-5. Decode the record. A power loss points at the board supply, so compare with stock on the same half. A radio fault names the frame to reproduce in a host test.
+4. Done on 25 December with `64b39802`. The owner unplugged for 27 seconds, saw red then dark and typed nothing. The record read `5d090076 0000006a`: 27 seconds without a cable, no restart, no driver error, no retries left and an SPI fault first. **The half kept power and kept running. Its radio session failed.**
+5. With the owner's agreement to each write, install scanner `4911a5c7` and repeat the unplug. If it still fails, digits 4 and 9 to 12 name the SPI step.
 6. Leave the left on stock until the right works wirelessly.
 
-The private archive `~/Documents/Dygma/defy-2026-12-25-right4-mYxDme` holds the images, tools and fresh backups for `64b39802`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.
+The private archive `~/Documents/Dygma/defy-2026-12-26-right5-7LPtYU` holds the images, tools and fresh backups for `4911a5c7`. `defy-2026-12-25-right4-mYxDme` beside it holds those for `64b39802` and the recorded run in `wireless.log`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.
 
 The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the images and tools for `e73cd28d`. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
 

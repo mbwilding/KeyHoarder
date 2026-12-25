@@ -195,6 +195,18 @@ impl<R: Wait, H: Cable> Driver<R, H> {
                 test,
                 all(feature = "dock-budget", target_arch = "arm", target_os = "none")
             ))]
+            if result.is_err() {
+                #[cfg(all(
+                    feature = "dock-budget",
+                    feature = "mixed-budget",
+                    any(test, target_os = "none")
+                ))]
+                self.half.note_transport(self.radio.fault);
+            }
+            #[cfg(any(
+                test,
+                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+            ))]
             if result.is_err() && self.half.contain_fault() {
                 self.radio.link.reset_session();
                 return Ok(());

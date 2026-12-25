@@ -710,9 +710,17 @@ def ready_startup(work, loader):
 
 
 class LateRadio(Monitor):
-    """Answer the first setup retry normally."""
+    """Stay blank for one request, then answer the first setup retry normally."""
 
     retried = None
+    blanks = 0
+
+    def finish(self):
+        blank = self.selected == 18 and self.transfers[0]
+        super().finish()
+        if blank and blank[1] == b"\xff\xff" and self.blanks < 100:
+            self.blanks += 1
+            self.transfers.appendleft(blank)
 
     def write(self, uc, offset, size, value, base):
         if (

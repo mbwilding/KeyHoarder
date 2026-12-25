@@ -43,6 +43,12 @@ struct Model {
     bus: Option<usb::Bus>,
     irq: interrupts::Interrupts,
     scratch: [u32; 2],
+    /// Time the radio needs after a transfer before it can answer again.
+    radio_rearm_us: u32,
+    radio_last: Option<u32>,
+    radio_blank: bool,
+    radio_blanks: usize,
+    scan_us: u32,
     strips: Vec<(u32, [u32; 53])>,
     strip_error: bool,
     strip_stall: bool,
@@ -81,6 +87,11 @@ impl Model {
             bus: None,
             irq: interrupts::Interrupts::default(),
             scratch: [0; 2],
+            radio_rearm_us: 0,
+            radio_last: None,
+            radio_blank: false,
+            radio_blanks: 0,
+            scan_us: 0,
             strips: Vec::new(),
             strip_error: false,
             strip_stall: false,
@@ -133,7 +144,14 @@ impl Model {
         {
             assert!(self.us.get().wrapping_sub(last) >= 131);
         }
-        if let Some(bus) = &mut self.bus {
+        self.radio_blank = pin == RADIO_CS
+            && self
+                .radio_last
+                .is_some_and(|last| self.us.get().wrapping_sub(last) < self.radio_rearm_us);
+        if self.radio_blank {
+            self.radio_blanks += 1;
+            self.reply.clear();
+        } else if let Some(bus) = &mut self.bus {
             self.reply = bus.select(pin, self.us.get());
         } else if pin == 18 {
             self.reply
@@ -159,6 +177,12 @@ impl Model {
 
     fn release(&mut self, pin: u8) {
         assert_eq!(self.selected.take(), Some(pin));
+        if pin == RADIO_CS {
+            if self.radio_blank {
+                return;
+            }
+            self.radio_last = Some(self.us.get());
+        }
         if pin != LED
             && let Some(bus) = &mut self.bus
         {
@@ -425,6 +449,9 @@ impl Registers for Model {
                     }
                 } else {
                     self.pins &= !value;
+                    if (8..13).contains(&pin) {
+                        self.us.set(self.us.get().wrapping_add(self.scan_us));
+                    }
                     if matches!(pin, 18 | 19 | 21) {
                         self.select(pin);
                     }
@@ -1095,10 +1122,12 @@ fn strip_survives_a_neuron_header_timeout_while_sending() {
     bus.delay_us(1000);
     assert!(!bus.poll_strip(&lights).unwrap());
     let mut header = [255; 2];
+    bus.regs.stall = Some(2);
     assert!(!bus.transfer(NEURON, &mut header).unwrap());
     bus.delay_us(121);
     assert_eq!(bus.transfer(NEURON, &mut header), Err(Error::Truncated));
     assert!(bus.regs.pio_enabled);
+    bus.regs.stall = None;
     assert_ne!(bus.regs.pins & (1 << 14), 0);
     bus.delay_us(2200);
     assert!(!bus.poll_strip(&lights).unwrap());

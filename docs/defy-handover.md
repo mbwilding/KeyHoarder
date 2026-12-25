@@ -43,10 +43,10 @@ If the radio always answers voltage requests late, the level will stay unknown. 
 Next steps:
 
 1. Done on 25 December. Recovery Neuron `fb845926`, right half to stock, scanner `e73cd28d`, then Neuron `f947bfad`. USB needed a reconnect after both Neuron writes.
-2. Done. On cable the pipe stayed up and the level read 100%. Unplugged, the half went red then dark. The pipe dropped within about six seconds and only reconnected with the cable, as in every earlier unplug. This points to the half losing power on battery, not confirmed.
-3. Start the right half on battery alone, with no cable, while logging. A new RF connection means the radio runs on battery. None supports a power fault.
+2. Done. On cable the pipe stayed up and the level read 100%. Unplugged, the half went red then dark. The pipe lasted about six seconds and did not reconnect until the cable returned.
+3. Done. Started on battery alone, the half flashed red once then went dark. The RF pipe connected without the cable and dropped within about four seconds. The scanner and radio do start on battery. The Neuron never completed a wireless session in either test, even with the pipe up.
 4. Leave the right half on cable with its switch on to charge, then repeat. A 100% reading on cable can reflect the charger, and the switch has mostly been off.
-5. If both fail, compare with stock on the same half. Stock ran on this battery on 24 December. Add fault reporting that survives a watchdog reset before another scanner change.
+5. Offline, contain LED, strip and SPI driver errors, which still stop the scanner. Find why the session never completes. Keep the last stop reason across a watchdog reset and report it after the cable returns, so a stop and a power loss can be told apart. If both fail on a charged battery, compare with stock on the same half. Stock ran on this battery on 24 December.
 6. Leave the left on stock until the right works wirelessly.
 
 The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.

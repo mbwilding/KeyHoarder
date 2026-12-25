@@ -8,7 +8,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | Dygma 2.6.0. Never written with the wireless scanner. |
-| Right half | KeyHoarder dock scanner `71073b93`, verified over all 221,184 bytes. Types on cable. Wireless fails. Replacement `e73cd28d` is built and rehearsed, not installed. Its radio coprocessor still runs Dygma's firmware. |
+| Right half | KeyHoarder dock scanner `e73cd28d`, verified over all 221,184 bytes. Links on cable. Wireless is untested on this build and failed on `71073b93`. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -42,12 +42,12 @@ If the radio always answers voltage requests late, the level will stay unknown. 
 
 Next steps:
 
-1. With the owner present and agreeing to each write, install recovery Neuron `fb845926`, return the right half to stock, write scanner `e73cd28d`, then restore `f947bfad`. The top left key confirms the Neuron loader and the right half.
+1. Done on 25 December. Recovery Neuron `fb845926`, right half to stock, scanner `e73cd28d`, then Neuron `f947bfad`. USB needed a reconnect after both Neuron writes.
 2. On cable with the right switch on, watch for a minute. The RF pipe should stay connected. Then unplug the right half and type.
 3. If it still goes dark, suspect power. Add fault reporting to the Neuron before another trial.
 4. Leave the left on stock until the right works wirelessly.
 
-The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. Then use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order.
+The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
 
 The earlier private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
 

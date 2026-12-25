@@ -37,7 +37,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
-* 25 December 2026. Reproduced the uncabled scanner stop in host tests. Built and rehearsed scanner `e73cd28d`, which survives radio faults with bounded retries. Install it on the right half with the owner and test it without the cable.
+* 25 December 2026. Reproduced the uncabled scanner stop in host tests. Built and rehearsed scanner `e73cd28d`, which survives radio faults with bounded retries. Installed on the right half the same day and linked on cable. Test it without the cable.
 * 25 December 2026. Tried the right half on battery. It typed on cable with the switch on and reported 100%, but went dark within seconds of unplugging, twice. The [cause is unconfirmed](docs/defy-handover.md#wireless-fault-on-the-right-half). Wireless on the KeyHoarder scanner does not work yet.
 * 25 December 2026. Installed the updated scanner `71073b93` on the right half. It connected at the first start.
 * 25 December 2026. Installed the wireless scanner on the right Defy half. Typing works on cable. A silent first start and missing battery readings remain open. Wireless is untested.

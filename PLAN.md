@@ -37,7 +37,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
-* 25 December 2026. Completed the Nix shell, restored the pinned vendor inputs on the new PC and repaired the sustained traffic and alarm replays. All 11 offline suites that need no private backup passed. No firmware or hardware changes.
+* 25 December 2026. Completed the Nix shell, restored the pinned vendor inputs on the new PC and repaired the sustained traffic and alarm replays. All 14 offline suites passed. The return and battery diagnostic images reproduced and both previews matched the archived plans. No firmware or hardware changes.
 
 * 25 December 2026. Recorded [cross PC setup and next Defy checks](docs/defy-handover.md). A clean source export reproduced the return image using local vendor inputs. Hardware state unchanged.
 

@@ -37,6 +37,7 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 25 December 2026. Installed the wireless scanner on the right Defy half. Typing works on cable. A silent first start and missing battery readings remain open. Wireless is untested.
 * 25 December 2026. Reproduced the wireless scanner on the new PC and passed its offline recovery checks. Traced [charger control](docs/defy-power.md#who-controls-charging) to the radio processor. No hardware access.
 * 25 December 2026. Captured [raw battery packets](docs/connection.md#battery-readings-by-switch-position) on hardware. The 1% level followed the battery switch on both halves. Restored `f947bfad` with matching settings. The Configurator now asks to check the battery switch for that reading.
 

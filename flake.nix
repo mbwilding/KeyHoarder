@@ -33,6 +33,7 @@
               "rust-src"
             ];
             targets = [
+              "thumbv6m-none-eabi"
               "thumbv7em-none-eabihf"
               "wasm32-unknown-unknown"
             ];
@@ -40,7 +41,19 @@
         in
         {
           default = pkgs.mkShell {
-            packages = [ rust ];
+            packages = [
+              rust
+            ]
+            ++ (with pkgs; [
+              actionlint
+              dfu-util
+              llvm
+              nodejs
+              python3
+              qemu
+              ruff
+              uv
+            ]);
             LD_LIBRARY_PATH = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
               pkgs.lib.makeLibraryPath (
                 with pkgs;

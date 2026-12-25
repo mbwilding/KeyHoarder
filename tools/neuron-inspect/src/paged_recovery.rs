@@ -101,8 +101,9 @@ impl Session {
 
 fn write_requested(side: Side, name: &str, rest: &[&str], hash: &str) -> Result<bool> {
     let requested = live(side, Mode::Stock, rest, hash)?;
-    if requested && !matches!(name, "wired" | "stock") {
-        return Err("Experimental battery and radio images are preview only.".into());
+    let allowed = matches!((side, name), (_, "wired" | "stock") | (Side::Right, "dock"));
+    if requested && !allowed {
+        return Err(format!("{side:?} {name} scanner is preview only.").into());
     }
     Ok(requested)
 }
@@ -152,7 +153,7 @@ pub fn run(flag: &str, dir: &str, args: &[&str]) -> Result<()> {
     if !write_requested(side, name, rest, &hash)? {
         if *name == "dock" {
             println!(
-                "Direct from stock, {} pages. Preview only. Wireless writes are disabled.",
+                "Direct from stock, {} pages. Writes are limited to the right half.",
                 approval.span() / PAGE_SIZE
             );
         }
@@ -180,13 +181,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_recovery_images_accept_writes() {
+    fn only_recovery_images_and_the_right_dock_scanner_accept_writes() {
         for (side, flag) in [(Side::Left, "--write-left"), (Side::Right, "--write-right")] {
             for name in ["battery", "mixed", "dock", "wired", "stock"] {
                 assert!(!write_requested(side, name, &[], WIRED).unwrap());
                 assert!(write_requested(side, name, &[flag, STOCK], WIRED).is_err());
                 let write = write_requested(side, name, &[flag, WIRED], WIRED);
-                if matches!(name, "wired" | "stock") {
+                if matches!(name, "wired" | "stock") || (side, name) == (Side::Right, "dock") {
                     assert!(write.unwrap());
                 } else {
                     assert!(write.unwrap_err().to_string().contains("preview only"));

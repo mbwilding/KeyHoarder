@@ -36,8 +36,8 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const DOCK_INSTALLED: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
-const DOCK_RETURN: &str = "89c0433eafd0395a125ad405137ce9c82ae547c17c1577ad1f0808bd70949484";
+const DOCK_INSTALLED: &str = "1aa4363b67ab22146fe89a1b1b5de6949972614a61a7bb23e84f654636710ab7";
+const DOCK_RETURN: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
@@ -673,9 +673,7 @@ impl Trial {
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics || self.o.uses_bluetooth_baseline() {
-            let prior = if self.o.battery_trace {
-                DOCK_INSTALLED
-            } else if self.o.dock_recovery {
+            let prior = if self.o.dock_recovery {
                 DOCK_RETURN
             } else if self.dock_gateway() {
                 DOCK_INSTALLED

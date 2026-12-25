@@ -70,6 +70,11 @@ pub(in crate::board::tests) struct Bus {
     pub(super) running_at_boot: bool,
     pub(super) refuse_disable: bool,
     pub(super) busy_roles: u8,
+    /// Only a reset frees the old role.
+    pub(super) stuck: bool,
+    pub(super) resets: usize,
+    pub(super) lose_restart: bool,
+    pub(super) booting: Option<u32>,
     pub(super) probes: usize,
     pub(super) drop_probes: usize,
     pub(super) silent_startup: bool,
@@ -100,6 +105,9 @@ pub(in crate::board::tests) struct Bus {
     cut_reply: Option<usize>,
     ready_at: u32,
 }
+
+/// The stock loader listens for about 300 ms before it starts the application.
+const REBOOT_US: u32 = 320_000;
 
 impl Bus {
     pub(super) fn new(pipe: u8, delay: u32, fragment: usize) -> Self {
@@ -353,6 +361,27 @@ impl Bus {
         }
         let ack = |bus: &mut Self, irq: &mut Interrupts| bus.queue(now, irq, 0x8002, &[0, 0]);
         match (frame.command, frame.payload) {
+            (3, []) => {
+                assert!(self.docked);
+                self.resets += 1;
+                self.stuck = false;
+                self.opened = false;
+                self.running_at_boot = false;
+                self.responses.clear();
+                self.later.clear();
+                self.upstream.clear();
+                self.downstream.clear();
+                self.blocked = None;
+                self.booting = Some(now.wrapping_add(REBOOT_US));
+                if !self.lose_restart {
+                    self.later
+                        .push((now.wrapping_add(REBOOT_US), 0x4001, Vec::new()));
+                }
+            }
+            (0x12, []) | (0x13, _) if self.stuck => {
+                let low = if frame.command == 0x12 { 2 } else { 4 };
+                self.queue(now, irq, 0x8002, &[low, 1]);
+            }
             (1, []) if !self.opened && self.silent_startup => (),
             (1, []) if self.lose_sync => self.syncs += 1,
             (4, []) if self.lose_sync => {
@@ -521,6 +550,14 @@ impl Bus {
             18 => (),
             _ => panic!("unexpected chip select"),
         }
+        if self
+            .booting
+            .is_some_and(|end| now.wrapping_sub(end) >= 1 << 31)
+        {
+            self.phase = Phase::Status;
+            return vec![255; 2];
+        }
+        self.booting = None;
         if core::mem::take(&mut self.bad_header) {
             return vec![2, 0];
         }
@@ -556,6 +593,9 @@ impl Bus {
             return;
         }
         self.transfers += 1;
+        if self.booting.is_some() {
+            return;
+        }
         self.phase = match (&self.phase, tx) {
             (Phase::Status | Phase::Confirm, [255, 255]) => Phase::Status,
             (Phase::Status, [2, 1]) => Phase::Grant,

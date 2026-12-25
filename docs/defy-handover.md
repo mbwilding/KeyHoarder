@@ -6,7 +6,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 
 | Component | Last verified state |
 | --- | --- |
-| Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
+| Wireless Neuron | KeyHoarder dock build `0181bdfc`, which replaced `f947bfad` on 26 December. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | KeyHoarder dock scanner `4911a5c7`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
 | Right half | KeyHoarder dock scanner `4911a5c7`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
@@ -72,7 +72,7 @@ Once a half has been docked, the next cable link sends this record instead. It l
 | 5 | Faults contained while docked. |
 | 6 | Sessions that ended. |
 | 8 | Last state: 1 joined, 2 radio open, 4 remote pipe up, 8 remote half online. |
-| 9 to 12 | Radio command or SPI detail at the first fault. |
+| 9 to 12 | Radio command, refused status or SPI detail at the first fault. |
 | 13 to 16 | Length of the last session in units of 256 ms. |
 
 A record starting `5d` after docking means the half never joined the dock.
@@ -90,6 +90,22 @@ The [docked tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) 
 The half then answered as a normal cabled half, which the docked Neuron rejects. A message for a remote half that had left could also hold up everything for the local half. That one comes from reading the code and has no test of its own.
 
 Scanner `f7a1d229` keeps the local half docked through all of these. It reopens the remote radio after 250 ms and leaves the dock after 400 ms without a reply, so returning to RF takes that much longer.
+
+With `f7a1d229` on both halves the owner docked, chose slot 2 and typed on the phone. The lights went out after connecting. See below.
+
+### Dark lights after connecting
+
+A Neuron that is briefly busy could arm a message after the half stopped waiting. The next poll discarded it. Solid blue and green carry their own colors, but layer colors need every earlier palette and key map message, so one loss left them black or incomplete for the whole session. The same loss of the first handshake kept a half from docking. [A test](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) lost a key map this way. Which message was lost on hardware is not known.
+
+Neuron `0181bdfc` sends an unread message again. It drops one meant for a half that has left. With it installed the owner saw blue, green and then the correct colors on the left half.
+
+### Dead right half while docked
+
+In the same session the right half stayed dark and typed nothing. The left record was `5e27f101`, then `0079` after a gap in the log: two docked sessions, the last 31 seconds long and still joined, with the radio not open and at least 15 faults. The first was a refused or expired setup request. The right record was `5d8000f9`, then `0137`, a healthy RF session after the dock.
+
+While docked the remote half reaches the Neuron through the local radio. The scanner stopped the old radio role with command `0012`. The stock radio [only accepts that while the role runs](defy-power.md#returning-to-an-enabled-radio) and answers `0102` otherwise. Every retry sent it again, so one failed setup could never recover. A simulated radio stuck in its old role reproduced this. What stopped the first setup on hardware is not known.
+
+Stock sends command `0003` on docking, which restarts the radio. Scanner `a6fcbade` now does the same for docking and for recovery while docked. It waits up to 1.5 seconds for the restart notice, then sets the radio up without it. Digits 9 to 12 of the docked record now hold the refused status.
 
 ### SPI faults found from the record
 

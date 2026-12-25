@@ -198,3 +198,25 @@ fn a_busy_neuron_never_loses_the_layer_colors() {
         }
     }
 }
+
+/// The right half reaches the Neuron only through this radio.
+#[test]
+fn a_radio_stuck_in_its_old_role_still_opens_the_remote_pipe() {
+    for i in 0..2 {
+        for (stuck, silent) in [(false, false), (true, false), (true, true)] {
+            let mut opened = 0;
+            dock(i, 6000, |regs, now| {
+                let bus = regs.bus.as_mut().unwrap();
+                if now == DOCKED {
+                    bus.stuck = stuck;
+                    bus.lose_restart = silent;
+                    opened = bus.opens;
+                }
+                if now == 5000 {
+                    assert_eq!(bus.opens, opened + 1, "{i} {stuck} {silent}");
+                    assert_eq!(bus.resets, 1, "{i} {stuck} {silent}");
+                }
+            });
+        }
+    }
+}

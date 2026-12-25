@@ -150,10 +150,13 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
                 self.radio.link.settle(now, |frame| {
                     let _ = record.accept(scanner, now, frame);
                 });
-                if let StartupState::TimedOut | StartupState::Rejected(_) =
-                    self.radio.link.offer_dock(now, scanner)?
-                {
-                    record.note(7, 0);
+                let code = match self.radio.link.offer_dock(now, scanner)? {
+                    StartupState::TimedOut => Some(0),
+                    StartupState::Rejected(code) => Some(code),
+                    _ => None,
+                };
+                if let Some(code) = code {
+                    record.note(7, code);
                     record.faulted = true;
                 }
                 state.cable.receive(|slot| {
@@ -181,6 +184,8 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
             match transport {
                 Ok(false) => (),
                 Ok(true) => return Ok(false),
+                // A restarting radio does not answer.
+                Err(_) if scanner.radio_resetting() => return Ok(false),
                 Err(_) => {
                     #[cfg(feature = "mixed-budget")]
                     let (kind, code) = self.radio.fault;

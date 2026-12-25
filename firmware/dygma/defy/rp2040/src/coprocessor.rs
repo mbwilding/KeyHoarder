@@ -257,9 +257,13 @@ enum Phase {
 
 enum PairingChange {
     None,
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    Reset,
     Disable,
     Verify,
-    Selecting { delay_ms: u32 },
+    Selecting {
+        delay_ms: u32,
+    },
 }
 
 pub struct Startup {
@@ -337,6 +341,24 @@ impl Startup {
         }
     }
 
+    /// Restart the radio as stock does on docking. Disable only works while a role is running.
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(super) fn reset_radio(&mut self) {
+        // The stock loader listens for about 300 ms first.
+        self.timeout_ms = 1500;
+        self.change = PairingChange::Reset;
+    }
+
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(super) fn resetting(&self) -> bool {
+        matches!(self.change, PairingChange::Reset)
+    }
+
+    #[cfg(not(all(feature = "dock-budget", any(test, target_os = "none"))))]
+    fn resetting(&self) -> bool {
+        false
+    }
+
     pub(super) fn replace_pairing(&mut self) {
         self.change = PairingChange::Disable;
     }
@@ -361,6 +383,12 @@ impl Startup {
     }
 
     fn request(&self) -> Option<Frame<'_>> {
+        if self.resetting() {
+            return Some(Frame {
+                command: 3,
+                payload: &[],
+            });
+        }
         if let Some(&command) = Self::COMMANDS.get(self.stage) {
             return Some(Frame {
                 command,
@@ -425,7 +453,12 @@ impl Startup {
             && (matches!(self.phase, Phase::Pending) || self.shared_deadline())
             && now_ms.wrapping_sub(self.since) >= self.timeout_ms
         {
-            self.phase = Phase::Stopped(StartupState::TimedOut);
+            // The restart notice can be lost. Setup copes with a radio that ignored the reset.
+            self.phase = Phase::Stopped(if self.resetting() {
+                StartupState::Restarted
+            } else {
+                StartupState::TimedOut
+            });
         }
     }
 
@@ -466,6 +499,9 @@ impl Startup {
                 return Err(Error::InvalidLength);
             }
             self.phase = Phase::Stopped(StartupState::Restarted);
+            return Ok(());
+        }
+        if self.resetting() {
             return Ok(());
         }
         let expected = Self::COMMANDS

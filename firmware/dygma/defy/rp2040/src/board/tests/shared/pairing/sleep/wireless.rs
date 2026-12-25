@@ -346,12 +346,18 @@ fn automatic_dock_and_return() {
                 let mut transient = false;
                 let pipe = if side == Side::Left { 1 } else { 2 };
                 for role in [1, 2] {
+                    if role == 1 {
+                        regs.expect_write(&wire(3, &[]));
+                        regs.expect_read(&wire(0x4001, &[]));
+                    }
                     for (command, reply) in [(1, &[1][..]), (4, IDENTITY), (5, &[0; 8])] {
                         regs.expect_write(&wire(command, &[]));
                         regs.expect_read(&wire(0x8000 | command, reply));
                     }
-                    regs.expect_write(&wire(0x12, &[]));
-                    regs.expect_read(&wire(0x8002, &[0, 0]));
+                    if role == 2 {
+                        regs.expect_write(&wire(0x12, &[]));
+                        regs.expect_read(&wire(0x8002, &[0, 0]));
+                    }
                     if role == 1 {
                         for (command, data) in [
                             (0x13, &[1][..]),

@@ -537,7 +537,7 @@ impl Scanner {
         feature = "mixed-budget"
     ))]
     pub(crate) fn change_role(&mut self) {
-        self.radio.setup.replace_pairing();
+        self.radio.setup.reset_radio();
     }
 
     pub(crate) fn restarted(&self) -> bool {
@@ -561,7 +561,7 @@ impl Scanner {
         r.fault = None;
         if let Some((side, address)) = r.setup.radio {
             r.setup = Startup::for_radio(now, PAUSE_MS, r.timeout_ms, side, address);
-            r.setup.replace_pairing();
+            r.setup.reset_radio();
         }
         self.local.half.clear_battery();
     }
@@ -569,6 +569,11 @@ impl Scanner {
     #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
     pub(crate) fn radio_configured(&self) -> bool {
         self.radio.configured_pipe().is_some()
+    }
+
+    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
+    pub(crate) fn radio_resetting(&self) -> bool {
+        self.radio.setup.resetting()
     }
 
     #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]

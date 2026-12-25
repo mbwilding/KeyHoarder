@@ -13,7 +13,7 @@ half-recovery --underglow-SIDE stock.bin defy-strip-lab.bin [--write-SIDE <strip
 half-recovery --bright-SIDE stock.bin defy-bright-lab.bin [--write-SIDE <bright-sha256>]
 half-recovery --previous-SIDE stock.bin defy-keys-verified.bin [--write-SIDE <previous-sha256>]
 half-recovery --paged-SIDE folder battery|mixed|dock
-half-recovery --paged-right folder dock --write-right <full image sha256>
+half-recovery --paged-SIDE folder dock [--write-SIDE <full image sha256>]
 half-recovery --paged-SIDE folder wired|stock [--write-SIDE <restored-sha256>]
 half-recovery --paged-SIDE folder wired|stock --check
 Replace SIDE with left or right. Without --check, --connect or --write-SIDE, validate local files only.";

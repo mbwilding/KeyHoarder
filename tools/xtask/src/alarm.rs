@@ -102,16 +102,23 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     let start = main
         .find("let bridge = Bridge::new")
         .ok_or("bridge setup not found")?;
-    let (housekeeping, _) = main[start..]
-        .split_once("let split = bridge.run_with_housekeeping(")
+    let (setup, split) = main[start..]
+        .split_once("let split = async {")
+        .ok_or("split task not found")?;
+    let closure = split
+        .find("let housekeeping =")
         .ok_or("housekeeping block not found")?;
+    let (closure, _) = split[closure..]
+        .split_once("bridge\n                .run_with_housekeeping(")
+        .ok_or("housekeeping call not found")?;
+    let housekeeping = format!("{setup}{closure}");
     let alarm_dir = root.join("qemu/alarm");
     let template = fs::read_to_string(alarm_dir.join("alarm.rs"))?;
     let mut spliced = String::new();
     let mut found = false;
     for line in template.split_inclusive('\n') {
         if line.trim_end() == "    include_housekeeping!();" {
-            spliced.push_str(housekeeping);
+            spliced.push_str(&housekeeping);
             found = true;
         } else {
             spliced.push_str(line);

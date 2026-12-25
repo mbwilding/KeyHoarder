@@ -1,6 +1,7 @@
 use super::*;
 use dygma_protocol::{MAX_PAYLOAD, Side};
 use dygma_split_link::half_lighting::HalfLighting;
+use keyboard_engine::delivery::Display;
 use keyboard_engine::lighting::{Lighting, RETRY_LAYERS, Update};
 use usb::Traffic;
 
@@ -126,8 +127,15 @@ fn resume(traffic: &Traffic, usb: &mut impl FnMut(), port: usize, held: bool) ->
     edges
 }
 
+#[inline(never)]
+fn factory() -> Lighting {
+    let mut display = Display::default();
+    keyboard_settings::Configuration::new().apply_lighting(&mut display);
+    display.state
+}
+
 pub(super) fn run(traffic: &Traffic, service: &mut impl FnMut(), usb: &mut impl FnMut()) -> ! {
-    let lights = Lighting::default();
+    let lights = factory();
     for (keys, base) in BASE.into_iter().enumerate() {
         let led = keys ^ 1;
         write(led, RETRY_LAYERS, &[], service);

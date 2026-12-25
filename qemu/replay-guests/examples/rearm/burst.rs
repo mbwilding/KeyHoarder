@@ -35,13 +35,20 @@ pub(super) fn run(stress: bool) -> ! {
     events.set_configured(true);
     let bridge = Bridge::new(&events);
     frames::connect(&bridge);
-    drain(&bridge);
     let traffic = usb::Traffic::default();
     let mut device = Usb::new([0; 2], &events, &traffic::Power);
     let mut transport = pin!(device.run(usb::DriverMock {
         traffic: &traffic,
         next_in: 0
     }));
+    // USB startup queues the factory lighting.
+    assert!(
+        transport
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    drain(&bridge);
     let mut sockets =
         pin!(bridge.run(one, two, || embassy_time::Instant::now().as_millis() as u32));
     let mut service = || {

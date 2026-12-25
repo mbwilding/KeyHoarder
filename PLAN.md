@@ -37,6 +37,8 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 25 December 2026. Completed the Nix shell, restored the pinned vendor inputs on the new PC and repaired the sustained traffic and alarm replays. All 11 offline suites that need no private backup passed. No firmware or hardware changes.
+
 * 25 December 2026. Recorded [cross PC setup and next Defy checks](docs/defy-handover.md). A clean source export reproduced the return image using local vendor inputs. Hardware state unchanged.
 
 * 25 December 2026. Added [Defy battery diagnostics](docs/connection.md#defy-battery-packet-diagnostics) and rehearsed an optional Neuron update and return over all 8,210 states per erase limit. Both stock halves still report full and 1% together. The ordinary dock image reproduced exactly. Two backups matched. No hardware changes. Next, trace the conflicting readings across a physical cable change before deciding whether to change scanner or controller behaviour.

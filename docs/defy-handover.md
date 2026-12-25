@@ -8,7 +8,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | Dygma 2.6.0. Never written with the wireless scanner. |
-| Right half | KeyHoarder dock scanner `e73cd28d`, verified over all 221,184 bytes. Links on cable. Wireless is untested on this build and failed on `71073b93`. Its radio coprocessor still runs Dygma's firmware. |
+| Right half | KeyHoarder dock scanner `e73cd28d`, verified over all 221,184 bytes. Types on cable. Wireless fails on this build too. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -43,9 +43,11 @@ If the radio always answers voltage requests late, the level will stay unknown. 
 Next steps:
 
 1. Done on 25 December. Recovery Neuron `fb845926`, right half to stock, scanner `e73cd28d`, then Neuron `f947bfad`. USB needed a reconnect after both Neuron writes.
-2. On cable with the right switch on, watch for a minute. The RF pipe should stay connected. Then unplug the right half and type.
-3. If it still goes dark, suspect power. Add fault reporting to the Neuron before another trial.
-4. Leave the left on stock until the right works wirelessly.
+2. Done. On cable the pipe stayed up and the level read 100%. Unplugged, the half went red then dark. The pipe dropped within about six seconds and only reconnected with the cable, as in every earlier unplug. This points to the half losing power on battery, not confirmed.
+3. Start the right half on battery alone, with no cable, while logging. A new RF connection means the radio runs on battery. None supports a power fault.
+4. Leave the right half on cable with its switch on to charge, then repeat. A 100% reading on cable can reflect the charger, and the switch has mostly been off.
+5. If both fail, compare with stock on the same half. Stock ran on this battery on 24 December. Add fault reporting that survives a watchdog reset before another scanner change.
+6. Leave the left on stock until the right works wirelessly.
 
 The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
 

@@ -71,6 +71,8 @@ Next steps:
 5. Decode the record. A power loss points at the board supply, so compare with stock on the same half. A radio fault names the frame to reproduce in a host test.
 6. Leave the left on stock until the right works wirelessly.
 
+The private archive `~/Documents/Dygma/defy-2026-12-25-right4-mYxDme` holds the images, tools and fresh backups for `64b39802`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.
+
 The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the images and tools for `e73cd28d`. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
 
 The earlier private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.

@@ -303,7 +303,22 @@ impl Startup {
 
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn stale(&self, command: u16) -> bool {
+        match self.stage {
+            0 => {
+                matches!(self.phase, Phase::Quiet(_) | Phase::Send)
+                    && matches!(command, 0x8001 | 0x8002 | 0x8004 | 0x8005)
+            }
+            1 => command == 0x8001,
+            _ => false,
+        }
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     pub(super) fn start_now(&mut self) {
         self.phase = Phase::Quiet(0);

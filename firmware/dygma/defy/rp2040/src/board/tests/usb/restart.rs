@@ -1445,3 +1445,27 @@ fn an_untethered_half_opens_rf_after_a_late_radio_boot() {
         }
     }
 }
+
+#[test]
+fn setup_faults_without_a_cable_retry_a_bounded_number_of_times() {
+    for side in SIDES {
+        let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+        let mut setup = half.start_radio(0, 0, 200).unwrap();
+        setup.advance(0, |_| true);
+        setup.advance(200, |_| panic!());
+        let mut radio = setup.finish_or_wired().unwrap();
+        let mut now = 200;
+        let odd = || Frame {
+            command: 0x4055,
+            payload: &[],
+        };
+        for _ in 0..8 {
+            assert_eq!(Cable::radio_event(&mut radio, now, odd()), Ok(()));
+            assert_eq!(radio.retry_cold_start(now), Some(250));
+            now += 250;
+            assert_eq!(radio.retry_cold_start(now), Some(0));
+            assert_eq!(radio.pipe(), Pipe::Restarted);
+        }
+        assert!(Cable::radio_event(&mut radio, now, odd()).is_err());
+    }
+}

@@ -100,17 +100,17 @@ pub struct Radio<'a> {
     drain: Option<Drain>,
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     retries: u8,
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     faulted: bool,
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     retry_from: Option<u32>,
     device_address: [u8; 6],
@@ -177,17 +177,17 @@ impl Half {
                 device_address: [0; 6],
                 #[cfg(any(
                     test,
-                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
                 retries: 8,
                 #[cfg(any(
                     test,
-                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
                 faulted: false,
                 #[cfg(any(
                     test,
-                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
                 retry_from: None,
                 pending: None,
@@ -333,12 +333,11 @@ impl<'a> Radio<'a> {
 
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     pub(super) fn retry_cold_start(&mut self, now: u32) -> Option<u32> {
         const BACKOFF_MS: u32 = 250;
-        let silent =
-            self.startup.outcome() == Some(StartupState::TimedOut) && self.device_address == [0; 6];
+        let silent = self.startup.outcome() == Some(StartupState::TimedOut);
         if self.pipe != Pipe::NeedsStartup || !(silent || self.faulted) || self.retries == 0 {
             self.retry_from = None;
             return None;
@@ -358,13 +357,16 @@ impl<'a> Radio<'a> {
         Some(0)
     }
 
-    /// Radio faults must not stop a cabled half.
+    /// Radio faults must not stop a cabled half. Without a cable, allow bounded setup retries.
     #[cfg(any(
         test,
-        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
-    pub(super) fn contain_fault(&mut self) -> bool {
-        if !self.parked {
+    pub(super) fn contain_fault(&mut self, error: Error) -> bool {
+        let setup = matches!(self.pipe, Pipe::Restarted | Pipe::NeedsStartup)
+            && self.retries != 0
+            && error != Error::UnexpectedDevice;
+        if !self.parked && !setup {
             return false;
         }
         self.cancel_traffic(true);
@@ -1151,6 +1153,14 @@ impl<'a> Radio<'a> {
                     return Ok(());
                 }
                 return Err(Error::UnexpectedDevice);
+            }
+            // A probe sent just before a reboot can be answered just after it.
+            #[cfg(any(
+                test,
+                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+            ))]
+            if self.startup.stale(frame.command) {
+                return Ok(());
             }
             if battery_frame(frame.command) {
                 return self.half.battery_event(frame);

@@ -295,6 +295,10 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         }
         let pending = self.settle_radio(now)?;
         if self.pending.is_none() {
+            #[cfg(any(
+                test,
+                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+            ))]
             if self.half.retry_cold_start(now) == Some(0) {
                 self.radio.link.reset_session();
             }

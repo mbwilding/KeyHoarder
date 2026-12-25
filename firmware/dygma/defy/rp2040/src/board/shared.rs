@@ -141,17 +141,31 @@ impl super::Cable for Radio<'_> {
 
     fn radio_event(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
         let result = self.receive_at(now, frame);
-        if result.is_err() && self.contain_fault() {
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
+        if let Err(error) = result
+            && self.contain_fault(error)
+        {
             return Ok(());
         }
         result
     }
 
-    fn contain_fault(&mut self) -> bool {
-        self.contain_fault()
+    #[cfg(any(
+        test,
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+    ))]
+    fn contain_fault(&mut self, error: Error) -> bool {
+        self.contain_fault(error)
     }
 
     fn schedule_radio(&mut self, now: u32, link: &mut Link) -> Result<Option<u32>, Error> {
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
         if self.parked
             && let Some(delay) = self.retry_cold_start(now)
         {

@@ -17,7 +17,7 @@ const PREFIX: &str = "09537ec381a1614d4633f844789f338bac80a0752fabeb3a7ba461d45c
 const WIRED: &str = "d1a809f05793115d05f4e3dc096f63564ddd6b65dac72efa1452bf2c3de3f1da";
 const BATTERY: &str = "fbb77fd7bea7a5a9599002f52ef4e781db6f1c7d56d16670cc1eccad4d144960";
 const MIXED: &str = "d20d0665c16385668fda25c6de1f82ff4b740fbfa737c929040f3490876a97ff";
-const DOCK: &str = "d76649c217f108b32076121ef9b7402f784027f46b36e7d1590bb94de9d12772";
+const DOCK: &str = "71073b93de267f41439583183b1a1a6843ea767893a73977e29de3bce320e3ac";
 
 fn checked(bytes: Vec<u8>, expected: &str) -> Result<Vec<u8>> {
     if sha256_hex(&bytes) != expected {

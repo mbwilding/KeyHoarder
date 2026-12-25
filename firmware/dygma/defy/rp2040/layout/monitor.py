@@ -70,6 +70,15 @@ class Monitor(Replay):
             if failure:
                 return
 
+    def roles(self):
+        return [
+            (0x13, b"\x02"),
+            (0x217, b"\x08"),
+            (0x219, bytes.fromhex("78563412")),
+            (0x11, b""),
+            (0x15, bytes([1 + self.right])),
+        ]
+
     def probe_fault(self, stage, failure):
         self.transfers.clear()
         for cmd, data in SETUP_READS[:stage]:
@@ -251,16 +260,10 @@ class Wireless(Monitor):
             return
         for cmd, data in SETUP_READS:
             self.queue(cmd, data)
-        pipe = bytes([1 + self.right])
         ack = reply(0x8002, bytes(2))
+        pipe = bytes([1 + self.right])
         ready = reply(0x4011, pipe)
-        for cmd, data in [
-            (0x13, b"\x02"),
-            (0x217, b"\x08"),
-            (0x219, bytes.fromhex("78563412")),
-            (0x11, b""),
-            (0x15, pipe),
-        ]:
+        for cmd, data in self.roles():
             self.exchange(
                 reply(cmd, data),
                 ack + (reply(0x4012, pipe) + ready if cmd == 0x15 else b""),
@@ -706,6 +709,29 @@ def ready_startup(work, loader):
                   f"sample={board.sample} select={board.first_radio}")
 
 
+class LateRadio(Monitor):
+    """Answer the first setup retry normally."""
+
+    retried = None
+
+    def write(self, uc, offset, size, value, base):
+        if (
+            base + offset == SIO + 24
+            and value == 1 << 18
+            and not self.transfers
+            and self.retried is None
+        ):
+            check(self.selected is None, "radio select conflict")
+            self.retried = self.ticks
+            for cmd, data in SETUP_READS:
+                self.queue(cmd, data)
+            for cmd, data in self.roles():
+                self.exchange(reply(cmd, data), reply(0x8002, bytes(2)))
+            for cmd, data in BATTERY_READS:
+                self.queue(cmd, data)
+        super().write(uc, offset, size, value, base)
+
+
 def cold_cable(work, loader, name="mixed-budget"):
     elf = (work / f"scanner.{name}.elf").read_bytes()
     image = (work / f"scanner.{name}").read_bytes()
@@ -714,7 +740,7 @@ def cold_cable(work, loader, name="mixed-budget"):
     faults.extend((name, None) for name in ("silent", "zero", "erased"))
     for right, (fault, stage) in product((False, True), faults):
         unpaired = fault in ("zero", "erased")
-        board = Monitor(right, "silent")
+        board = (LateRadio if name == "dock" else Monitor)(right, "silent")
         board.pairing = {"zero": 0, "erased": 0xFFFFFFFF}.get(fault, 0x12345678)
         if unpaired:
             board.transfers.clear()
@@ -725,7 +751,7 @@ def cold_cable(work, loader, name="mixed-budget"):
         board.wait_sites = 3 if name == "dock" else 2
         board.max_alarm = 100000
         board.stop_at_feed = None
-        board.limit = 500000
+        board.limit = 900000 if name == "dock" else 500000
         board.press = 410000
         uc, run, halt, _ = board.start(loader, elf, False, FULL, False)
         uc.emu_start(run, halt - 1, count=30000000)
@@ -733,7 +759,12 @@ def cold_cable(work, loader, name="mixed-budget"):
             board.package == image and board.ticks == board.limit,
             f"cold stop {board.ticks}",
         )
-        check(not board.transfers and not board.events, "unexpected telemetry")
+        if name == "dock":
+            check(unpaired or board.retried in range(340000, 480000),
+                  f"missed radio retry {board.retried}")
+        expected = [(40, 51), (41, 1)] if name == "dock" and not unpaired else []
+        check(not board.transfers and sorted(board.events) == expected,
+              f"unexpected telemetry {board.events}")
         if fault == "late_checksum":
             check(board.ready_time and not board.delayed, "missed delayed radio reply")
         for edge, start in zip(board.edges[1:], (board.press, board.press + 15000), strict=True):

@@ -709,6 +709,12 @@ The timed operation at `265fa` sets up a masked update. Dispatch at `260c4` sele
 
 This proves a write path exists in the stock radio application. It does not identify the chip, establish what bit seven controls or measure timing on a real board. Keep the RP2040 monitor on the existing status queries. A read request to the coprocessor does not guarantee that its own power management leaves registers untouched.
 
+### Who controls charging
+
+A static trace of scanner 2.6.0 on 25 December found five battery request builders: `0021` voltage, `0022` status, `0025` mode, `0023` at `2d1c` and `0024` at `2da4`. The dispatch table at `21930` selects them with indices 19, 22, 18, 20 and 21. Requests are queued by storing an index beside the busy flag at `20001fe8`. The three battery functions at `13a40`, `13a5c` and `13a78` store 18, 19 and 22. None of the code found referencing that state stores 20 or 21, and the words `1401` and `1501` do not appear in the scanner region. Stock appears never to send `0023` or `0024`.
+
+The embedded radio application writes the charger registers at startup and repeats the masked update every five seconds. That code runs on the nRF52820, which a KeyHoarder scanner install does not replace. The scanner only requests readings, and KeyHoarder requests the same three. This removes the RP2040 application as a source of charger commands on the traced paths. It does not identify the charger, verify its limits or rule out a separate GPIO role on the board.
+
 ### Stock charge transfer errors
 
 A separate replay calls the stock TWIM1 handler at file offset `29998` with simulated peripheral events and byte counts. Successful transfers returned 1 to the driver. Address rejection, data rejection and overrun returned 2, 3 and 4 respectively. The replay exercises each error independently at six points and compares against a successful control. Five phases have three cases each. The status receive phase has three errors across five cache states and three voltage providers, bringing the total to 60 cases.

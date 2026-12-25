@@ -2,6 +2,10 @@
 
 On 20 December 2026 we verified the [Defy 2.6.0 keyscanner package](https://github.com/Dygmalab/Firmware-release/blob/main/Defy/Wireless%20Neuron/2.6.0/keyscanner.bin) against the [release](https://github.com/Dygmalab/Firmware-release/releases/tag/Defy_v2.6.0). The file from the repository, the local copy and GitHub's release digest agree. On 21 December the [cabled capture](#usb-stock-capture) matched that package on both installed halves.
 
+## Wired reference for recovery
+
+The recovery scripts expect the wired package `30d1996b` at `target/half/defy-bright-lab.bin`. It is a fixed reference built from `ff99966` and read back from both halves. Later sources build a different package, currently `9bbb2381`, and `layout/test.sh` overwrites that file. Copy the archived reference back before `scanner-budget --monitor`, or build it from `ff99966`. A mismatch stops with `unexpected wired image`.
+
 ## Wired lab build
 
 **Experimental wired trial only.** The [key LED trials](neuron-flash.md#both-halves-on-our-firmware), [strip installs](neuron-flash.md#both-strips-on-hardware) and [stock brightness trial](neuron-flash.md#stock-brightness-on-hardware) ran with both halves cabled and battery switches off. The [coprocessor protocol](defy-power.md) is tested offline only. The board build has no physical battery monitoring, charging control, radio or Bluetooth pairing. Recovery through the Neuron relies on an intact, reachable scanner loader. Independent recovery and board power limits remain unverified. [Dygma’s recovery guide](https://support.dygma.com/hc/en-us/articles/15268333842333-I-can-t-flash-the-firmware-of-my-Dygma-Defy-or-Dygma-Raise-2) covers the Neuron.

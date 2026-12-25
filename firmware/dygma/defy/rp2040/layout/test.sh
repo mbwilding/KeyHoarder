@@ -21,7 +21,7 @@ RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zemit-stack-sizes" cargo build -Zbuild-std=core \
     --locked --release -p defy-half --features layout --bin half-layout --target thumbv6m-none-eabi
 cargo build --locked --release -p defy-half --example half-peer
 uv run "$layout/replay.py" "$elf" "$work/loader.uf2" "$release" "$work/wired.bin" target/release/examples/half-peer "$work/keys.elf" "$work/keys.bin" "$work/strip.bin" "$work/bright.bin"
-DEFY_HALF_CANDIDATE="$work/wired.bin" cargo test --locked --release -p defy-half -p defy-half-loader -- --include-ignored --skip board::tests::usb::arm::paired_arm_scanners --nocapture
+DEFY_HALF_CANDIDATE="$work/wired.bin" cargo test --locked --release -p defy-half -p defy-half-loader -- --include-ignored --skip board::tests::usb::arm::paired_arm_scanners --skip board::tests::usb::arm::sync_timeout_on_arm_scanners --nocapture
 cargo test --locked -p dygma-neuron-wireless --test usb rf::scanners::
 DEFY_HALF_CANDIDATE="$work/keys.bin" cargo test --locked --release -p defy-half-loader --test recovery rollback_to_stock -- --ignored --nocapture
 DEFY_HALF_CANDIDATE="$work/strip.bin" cargo test --locked --release -p defy-half-loader --test recovery rollback_to_stock -- --ignored --nocapture

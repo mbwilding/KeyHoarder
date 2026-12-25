@@ -8,7 +8,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | Dygma 2.6.0. Never written with the wireless scanner. |
-| Right half | KeyHoarder dock scanner `71073b93`, verified over all 221,184 bytes. Types on cable. Wireless fails. Its radio coprocessor still runs Dygma's firmware. |
+| Right half | KeyHoarder dock scanner `71073b93`, verified over all 221,184 bytes. Types on cable. Wireless fails. Replacement `e73cd28d` is built and rehearsed, not installed. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -25,18 +25,27 @@ Observed on 25 December with Neuron `f947bfad`, the left half cabled and its swi
 
 The search light in [radio.rs](../firmware/dygma/defy/rp2040/src/radio.rs) starts 500 ms after the half goes offline and pulses until 6,500 ms. One pulse followed by darkness suggests the scanner ran on battery and then stopped. Power loss is not ruled out.
 
-**Leading suspect, not reproduced.** `Radio::contain_fault` keeps a cabled half running after any radio error. Without a cable it only contains errors during setup while retries remain. Anything else leaves `run_rf` and halts the scanner. Two candidates come from reading the code:
+**Reproduced in host tests, not confirmed on hardware.** The [fault tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/faults.rs) run the scanner against a simulated radio and the Neuron. On `71073b93` sources:
 
-* `Monitor::accept` in [power.rs](../firmware/dygma/defy/rp2040/src/power.rs) returns an error for a battery reply after its request expired, and for an unlisted status or mode value. Unplugging changes the charging state, so a battery message at that moment is plausible.
-* If setup faults or timeouts on cable used all eight retries, the pipe stays in `NeedsStartup`. The next unexpected message after unplugging is then fatal.
+* Without a cable, a single late battery reply, unlisted status or mode, unexpected reply or corrupt frame stopped the scanner. Of 24 injected messages across both hands only a repeated pipe notification on the left was harmless.
+* On cable, a voltage reply later than the 200 ms limit counted as a radio fault. Each one restarted setup. With replies 500 to 700 ms late, all eight retries were gone within four to eight seconds and the pipe stayed down. Status was still reported each time but the level never was. The last cabled stretch in `wireless.log` has the same shape, with about one extra transfer a second for eight seconds, then a pipe disconnect and no more. The actual reply timing was not measured.
+* Without a cable, a few unanswered requests left the radio parked until the gateway dropped the pipe.
+
+Scanner `e73cd28d` changes this:
+
+* Battery replies that are late or unlisted are ignored. The reading expires as unknown and the radio is left alone.
+* No radio fault stops the scanner. It closes the pipe, waits 250 ms and repeats setup, up to eight times. Ten seconds of working radio, or a cable change, renews the retries.
+* With the retries spent the half keeps scanning and recovers when the cable is connected or removed.
+* Timed out and rejected requests without a cable use the same retries.
+
+If the radio always answers voltage requests late, the level will stay unknown. Faults while docked still stop the scanner through the separate dock path. The last fault is not reported to the Neuron.
 
 Next steps:
 
-1. Extend [the restart tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/restart.rs). Unplug with the pipe up, then deliver a late battery reply, an unlisted status and each unexpected message. Repeat with the retries exhausted. Confirm which cases halt.
-2. Keep an uncabled half running after a recoverable fault, with bounded retries. Explain the pipe drop while cabled, which may share the cause.
-3. Consider reporting the last fault to the Neuron after the cable returns, so the next trial can separate a halt from a power loss.
-4. A scanner change needs a new digest in [paged_recovery.rs](../tools/neuron-inspect/src/paged_recovery.rs) and [controller.py](../firmware/dygma/defy/rp2040/layout/controller.py), a rebuilt recovery Neuron, new pins in the guarded installer and its tests, and the [rehearsal](neuron-flash.md#dock-scanner-recovery).
-5. To update the right half, install the recovery Neuron, return the half to stock, write the new scanner, then restore `f947bfad`. The top left key confirms the Neuron loader and the right half. Leave the left on stock until the right works wirelessly.
+1. With the owner present and agreeing to each write, install recovery Neuron `fb845926`, return the right half to stock, write scanner `e73cd28d`, then restore `f947bfad`. The top left key confirms the Neuron loader and the right half.
+2. On cable with the right switch on, watch for a minute. The RF pipe should stay connected. Then unplug the right half and type.
+3. If it still goes dark, suspect power. Add fault reporting to the Neuron before another trial.
+4. Leave the left on stock until the right works wirelessly.
 
 The private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
 

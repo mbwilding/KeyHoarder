@@ -188,8 +188,18 @@ impl<R: Wait, H: Cable> Driver<R, H> {
             self.radio.link.expire_queued(now);
         }
         if free && self.radio.ready() {
-            self.radio
-                .service_with::<PROBE>(port, |frame| self.half.radio_event(now, frame))?;
+            let result = self
+                .radio
+                .service_with::<PROBE>(port, |frame| self.half.radio_event(now, frame));
+            #[cfg(any(
+                test,
+                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+            ))]
+            if result.is_err() && self.half.contain_fault() {
+                self.radio.link.reset_session();
+                return Ok(());
+            }
+            result?;
         }
         Ok(())
     }

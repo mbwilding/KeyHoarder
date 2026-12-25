@@ -22,6 +22,7 @@ mod arm;
 mod backlog;
 mod bus;
 mod delivery;
+mod faults;
 mod final_release;
 mod lighting;
 mod loss;

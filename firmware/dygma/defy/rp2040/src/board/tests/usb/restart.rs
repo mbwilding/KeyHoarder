@@ -1147,17 +1147,11 @@ fn retry_after_two_silent_queries_recovers_without_a_restart() {
                                 lose_two_replies(rig, active, now);
                             }
                             if now == 1200 {
-                                assert_eq!(rig.hands[active].bus().level_requests.len(), 1);
-                                assert_eq!(rig.hands[active].bus().versions, 2);
-                                if lost {
-                                    assert_eq!(
-                                        rig.hands[active].driver.half.pipe(),
-                                        Pipe::NeedsStartup
-                                    );
-                                    restart(rig, active, now, true);
-                                } else {
-                                    assert_eq!(rig.hands[active].driver.half.pipe(), Pipe::Up);
+                                if !lost {
+                                    assert_eq!(rig.hands[active].bus().level_requests.len(), 1);
                                 }
+                                assert_eq!(rig.hands[active].bus().versions, 2 + usize::from(lost));
+                                assert_eq!(rig.hands[active].driver.half.pipe(), Pipe::Up);
                             }
                             let mut rows = [[0; 5]; 2];
                             if (520..565).contains(&now) || (1400..1430).contains(&now) {
@@ -1466,6 +1460,11 @@ fn setup_faults_without_a_cable_retry_a_bounded_number_of_times() {
             assert_eq!(radio.retry_cold_start(now), Some(0));
             assert_eq!(radio.pipe(), Pipe::Restarted);
         }
-        assert!(Cable::radio_event(&mut radio, now, odd()).is_err());
+        for _ in 0..3 {
+            assert_eq!(Cable::radio_event(&mut radio, now, odd()), Ok(()));
+            assert_eq!(radio.retry_cold_start(now), None);
+            assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+            now += 1000;
+        }
     }
 }

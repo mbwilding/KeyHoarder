@@ -10,6 +10,16 @@ pub(super) const PIPE_UP: u16 = 0x4012;
 pub(super) const PIPE_DOWN: u16 = 0x4013;
 const KEY_RECOVERY_MS: u32 = 3;
 const LIGHT_HOLD_MS: u32 = 150;
+#[cfg(any(
+    test,
+    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+))]
+const RETRIES: u8 = 8;
+#[cfg(any(
+    test,
+    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+))]
+const STABLE_MS: u32 = 10_000;
 
 pub(super) fn battery_frame(command: u16) -> bool {
     matches!(command & 0x3fff, 0x21 | 0x22 | 0x25)
@@ -112,6 +122,11 @@ pub struct Radio<'a> {
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
+    retried: u32,
+    #[cfg(any(
+        test,
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+    ))]
     retry_from: Option<u32>,
     device_address: [u8; 6],
     quiet_ms: u32,
@@ -179,12 +194,17 @@ impl Half {
                     test,
                     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
-                retries: 8,
+                retries: RETRIES,
                 #[cfg(any(
                     test,
                     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
                 faulted: false,
+                #[cfg(any(
+                    test,
+                    all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+                ))]
+                retried: now_ms,
                 #[cfg(any(
                     test,
                     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -338,7 +358,19 @@ impl<'a> Radio<'a> {
     pub(super) fn retry_cold_start(&mut self, now: u32) -> Option<u32> {
         const BACKOFF_MS: u32 = 250;
         let silent = self.startup.outcome() == Some(StartupState::TimedOut);
-        if self.pipe != Pipe::NeedsStartup || !(silent || self.faulted) || self.retries == 0 {
+        // Give the final key release time to leave before setup closes the pipe.
+        if !self.parked && matches!(self.pipe, Pipe::TimedOut | Pipe::Rejected(_)) {
+            let elapsed = now.wrapping_sub(*self.retry_from.get_or_insert(now));
+            if elapsed < BACKOFF_MS {
+                return Some(BACKOFF_MS - elapsed);
+            }
+            self.now = now;
+            self.contain_fault();
+        }
+        // Ready here means a working pipe was given up after its last release.
+        let lost = !self.parked && self.startup.outcome() == Some(StartupState::Ready);
+        if self.pipe != Pipe::NeedsStartup || !(silent || lost || self.faulted) || self.retries == 0
+        {
             self.retry_from = None;
             return None;
         }
@@ -352,28 +384,54 @@ impl<'a> Radio<'a> {
         self.startup.start_now();
         self.retry_from = None;
         self.retries -= 1;
+        self.retried = now;
         self.faulted = false;
+        self.read = Read::Idle;
+        self.drain = None;
         self.pipe = Pipe::Restarted;
         Some(0)
     }
 
-    /// Radio faults must not stop a cabled half. Without a cable, allow bounded setup retries.
+    /// Radio faults must not stop the scanner. A spell of working radio renews the setup retries.
     #[cfg(any(
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
-    pub(super) fn contain_fault(&mut self, error: Error) -> bool {
-        let setup = matches!(self.pipe, Pipe::Restarted | Pipe::NeedsStartup)
-            && self.retries != 0
-            && error != Error::UnexpectedDevice;
-        if !self.parked && !setup {
-            return false;
+    pub(super) fn contain_fault(&mut self) {
+        if !self.stopped() && self.now.wrapping_sub(self.retried) >= STABLE_MS {
+            self.retries = RETRIES;
         }
-        self.cancel_traffic(true);
-        self.pipe = Pipe::NeedsStartup;
+        if self.parked {
+            self.cancel_traffic(true);
+            self.pipe = Pipe::NeedsStartup;
+        } else {
+            self.detach(Pipe::NeedsStartup);
+        }
         self.faulted = true;
         self.half.clear_battery();
-        true
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+    ))]
+    fn renew_retries(&mut self) {
+        self.retries = RETRIES;
+        if matches!(self.pipe, Pipe::TimedOut | Pipe::Rejected(_)) {
+            self.pipe = Pipe::NeedsStartup;
+            self.faulted = true;
+        }
+    }
+
+    fn battery_event(&mut self, frame: Frame<'_>) -> Result<(), Error> {
+        let result = self.half.battery_event(frame);
+        // Late and unlisted readings expire in the monitor. They say nothing about the link.
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
+        let result = result.or(Ok(()));
+        result
     }
 
     pub(super) fn paired(&self) -> bool {
@@ -400,6 +458,11 @@ impl<'a> Radio<'a> {
             if self.pipe == Pipe::Releasing {
                 self.pipe = Pipe::NeedsStartup;
             }
+            #[cfg(any(
+                test,
+                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+            ))]
+            self.renew_retries();
             self.half.reset();
             #[cfg(any(test, feature = "mixed-budget"))]
             {
@@ -428,6 +491,11 @@ impl<'a> Radio<'a> {
         {
             self.search_started = None;
         }
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
+        self.renew_retries();
         self.parked = false;
         self.last_scan = None;
         self.half.last_poll = None;
@@ -444,6 +512,14 @@ impl<'a> Radio<'a> {
     #[cfg_attr(feature = "mixed-budget", inline(never))]
     pub(super) fn resume_link(&mut self, now: u32, replace: bool) -> Result<(), Error> {
         if self.pipe == Pipe::Restarted {
+            self.refresh_address();
+        }
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
+        if self.pipe == Pipe::NeedsStartup && self.paired() {
+            self.faulted |= self.startup.radio.map(|(_, address)| address) != self.half.address;
             self.refresh_address();
         }
         if self.startup.radio != self.half.address.map(|address| (self.half.side, address)) {
@@ -1163,7 +1239,7 @@ impl<'a> Radio<'a> {
                 return Ok(());
             }
             if battery_frame(frame.command) {
-                return self.half.battery_event(frame);
+                return self.battery_event(frame);
             }
             self.accept_setup(frame)?;
             match self.startup.outcome() {
@@ -1184,7 +1260,14 @@ impl<'a> Radio<'a> {
             return self.acknowledge(frame.payload);
         }
         if battery_frame(frame.command) && (self.parked || !self.stopped()) {
-            return self.half.battery_event(frame);
+            return self.battery_event(frame);
+        }
+        #[cfg(any(
+            test,
+            all(feature = "dock-budget", target_arch = "arm", target_os = "none")
+        ))]
+        if battery_frame(frame.command) {
+            return Ok(());
         }
         if self.pipe == Pipe::NeedsStartup && frame.command == DATA_READY {
             return check_pipe(self.half.side, frame.payload);

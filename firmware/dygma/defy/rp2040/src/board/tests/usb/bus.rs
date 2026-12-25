@@ -75,6 +75,11 @@ pub(in crate::board::tests) struct Bus {
     pub(super) identity_reads: usize,
     pub(super) expected_address: [u8; 4],
     pub(super) voltage: Option<u16>,
+    pub(super) voltage_delay: u32,
+    pub(super) charge: u8,
+    pub(super) bad_header: bool,
+    pub(super) lose_replies: usize,
+    later: Vec<(u32, u16, Vec<u8>)>,
     pub(super) restart_on_voltage: Option<u16>,
     pub(super) headers: Vec<[u8; 2]>,
     pub(super) attempts: usize,
@@ -116,7 +121,7 @@ impl Bus {
         u32::from(cols)
     }
 
-    fn queue(&mut self, now: u32, irq: &mut Interrupts, command: u16, payload: &[u8]) {
+    pub(super) fn queue(&mut self, now: u32, irq: &mut Interrupts, command: u16, payload: &[u8]) {
         if self.responses.is_empty() {
             self.ready_at = now.wrapping_add(self.delay);
             irq.pulse = Some(self.ready_at);
@@ -125,6 +130,11 @@ impl Bus {
         let bytes = Frame { command, payload }.encode(&mut buf).unwrap();
         self.responses.extend(bytes);
         assert!(self.responses.len() <= 256);
+    }
+
+    pub(super) fn corrupt(&mut self, now: u32, irq: &mut Interrupts) {
+        self.queue(now, irq, 0x4055, &[]);
+        *self.responses.back_mut().unwrap() ^= 1;
     }
 
     pub(super) fn set_offline(&mut self, offline: bool, now: u32, irq: &mut Interrupts) {
@@ -145,6 +155,11 @@ impl Bus {
     }
 
     pub(super) fn gateway(&mut self, pair: &mut Pair, side: Side, now: u32, irq: &mut Interrupts) {
+        while let Some(i) = (self.later.iter()).position(|(at, ..)| now.wrapping_sub(*at) < 1 << 31)
+        {
+            let (_, command, payload) = self.later.remove(i);
+            self.queue(now, irq, command, &payload);
+        }
         if let Some(bytes) = self.in_flight.take() {
             let (rx, _) = pair
                 .pipe(side)
@@ -309,6 +324,7 @@ impl Bus {
         self.silent_startup = false;
         self.opened = false;
         self.responses.clear();
+        self.later.clear();
         self.upstream.clear();
         self.blocked = None;
         self.downstream.clear();
@@ -325,6 +341,10 @@ impl Bus {
     fn command(&mut self, now: u32, irq: &mut Interrupts, bytes: &[u8]) {
         let (frame, rest) = Frame::parse(bytes).unwrap();
         assert!(rest.is_empty());
+        if self.lose_replies != 0 {
+            self.lose_replies -= 1;
+            return;
+        }
         let ack = |bus: &mut Self, irq: &mut Interrupts| bus.queue(now, irq, 0x8002, &[0, 0]);
         match (frame.command, frame.payload) {
             (1, []) if !self.opened && self.silent_startup => (),
@@ -373,7 +393,7 @@ impl Bus {
                     VersionReply::Normal => self.queue(now, irq, 0x8005, &[0; 8]),
                 }
             }
-            (0x13, [2]) if self.running_at_boot => {
+            (0x13, [2]) if self.running_at_boot || self.opened => {
                 self.queue(now, irq, 0x8002, &[4, 1]);
             }
             (0x12, []) => {
@@ -411,11 +431,16 @@ impl Bus {
                 self.queue(now, irq, 0x4012, &[self.pipe]);
             }
             (0x25, []) => self.queue(now, irq, 0x8025, &[2]),
-            (0x22, []) => self.queue(now, irq, 0x8022, &[0]),
+            (0x22, []) => self.queue(now, irq, 0x8022, &[self.charge]),
             (0x21, []) if self.restart_on_voltage.is_some() => {
                 self.voltage = self.restart_on_voltage.take();
                 self.restart(now, irq);
             }
+            (0x21, []) if self.voltage_delay != 0 => self.later.push((
+                now.wrapping_add(self.voltage_delay),
+                0x8021,
+                self.voltage.unwrap_or(3900).to_le_bytes().to_vec(),
+            )),
             (0x21, []) => self.queue(
                 now,
                 irq,
@@ -481,6 +506,9 @@ impl Bus {
             LED => return Vec::new(),
             18 => (),
             _ => panic!("unexpected chip select"),
+        }
+        if core::mem::take(&mut self.bad_header) {
+            return vec![2, 0];
         }
         let status = match self.phase {
             Phase::Status

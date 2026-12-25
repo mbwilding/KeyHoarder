@@ -145,9 +145,8 @@ impl super::Cable for Radio<'_> {
             test,
             all(feature = "dock-budget", target_arch = "arm", target_os = "none")
         ))]
-        if let Err(error) = result
-            && self.contain_fault(error)
-        {
+        if result.is_err() {
+            self.contain_fault();
             return Ok(());
         }
         result
@@ -157,8 +156,9 @@ impl super::Cable for Radio<'_> {
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
-    fn contain_fault(&mut self, error: Error) -> bool {
-        self.contain_fault(error)
+    fn contain_fault(&mut self) -> bool {
+        self.contain_fault();
+        true
     }
 
     fn schedule_radio(&mut self, now: u32, link: &mut Link) -> Result<Option<u32>, Error> {

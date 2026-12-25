@@ -247,7 +247,7 @@ trait Cable: Sized {
     fn radio_event(&mut self, now: u32, frame: crate::coprocessor::Frame<'_>) -> Result<(), Error>;
 
     #[cfg(any(test, feature = "shared-spi"))]
-    fn contain_fault(&mut self, _error: Error) -> bool {
+    fn contain_fault(&mut self) -> bool {
         false
     }
 }
@@ -354,7 +354,7 @@ impl<R: Registers, H: Cable> Driver<R, H> {
                     .radio
                     .service(port, |frame| self.half.radio_event(_now, frame));
                 if let Err(error) = result {
-                    if !self.half.contain_fault(error) {
+                    if !self.half.contain_fault() {
                         return Err(error);
                     }
                     self.radio.link.reset_session();

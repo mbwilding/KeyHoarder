@@ -98,6 +98,21 @@ pub struct Radio<'a> {
     pipe: Pipe,
     read: Read,
     drain: Option<Drain>,
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    retries: u8,
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    faulted: bool,
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    retry_from: Option<u32>,
     device_address: [u8; 6],
     quiet_ms: u32,
     startup: Startup,
@@ -160,6 +175,21 @@ impl Half {
                 read: Read::Idle,
                 drain: None,
                 device_address: [0; 6],
+                #[cfg(any(
+                    test,
+                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                ))]
+                retries: 8,
+                #[cfg(any(
+                    test,
+                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                ))]
+                faulted: false,
+                #[cfg(any(
+                    test,
+                    all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+                ))]
+                retry_from: None,
                 pending: None,
                 timeout_ms,
                 now: now_ms,
@@ -299,6 +329,49 @@ impl<'a> Radio<'a> {
 
     pub(super) fn recovery_wake(&self, now: u32) -> Option<u32> {
         self.startup.wake_in_ms(now)
+    }
+
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn retry_cold_start(&mut self, now: u32) -> Option<u32> {
+        const BACKOFF_MS: u32 = 250;
+        let silent =
+            self.startup.outcome() == Some(StartupState::TimedOut) && self.device_address == [0; 6];
+        if self.pipe != Pipe::NeedsStartup || !(silent || self.faulted) || self.retries == 0 {
+            self.retry_from = None;
+            return None;
+        }
+        // Stay in NeedsStartup so a boot notification still gets through.
+        let elapsed = now.wrapping_sub(*self.retry_from.get_or_insert(now));
+        if elapsed < BACKOFF_MS {
+            return Some(BACKOFF_MS - elapsed);
+        }
+        self.now = now;
+        self.reprobe()?;
+        self.startup.start_now();
+        self.retry_from = None;
+        self.retries -= 1;
+        self.faulted = false;
+        self.pipe = Pipe::Restarted;
+        Some(0)
+    }
+
+    /// Radio faults must not stop a cabled half.
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn contain_fault(&mut self) -> bool {
+        if !self.parked {
+            return false;
+        }
+        self.cancel_traffic(true);
+        self.pipe = Pipe::NeedsStartup;
+        self.faulted = true;
+        self.half.clear_battery();
+        true
     }
 
     pub(super) fn paired(&self) -> bool {

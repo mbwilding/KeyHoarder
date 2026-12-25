@@ -301,6 +301,14 @@ impl Startup {
         BACKOFF_MS
     }
 
+    #[cfg(any(
+        test,
+        all(feature = "shared-spi", target_arch = "arm", target_os = "none")
+    ))]
+    pub(super) fn start_now(&mut self) {
+        self.phase = Phase::Quiet(0);
+    }
+
     pub(super) fn for_radio(
         now_ms: u32,
         quiet_ms: u32,

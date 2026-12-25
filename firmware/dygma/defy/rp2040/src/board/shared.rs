@@ -140,10 +140,26 @@ impl super::Cable for Radio<'_> {
     }
 
     fn radio_event(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
-        self.receive_at(now, frame)
+        let result = self.receive_at(now, frame);
+        if result.is_err() && self.contain_fault() {
+            return Ok(());
+        }
+        result
+    }
+
+    fn contain_fault(&mut self) -> bool {
+        self.contain_fault()
     }
 
     fn schedule_radio(&mut self, now: u32, link: &mut Link) -> Result<Option<u32>, Error> {
+        if self.parked
+            && let Some(delay) = self.retry_cold_start(now)
+        {
+            if delay > 0 {
+                return Ok(Some(delay));
+            }
+            link.reset_session();
+        }
         if self.pipe() == Pipe::Restarted {
             link.offer_setup(now, self)?;
             return Ok(self.recovery_wake(now));

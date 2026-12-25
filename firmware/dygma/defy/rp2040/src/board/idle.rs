@@ -295,6 +295,9 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         }
         let pending = self.settle_radio(now)?;
         if self.pending.is_none() {
+            if self.half.retry_cold_start(now) == Some(0) {
+                self.radio.link.reset_session();
+            }
             self.radio.link.offer_radio(now, &mut self.half)?;
             if self.radio.ready() {
                 return Ok(());

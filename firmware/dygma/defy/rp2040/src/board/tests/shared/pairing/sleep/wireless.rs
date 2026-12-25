@@ -449,6 +449,10 @@ fn delayed_radio_boot_recovers_across_the_initial_status_timeout() {
             regs.floating = true;
             regs.expect_write(&wire(1, &[]));
             regs.expect_radio(&[255; 2], &[2, 0x82]);
+            if delay > 464_000 {
+                regs.expect_write(&wire(1, &[]));
+                regs.expect_radio(&[255; 2], &[2, 0x82]);
+            }
             regs.irq.pulse = Some(ZERO.wrapping_add(delay));
             regs.expect_read(&wire(0x4001, &[]));
             for (command, reply) in [(1, &[1][..]), (4, IDENTITY), (5, &[0; 8])] {

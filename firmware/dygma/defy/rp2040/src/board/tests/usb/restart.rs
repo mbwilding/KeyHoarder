@@ -1,4 +1,5 @@
 use super::*;
+use crate::coprocessor::spi::{Link, Transfer};
 use bus::KeyAck;
 
 mod taps;
@@ -1343,6 +1344,104 @@ fn a_saturated_reply_queue_drains_before_retry() {
                     );
                 }
             }
+        }
+    }
+}
+
+#[test]
+fn a_radio_that_boots_late_without_an_event_is_asked_again() {
+    for side in SIDES {
+        let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+        let mut setup = half.start_radio(0, 0, 200).unwrap();
+        setup.advance(0, |_| true);
+        assert_eq!(setup.advance(200, |_| panic!()), StartupState::TimedOut);
+        let mut radio = setup.finish_or_wired().unwrap();
+        radio.cable();
+        let mut link = Link::default();
+        let mut now = 200;
+        for _ in 0..8 {
+            assert_eq!(
+                Cable::schedule_radio(&mut radio, now, &mut link),
+                Ok(Some(250))
+            );
+            now += 250;
+            Cable::schedule_radio(&mut radio, now, &mut link).unwrap();
+            assert!(matches!(link.transfer(), Transfer::Header(_)));
+            now += 200;
+            Cable::schedule_radio(&mut radio, now, &mut link).unwrap();
+            assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+        }
+        for _ in 0..3 {
+            now += 1000;
+            assert_eq!(Cable::schedule_radio(&mut radio, now, &mut link), Ok(None));
+        }
+    }
+}
+
+#[test]
+fn unexpected_radio_traffic_never_stops_the_cable() {
+    for side in SIDES {
+        for (command, payload) in [
+            (0x4012, &[1][..]),
+            (0x4013, &[2]),
+            (0x8001, &[1]),
+            (0x8002, &[0, 0]),
+            (0x4001, &[1]),
+            (0x4055, &[]),
+        ] {
+            let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+            let mut setup = half.start_radio(0, 0, 200).unwrap();
+            setup.advance(0, |_| true);
+            setup.advance(200, |_| panic!());
+            let mut radio = setup.finish_or_wired().unwrap();
+            radio.cable();
+            assert_eq!(
+                Cable::radio_event(&mut radio, 210, Frame { command, payload }),
+                Ok(()),
+                "{command:x}"
+            );
+            assert_eq!(radio.pipe(), Pipe::NeedsStartup);
+        }
+    }
+}
+
+#[test]
+fn an_untethered_half_opens_rf_after_a_late_radio_boot() {
+    for (delay, fragment) in REPLIES {
+        for side in SIDES {
+            let mut half = Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]);
+            let index = usize::from(side == Side::Right);
+            let mut driver = Driver::new(Model::new(Default::default(), index != 0), 37).unwrap();
+            driver.matrix.0.enable_strip(64).unwrap();
+            let mut driver = driver.switch(|_| half.start_radio(0, 2, 200).unwrap());
+            let regs = &mut driver.matrix.0.regs;
+            let mut bus = Bus::new(index as u8 + 1, delay, fragment);
+            bus.silent_startup = true;
+            regs.bus = Some(bus);
+            regs.us.set(ORIGIN - 1);
+            let mut scheduler = driver.scheduler();
+            let mut driver = driver.connect_rf(&mut scheduler).unwrap();
+            assert_eq!(driver.half.pipe(), Pipe::NeedsStartup);
+            driver.matrix.0.regs.bus.as_mut().unwrap().silent_startup = false;
+            for _ in 0..20_000 {
+                driver.cycle(&mut scheduler).unwrap();
+                let regs = &mut driver.matrix.0.regs;
+                let bus = regs.bus.as_mut().unwrap();
+                if bus.opens == 1 {
+                    break;
+                }
+                if let Some(alarm) = bus.sleep.take() {
+                    let us = regs.us.get();
+                    let mut wait = interrupts::until(us, alarm);
+                    if regs.irq.ready_enabled
+                        && let Some(pulse) = regs.irq.pulse
+                    {
+                        wait = wait.min(interrupts::until(us, pulse));
+                    }
+                    regs.us.set(us.wrapping_add(wait));
+                }
+            }
+            assert_eq!(driver.matrix.0.regs.bus.as_ref().unwrap().opens, 1);
         }
     }
 }

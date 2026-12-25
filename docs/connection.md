@@ -757,3 +757,56 @@ For one hardware check close the Configurator and run `cargo flash-neuron --watc
 1. Leave both switches on as the cables come out. Dock the Neuron on the left without cycling either switch.
 2. At blue or after 15 seconds, tap the second top key from the far left once. Record the last colour on each half and whether typing starts within 20 seconds.
 3. Only if it fails, switch the left off for five seconds, switch it on again with the Neuron still docked and repeat the slot selection once. Report both outcomes together. Return the Neuron to computer USB if still stuck. No separate wired or RF typing check is needed.
+
+After a top left confirmation, `f947bfad` passed its CRC check and restarted automatically. Both cable links returned. The first snapshot showed 76 RF read errors per hand with no send errors. All 2,324 settings bytes matched. Both stock scanners reported 1% charging before and after installation. The watcher saw USB disappear at 49.8 seconds and slot 1 appear at 64.3 seconds. The 14.5 second interval includes physically moving the Neuron and choosing the slot. At 66.3 seconds each hand had one join and zero early presses. The left reported three host replies and four menu modes, the right two replies and three menu modes. The owner reported blue, green and successful typing on the first attempt. This single success does not establish repeatability.
+
+At 01:11:45 and 01:11:53 AWST the authenticated desktop connection returned one join per half and 100% on battery for both relay devices. The earlier cable snapshots showed 1% charging on both. Dock peer levels start unknown and take the first payload byte of command 40. Repeat reads can return the same stored sample. These checks do not establish when the scanners measured their levels or which reading is accurate.
+
+### Checking the installed scanners
+
+Use `cargo flash-neuron --identify --device /dev/hidrawN` for the controller version and each connected half’s reported version word. No version was present on either dock relay on 25 December. The controller version does not identify the scanners. The 24 December stock installation logs verified 221,184 bytes on each half, SHA256 `796d136dc419791bd83b4aa54e11ad1101192f52362924cd5fd2434bd0ee731e`. The archived image matches the 220,928 byte stock release followed by 256 bytes of FF. Subsequent recorded updates changed the Neuron only.
+
+The combined scanner replay restored stock after 432 interrupted installs and one complete install per side. Each side also recovered from 1,834 interrupted restores in simulation. This assumes a working half loader. The [hardware checks](defy-power.md#hardware-verification-before-an-rf-trial) remain open.
+
+The offline dock preview now checks a direct start from the verified stock image as well as the wired image. The [host model](../crates/defy-half-loader/tests/recovery.rs) recovered all 432 interrupted direct writes per side to both stock and wired targets. The preview does not alter the controller catalogue. The [dock replay](../firmware/dygma/defy/neuron-wireless/tests/passkey/dock.rs) exercised two KeyHoarder scanners, saved slot selection, blue and green feedback, layer colours, letters, Ctrl and momentary layers in both orientations. It simulates host acceptance. Physical hot docking has only been demonstrated with stock scanners.
+
+The [desktop and Neuron USB simulation](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery/paged.rs) now receives the exact sealed package from `cargo xtask scanner-budget --dock-catalogue`. Standalone tests use a synthetic package unless `DEFY_DOCK_IMAGE` is set. On 25 December the isolated run used 51,968 bytes (`464246b9`). On each hand the separate simulated catalogue installed directly from stock and restored all 221,184 bytes. Four partial operations including the final seal write recovered to stock. A controller expecting the wired source and four individual byte changes to stock caused no erase or write. The 24 ARM cases exercised the existing catalogue, separately from this host simulation. The recovery build had 26,200 bytes spare.
+
+### Wireless scanner search and battery refresh
+
+The combined scanner waits half a second before pulsing the edge red for six seconds while searching. It uses existing radio and watchdog wakeups. Known battery levels at or below 20% suppress the cue. The cable and online states clear it. The light is a scanner search indication, separate from the loader.
+
+A refresh arriving between loss of a reading and its delivery could cancel the pending unavailable message. The [RF tests](../firmware/dygma/defy/rp2040/tests/radio.rs) cover a change of provider with an outstanding acknowledgement and expiry of level and status together. This does not explain the readings observed on stock.
+
+The 52,224 byte combined preview has SHA256 `ee35abf2026e4a99ed4e27b26d5be0fd9ee7e675f58ca81e57265a4e1728fe02`. Both desktop previews matched the complete target prefix `5c79a29b`. The isolated catalogue replay covered 434 interrupted direct installs per side, 442 interruptions for each return path and 24 ARM cases. The desktop permits comparison and restoration but keeps installation of this package offline. The [physical checks](defy-power.md#hardware-verification-before-an-rf-trial) remain open. RF address changes still last only until reboot on the combined scanner.
+
+The [temporary Neuron](neuron-flash.md#dock-scanner-recovery) now uses the same stock source as the USB replay. Its six plans and 81 digests matched the independently built ARM test catalogue. On both simulated sides the read only stock check accepted a correct image and rejected corruption at byte zero, the first byte beyond the 13 pages and the final byte. No comparison erased or programmed a page. Physical tests remain outstanding.
+
+### Battery event ordering and scanner validation
+
+On 25 December both cabled halves reported status 2 and level 1 repeatedly. The inspector prints the full status and labels the separate percentage reading. The Configurator already gives the status priority. The read only backup matched all 2,324 bytes. Neither the source voltage nor the age of the reading is known. This observation on stock is separate from the delayed reply found in the experimental scanner.
+
+The revised combined package has SHA256 `d76649c217f108b32076121ef9b7402f784027f46b36e7d1590bb94de9d12772`. Full readback would start with SHA256 `3efe5bf5`. All changes in the temporary Neuron application were confined to catalogue hashes. The [rehearsal](neuron-flash.md#dock-scanner-recovery) returned to the archived hot dock application. The monitor run initially expected wireless lighting on a cabled half. With key and strip values of 204 and 127 on the cable and 102 and 64 on RF, all 36 timed trials and the continuous trial passed separately. The six and ten page interruption tests passed separately. The entire monitor command was not repeated after the lighting fixture correction. The combined 13 page catalogue and interruption checks passed in full.
+
+### Defy battery packet diagnostics
+
+On 25 December the installed Neuron reported full and a separate 1% level on both cabled halves. Repeated reads and matching settings backups ruled out a changing configuration during those reads. The ordinary status report has no sample time. It cannot distinguish a stale percentage from two contradictory packets.
+
+Run `cargo xtask trial --dock-battery-check` for the offline rehearsal. It needs the stock, historical loader and scanner fixtures and the archived `f947bfad` ELF. The `battery-trace` feature adds 512 application bytes and 100 bytes of static RAM to the dock build. With the feature off the rebuilt image matched the archive byte for byte.
+
+The following previews do not access hardware. Use the release and radio paths in [the Neuron guide](neuron-flash.md).
+
+```sh
+work=target/scratch/dock-battery-check
+prior=target/trial-candidate/4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251/neuron-wireless.elf
+cargo flash-neuron --guarded-battery-trace "$release" "$radio" "$work/candidate.elf"
+cargo flash-neuron --guarded-battery-return "$release" "$radio" "$prior"
+```
+
+The installer checks source CRC `f947bfad` for the diagnostic and `bb441766` for the return. Both use 44 application pages ending before `0x5a000`. The diagnostic SHA256 is `684564fd67b9ef0c5f0279f885ba1cdc492d8dbb6b6bbbcdea1b7aa7edbdbc35`. Return to the archived image before starting a scanner recovery session.
+
+On the diagnostic build, compare `--half-links` with `--battery` using the same configuration device. Use `--watch-half-links` across a cable change without restarting the Neuron. The latest level and status are kept independently for each hand and transport. A line from an inactive transport is historical. Compare its counter between reads. Times are the controller tick when a callback was processed, in milliseconds modulo 2³². Queued packets drained together can share a tick. No keys or host identifiers are captured.
+
+The optional `BAT1` suffix follows the RF counters. Eight 12 byte samples are ordered by hand (left then right), link (cable then RF) and command (40 then 41). Each contains a little endian 32 bit count and timestamp, payload length and up to three payload bytes padded with zeroes. Length zero means no sample. Command 40 can include a little endian millivolt reading after the percentage. Command 41 carries the raw charge state before filtering. The trace does not request extra samples. It cannot measure supply rails, validate the charger or determine the actual charge from conflicting readings alone.
+
+Both preview directions passed 169 simulated interruptions each. The ARM rehearsal passed 52 S140 cases, 288 clock starts and 8,210 interruption states per erase limit. These simulations assume an accessible loader. Neither scanner was updated.

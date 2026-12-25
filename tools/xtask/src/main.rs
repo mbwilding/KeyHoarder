@@ -43,6 +43,7 @@ cargo xtask trial --rf-controller-check
 cargo xtask trial --dock-check
 cargo xtask trial --dock-config-check
 cargo xtask trial --dock-recovery-check
+cargo xtask trial --dock-battery-check
 cargo xtask trial --rf-controller-trial
 cargo xtask trial --rf-runtime-check
 cargo xtask trial --rf-runtime-trial

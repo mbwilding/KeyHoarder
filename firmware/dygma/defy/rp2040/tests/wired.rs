@@ -869,3 +869,51 @@ fn voltage_request_survives_cable_takeover_but_not_radio_restart() {
         }
     }
 }
+
+#[test]
+fn delayed_status_reply_cannot_report_full_after_discharge_begins() {
+    use defy_half::coprocessor::Frame;
+    let mut n = neuron();
+    let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+    for now in 0..500 {
+        for (i, half) in halves.iter_mut().enumerate() {
+            if now == 250 {
+                half.battery_event(Frame {
+                    command: 0x4025,
+                    payload: &[2],
+                })
+                .unwrap();
+                assert_eq!(half.battery_request(now).unwrap().command, 0x22);
+                half.battery_event(Frame {
+                    command: 0x4021,
+                    payload: &3900u16.to_le_bytes(),
+                })
+                .unwrap();
+            }
+            if matches!(now, 260 | 300 | 340 | 380 | 420) {
+                half.battery_event(Frame {
+                    command: 0x4022,
+                    payload: &[0],
+                })
+                .unwrap();
+            }
+            if now == 420 {
+                half.battery_event(Frame {
+                    command: 0x8022,
+                    payload: &[2],
+                })
+                .unwrap();
+            }
+            half.scan(
+                &mut Socket(&mut n, [Port::One, Port::Two][i], now),
+                now,
+                [0; 5],
+            )
+            .unwrap();
+        }
+    }
+    let telemetry = n.controller.telemetry();
+    for hand in [telemetry.left, telemetry.right] {
+        assert_eq!((hand.level, hand.status), (Some(64), Some(0)));
+    }
+}

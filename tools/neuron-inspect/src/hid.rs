@@ -229,6 +229,9 @@ pub fn run(args: &[OsString]) -> Result<()> {
         ["--identify", "--device", device] => {
             let mut client = open(device)?;
             let device = client.describe()?;
+            let defy = device.vendor == "dygma"
+                && device.model == "defy"
+                && device.board == "neuron-wireless";
             println!(
                 "{} {} on {}, firmware {}, protocol {}, {} rows by {} columns, {} layers, {} scalars, settings {:?}",
                 device.vendor,
@@ -242,6 +245,19 @@ pub fn run(args: &[OsString]) -> Result<()> {
                 device.scalars,
                 client.save_status()?
             );
+            if defy {
+                match client.call(&Request::Telemetry, |reply| match reply {
+                    Response::Telemetry(sides) => Some(sides),
+                    _ => None,
+                }) {
+                    Ok(sides) => {
+                        for (name, side) in ["Left", "Right"].into_iter().zip(sides) {
+                            println!("{name} scanner version: {}", scanner_version(side));
+                        }
+                    }
+                    Err(error) => eprintln!("Scanner versions unavailable ({error})"),
+                }
+            }
             Ok(())
         }
         ["--backup", output, "--device", device] => {
@@ -760,14 +776,56 @@ impl Traffic {
     }
 }
 
+fn battery_trace(bytes: &[u8]) -> Option<String> {
+    use dygma_device::diagnostic_wire::{BATTERY_MAGIC, BATTERY_SAMPLES};
+    use std::fmt::Write;
+    let bytes = bytes.strip_prefix(&BATTERY_MAGIC)?;
+    let (samples, tail) = bytes.as_chunks::<12>();
+    if samples.len() != BATTERY_SAMPLES || !tail.is_empty() {
+        return None;
+    }
+    let mut text = String::new();
+    for (i, sample) in samples.iter().enumerate() {
+        if *sample == [0; 12] {
+            continue;
+        }
+        let count = u32::from_le_bytes(*sample.first_chunk()?);
+        let ms = u32::from_le_bytes(*sample[4..].first_chunk()?);
+        let hand = if i < 4 { "Left" } else { "Right" };
+        let link = if i & 2 == 0 { "cable" } else { "RF" };
+        write!(text, "{hand} {link} at {ms} ms (sample {count}) ").ok()?;
+        let [len, value, lo, hi] = *sample.last_chunk()?;
+        match (i % 2, len, lo, hi) {
+            (1, 1, 0, 0) => write!(text, "status {value}").ok()?,
+            (0, 1, 0, 0) | (0, 3, _, _) => {
+                if value <= 100 {
+                    write!(text, "level {value}%").ok()?;
+                } else {
+                    write!(text, "level unavailable (raw {value})").ok()?;
+                }
+                if len == 3 {
+                    write!(text, ", {} mV", u16::from_le_bytes([lo, hi])).ok()?;
+                }
+            }
+            _ => return None,
+        }
+        text.push('\n');
+    }
+    Some(text)
+}
+
 fn link_report(bytes: &[u8]) -> Option<LinkReport> {
     use dygma_device::diagnostic_wire::{EXTRA_WORDS, LENGTHS, LIVE_WORDS, VERSION};
     use std::fmt::Write;
 
     let (bytes, rf) = bytes.split_at_checked(2 * (6 + 2 * 11 + EXTRA_WORDS))?;
-    if !matches!(rf.len(), 0 | 16) {
+    let (rf, trace) = if rf.len() > 16 {
+        (&rf[..16], battery_trace(&rf[16..])?)
+    } else if matches!(rf.len(), 0 | 16) {
+        (rf, String::new())
+    } else {
         return None;
-    }
+    };
     let (words, tail) = bytes.as_chunks::<2>();
     let words: &[[u8; 2]; 6 + 2 * 11 + EXTRA_WORDS] = words.try_into().ok()?;
     let words = words.map(u16::from_le_bytes);
@@ -831,6 +889,8 @@ fn link_report(bytes: &[u8]) -> Option<LinkReport> {
         counters.push_str(&line);
         report.push_str(&line);
     }
+    report.push_str(&trace);
+    counters.push_str(&trace);
     Some(LinkReport {
         details: report,
         counters,
@@ -850,6 +910,27 @@ fn read_links(client: &mut Client<impl Transport>) -> Result<LinkReport> {
     )
 }
 
+fn scanner_version(side: config_protocol::Side) -> String {
+    match (side.connected, side.version) {
+        (false, _) => "disconnected".into(),
+        (true, None) => "not reported".into(),
+        (true, Some(version)) => format!("0x{version:08x}"),
+    }
+}
+
+#[test]
+fn scanner_version_requires_a_connected_reporting_half() {
+    let mut side = config_protocol::Side {
+        connected: true,
+        ..Default::default()
+    };
+    assert_eq!(scanner_version(side), "not reported");
+    side.version = Some(0x1234);
+    assert_eq!(scanner_version(side), "0x00001234");
+    side.connected = false;
+    assert_eq!(scanner_version(side), "disconnected");
+}
+
 fn battery_summary(side: config_protocol::Side) -> String {
     if !side.connected {
         return "disconnected".into();
@@ -860,6 +941,14 @@ fn battery_summary(side: config_protocol::Side) -> String {
         9 | 10 => "relay",
         _ => "unknown link",
     };
+    if side.status == Some(2)
+        && let Some(raw @ 0..=99) = side.level
+    {
+        return format!(
+            "{link} ({}), battery full (separate level reading {raw}%)",
+            side.device
+        );
+    }
     let level = side
         .level
         .filter(|&n| n <= 100)
@@ -882,7 +971,10 @@ fn battery_summary_distinguishes_link_and_charge() {
         status: Some(2),
         ..Default::default()
     };
-    assert_eq!(battery_summary(side), "cable (2), battery 1%, full");
+    assert_eq!(
+        battery_summary(side),
+        "cable (2), battery full (separate level reading 1%)"
+    );
     side.device = 4;
     side.level = Some(100);
     side.status = Some(0);
@@ -1034,6 +1126,35 @@ fn link_snapshot_keeps_socket_order_and_wide_counts() {
             "Right RF connections 260, disconnects 261, read errors 262, send errors 263"
         )
     );
+    bytes.extend_from_slice(b"BAT1");
+    bytes.extend_from_slice(&[2, 0, 0, 0, 42, 0, 0, 0, 3, 1, 0xa0, 0x0f]);
+    bytes.extend_from_slice(&[1, 0, 0, 0, 60, 0, 0, 0, 1, 2, 0, 0]);
+    bytes.extend_from_slice(&[0; 48]);
+    bytes.extend_from_slice(&[3, 0, 0, 0, 80, 0, 0, 0, 1, 254, 0, 0]);
+    bytes.extend_from_slice(&[0; 12]);
+    let trace = link_report(&bytes).unwrap();
+    assert!(
+        trace
+            .details
+            .contains("Left cable at 42 ms (sample 2) level 1%, 4000 mV")
+    );
+    assert!(
+        trace
+            .counters
+            .contains("Left cable at 60 ms (sample 1) status 2")
+    );
+    assert!(
+        trace
+            .counters
+            .contains("Right RF at 80 ms (sample 3) level unavailable (raw 254)")
+    );
+    assert!(link_report(&bytes[..bytes.len() - 1]).is_none());
+    bytes[188] = 2;
+    assert!(link_report(&bytes).is_none());
+    bytes[188] = 3;
+    bytes[176] = 0;
+    assert!(link_report(&bytes).is_none());
+    bytes.truncate(176);
     bytes[0] = 1;
     assert!(link_report(&bytes).is_none());
 }

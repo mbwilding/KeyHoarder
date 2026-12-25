@@ -1165,11 +1165,18 @@ fn scheduled_dock_delivers_both_hands_through_delayed_radio_and_cable() {
 
 fn scheduled_dock(drop_at: Option<(u32, CableFault)>) {
     for left in [4, 0xe0, hid_reports::names::MOMENTARY_LAYER + 1] {
-        scheduled_shortcut(drop_at, left);
+        scheduled_shortcut(drop_at, left, false);
     }
 }
 
-fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
+#[test]
+fn custom_scanners_show_saved_slot_selection_then_type_across_the_dock() {
+    for left in [4, 0xe0, hid_reports::names::MOMENTARY_LAYER + 1] {
+        scheduled_shortcut(None, left, true);
+    }
+}
+
+fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16, select_slot: bool) {
     use defy_half::dock::{Peer, Scanner};
     use dygma_protocol::{MAX_RF_SIZE, rf::Address};
     for (local, other, pipe) in [(Side::Left, Side::Right, 2), (Side::Right, Side::Left, 1)] {
@@ -1179,7 +1186,13 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
         map[COLUMNS + 13] = 5;
         events.keyboard.borrow_mut().configure_keymap(&map);
         let mut h = Harness::default();
-        assert!(h.pad.resume());
+        if select_slot {
+            h.pad = Keypad::docked();
+            assert!(poll_once(h.pad.choose([true, false, false, false, false])).is_pending());
+        } else {
+            assert!(h.pad.resume());
+        }
+        let mut local_light = None;
         let mut cable = defy_half::dock::Cable::default();
         exchange_cable(&mut cable, &mut h, &events, 0, None);
         let mut scanner = None;
@@ -1236,9 +1249,41 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
                     )
                     .unwrap();
             }
-            let rows = |on| [0, if on { 4 } else { 0 }, 0, 0, 0];
+            if select_slot {
+                if let Some(lights) = scanner.repaint() {
+                    local_light = Some((lights.rgbw(0), lights.layer()));
+                }
+                if matches!(now, 150 | 200 | 245) {
+                    let other_light = remote.half.lights();
+                    for (colour, layer) in [
+                        local_light.unwrap(),
+                        (other_light.rgbw(0), other_light.layer()),
+                    ] {
+                        match now {
+                            150 => assert!(
+                                colour[2] > 0 && colour[0] == 0 && colour[1] == 0,
+                                "{local:?} {now} {colour:?}"
+                            ),
+                            200 => assert!(
+                                colour[1] > 0 && colour[0] == 0 && colour[2] == 0,
+                                "{local:?} {now} {colour:?}"
+                            ),
+                            _ => assert_eq!(layer, Some(0)),
+                        }
+                    }
+                }
+                if now == 200 {
+                    assert!(poll_once(h.pad.wait_ready()).is_ready());
+                    assert!(h.pad.resume());
+                }
+            }
+            let rows = |side, on| {
+                let slot = select_slot && side == Side::Left && (155..175).contains(&now);
+                [if slot { 2 } else { 0 }, if on { 4 } else { 0 }, 0, 0, 0]
+            };
             if inbox.is_none()
-                && let Some(packet) = remote.scan(now, rows((310..430).contains(&now) || overlap))
+                && let Some(packet) =
+                    remote.scan(now, rows(other, (310..430).contains(&now) || overlap))
             {
                 let mut packet = Packet::from_spi_slot(&packet).unwrap();
                 packet.device = pipe + 2;
@@ -1284,6 +1329,7 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
                 .service_cable(
                     now,
                     rows(
+                        local,
                         (250..370).contains(&now)
                             || (500..507).contains(&now)
                             || (517..524).contains(&now)
@@ -1328,11 +1374,16 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
             }
         );
         assert!(blocked > 0);
+        let (first_press, second_press) = match (select_slot, local) {
+            (true, Side::Left) => (266, 332),
+            (true, Side::Right) => (267, 331),
+            _ => (267, 332),
+        };
         if left == hid_reports::names::MOMENTARY_LAYER + 1 {
             let expected: &[(u32, u8)] = if local == Side::Left {
                 &[
                     (1, 0),
-                    (267, 1),
+                    (first_press, 1),
                     (374, 0),
                     (504, 1),
                     (511, 0),
@@ -1340,7 +1391,7 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
                     (528, 0),
                 ]
             } else {
-                &[(1, 0), (332, 1), (437, 0)]
+                &[(1, 0), (second_press, 1), (437, 0)]
             };
             if drop_at.is_none() {
                 let after = if local == Side::Left {
@@ -1381,9 +1432,10 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16) {
             reports.iter().map(|&(_, keys)| keys).collect::<Vec<_>>(),
             [up, first, both, second, up, first, up, first, up]
         );
-        for ((when, _), expected) in reports[1..]
-            .iter()
-            .zip([267, 332, 374, 437, 504, 511, 521, 528])
+        for ((when, _), expected) in
+            reports[1..]
+                .iter()
+                .zip([first_press, second_press, 374, 437, 504, 511, 521, 528])
         {
             assert!(
                 (expected..=expected + 1).contains(when),

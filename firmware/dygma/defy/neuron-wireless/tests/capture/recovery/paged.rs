@@ -31,6 +31,15 @@ fn fixture(len: usize, source: &str) -> (Vec<u8>, Approval) {
         (EMPTY, 40960) => "9fd9baf9799899dfd8958ad43627b9c93bea82b2f653823f17770e9ecda340a0",
         _ => installed,
     };
+    let bytes = synthetic_package(len);
+    let image = Image::parse(&bytes).unwrap();
+    assert!(Approval::install(&image, digest(source), digest(installed), [0; 32]).is_err());
+    let approval =
+        Approval::install(&image, digest(source), digest(installed), digest(package)).unwrap();
+    (bytes, approval)
+}
+
+fn synthetic_package(len: usize) -> Vec<u8> {
     let mut bytes = vec![0; len];
     bytes[4352..4360].copy_from_slice(&[0, 32, 4, 32, 247, 97, 0, 16]);
     bytes[4608..].fill(0x35);
@@ -48,11 +57,7 @@ fn fixture(len: usize, source: &str) -> (Vec<u8>, Approval) {
     }
     let crc = settings_store::crc32(&bytes[..28]);
     bytes[8..12].copy_from_slice(&crc.to_le_bytes());
-    let image = Image::parse(&bytes).unwrap();
-    assert!(Approval::install(&image, digest(source), digest(installed), [0; 32]).is_err());
-    let approval =
-        Approval::install(&image, digest(source), digest(installed), digest(package)).unwrap();
-    (bytes, approval)
+    bytes
 }
 
 fn stock() -> Vec<u8> {
@@ -675,7 +680,7 @@ fn desktop_handles_split_commands_and_refuses_corrupt_usb_reads() {
 
 #[test]
 fn wired_comparison_never_confirms_an_erase() {
-    use defy_half_loader::paged::client::check_wired;
+    use defy_half_loader::paged::client::check_source;
     let (_, plan) = fixture(40960, EMPTY);
     let catalogue = [plan];
     let expected = vec![0; SIZE];
@@ -690,7 +695,7 @@ fn wired_comparison_never_confirms_an_erase() {
                 &mut loader,
                 Recovery::Half(side),
                 Some(&catalogue),
-                |port| check_wired(port, side, &catalogue[0], &expected).ok(),
+                |port| check_source(port, side, &catalogue[0], &expected).ok(),
             );
             assert_eq!(matches.is_some(), !damaged);
             assert_eq!((loader.erase, loader.writes), (0, 0));
@@ -700,7 +705,7 @@ fn wired_comparison_never_confirms_an_erase() {
 
 #[test]
 fn interrupted_comparison_reports_stage_without_confirming_erase() {
-    use defy_half_loader::paged::client::check_wired;
+    use defy_half_loader::paged::client::check_source;
     use std::io;
 
     struct Cut<'a> {
@@ -745,7 +750,7 @@ fn interrupted_comparison_reports_stage_without_confirming_erase() {
                 reply: &reply[..cut],
                 sent: Vec::new(),
             };
-            let error = check_wired(&mut link, side, &plan, &expected).unwrap_err();
+            let error = check_source(&mut link, side, &plan, &expected).unwrap_err();
             assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
             assert!(error.to_string().contains(message), "{error}");
             assert_eq!(&link.sent[..8], &hello(side));
@@ -773,5 +778,102 @@ fn initial_timeout_leaves_both_scanners_running() {
             );
             assert_eq!((pulses, loader.erase, loader.writes), (0, 0, 0));
         }
+    }
+}
+
+#[test]
+#[ignore = "requires stock 2.6.0 keyscanner.bin"]
+fn stock_dock_round_trip_over_usb() {
+    use defy_half_loader::paged::client::{preview_from_stock, transfer};
+    use sha2::{Digest, Sha256};
+
+    let original = stock();
+    let package = std::env::var_os("DEFY_DOCK_IMAGE").map_or_else(
+        || synthetic_package(51_968),
+        |path| std::fs::read(path).unwrap(),
+    );
+    println!(
+        "Dock USB replay {} bytes, SHA256 {:02x?}",
+        package.len(),
+        Sha256::digest(&package)
+    );
+    let span = 13 * PAGE_SIZE;
+    assert_eq!(package.len().next_multiple_of(PAGE_SIZE), span);
+    let mut target = original.clone();
+    target[..span].fill(255);
+    target[..package.len()].copy_from_slice(&package);
+    let wired = Approval::install(
+        &Image::parse(&package).unwrap(),
+        digest(WIRED),
+        Sha256::digest(&target).into(),
+        Sha256::digest(&package).into(),
+    )
+    .unwrap();
+    let restore = wired.restore(&original, digest(STOCK)).unwrap();
+    let direct = preview_from_stock(&wired, &restore, &original, &target).unwrap();
+    let plans = [direct, restore];
+    for side in [Side::Left, Side::Right] {
+        let run = |loader: &mut Loader, controller: &[Approval], index: usize, dest: &[u8]| {
+            simulate(loader, Recovery::Half(side), Some(controller), |port| {
+                transfer(port, side, &plans, plans[index].request(side), dest).ok()
+            })
+            .0
+        };
+        let fresh = || Loader {
+            bytes: original.clone(),
+            ..Default::default()
+        };
+        use defy_half_loader::paged::client::{check_source, matches_source};
+        assert!(!matches_source(&wired, &original));
+        assert!(matches_source(&plans[0], &original));
+        for damage in [None, Some(0), Some(span), Some(SIZE - 1)] {
+            let mut loader = fresh();
+            if let Some(at) = damage {
+                loader.bytes[at] ^= 1;
+            }
+            let (matched, _, _) =
+                simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
+                    check_source(port, side, &plans[0], &original).ok()
+                });
+            assert_eq!(matched.is_some(), damage.is_none());
+            assert_eq!((loader.erase, loader.writes), (0, 0));
+        }
+        let mut old = fresh();
+        assert_eq!(
+            run(&mut old, std::slice::from_ref(&wired), 0, &target),
+            None
+        );
+        assert_eq!((old.erase, old.writes), (0, 0));
+        for offset in [0, span - 1, span, SIZE - 1] {
+            let mut damaged = fresh();
+            damaged.bytes[offset] ^= 1;
+            assert_eq!(run(&mut damaged, &plans, 0, &target), None);
+            assert_eq!((damaged.erase, damaged.writes), (0, 0));
+        }
+        let mut loader = fresh();
+        assert_eq!(run(&mut loader, &plans, 0, &target), Some(span));
+        assert!(loader.finished && loader.bytes == target);
+        assert_eq!(loader.erase, 13);
+        for operation in [1, 17, 103, loader.erase + loader.writes] {
+            let mut interrupted = fresh();
+            interrupted.cut = Some((operation, true));
+            assert_eq!(run(&mut interrupted, &plans, 0, &target), None);
+            assert_eq!(interrupted.erase + interrupted.writes, operation);
+            assert!(!interrupted.finished);
+            assert_eq!(interrupted.bytes[span..], original[span..]);
+            let mut retry = Loader {
+                bytes: interrupted.bytes,
+                ..Default::default()
+            };
+            assert_eq!(run(&mut retry, &plans, 1, &original), Some(span));
+            assert!(retry.finished && retry.bytes == original);
+        }
+        let mut back = Loader {
+            bytes: loader.bytes,
+            ..Default::default()
+        };
+        assert_eq!(run(&mut back, &plans, 1, &original), Some(span));
+        assert!(back.finished && back.bytes == original);
+        assert_eq!(back.erase, 13);
     }
 }

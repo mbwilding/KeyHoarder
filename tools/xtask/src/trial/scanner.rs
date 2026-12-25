@@ -156,6 +156,31 @@ pub(super) fn run(
             println!("{line}");
         }
     }
+    if dock {
+        let usb = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(&trial.root)
+            .env("DEFY_DOCK_IMAGE", work.join(radio).canonicalize()?)
+            .args([
+                "test",
+                "--locked",
+                "--release",
+                "-p",
+                "dygma-neuron-wireless",
+                "--features",
+                "half-recovery",
+                "--test",
+                "capture",
+                "recovery::paged::stock_dock_round_trip_over_usb",
+                "--",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+            ])
+            .status()?;
+        if !usb.success() {
+            return Err("stock scanner USB replay failed".into());
+        }
+    }
     if monitor {
         let cuts = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .current_dir(&trial.root)

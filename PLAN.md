@@ -37,6 +37,24 @@ Add `firmware/neuron-wired` and a half firmware target only when those boards ar
 
 ## Progress
 
+* 25 December 2026. Recorded [cross PC setup and next Defy checks](docs/defy-handover.md). A clean source export reproduced the return image using local vendor inputs. Hardware state unchanged.
+
+* 25 December 2026. Added [Defy battery diagnostics](docs/connection.md#defy-battery-packet-diagnostics) and rehearsed an optional Neuron update and return over all 8,210 states per erase limit. Both stock halves still report full and 1% together. The ordinary dock image reproduced exactly. Two backups matched. No hardware changes. Next, trace the conflicting readings across a physical cable change before deciding whether to change scanner or controller behaviour.
+
+* 25 December 2026. Fixed stale battery replies and verified mixed lighting in 36 timed ARM runs. Replayed the [service loader validator](docs/defy-power.md#defy-service-loader-validation) on four packages. The real Defy remains unchanged.
+
+* 25 December 2026. Rehearsed direct stock scanner comparison and recovery with a [temporary controller](docs/neuron-flash.md#dock-scanner-recovery) matched to the installed Neuron. Tested RF address persistence against simulated storage. Live wireless scanner installation and physical address writes remain disabled.
+
+* 25 December 2026. Added bounded RF search feedback and fixed battery refresh invalidation in the scanner. Verified the [52,224 byte preview](docs/connection.md#wireless-scanner-search-and-battery-refresh) offline. Left the working wireless setup intact.
+
+* 25 December 2026. Added simulated USB transfers from stock and back on both hands to the dock catalogue check. Verified refusal before erase and recovery from partial writes. The live controller remains unchanged.
+
+* 25 December 2026. Simulated saved slot selection with two KeyHoarder scanners and rehearsed the 13 page dock scanner directly from stock on both sides. Live installation remains blocked by [hardware checks](docs/defy-power.md#hardware-verification-before-an-rf-trial).
+
+* 25 December 2026. The inspector separates scanner versions from Neuron firmware. No live versions reported while docked. Verified the last scanner logs against stock and reran the combined scanner recovery simulation. Custom wireless installation remains unverified.
+
+* 25 December 2026. Installed `f947bfad` on the Neuron only. First reported successful powered insertion with desktop slot 1. Blue, green and typing confirmed. Two docked reads more than four minutes later still showed one join per half and both levels at 100%. Repeatability and battery accuracy remain open.
+
 * 25 December 2026. Prepared Neuron `f947bfad` and a Linux dock watcher. The saved host replay now checks that selecting and connecting send only lighting mode updates after the initial handshake. Verify first insertion with the left half already on. Count a left restart as recovery only.
 
 * 25 December 2026. The connected Defy menu replay now checks solid blue on each half and layer restoration after cancellation, current slot selection and the 15 second timeout. Installed `954980d0`. Both halves turned blue on reopening and typing resumed. The initial dock menu still uses the stock effect. First connection with the halves already on remains unreliable. The left level jumped from 1% cabled to 100% on RF. The reading stayed at 100% after reconnecting the cable and switching the battery off. Check raw level samples at startup.

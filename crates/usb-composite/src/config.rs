@@ -525,6 +525,8 @@ fn diagnostics<'s>(
             let len = config.spi_words(scratch);
             #[cfg(feature = "compact-rf")]
             let len = crate::rf::diagnostics::append(scratch, len);
+            #[cfg(feature = "battery-trace")]
+            let len = dygma_split_link::diagnostics::battery::append(scratch, len);
             Response::Table(&scratch[..len])
         }
         #[allow(unreachable_patterns)]
@@ -948,4 +950,40 @@ fn bluetooth_key_interrupts_stalled_live_reports_without_a_host_read() {
     assert!(matches!(poll_once(send.as_mut()), Poll::Ready(Ok(false))));
     assert!(events.config_wake.signaled());
     assert_eq!(events.take_config_event(), Some(protocol::Event::Layer(2)));
+}
+
+#[cfg(all(test, feature = "battery-trace"))]
+#[test]
+fn link_diagnostic_transports_battery_samples() {
+    use dygma_protocol::{Packet, Side};
+    use dygma_split_link::{diagnostics::battery, wired::BATTERY_LEVEL};
+    let mut config = Configuration::new();
+    config.set_spi_sampler(Default::default);
+    battery::record(
+        Side::Right,
+        true,
+        1234,
+        Packet {
+            device: 4,
+            command: BATTERY_LEVEL,
+            more: false,
+            payload: &[75, 160, 15],
+        },
+    );
+    let mut scratch = [0; MAX_CHUNK];
+    let (response, _) = handle(
+        Request::Diagnostics(protocol::Diagnostic::Spi),
+        &mut config,
+        &Events::new(),
+        &crate::NoPlatform,
+        &mut scratch,
+    );
+    let mut buf = [0; MAX_MESSAGE];
+    let encoded = protocol::encode(&response, &mut buf).unwrap();
+    let Some(Response::Table(bytes)) = protocol::decode(encoded) else {
+        panic!("missing link diagnostics");
+    };
+    assert_eq!(bytes.len(), 276);
+    assert_eq!(&bytes[176..180], b"BAT1");
+    assert_eq!(&bytes[256..264], &[210, 4, 0, 0, 3, 75, 160, 15]);
 }

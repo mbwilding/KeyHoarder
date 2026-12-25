@@ -368,6 +368,28 @@ def wireless(work, loader):
             )
 
 
+def event_order(loader, elf, image, right):
+    for split in (False, True):
+        board = Monitor(right, "silent")
+        board.transfers.clear()
+        for cmd, value in SETUP_READS:
+            board.queue(cmd, value)
+        events = (b"\x02", b"\x00", struct.pack("<H", 3900))
+        previous = (b"\x01", b"\x02", struct.pack("<H", 3000))
+        for (cmd, _), fresh, old in zip(BATTERY_READS, events, previous, strict=True):
+            event = reply(cmd | 0x4000, fresh)
+            answer = reply(cmd | 0x8000, old)
+            delay = split and cmd == 0x21
+            board.exchange(reply(cmd, b""), event if delay else event + answer)
+            if delay:
+                board.read_reply(board.delayed, answer)
+        run_retry(board, loader, elf, image, 345000, 500000)
+        check(tuple(board.requests) == MONITOR_REQUESTS, "extra battery query")
+        check(not board.delayed and (board.ready_time is not None) == split, "missing voltage reply")
+        check(sorted(board.events) == [(40, 64), (41, 0)], f"stale data {board.events}")
+    print(f"Battery monitor right={right} kept fresh events before delayed replies")
+
+
 def delayed_start(loader, elf, image, right):
     for stage, delay in product(range(len(SETUP_READS)), (75000, 195000, 210000)):
         board = Monitor(right, "silent")
@@ -741,6 +763,7 @@ def main(work, path):
     image = (work / "scanner.shared-spi").read_bytes()
     seals(loader, image)
     for right in [False, True]:
+        event_order(loader, elf, image, right)
         delayed_start(loader, elf, image, right)
         held_ready(loader, elf, image, right)
         partial_refresh(loader, elf, image, right)
@@ -773,7 +796,9 @@ def main(work, path):
 
 def seals(loader, image):
     interrupted_seal(loader, image)
-    for damage in (None, 12, 4096, 4356, 4544, len(image.rstrip(b"\0")) - 1, "erased"):
+    end = 4096 + struct.unpack_from("<I", image, 16)[0]
+    check(4544 < end <= len(image), "scanner program length")
+    for damage in (None, 12, 4096, 4356, 4544, end - 1, "erased"):
         loader_decision(loader, image, 200000, damage)
         loader_decision(loader, image, 50000, damage, True, 90000000)
 

@@ -1,4 +1,4 @@
-//! Offline model. No erase or device programming operations.
+//! Append only RF address storage. The board must supply a verified storage backend.
 use crate::Half;
 use dygma_protocol::rf::Address;
 
@@ -10,6 +10,8 @@ const TAG: u32 = u32::from_le_bytes(*b"KHR1");
 pub enum Error {
     ForeignData,
     Full,
+    Program,
+    Readback,
 }
 
 pub struct Update {
@@ -88,4 +90,41 @@ pub fn plan(sector: &Sector, half: &Half, address: Address) -> Result<Option<Upd
         offset,
         page: encode(word(sector), address),
     }))
+}
+
+pub trait Storage {
+    fn sector(&self) -> &Sector;
+    fn program(&mut self, update: &Update) -> Result<(), Error>;
+}
+
+impl Half {
+    pub fn from_pairing_sector(side: dygma_protocol::Side, sector: &Sector) -> Result<Self, Error> {
+        let mut half = Self::new(side);
+        half.address = load(sector)?;
+        Ok(half)
+    }
+
+    /// Call at an idle cable boundary. A failed write requires another pairing request.
+    pub fn save_pairing(&mut self, storage: &mut impl Storage) -> Result<bool, Error> {
+        if !self.pairing_received || !self.online() || !matches!(self.step, crate::Step::Idle) {
+            return Ok(false);
+        }
+        self.pairing_received = false;
+        let Some(address) = self.rf_address() else {
+            return Ok(false);
+        };
+        let Some(update) = plan(storage.sector(), self, address)? else {
+            return Ok(false);
+        };
+        let base = word(storage.sector());
+        storage.program(&update)?;
+        let sector = storage.sector();
+        if word(sector) != base
+            || sector[update.offset..update.offset + PAGE] != update.page
+            || load(sector)? != Some(address)
+        {
+            return Err(Error::Readback);
+        }
+        Ok(true)
+    }
 }

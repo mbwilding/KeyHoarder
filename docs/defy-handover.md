@@ -1,0 +1,54 @@
+# Defy handover, 25 December 2026
+
+## Start here
+
+The owner wants KeyHoarder on the Neuron and both halves, with the event driven scanner, wireless typing, docked Bluetooth, battery reporting, sleep and lighting intact. Read [the plan](../PLAN.md), [the stock evidence](defy-2.6.0.md) and [the power checks](defy-power.md#hardware-verification-before-an-rf-trial).
+
+| Component | Last verified state |
+| --- | --- |
+| Wireless Neuron | KeyHoarder dock build `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
+| Both halves | Dygma 2.6.0. Each stock install matched all 221,184 bytes. The working wireless tests used these scanners. The custom RP2040 scanner still uses Dygma's radio coprocessor firmware. |
+| Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
+| Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. It has **not** been installed. No update is armed. |
+
+The last read found both halves cabled, each reporting full and 1% together. Switch positions are unknown. The owner has one Defy, no instruments or spare, and wants to avoid opening it. Do not install the wired scanner as a shortcut. It would remove wireless operation. The [13 page recovery rehearsal](neuron-flash.md#dock-scanner-recovery) does not establish radio supply limits, SPI isolation, independent charger protection or independent processor recovery.
+
+## Recreate the return image on another PC
+
+Use Linux, [the device rules](linux.md) and the repository's Nix shell. The original machine has a private archive under `~/Documents/Dygma/defy-battery-trace-f8iASM/` containing the before and repeat records, return and candidate ELFs, tool and previews. Keep backups and pairings private. Rebuild the tool locally. Neither the archive nor the ignored vendor inputs travel with Git.
+
+Restore the following inputs under `official/` from the original machine or the pinned sources. Preserve the paths. The [harness](harness.md) also needs cached Cargo dependencies, QEMU and uv.
+
+* `Firmware-release/Defy/Wireless Neuron/2.6.0/` needs `Wireless_neuron.hex` and `keyscanner.bin`. Both matched Dygmalab/Firmware-release revision `5c1481774b8b17c68daf6d7106c6aa80e4e7adca`.
+* Follow [the historical loader instructions](n2-bootloader.md#repeat-offline) for `boot-audit/firmware-history.git` and `boot-audit/releases/Bootloader_v0.0.11_s140.hex`.
+* Under `NeuronWireless_defy/libraries/`, restore `rf_host_device/rf_host_device/bin/rf_host_device.hex` from Dygmalab/rf_host_device revision `0bb8442bc0157f13146812d4928bf81e0bfbaa77` and `SDK/nRF5_SDK_17.1.0_ddde560/components/softdevice/s140/hex/s140_nrf52_7.2.0_softdevice.hex`. The SDK file is separate from the libraries checkout. [The trial code](../tools/xtask/src/trial.rs) pins its digest.
+
+Run inside `nix develop` from the repository root. These commands do not access the keyboard. The digest covers the application bytes, not the ELF container.
+
+```bash
+set -e
+unset XTASK_JOB
+cargo fetch --locked
+cargo xtask trial --dock-config-check
+base=target/scratch/dock-config-check
+digest=4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251
+echo "$digest  $base/bounded.bin" | sha256sum -c -
+prior=target/trial-candidate/$digest/neuron-wireless.elf
+mkdir -p "$(dirname "$prior")"
+if [ ! -e "$prior" ]; then cp "$base/candidate.elf" "$prior"; fi
+cargo xtask trial --dock-battery-check
+release='official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex'
+radio=official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex
+cargo flash-neuron --guarded-battery-trace "$release" "$radio" target/scratch/dock-battery-check/candidate.elf
+cargo flash-neuron --guarded-battery-return "$release" "$radio" "$prior"
+```
+
+If a digest differs, investigate the revision, inputs and toolchain before proceeding. Both previews should end at `0x5a000`. A clean export on the original PC with local vendor fixtures reproduced the return digest and passed 52 Bluetooth simulations. The diagnostic rehearsal passed 8,210 recovery states per erase limit.
+
+## Next hardware session
+
+1. Confirm the owner is present for the temporary Neuron update and return. No hardware confirmation carries across sessions. Use short chat prompts with a Done button. The owner asked to skip repeated wired and RF typing checks.
+2. Rediscover the configuration node with `cargo flash-neuron --identify`. Check both links, take two fresh private backups and compare them. Use the current record if the owner has edited the layout. Keep both halves cabled with switches off for updates, apps closed and the Neuron recovery button accessible.
+3. Use the [guarded Neuron procedure](neuron-flash.md) with the battery diagnostic and a fresh top left confirmation. Verify restart and settings. Leave both scanners alone.
+4. Follow [battery packet diagnostics](connection.md#defy-battery-packet-diagnostics). Capture the cabled baseline, then the switch on change and the cable removal separately for one half. Keep the Neuron on computer USB. Compare command 40 percentage and optional millivolts with raw command 41 and filtered status. Check counters to distinguish fresh readings from cached values. Do not infer charge from the 1% value alone.
+5. Restore the original Neuron with the matching return path and verify settings. Record the evidence before changing the scanner or filter. The separate wireless scanner installation remains pending the hardware checks above.

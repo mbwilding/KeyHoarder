@@ -120,3 +120,79 @@ fn full_or_unrecognised_storage_never_schedules_an_erase() {
         assert_eq!(load(&damaged), Err(pairing::Error::ForeignData));
     }
 }
+
+struct Memory {
+    sector: Sector,
+    writes: usize,
+    limit: usize,
+    fail: bool,
+}
+
+impl pairing::Storage for Memory {
+    fn sector(&self) -> &Sector {
+        &self.sector
+    }
+
+    fn program(&mut self, update: &pairing::Update) -> Result<(), pairing::Error> {
+        assert!(update.offset >= 256 && update.offset.is_multiple_of(256));
+        let page = &mut self.sector[update.offset..update.offset + 256];
+        assert!(page.iter().all(|&v| v == 255));
+        self.writes += 1;
+        page[..self.limit].copy_from_slice(&update.page[..self.limit]);
+        if self.fail {
+            Err(pairing::Error::Program)
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[test]
+fn cable_pairing_persists_once_and_reboots_on_the_new_address() {
+    let target = radio_startup::address();
+    let mut original = [255; 4096];
+    original[..4].copy_from_slice(&0x76543210u32.to_le_bytes());
+    for (i, side) in [Side::Left, Side::Right].into_iter().enumerate() {
+        for limit in 0..=24 {
+            for fail in [false, true] {
+                let mut memory = Memory {
+                    sector: original,
+                    writes: 0,
+                    limit,
+                    fail,
+                };
+                let mut half = pair(&[original; 2], target).into_iter().nth(i).unwrap();
+                let expected = if fail {
+                    Err(pairing::Error::Program)
+                } else if limit < 24 {
+                    Err(pairing::Error::Readback)
+                } else {
+                    Ok(true)
+                };
+                assert_eq!(half.save_pairing(&mut memory), expected);
+                assert_eq!(half.save_pairing(&mut memory), Ok(false));
+                assert_eq!(memory.writes, 1);
+                let boot = Half::from_pairing_sector(side, &memory.sector).unwrap();
+                assert_eq!(
+                    boot.rf_address(),
+                    if limit < 24 {
+                        Address::new(0x76543210)
+                    } else {
+                        Some(target)
+                    }
+                );
+                memory.fail = false;
+                memory.limit = 256;
+                let mut retry = pair(&[memory.sector; 2], target)
+                    .into_iter()
+                    .nth(i)
+                    .unwrap();
+                assert_eq!(retry.save_pairing(&mut memory), Ok(limit < 24));
+                assert_eq!(original[..256], memory.sector[..256]);
+                let mut rebooted = Half::from_pairing_sector(side, &memory.sector).unwrap();
+                assert_eq!(rebooted.rf_address(), Some(target));
+                let _radio = radio_startup::open(&mut rebooted, side);
+            }
+        }
+    }
+}

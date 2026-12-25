@@ -129,7 +129,12 @@ def read_region(uc, offset, expected):
     uc.reg_write(UC_ARM_REG_SP, saved_sp)
 
 
-def validate(uc, package, damaged=None, resume=0, written=256):
+HISTORICAL_VALIDATOR = (0x610, 0x374, 0x3BF4)
+SERVICE_VALIDATOR = (0x5D0, 0x324, 0x3BEC)
+
+
+def validate(uc, package, damaged=None, resume=0, written=256, validator=HISTORICAL_VALIDATOR):
+    entry, crc, log = validator
     data = bytearray(package)
     data[written:256] = b"\xff" * (256 - written)
     if damaged == "erased":
@@ -138,7 +143,7 @@ def validate(uc, package, damaged=None, resume=0, written=256):
         data[damaged] ^= 1
     uc.mem_write(FLASH + 0x5000, bytes(data))
     uc.reg_write(UC_ARM_REG_LR, FLASH + resume + 1)
-    execute(uc, 0x610, 0x374)
+    execute(uc, entry, crc)
     for index, size in enumerate([28, struct.unpack_from("<I", package, 16)[0]]):
         address = uc.reg_read(UC_ARM_REG_R0)
         check(uc.reg_read(UC_ARM_REG_R1) == size, "CRC extent")
@@ -149,11 +154,34 @@ def validate(uc, package, damaged=None, resume=0, written=256):
         if damaged in (12, "erased") or written < 28:
             execute(uc, start, resume)
             break
-        execute(uc, start, 0x3BF4 if index else 0x374)
+        execute(uc, start, log if index else crc)
     else:
         execute(uc, uc.reg_read(UC_ARM_REG_LR) - FLASH, resume)
     accepted = damaged is None and written >= 28
     check(uc.reg_read(UC_ARM_REG_R0) == int(accepted), "validation result")
+
+
+def service_loader(archive, images):
+    from zipfile import ZipFile
+
+    with ZipFile(archive) as bundle:
+        info = bundle.getinfo("Sides loader Defy/Defy_bldr_upgrade_v0.1.1/keyscanner.bin")
+        check(info.file_size == 140800, "unexpected service image size")
+        data = bundle.read(info)
+    check(hashlib.sha256(data).hexdigest() ==
+          "417373f0b95723725dea3fc69fe90fb138c9a0d71d3b3e42fb3187656f7f4feb",
+          "unknown service scanner")
+    uc = cpu()
+    uc.mem_write(FLASH, data[0x184C8:0x184C8 + 0x49D0])
+    for path in images:
+        package = Path(path).read_bytes()
+        length = struct.unpack_from("<I", package, 16)[0]
+        check(0 < length <= len(package) - 4096, "service validation extent")
+        for written in range(257):
+            validate(uc, package, written=written, validator=SERVICE_VALIDATOR)
+        for damage in ("erased", 12, 4096, 4356, 4096 + length - 1):
+            validate(uc, package, damage, validator=SERVICE_VALIDATOR)
+        print(f"{path}: service loader checked 257 seal lengths and five damaged images")
 
 
 def interrupted_seal(loader, package):
@@ -1937,6 +1965,9 @@ def export(path, image):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 4 and sys.argv[1] == "--service-loader":
+        service_loader(sys.argv[2], sys.argv[3:])
+        sys.exit(0)
     elf = Path(sys.argv[1]).read_bytes()
     damaged_metadata(elf)
     loader = loader_image(sys.argv[2])

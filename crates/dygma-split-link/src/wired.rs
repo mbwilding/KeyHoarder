@@ -428,6 +428,8 @@ impl Wired {
                         self.samples[usize::from(side == Side::Right)] =
                             Some(Sample::Level(*level));
                     }
+                    #[cfg(feature = "battery-trace")]
+                    crate::diagnostics::battery::record(side, false, self.now_ms, packet);
                     peer.info.level = crate::battery::reading(*level)
                 }
                 _ => return Err(Error::InvalidLength),
@@ -436,6 +438,8 @@ impl Wired {
                 let [status] = packet.payload else {
                     return Err(Error::InvalidLength);
                 };
+                #[cfg(feature = "battery-trace")]
+                crate::diagnostics::battery::record(side, false, self.now_ms, packet);
                 peer.report_status(*status);
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {

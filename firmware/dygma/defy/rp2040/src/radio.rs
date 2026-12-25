@@ -92,6 +92,8 @@ pub struct Radio<'a> {
     connect: bool,
     rejoin: Rejoin,
     last_scan: Option<u32>,
+    #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+    search_started: Option<u32>,
     light_hold: Option<u32>,
     pipe: Pipe,
     read: Read,
@@ -151,6 +153,8 @@ impl Half {
                 connect: false,
                 rejoin: Rejoin::Idle,
                 last_scan: None,
+                #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+                search_started: None,
                 light_hold: None,
                 pipe: Pipe::Down,
                 read: Read::Idle,
@@ -344,6 +348,10 @@ impl<'a> Radio<'a> {
             || !matches!(self.half.step, Step::Idle)
         {
             return Err(Error::UnexpectedCommand);
+        }
+        #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+        {
+            self.search_started = None;
         }
         self.parked = false;
         self.last_scan = None;
@@ -619,6 +627,30 @@ impl<'a> Radio<'a> {
         }
     }
 
+    #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+    fn search_feedback(&mut self, now: u32) {
+        let red = if self.half.online() {
+            self.search_started = None;
+            0
+        } else {
+            let elapsed = now.wrapping_sub(*self.search_started.get_or_insert(now));
+            if (500..6500).contains(&elapsed)
+                && !self.holding_lights()
+                && !matches!(
+                    self.half.lights.battery,
+                    Some(crate::Battery::Level(0..=20))
+                )
+            {
+                let step = ((elapsed - 500) / 100 % 20) as u8;
+                4 * (10 - step.abs_diff(10))
+            } else {
+                0
+            }
+        };
+        self.half.repaint |= self.half.lights.searching != red;
+        self.half.lights.searching = red;
+    }
+
     /// Call before processing incoming frames. Only sample on a matrix wake or scan deadline.
     pub fn advance(&mut self, now: u32, column_wake: bool, sample: impl FnOnce() -> [u8; ROWS]) {
         if self.parked {
@@ -670,6 +702,8 @@ impl<'a> Radio<'a> {
                 _ => self.detach(Pipe::TimedOut),
             }
         }
+        #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+        self.search_feedback(now);
         let due = if self.watch_columns() {
             column_wake || self.last_scan.is_none()
         } else {
@@ -1328,5 +1362,48 @@ impl<'a> Radio<'a> {
             self.pending = Some((self.now, Pending::Write(out)));
         }
         Ok(true)
+    }
+}
+
+#[cfg(all(test, feature = "mixed-budget", feature = "dock-budget"))]
+#[test]
+fn searching_pulses_only_the_edge_without_scheduling_scans() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = Half::with_stored_address(side, [1, 2, 3, 4]);
+        let start = u32::MAX - 750;
+        let mut radio = half.start_radio(start, 8, 200).unwrap().radio;
+        for (ms, red) in [
+            (0, 0),
+            (499, 0),
+            (1000, 20),
+            (1500, 40),
+            (2000, 20),
+            (2500, 0),
+            (5500, 40),
+            (6500, 0),
+            (7500, 0),
+        ] {
+            let now = start.wrapping_add(ms);
+            radio.advance(now, false, || [0; ROWS]);
+            let wake = radio.wake(now, false);
+            assert!(radio.lights().wake_in_ms(now).is_none());
+            assert!(wake.watch_columns);
+            assert_eq!(radio.lights().key_buffer(), [0; 198]);
+            assert_eq!(radio.lights().rgbw(35), [red, 0, 0, 0]);
+            assert_eq!(radio.lights().rgbw(87), [red, 0, 0, 0]);
+        }
+        radio.half.phase = crate::Phase::Online;
+        radio.advance(8000, false, || [0; ROWS]);
+        radio.detach(Pipe::Down);
+        radio.search_feedback(8100);
+        radio.search_feedback(9600);
+        assert_eq!(radio.lights().rgbw(35), [40, 0, 0, 0]);
+        radio.half.set_battery(Some(crate::Battery::Level(20)));
+        radio.search_feedback(9700);
+        assert_eq!(radio.lights().rgbw(35), [0; 4]);
+        radio.half.set_battery(Some(crate::Battery::Level(80)));
+        radio.search_feedback(9800);
+        assert_ne!(radio.lights().rgbw(35), [0; 4]);
+        assert_eq!(radio.cable().lights().rgbw(35), [0; 4]);
     }
 }

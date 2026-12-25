@@ -205,7 +205,9 @@ async fn main(_spawner: embassy_executor::Spawner) {
         memory[..256].fill(255);
         memory[256..end].copy_from_slice(&payload(2)[256..end]);
     } else if matches!(index, 0 | 2) {
-        memory[..16384].copy_from_slice(fixture(WIRED, 16384));
+        if index == 0 || plan.span() <= 10 * PAGE_SIZE {
+            memory[..16384].copy_from_slice(fixture(WIRED, 16384));
+        }
     } else {
         let data = payload(if index >= 4 {
             (index - 4) * 2

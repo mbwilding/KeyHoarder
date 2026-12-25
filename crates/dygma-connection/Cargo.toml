@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+battery-trace = ["dygma-split-link/battery-trace"]
 host-model = ["dygma-split-link/host-model"]
 rf-replay = ["dygma-split-link/rf-replay"]
 

@@ -187,9 +187,11 @@ def run(work, low):
         return
     if timed:
         off = bytes(4)
-        red, green = bytes.fromhex("66000000"), bytes.fromhex("00660000")
-        blue, white = bytes.fromhex("00004000"), bytes.fromhex("00000040")
         for board in boards:
+            wired = wired_right if board.right else wired_left
+            key, strip = (204, 127) if wired else (102, 64)
+            red, green = bytes([key, 0, 0, 0]), bytes([0, key, 0, 0])
+            blue, white = bytes([0, 0, strip, 0]), bytes([0, 0, 0, strip])
             keys = [off, red, green, red, green, red, off, red, off, red]
             strips = [off, blue, white, blue, white, blue, off, blue, off, blue]
             check([v for _, v in board.led_changes] == keys, f"timed key colours {board.led_changes}")

@@ -27,6 +27,8 @@ pub struct Lights {
     frame: u32,
     right: bool,
     held: [u8; 5],
+    #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+    pub(super) searching: u8,
     host: bool,
     pub(super) asleep: bool,
 }
@@ -116,6 +118,10 @@ impl Lights {
     }
 
     fn pixel(&self, index: usize, limit: u8) -> ([u8; 4], u8) {
+        #[cfg(all(feature = "mixed-budget", feature = "dock-budget"))]
+        if crate::LIGHTING && self.searching != 0 && (35..88).contains(&index) {
+            return ([self.searching, 0, 0, 0], limit);
+        }
         if !crate::LIGHTING
             || index >= 88
             || (index >= 35 && self.saving_on_battery())

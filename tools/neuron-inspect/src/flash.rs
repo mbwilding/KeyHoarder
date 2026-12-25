@@ -39,6 +39,8 @@ cargo flash-neuron --guarded-paged <release.hex> <radio.hex> <candidate.elf> [--
 cargo flash-neuron --guarded-dock-config <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-update <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-config <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-battery-trace <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <sha256>]
+cargo flash-neuron --guarded-battery-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-dock-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-ble-return <release.hex> <radio.hex> <prior.elf> [--write <bootloader-port> <sha256>]
 cargo flash-neuron --guarded-paged-dock <release.hex> <radio.hex> <candidate.elf> [--write <bootloader-port> <recovery-sha256>]
@@ -281,6 +283,8 @@ fn main() -> Result<()> {
             || arg == "--guarded-dock-config"
             || arg == "--guarded-ble-update"
             || arg == "--guarded-ble-config"
+            || arg == "--guarded-battery-trace"
+            || arg == "--guarded-battery-return"
             || arg == "--guarded-dock-return"
             || arg == "--guarded-ble-return"
             || arg == "--guarded-paged-dock"

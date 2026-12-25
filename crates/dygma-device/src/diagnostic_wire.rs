@@ -1,3 +1,5 @@
+pub const BATTERY_MAGIC: [u8; 4] = *b"BAT1";
+pub const BATTERY_SAMPLES: usize = 8;
 pub const VERSION: u16 = 2;
 pub const LENGTHS: [&str; 9] = ["0", "1", "2", "34", "66", "98", "130", "other", "invalid"];
 pub const RTC_MASK: u32 = 0x00ff_ffff;

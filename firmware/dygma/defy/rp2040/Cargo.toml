@@ -24,6 +24,7 @@ usb-composite = { workspace = true, features = ["registration-replay"] }
 usb-sim.workspace = true
 
 [features]
+pairing-store = []
 dock-replay = []
 dock-budget = ["dock-replay", "shared-spi", "dygma-split-link/rf-replay"]
 timed-replay = ["dygma-neuron-wireless/radio-trial", "usb-composite/compact-rf"]

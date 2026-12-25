@@ -272,6 +272,8 @@ fn capture_application_streams() -> Result<()> {
             let installed = Plan::new(APP, &source)?;
             let mode = if env::var("BLE_CONFIG").as_deref() == Ok("1") {
                 guarded::Mode::BleConfig
+            } else if env::var("DOCK_BATTERY").as_deref() == Ok("1") {
+                guarded::Mode::BatteryTrace
             } else if dock {
                 guarded::Mode::Dock
             } else {
@@ -440,6 +442,12 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         } else {
             Mode::BleConfig
         }
+    } else if env::var("DOCK_BATTERY").as_deref() == Ok("1") {
+        if file == "prior" {
+            Mode::BatteryReturn
+        } else {
+            Mode::BatteryTrace
+        }
     } else if env::var("DOCK_RECOVERY").as_deref() == Ok("1") {
         if file == "prior" {
             Mode::DockReturn
@@ -552,6 +560,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             | Mode::RadioReturn
             | Mode::RfTyping
             | Mode::Continuous
+            | Mode::BatteryTrace
             | Mode::Dock
             | Mode::Integrated
             | Mode::Runtime
@@ -560,6 +569,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             | Mode::Paged
             | Mode::RfReturn
             | Mode::ContinuousReturn
+            | Mode::BatteryReturn
             | Mode::DockReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn
@@ -577,6 +587,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
                 | Mode::RadioReturn
                 | Mode::RfReturn
                 | Mode::ContinuousReturn
+                | Mode::BatteryReturn
                 | Mode::DockReturn
                 | Mode::IntegratedReturn
                 | Mode::RuntimeReturn
@@ -598,6 +609,8 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             Mode::Capture | Mode::Rescue => Mode::Upgrade.digest(),
             Mode::ExitRescue | Mode::UndoRescueUpdate => Mode::Rescue.digest(),
             Mode::UpdateRescue => Mode::UndoRescueUpdate.digest(),
+            Mode::BatteryTrace => Mode::BatteryReturn.digest(),
+            Mode::BatteryReturn => Mode::BatteryTrace.digest(),
             Mode::DockReturn => Mode::Dock.digest(),
             Mode::Dock => Mode::DockReturn.digest(),
             Mode::IntegratedReturn => Mode::Integrated.digest(),
@@ -680,6 +693,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         Mode::Survey
             | Mode::RfTyping
             | Mode::Continuous
+            | Mode::BatteryTrace
             | Mode::Dock
             | Mode::Integrated
             | Mode::Runtime
@@ -688,6 +702,7 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             | Mode::Paged
             | Mode::RfReturn
             | Mode::ContinuousReturn
+            | Mode::BatteryReturn
             | Mode::DockReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn
@@ -1001,10 +1016,12 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::UndoRescueUpdate, "C0002e000,00019bd0,319d4fa5#"),
         (Mode::RadioTrial, "C0002e000,000247b8,6b605211#"),
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
+        (Mode::BatteryTrace, "C0002e000,0002bc58,f947bfad#"),
+        (Mode::BatteryReturn, "C0002e000,0002be58,bb441766#"),
         (Mode::Dock, "C0002e000,0002bc50,954980d0#"),
         (Mode::DockReturn, "C0002e000,0002bc58,f947bfad#"),
-        (Mode::PagedDock, "C0002e000,0002bd60,79e8f0ad#"),
-        (Mode::PagedDockReturn, "C0002e000,0001c058,df3d9d6c#"),
+        (Mode::PagedDock, "C0002e000,0002bc58,f947bfad#"),
+        (Mode::PagedDockReturn, "C0002e000,0001c028,5f3103a3#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();

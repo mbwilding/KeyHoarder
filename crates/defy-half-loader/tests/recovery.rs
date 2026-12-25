@@ -687,10 +687,24 @@ fn mixed_scanner_interruptions() {
     for i in [0, 2] {
         catalogue.push(catalogue[i].wired(&wired).unwrap());
     }
+    let mut radio_plan = defy_half_loader::paged::client::preview_from_stock(
+        &catalogue[2],
+        &catalogue[3],
+        &stock,
+        &images[1],
+    )
+    .unwrap();
+    let dock = std::env::var("DEFY_SCANNER_PACKAGE").as_deref() == Ok("scanner.dock");
+    if dock {
+        std::mem::swap(&mut catalogue[2], &mut radio_plan);
+    }
     assert!(defy_half_loader::paged::client::catalogue_matches(
         &catalogue,
         &read("catalogue.sha256")
     ));
+    if dock {
+        std::mem::swap(&mut catalogue[2], &mut radio_plan);
+    }
     assert_eq!(catalogue[0].span(), 6 * PAGE_SIZE);
     for (side, address) in [(Side::Left, 0x5a), (Side::Right, 0x5b)] {
         let send = |plan: &Approval, loader: &mut Loader, bytes: &[u8]| {
@@ -702,8 +716,27 @@ fn mixed_scanner_interruptions() {
         };
         for (i, installed) in images.iter().enumerate() {
             let install = &catalogue[i * 2];
+            let restore = &catalogue[i * 2 + 1];
+            let preview = |source: &[u8], target: &[u8]| {
+                defy_half_loader::paged::client::preview_from_stock(
+                    install, restore, source, target,
+                )
+            };
+            let direct = preview(&stock, installed).unwrap();
+            assert!(preview(&wired, installed).is_err());
+            assert!(preview(&stock, &wired).is_err());
+            let audit = |source: &[u8]| {
+                let mut check = direct.audit(false);
+                for block in source.as_chunks::<256>().0 {
+                    check.block(block);
+                }
+                check.finish()
+            };
+            assert!(audit(&stock).is_ok());
+            assert_eq!(audit(&wired), Err(Error::Readback));
             let span = install.span();
             for (plan, start, target) in [
+                (&direct, &stock, installed),
                 (install, &wired, installed),
                 (&catalogue[i * 2 + 1], installed, &stock),
                 (&catalogue[4 + i], installed, &wired),

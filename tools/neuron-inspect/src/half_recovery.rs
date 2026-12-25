@@ -14,7 +14,7 @@ half-recovery --bright-SIDE stock.bin defy-bright-lab.bin [--write-SIDE <bright-
 half-recovery --previous-SIDE stock.bin defy-keys-verified.bin [--write-SIDE <previous-sha256>]
 half-recovery --paged-SIDE folder battery|mixed|dock
 half-recovery --paged-SIDE folder wired|stock [--write-SIDE <restored-sha256>]
-half-recovery --paged-SIDE folder wired --check
+half-recovery --paged-SIDE folder wired|stock --check
 Replace SIDE with left or right. Without --check, --connect or --write-SIDE, validate local files only.";
 
 fn operation(flag: &str) -> Result<(Side, Mode)> {

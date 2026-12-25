@@ -11,6 +11,7 @@ bench = false
 required-features = ["device"]
 
 [features]
+battery-trace = ["rf-controller", "usb-composite/battery-trace"]
 ble-config = ["ble-replay", "usb-composite/ble-config"]
 dock-replay = ["radio-trial", "dygma-split-link/dock-replay"]
 powered-dock = ["dock-runtime", "ble-config"]

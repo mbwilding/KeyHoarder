@@ -308,11 +308,12 @@ impl Pipe {
         }
     }
 
-    fn drain_samples(&mut self, battery: &mut Battery, limit: usize) -> usize {
+    fn drain_samples(&mut self, now_ms: u32, battery: &mut Battery, limit: usize) -> usize {
         if !self.telemetry_ready() {
             return 0;
         }
-        let (count, received_level) = samples::drain(&mut self.rx, self.side, battery, limit);
+        let (count, received_level) =
+            samples::drain(now_ms, &mut self.rx, self.side, battery, limit);
         if received_level {
             self.level_retry = None;
         }
@@ -453,6 +454,7 @@ impl Pipe {
                 Ok(())
             }
             Some(BATTERY_LEVEL | BATTERY_STATUS) => samples::apply(
+                (now_us / 1000) as u32,
                 self.side,
                 battery,
                 packet.expect("battery callback requires a received frame"),
@@ -820,7 +822,7 @@ impl Pair {
             if registered[i] {
                 return 0;
             }
-            self.pipes[i].drain_samples(&mut inputs.battery[i], extra_per_hand)
+            self.pipes[i].drain_samples(inputs.now_ms(), &mut inputs.battery[i], extra_per_hand)
         });
         if counts != [0; 2] {
             events.set_telemetry(inputs.telemetry());

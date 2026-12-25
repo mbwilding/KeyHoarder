@@ -56,11 +56,13 @@ fn main() -> ! {
                 let mut processed = 0;
                 for i in 0..2 {
                     processed += samples::drain(
+                        0,
                         black_box(&mut queues[i]),
                         sides[i],
                         &mut batteries[i],
                         limit,
-                    );
+                    )
+                    .0;
                 }
                 black_box(&batteries);
                 let elapsed = before.wrapping_sub(SYST::get_current()) & 0xffffff;

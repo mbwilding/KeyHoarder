@@ -11,7 +11,7 @@ mod status;
 pub use status::{Battery, BluetoothSlot, Status};
 pub mod coprocessor;
 pub mod matrix;
-#[cfg(not(target_os = "none"))]
+#[cfg(any(not(target_os = "none"), feature = "pairing-store"))]
 pub mod pairing;
 pub mod power;
 pub mod radio;
@@ -93,6 +93,8 @@ pub struct Half {
     frame: [u8; 2 + SLOT_SIZE],
     side: Side,
     address: Option<rf::Address>,
+    #[cfg(any(not(target_os = "none"), feature = "pairing-store"))]
+    pairing_received: bool,
     phase: Phase,
     keys: Debounce,
     sent: Option<[u8; ROWS]>,
@@ -119,6 +121,8 @@ impl Half {
             quiet: false,
             side,
             address: None,
+            #[cfg(any(not(target_os = "none"), feature = "pairing-store"))]
+            pairing_received: false,
             step: Step::Idle,
             retries: 0,
             frame: [255; 2 + SLOT_SIZE],
@@ -165,6 +169,10 @@ impl Half {
         #[cfg(feature = "keys-only")]
         {
             self.quiet = false;
+        }
+        #[cfg(any(not(target_os = "none"), feature = "pairing-store"))]
+        {
+            self.pairing_received = false;
         }
         self.phase = Phase::Start;
         self.step = Step::Idle;
@@ -267,6 +275,10 @@ impl Half {
                 .map_err(|_| Error::InvalidLength)?;
             if let Some(address) = rf::Address::new(u32::from_le_bytes(bytes)) {
                 self.address = Some(address);
+                #[cfg(any(not(target_os = "none"), feature = "pairing-store"))]
+                {
+                    self.pairing_received = true;
+                }
             }
             return Ok(Step::Idle);
         }
@@ -281,8 +293,12 @@ impl Half {
                 self.pending_status = self.monitor.status();
                 self.pending_level = self.monitor.level();
             }
-            (40, _) if self.online() => self.pending_level = self.monitor.level(),
-            (41, _) if self.online() => self.pending_status = self.monitor.status(),
+            (40, _) if self.online() => {
+                self.pending_level = self.monitor.level().or(self.pending_level)
+            }
+            (41, _) if self.online() => {
+                self.pending_status = self.monitor.status().or(self.pending_status)
+            }
             _ if self.online() => {
                 self.repaint |= self.lights.accept(packet)?;
             }

@@ -3,7 +3,7 @@ use defy_half_loader::{
     Image,
     paged::{
         Approval, PAGE_SIZE,
-        client::{catalogue_matches, check_wired, transfer},
+        client::{catalogue_matches, check_source, matches_source, preview_from_stock, transfer},
         product,
     },
     rescue::{Mode, Side},
@@ -15,10 +15,9 @@ use std::{fs, path::Path, time::Duration};
 const STOCK: &str = "796d136dc419791bd83b4aa54e11ad1101192f52362924cd5fd2434bd0ee731e";
 const PREFIX: &str = "09537ec381a1614d4633f844789f338bac80a0752fabeb3a7ba461d45ccdd803";
 const WIRED: &str = "d1a809f05793115d05f4e3dc096f63564ddd6b65dac72efa1452bf2c3de3f1da";
-const BATTERY: &str = "3742b086028a796aa2fefd17671c4c38ab8a7fc59bea11efd6df30f4eb6d0781";
-const MIXED: &str = "926ed1f3953758868f9339c67cf86abb7f11b683941732000d7491240e03c19b";
-
-const DOCK: &str = "464246b9e72bd96b002a5d60b7116e09f7012679332b5a32c4ff2e0462bad539";
+const BATTERY: &str = "fbb77fd7bea7a5a9599002f52ef4e781db6f1c7d56d16670cc1eccad4d144960";
+const MIXED: &str = "d20d0665c16385668fda25c6de1f82ff4b740fbfa737c929040f3490876a97ff";
+const DOCK: &str = "d76649c217f108b32076121ef9b7402f784027f46b36e7d1590bb94de9d12772";
 
 fn checked(bytes: Vec<u8>, expected: &str) -> Result<Vec<u8>> {
     if sha256_hex(&bytes) != expected {
@@ -77,7 +76,12 @@ impl Session {
                     .map_err(|e| format!("Invalid wired return {e:?}"))?,
             );
         }
-        if !catalogue_matches(&catalogue, &fs::read(dir.join("catalogue.sha256"))?) {
+        let hashes = fs::read(dir.join("catalogue.sha256"))?;
+        if radio == "dock" {
+            catalogue[2] = preview_from_stock(&catalogue[2], &catalogue[3], &stock, &targets[1])
+                .map_err(|e| format!("Invalid stock source {e:?}"))?;
+        }
+        if !catalogue_matches(&catalogue, &hashes) {
             return Err("Scanner plans differ from the Neuron catalogue".into());
         }
         let (selected, target) = match name {
@@ -119,7 +123,12 @@ pub fn run(flag: &str, dir: &str, args: &[&str]) -> Result<()> {
         "{side:?} {name} scanner, up to {} pages. Full image SHA256 {hash}",
         approval.span() / PAGE_SIZE
     );
-    if *name == "wired" && rest == ["--check"] {
+    if matches!(*name, "wired" | "stock") && rest == ["--check"] {
+        let source = session
+            .catalogue
+            .iter()
+            .find(|entry| matches_source(entry, &session.target))
+            .ok_or_else(|| format!("This catalogue cannot compare a {name} scanner"))?;
         let waiting = std::time::Instant::now();
         let mut port = half_port::wait(product(side), Duration::from_secs(15))?;
         let start = std::time::Instant::now();
@@ -127,20 +136,26 @@ pub fn run(flag: &str, dir: &str, args: &[&str]) -> Result<()> {
             "{side:?} scanner port opened after {:.3?}. Requesting read only comparison.",
             waiting.elapsed()
         );
-        check_wired(&mut port, side, &session.catalogue[0], &session.target).map_err(|error| {
+        check_source(&mut port, side, source, &session.target).map_err(|error| {
             std::format!(
                 "{side:?} comparison failed after {:.3?}: {error}",
                 start.elapsed()
             )
         })?;
         println!(
-            "All {} wired scanner bytes match after {:.3?}. No erase requested.",
+            "All {} {name} scanner bytes match after {:.3?}. No erase requested.",
             session.target.len(),
             start.elapsed()
         );
         return Ok(());
     }
     if !write_requested(side, name, rest, &hash)? {
+        if *name == "dock" {
+            println!(
+                "Direct from stock, {} pages. Preview only. Wireless writes are disabled.",
+                approval.span() / PAGE_SIZE
+            );
+        }
         println!("Offline preview. No USB access.");
         return Ok(());
     }

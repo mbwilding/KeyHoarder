@@ -76,7 +76,7 @@ def monitored(work, feature):
 
     check(
         work.name == "clock-build"
-        and work.parent.name in (("dock-check", "dock-recovery-check", "dock-config-check") if feature == DOCK else ("scanner-budget",))
+        and work.parent.name in (("dock-check", "dock-recovery-check", "dock-config-check", "dock-battery-check") if feature == DOCK else ("scanner-budget",))
         and (work / "hal/src/trial_clock.rs").is_file(),
         "expected scratch build",
     )
@@ -174,9 +174,9 @@ def catalogue(work, monitor, packages=None, dock=False):
         else:
             package = (packages / f"scanner.{feature}").read_bytes()
             pins = {
-                "shared-spi": "3742b086028a796aa2fefd17671c4c38ab8a7fc59bea11efd6df30f4eb6d0781",
-                "dock": "464246b9e72bd96b002a5d60b7116e09f7012679332b5a32c4ff2e0462bad539",
-                "mixed-budget": "926ed1f3953758868f9339c67cf86abb7f11b683941732000d7491240e03c19b",
+                "shared-spi": "fbb77fd7bea7a5a9599002f52ef4e781db6f1c7d56d16670cc1eccad4d144960",
+                "dock": "d76649c217f108b32076121ef9b7402f784027f46b36e7d1590bb94de9d12772",
+                "mixed-budget": "d20d0665c16385668fda25c6de1f82ff4b740fbfa737c929040f3490876a97ff",
             }
             check(digest(package).hex() == pins[feature], f"unexpected {feature} package")
         (work / f"scanner.{feature}").write_bytes(package)
@@ -185,7 +185,13 @@ def catalogue(work, monitor, packages=None, dock=False):
         installed = package.ljust(span, b"\xff") + suffix
         entries.append(
             approval(
-                package, wired, digest(installed), "Install", expected, digest(package), capacity
+                package,
+                digest(stock) if feature == "dock" else wired,
+                digest(installed),
+                "Install",
+                expected,
+                digest(package),
+                capacity,
             )
         )
         entries.append(

@@ -30,6 +30,36 @@ fn expect<const N: usize>(port: &mut impl Read, stage: &str, expected: [u8; N]) 
     Ok(())
 }
 
+pub fn preview_from_stock(
+    install: &Approval,
+    restore: &Approval,
+    stock: &[u8],
+    target: &[u8],
+) -> Result<Approval, Error> {
+    if restore.operation != Operation::Stock
+        || restore.package != install.package
+        || restore.span() != install.span()
+    {
+        return Err(Error::Image);
+    }
+    install.restore(stock, restore.after)?;
+    if target.len() != backup::SIZE
+        || Sha256::digest(target)[..] != install.after
+        || target[install.span()..] != stock[install.span()..]
+        || target[install.length()..install.span()]
+            .iter()
+            .any(|&b| b != 255)
+    {
+        return Err(Error::Readback);
+    }
+    Approval::install(
+        &Image::parse(&target[..install.length()])?,
+        restore.after,
+        install.after,
+        install.package,
+    )
+}
+
 pub fn transfer(
     port: &mut (impl Read + Write),
     side: Side,
@@ -98,17 +128,20 @@ fn inspect_source<'a>(
     Ok((plan, readback))
 }
 
-pub fn check_wired(
+pub fn matches_source(install: &Approval, expected: &[u8]) -> bool {
+    install.operation == Operation::Install
+        && expected.len() == backup::SIZE
+        && Sha256::digest(expected)[..] == install.before
+}
+
+pub fn check_source(
     port: &mut (impl Read + Write),
     side: Side,
     install: &Approval,
     expected: &[u8],
 ) -> io::Result<()> {
-    if install.operation != Operation::Install
-        || expected.len() != backup::SIZE
-        || Sha256::digest(expected)[..] != install.before
-    {
-        return Err(io::Error::other("Unexpected wired reference"));
+    if !matches_source(install, expected) {
+        return Err(io::Error::other("Unexpected scanner reference"));
     }
     let (_, readback) = inspect_source(port, side, core::slice::from_ref(install), install)?;
     port.write_all(&[0; 40]).map_err(|error| {
@@ -118,7 +151,7 @@ pub fn check_wired(
         )
     })?;
     if readback != expected {
-        return Err(io::Error::other("Scanner differs from wired reference"));
+        return Err(io::Error::other("Scanner differs from reference"));
     }
     Ok(())
 }

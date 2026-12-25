@@ -18,6 +18,10 @@ pub struct Inputs {
 }
 
 impl Inputs {
+    pub fn now_ms(&self) -> u32 {
+        self.now
+    }
+
     pub fn registered(&self) -> [bool; 2] {
         [self.cable.left.connected, self.cable.right.connected]
     }
@@ -123,6 +127,7 @@ fn rf_clears_missing_samples_and_resets_the_charge_filter_on_loss() {
     assert_eq!(inputs.telemetry().right.level, None);
     let send = |inputs: &mut Inputs, command, value| {
         samples::apply(
+            inputs.now,
             Side::Right,
             &mut inputs.battery[1],
             Packet {

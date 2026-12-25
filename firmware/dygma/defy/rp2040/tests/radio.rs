@@ -1558,6 +1558,7 @@ fn pending_rf_ack_cannot_hide_a_provider_change() {
         receive(&mut radio, 0x4025, &[2]);
         receive(&mut radio, 0x8021, &3900_u16.to_le_bytes());
         receive(&mut radio, 0x8002, &[0, 0]);
+        read(&mut radio, side, &controller(side, 40, &[])).unwrap();
         send(&mut radio, side, |p| {
             assert_eq!(
                 (p.command, p.payload),
@@ -1686,5 +1687,77 @@ fn a_full_version_queue_allows_only_one_final_status() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn refresh_during_battery_expiry_still_clears_both_readings() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 2));
+        read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 10));
+        radio.battery_request(0);
+        radio
+            .receive(Frame {
+                command: 0x4022,
+                payload: &[0],
+            })
+            .unwrap();
+        radio
+            .receive(Frame {
+                command: 0x4021,
+                payload: &3800_u16.to_le_bytes(),
+            })
+            .unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 40));
+        send(&mut radio, side, |p| assert_eq!(p.command, 41));
+        radio.advance(3000, false, || [0; 5]);
+        for cmd in [40, 41] {
+            read(&mut radio, side, &controller(side, cmd, &[])).unwrap();
+        }
+        for cmd in [40, 41] {
+            send(&mut radio, side, |p| {
+                assert_eq!(
+                    (p.command, p.payload),
+                    (cmd, &[dygma_protocol::BATTERY_UNAVAILABLE][..])
+                );
+            });
+        }
+    }
+}
+
+#[test]
+fn delayed_battery_replies_leave_the_latest_radio_events_queued() {
+    for side in [Side::Left, Side::Right] {
+        let mut half = radio_startup::paired(side);
+        let mut radio = connected(&mut half, side);
+        read(&mut radio, side, &controller(side, 1, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 2));
+        read(&mut radio, side, &controller(side, 2, &[])).unwrap();
+        send(&mut radio, side, |p| assert_eq!(p.command, 10));
+        for (now, command, event, reply) in [
+            (0, 0x25, &[2][..], &[1][..]),
+            (1, 0x22, &[0], &[2]),
+            (2, 0x21, &3900u16.to_le_bytes(), &3000u16.to_le_bytes()),
+        ] {
+            assert_eq!(radio.battery_request(now).unwrap().command, command);
+            for (flag, payload) in [(0x4000, event), (0x8000, reply)] {
+                radio
+                    .receive(Frame {
+                        command: flag | command,
+                        payload,
+                    })
+                    .unwrap();
+            }
+        }
+        for (cmd, value) in [(40, 64), (41, 0)] {
+            send(&mut radio, side, |p| {
+                assert_eq!((p.command, p.payload), (cmd, &[value][..]))
+            });
+        }
+        assert!(radio.battery_request(1000).is_none());
     }
 }

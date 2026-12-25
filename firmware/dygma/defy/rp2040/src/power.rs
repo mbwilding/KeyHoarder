@@ -14,7 +14,7 @@ const SAMPLES: usize = 60;
 pub struct Monitor {
     started: Option<u32>,
     pending: Option<(u16, u32)>,
-    discard_voltage_reply: bool,
+    discard_reply: bool,
     remaining: u8,
     events: u8,
     mode: Option<u8>,
@@ -89,36 +89,45 @@ impl Monitor {
         let i = self.remaining.trailing_zeros() as usize;
         let command = *QUERIES.get(i)?;
         self.remaining &= !(1 << i);
-        self.discard_voltage_reply = false;
+        self.events &= !(1 << i);
+        self.discard_reply = false;
         self.pending = Some((command, now_ms));
         Some(command)
     }
 
     pub fn accept(&mut self, command: u16, payload: &[u8]) -> Result<(), Error> {
         let kind = command & 0x3fff;
+        let outstanding = self.pending.is_some_and(|(expected, _)| expected == kind);
         let reply = match command >> 14 {
             1 => false,
-            2 if self.pending.is_some_and(|(expected, _)| expected == kind) => true,
+            2 if outstanding => true,
             _ => return Err(Error::UnexpectedCommand),
         };
-        match (kind, payload) {
+        let stale = reply && self.discard_reply;
+        let bit = match (kind, payload) {
             (MODE, &[mode @ (1..=3 | 255)]) => {
-                if self.mode.is_some_and(|previous| previous != mode) {
-                    self.clear_voltage();
+                if !stale {
+                    if self.mode.is_some_and(|previous| previous != mode) {
+                        self.clear_voltage();
+                    }
+                    self.mode = Some(mode);
+                    self.age[0] = 0;
                 }
-                self.mode = Some(mode);
-                self.age[0] = 0;
+                1
             }
             (STATUS, &[status @ (0..=3 | 255)]) => {
-                if matches!(self.status, Some(1 | 2)) && !matches!(status, 1 | 2) {
-                    self.clear_voltage();
+                if !stale {
+                    if matches!(self.status, Some(1 | 2)) && !matches!(status, 1 | 2) {
+                        self.clear_voltage();
+                    }
+                    self.status = Some(status);
+                    self.age[1] = 0;
                 }
-                self.status = Some(status);
-                self.age[1] = 0;
+                2
             }
             (VOLTAGE, &[low, high]) => {
                 let mv = u16::from_le_bytes([low, high]);
-                if mv <= 2700 || (reply && self.discard_voltage_reply) {
+                if mv <= 2700 || stale {
                     if reply {
                         self.pending = None;
                     }
@@ -128,22 +137,22 @@ impl Monitor {
                 let history = self.history.get_or_insert_with(|| History::new(mv));
                 self.voltage = Some(history.insert(mv));
                 self.age[2] = 0;
+                4
             }
             (MODE | STATUS | VOLTAGE, _) => return Err(Error::InvalidLength),
             _ => return Err(Error::UnexpectedCommand),
-        }
-        let bit = 1 << QUERIES.iter().position(|&q| q == kind).unwrap();
+        };
         if reply {
             self.pending = None;
-            self.events &= !bit;
         } else {
+            self.discard_reply |= outstanding;
             self.events |= bit;
         }
         Ok(())
     }
 
     fn clear_voltage(&mut self) {
-        self.discard_voltage_reply = matches!(self.pending, Some((VOLTAGE, _)));
+        self.discard_reply |= matches!(self.pending, Some((VOLTAGE, _)));
         self.history = None;
         self.voltage = None;
         self.events &= !4;
@@ -229,29 +238,58 @@ fn percent(mv: u16) -> u8 {
 }
 
 fn adjusted(level: u8) -> u8 {
-    match level {
-        95.. => 100,
-        90.. => 85,
-        73.. => 70,
-        59.. => 60,
-        47.. => 50,
-        37.. => 40,
-        29.. => 30,
-        22.. => 20,
-        15.. => 15,
-        11.. => 10,
-        9.. => 8,
-        6.. => 6,
-        4.. => 4,
-        2.. => 2,
-        _ => 1,
+    const STEPS: [(u8, u8); 14] = [
+        (95, 100),
+        (90, 85),
+        (73, 70),
+        (59, 60),
+        (47, 50),
+        (37, 40),
+        (29, 30),
+        (22, 20),
+        (15, 15),
+        (11, 10),
+        (9, 8),
+        (6, 6),
+        (4, 4),
+        (2, 2),
+    ];
+    for &(start, value) in &STEPS {
+        if level >= start {
+            return value;
+        }
     }
+    1
 }
 
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
+
+    #[test]
+    fn stepped_levels_match_every_percentage() {
+        for level in 1..=100 {
+            let expected = match level {
+                95.. => 100,
+                90.. => 85,
+                73.. => 70,
+                59.. => 60,
+                47.. => 50,
+                37.. => 40,
+                29.. => 30,
+                22.. => 20,
+                15.. => 15,
+                11.. => 10,
+                9.. => 8,
+                6.. => 6,
+                4.. => 4,
+                2.. => 2,
+                _ => 1,
+            };
+            assert_eq!(adjusted(level), expected);
+        }
+    }
 
     #[test]
     fn thresholds_match_the_inverse_curve() {
@@ -319,6 +357,29 @@ mod tests {
         m.accept(0x8022, &[0]).unwrap();
         assert_eq!(m.wake_in_ms(2001), 0);
         assert_eq!(m.request(2001), Some(VOLTAGE));
+    }
+
+    #[test]
+    fn a_provider_event_supersedes_an_outstanding_read() {
+        let mut m = Monitor::default();
+        assert_eq!(m.request(0), Some(MODE));
+        m.accept(0x4025, &[2]).unwrap();
+        m.accept(0x4021, &3900u16.to_le_bytes()).unwrap();
+        assert_eq!(m.accept(0x8025, &[0]), Err(Error::InvalidLength));
+        m.accept(0x8025, &[1]).unwrap();
+        assert_eq!(m.level(), Some(64));
+        assert_eq!(m.request(1), Some(STATUS));
+        m.accept(0x4022, &[0]).unwrap();
+        m.accept(0x8022, &[1]).unwrap();
+        assert_eq!(m.status(), Some(0));
+        assert_eq!(m.request(2), Some(VOLTAGE));
+        m.accept(0x4021, &3900u16.to_le_bytes()).unwrap();
+        m.accept(0x8021, &3800u16.to_le_bytes()).unwrap();
+        assert_eq!(m.history.as_ref().unwrap().cursor, 2);
+        assert_eq!(m.request(1000), None);
+        assert_eq!(m.request(2000), Some(MODE));
+        m.accept(0x8025, &[1]).unwrap();
+        assert_eq!(m.level(), None);
     }
 
     #[test]

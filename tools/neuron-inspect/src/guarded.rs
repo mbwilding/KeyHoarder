@@ -6,12 +6,12 @@ use super::{
 use std::{ffi::OsString, fs, path::Path};
 
 const DOCK_END: usize = 0x5a000;
+const BATTERY_TRACE: &str = "684564fd67b9ef0c5f0279f885ba1cdc492d8dbb6b6bbbcdea1b7aa7edbdbc35";
+const BATTERY_TRACE_CRC: &str = "C0002e000,0002be58,bb441766#";
 const BLUE_DOCK: &str = "89c0433eafd0395a125ad405137ce9c82ae547c17c1577ad1f0808bd70949484";
 const BLUE_DOCK_CRC: &str = "C0002e000,0002bc50,954980d0#";
 const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
-const DOCK: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
-const DOCK_CRC: &str = "C0002e000,0002bd60,79e8f0ad#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]
@@ -20,8 +20,8 @@ const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
 const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
 #[cfg(test)]
 const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
-const PAGED_DOCK: &str = "5504fda1ef9a5f80c882e95c03810918c06fe8b8175c781e8b3256208948732d";
-const PAGED_DOCK_CRC: &str = "C0002e000,0001c058,df3d9d6c#";
+const PAGED_DOCK: &str = "bca4786e0fcccf704f7dac17e1e931bbbd95949edd8312480e9af8aa028b4d60";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001c028,5f3103a3#";
 const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
 const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";
@@ -79,6 +79,8 @@ pub(super) enum Mode {
     Dock,
     DockReturn,
     DockStock,
+    BatteryTrace,
+    BatteryReturn,
     #[cfg(test)]
     Integrated,
     #[cfg(test)]
@@ -125,7 +127,8 @@ impl Mode {
         match self {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
-            Self::Dock => HOT_DOCK,
+            Self::BatteryTrace => BATTERY_TRACE,
+            Self::Dock | Self::BatteryReturn => HOT_DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
             #[cfg(test)]
@@ -144,7 +147,7 @@ impl Mode {
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
             Self::Paged => PAGED,
-            Self::PagedDockReturn => DOCK,
+            Self::PagedDockReturn => HOT_DOCK,
             Self::PagedReturn => RADIO_TRIAL,
             Self::KhSurvey => KH_SURVEY,
             Self::KhReturn => RADIO_TRIAL,
@@ -205,6 +208,12 @@ fn parse<'a>(
         return Err(USAGE.into());
     };
     let (mode, elf, tail) = match (flag.to_str(), tail) {
+        (Some("--guarded-battery-trace"), [elf, rest @ ..]) => {
+            (Mode::BatteryTrace, Some(Path::new(elf)), rest)
+        }
+        (Some("--guarded-battery-return"), [elf, rest @ ..]) => {
+            (Mode::BatteryReturn, Some(Path::new(elf)), rest)
+        }
         (Some("--guarded-dock-config"), [elf, rest @ ..]) => {
             (Mode::Dock, Some(Path::new(elf)), rest)
         }
@@ -385,9 +394,14 @@ impl<'a> Guard<'a> {
                 RADIO_TRIAL_CRC.into(),
                 "slot cancellation trial application",
             )),
-            Mode::DockReturn => Some((HOT_DOCK_CRC.into(), "hot dock application")),
+            Mode::BatteryReturn => {
+                Some((BATTERY_TRACE_CRC.into(), "battery diagnostic application"))
+            }
+            Mode::BatteryTrace | Mode::DockReturn => {
+                Some((HOT_DOCK_CRC.into(), "hot dock application"))
+            }
             Mode::Dock => Some((BLUE_DOCK_CRC.into(), "blue selector application")),
-            Mode::PagedDock => Some((DOCK_CRC.into(), "Dock controller application")),
+            Mode::PagedDock => Some((HOT_DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
                 Some((INTEGRATED_CRC.into(), "Integrated controller application"))
@@ -449,7 +463,7 @@ impl<'a> Guard<'a> {
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
             Mode::DockReturn => Some(BLUE_DOCK_CRC),
-            Mode::PagedDockReturn => Some(DOCK_CRC),
+            Mode::PagedDockReturn => Some(HOT_DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
             #[cfg(test)]
@@ -463,7 +477,8 @@ impl<'a> Guard<'a> {
             | Mode::ContinuousReturn
             | Mode::IntegratedReturn
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
-            Mode::Dock => Some(HOT_DOCK_CRC),
+            Mode::BatteryTrace => Some(BATTERY_TRACE_CRC),
+            Mode::BatteryReturn | Mode::Dock => Some(HOT_DOCK_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
@@ -478,9 +493,12 @@ impl<'a> Guard<'a> {
         let wrong_extent = match self.mode {
             Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => plan.erase_end != BLE_CONFIG_END,
             Mode::Survey => plan.erase_end != 0x44000,
-            Mode::Dock | Mode::DockReturn | Mode::PagedDock | Mode::PagedDockReturn => {
-                plan.erase_end != DOCK_END
-            }
+            Mode::BatteryTrace
+            | Mode::BatteryReturn
+            | Mode::Dock
+            | Mode::DockReturn
+            | Mode::PagedDock
+            | Mode::PagedDockReturn => plan.erase_end != DOCK_END,
             #[cfg(test)]
             Mode::Integrated | Mode::IntegratedReturn => plan.erase_end != 0x56000,
             #[cfg(test)]
@@ -795,7 +813,11 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     let mut plan = plan;
     if matches!(
         args.mode,
-        Mode::DockReturn | Mode::DockStock | Mode::PagedDock | Mode::PagedDockReturn
+        Mode::BatteryReturn
+            | Mode::DockReturn
+            | Mode::DockStock
+            | Mode::PagedDock
+            | Mode::PagedDockReturn
     ) {
         plan.erase_end = plan.erase_end.max(DOCK_END);
     }
@@ -823,6 +845,8 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         | Mode::RuntimeReturn => {
             return Err("offline rehearsal only".into());
         }
+        Mode::BatteryTrace => println!("Require hot dock firmware. Install battery diagnostics."),
+        Mode::BatteryReturn => println!("Require battery diagnostics. Restore hot dock firmware."),
         Mode::Dock => println!("Require blue selector trial. Install hot dock trial."),
         Mode::DockReturn => {
             println!("Require hot dock trial. Restore blue selector trial.")
@@ -909,9 +933,12 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         Mode::Rollback => (),
     }
     match args.mode {
-        Mode::Dock | Mode::DockReturn | Mode::PagedDock | Mode::PagedDockReturn => {
-            rehearsal::check_ble_return(&stock, &plan, DOCK_END)?
-        }
+        Mode::BatteryTrace
+        | Mode::BatteryReturn
+        | Mode::Dock
+        | Mode::DockReturn
+        | Mode::PagedDock
+        | Mode::PagedDockReturn => rehearsal::check_ble_return(&stock, &plan, DOCK_END)?,
         Mode::BleUpdate | Mode::BleConfig | Mode::BleReturn => {
             rehearsal::check_ble_return(&stock, &plan, BLE_CONFIG_END)?
         }
@@ -944,7 +971,13 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     }
     if matches!(
         args.mode,
-        Mode::Dock | Mode::DockReturn | Mode::DockStock | Mode::PagedDock | Mode::PagedDockReturn
+        Mode::BatteryTrace
+            | Mode::BatteryReturn
+            | Mode::Dock
+            | Mode::DockReturn
+            | Mode::DockStock
+            | Mode::PagedDock
+            | Mode::PagedDockReturn
     ) {
         identify::compare_s140(port.as_mut())?;
         same_device()?;
@@ -964,7 +997,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
             unreachable!()
         }
         Mode::Rollback | Mode::BleStock | Mode::DockStock => Profile::Stock,
-        Mode::Dock
+        Mode::BatteryTrace
+        | Mode::BatteryReturn
+        | Mode::Dock
         | Mode::DockReturn
         | Mode::Upgrade
         | Mode::Survey
@@ -1066,7 +1101,17 @@ mod tests {
                 BLUE_DOCK,
                 HOT_DOCK,
             ),
-            ("--guarded-dock-stock release radio", STOCK, DOCK),
+            (
+                "--guarded-battery-trace release radio candidate",
+                BATTERY_TRACE,
+                HOT_DOCK,
+            ),
+            (
+                "--guarded-battery-return release radio candidate",
+                HOT_DOCK,
+                BATTERY_TRACE,
+            ),
+            ("--guarded-dock-stock release radio", STOCK, HOT_DOCK),
             (
                 "--guarded-radio-trial release radio candidate",
                 RADIO_TRIAL,
@@ -1090,11 +1135,11 @@ mod tests {
             (
                 "--guarded-paged-dock release radio candidate",
                 PAGED_DOCK,
-                DOCK,
+                HOT_DOCK,
             ),
             (
                 "--guarded-paged-dock-return release radio candidate",
-                DOCK,
+                HOT_DOCK,
                 PAGED_DOCK,
             ),
             (

@@ -36,7 +36,7 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const DOCK_INSTALLED: &str = "aa6a018baa74eb4e5fa455599fde4b09f1d12462f723fe9a27df9d380006aa65";
+const DOCK_INSTALLED: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const DOCK_RETURN: &str = "89c0433eafd0395a125ad405137ce9c82ae547c17c1577ad1f0808bd70949484";
 const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
@@ -73,6 +73,7 @@ pub struct Options {
     ble_config: bool,
     dock_check: bool,
     dock_recovery: bool,
+    battery_trace: bool,
     paged_trial: Option<PathBuf>,
     pub historical: bool,
     pub bounded_clocks: bool,
@@ -88,6 +89,12 @@ pub struct Options {
 
 impl Options {
     pub fn parse(args: &[&str]) -> Result<Self> {
+        if args == ["--dock-battery-check"] {
+            return Ok(Self {
+                battery_trace: true,
+                ..Self::parse(&["--dock-recovery-check"])?
+            });
+        }
         let rf = match args {
             ["--rf-typing-trial"] => Some(RfBuild::Timed),
             ["--rf-only-trial"] => Some(RfBuild::Continuous),
@@ -421,6 +428,7 @@ impl Trial {
                 bit(self.o.ble_config && !self.o.dock_recovery),
             ),
             ("DOCK_RECOVERY", bit(self.o.dock_recovery)),
+            ("DOCK_BATTERY", bit(self.o.battery_trace)),
             ("RF_INTEGRATED", bit(self.o.rf == Some(RfBuild::Combined))),
             ("RF_RUNTIME", bit(self.o.rf == Some(RfBuild::Runtime))),
             ("RF_CONTROLLER", bit(self.o.rf == Some(RfBuild::Continuous))),
@@ -665,7 +673,9 @@ impl Trial {
         self.historical()?;
         fs::write(self.p("prior.bin"), [])?;
         if self.o.settings_diagnostics || self.o.uses_bluetooth_baseline() {
-            let prior = if self.o.dock_recovery {
+            let prior = if self.o.battery_trace {
+                DOCK_INSTALLED
+            } else if self.o.dock_recovery {
                 DOCK_RETURN
             } else if self.dock_gateway() {
                 DOCK_INSTALLED
@@ -1221,7 +1231,7 @@ impl Trial {
                     "--",
                     "--paged-right",
                     work.to_str().ok_or("invalid trial directory")?,
-                    "wired",
+                    if self.dock_gateway() { "dock" } else { "wired" },
                 ],
                 &[],
             )?;
@@ -1293,6 +1303,9 @@ impl Trial {
                     ",dygma-neuron-wireless/half-recovery"
                 }
             });
+        }
+        if self.o.battery_trace {
+            features.push_str(",dygma-neuron-wireless/battery-trace");
         }
         if self.o.n2_reboot || rc {
             features.push_str(",dygma-neuron-wireless/n2-reboot");
@@ -1590,7 +1603,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             root: root.to_path_buf(),
             out: fresh(
                 root,
-                if o.dock_recovery {
+                if o.battery_trace {
+                    "dock-battery-check"
+                } else if o.dock_recovery {
                     "dock-recovery-check"
                 } else if o.ble_config && o.dock_check {
                     "dock-config-check"
@@ -1987,7 +2002,11 @@ mod tests {
         let integrated = Options::parse(&["--rf-controller-trial"]).unwrap();
         assert_eq!(integrated.rf, Some(RfBuild::Combined));
         assert!(!integrated.rf_check && integrated.round_trip());
+        let battery = Options::parse(&["--dock-battery-check"]).unwrap();
+        assert!(battery.battery_trace && battery.dock_recovery && battery.rf_check);
+        assert!(Options::parse(&["--dock-battery-check", "--upgrade"]).is_err());
         let recovery = Options::parse(&["--dock-recovery-check"]).unwrap();
+        assert!(!recovery.battery_trace);
         assert!(
             recovery.dock_recovery
                 && recovery.ble_config

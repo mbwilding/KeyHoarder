@@ -32,6 +32,8 @@ mod sleep;
 #[cfg(feature = "timed-replay")]
 mod timed;
 mod timing;
+#[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+mod trace;
 pub(super) use bus::Bus;
 
 const DOWN: [[u8; 5]; 2] = [[0, 0, 0, 0, 1], [0, 4, 0, 0, 0]];
@@ -155,6 +157,8 @@ struct Hand<'a> {
     driver: Driver<Model, Radio<'a>>,
     scheduler: idle::Scheduler,
     detector: Option<idle::Detector>,
+    #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+    trace: Option<super::super::trace::Trace>,
     index: usize,
 }
 
@@ -188,6 +192,8 @@ impl<'a> Hand<'a> {
             driver: driver.switch(|setup| setup.finish().unwrap()),
             scheduler,
             detector: None,
+            #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+            trace: None,
             index,
         }
     }
@@ -277,6 +283,16 @@ impl<'a> Hand<'a> {
                 bus.cable = Some(vec![255; MAX_TRANSFER]);
             }
             if let Some(detector) = &mut self.detector {
+                #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
+                if let Some(trace) = &mut self.trace {
+                    let mut storage = None;
+                    let mut dock = super::super::dock::Session::new(&mut storage, 2, 200);
+                    self.driver
+                        .traced_cycle(&mut self.scheduler, detector, &mut dock, trace)
+                } else {
+                    self.driver.mixed_cycle(&mut self.scheduler, detector)
+                }
+                #[cfg(not(all(feature = "dock-budget", feature = "mixed-budget")))]
                 self.driver.mixed_cycle(&mut self.scheduler, detector)
             } else {
                 self.driver.cycle(&mut self.scheduler)

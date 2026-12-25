@@ -1203,6 +1203,8 @@ class Replay:
         self.reg = {
             RESET: mask,
             WD: 0,
+            WD + 0x0C: 0,
+            WD + 0x10: 0,
             WD + 0x1C: 0,
             WD + 8: int(fault == "watchdog"),
             CLK + 0x30: 2,

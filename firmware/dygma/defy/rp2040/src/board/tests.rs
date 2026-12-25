@@ -42,6 +42,7 @@ struct Model {
     dock: Option<dygma_split_link::dock::Dock>,
     bus: Option<usb::Bus>,
     irq: interrupts::Interrupts,
+    scratch: [u32; 2],
     strips: Vec<(u32, [u32; 53])>,
     strip_error: bool,
     strip_stall: bool,
@@ -79,6 +80,7 @@ impl Model {
         Self {
             bus: None,
             irq: interrupts::Interrupts::default(),
+            scratch: [0; 2],
             strips: Vec::new(),
             strip_error: false,
             strip_stall: false,
@@ -256,6 +258,8 @@ impl Registers for Model {
     fn read(&self, addr: usize) -> u32 {
         match addr {
             0x4001_40fc => self.irq.flags(self.us.get()),
+            0x4005_800c => self.scratch[0],
+            0x4005_8010 => self.scratch[1],
             TIMER => {
                 self.us.set(self.us.get().wrapping_add(1));
                 self.us.get()
@@ -335,6 +339,8 @@ impl Registers for Model {
 
     fn write(&mut self, addr: usize, value: u32) {
         match addr {
+            0x4005_800c => self.scratch[0] = value,
+            0x4005_8010 => self.scratch[1] = value,
             0x4005_4010 => self.irq.alarm = Some(value),
             0x4005_4020 => self.irq.alarm = None,
             0x4001_4100 => self.irq.columns = value != 0,
@@ -412,7 +418,9 @@ impl Registers for Model {
                 let pin = value.trailing_zeros() as u8;
                 if a == SIO + 20 {
                     self.pins |= value;
-                    if self.selected == Some(pin) {
+                    if let Some(pin) = self.selected
+                        && value & (1 << pin) != 0
+                    {
                         self.release(pin);
                     }
                 } else {

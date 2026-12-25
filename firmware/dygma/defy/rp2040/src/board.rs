@@ -12,6 +12,12 @@ mod idle;
 #[cfg(any(test, feature = "shared-spi"))]
 mod shared;
 mod strip;
+#[cfg(all(
+    feature = "dock-budget",
+    feature = "mixed-budget",
+    any(test, target_os = "none")
+))]
+mod trace;
 
 const SIO: usize = 0xd0000000;
 const IO: usize = 0x40014000;
@@ -64,6 +70,18 @@ impl<R: Registers> Port<R> {
     fn reset_bus(&mut self) -> Result<(), Error> {
         self.disable_strip();
         self.reset_peripherals((1 << 16) | (1 << 2))
+    }
+
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    fn release_bus(&mut self) -> Result<(), Error> {
+        const SELECTS: u32 = 1 << RADIO_CS | 1 << NEURON | 1 << LED;
+        self.regs.write(SIO + 20, SELECTS);
+        self.released = Some(self.regs.read(TIMER));
+        self.reset_bus()
     }
 
     fn reset_peripherals(&mut self, mask: u32) -> Result<(), Error> {
@@ -552,6 +570,21 @@ mod hardware {
                 setup.ok_or(Error::UnexpectedDevice)
             })?;
             let mut scheduler = board.scheduler();
+            #[cfg(all(
+                feature = "dock-budget",
+                feature = "mixed-budget",
+                any(test, target_os = "none")
+            ))]
+            let mut trace = super::trace::Trace::new(&mut Mmio);
+            #[cfg(all(
+                feature = "dock-budget",
+                feature = "mixed-budget",
+                any(test, target_os = "none")
+            ))]
+            let mut board = board
+                .connect_rf(&mut scheduler)
+                .inspect_err(|&error| trace.fail(&mut Mmio, error))?;
+            #[cfg(not(all(feature = "dock-budget", feature = "mixed-budget")))]
             let mut board = board.connect_rf(&mut scheduler)?;
             #[cfg(feature = "mixed-budget")]
             let mut detector = super::idle::Detector::default();
@@ -560,7 +593,7 @@ mod hardware {
                 super::dock::Session::new(storage.scanner.write(None), quiet_ms, timeout_ms);
             loop {
                 #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
-                board.auto_cycle(&mut scheduler, &mut detector, &mut dock)?;
+                board.traced_cycle(&mut scheduler, &mut detector, &mut dock, &mut trace)?;
                 #[cfg(all(feature = "mixed-budget", not(feature = "dock-budget")))]
                 board.mixed_cycle(&mut scheduler, &mut detector)?;
                 #[cfg(not(feature = "mixed-budget"))]

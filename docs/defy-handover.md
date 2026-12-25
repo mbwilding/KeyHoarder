@@ -38,18 +38,40 @@ Scanner `e73cd28d` changes this:
 * With the retries spent the half keeps scanning and recovers when the cable is connected or removed.
 * Timed out and rejected requests without a cable use the same retries.
 
-If the radio always answers voltage requests late, the level will stay unknown. Faults while docked still stop the scanner through the separate dock path. The last fault is not reported to the Neuron.
+One reading fits the log without a power loss. The pipe outlived each unplug by about as long as eight retries take, then stayed down until the cable returned, which renews them. No RF data is read while cabled, so a fault on the first RF read would look the same. A power loss also fits. The log cannot tell them apart.
+
+If the radio always answers voltage requests late, the level will stay unknown. The [run record](#run-record) adds a report of the last fault.
+
+### Run record
+
+The next scanner keeps a [record](../firmware/dygma/defy/rp2040/src/board/trace.rs) of the last run without a cable in watchdog scratch 0 and 1. The published loader only writes the watchdog tick register, and the stock boot ROM uses scratch 4 to 7. Both words survive a watchdog reset but not a power loss. LED, strip and SPI driver errors no longer stop the running scanner. It releases the bus, restarts the radio session and leaves the underglow off until a restart. Errors during radio startup still stop it.
+
+After the cable link returns, the half sends the record as battery levels, one every 4.1 seconds for 65 seconds, with no status, then the real readings again. Log `--battery` during that time. Every second value has 50 added. Subtract it, then read 16 hex digits in order:
+
+| Digits | Meaning |
+| --- | --- |
+| 1 to 2 | Always `5d`, shown as 5% then 63%. |
+| 3 | Radio setup retries left, from 8. |
+| 4 | First radio fault: 0 none, 1 to 6 the [protocol error](../crates/dygma-protocol/src/lib.rs) in order from truncated, 7 timed out, 8 rejected, 9 SPI transfer or driver recovery. |
+| 5 | Scanner restarts since power on. |
+| 6 | Last driver error, numbered as above. 0 for none. |
+| 7 | Progress bits: 1 pipe up, 2 read sent, 4 connection reply accepted by the radio, 8 session online. |
+| 8 | Pipe state, plus 8 while online: 0 down, 1 up, 2 awaiting release, 3 timed out, 4 rejected, 5 releasing, 6 needs startup, 7 restarted. |
+| 9 to 12 | Radio frame at the first fault, or the status if rejected. |
+| 13 to 16 | Time without a cable in units of 256 ms. |
+
+A power loss clears everything, so digits 3 to 16 then describe only the moments between the restart and the cable link. A time close to the length of the test means the scanner kept running. A restart count above zero with a long time means it crashed.
 
 Next steps:
 
 1. Done on 25 December. Recovery Neuron `fb845926`, right half to stock, scanner `e73cd28d`, then Neuron `f947bfad`. USB needed a reconnect after both Neuron writes.
 2. Done. On cable the pipe stayed up and the level read 100%. Unplugged, the half went red then dark. The pipe lasted about six seconds and did not reconnect until the cable returned.
 3. Done. Started on battery alone, the half flashed red once then went dark. The RF pipe connected without the cable and dropped within about four seconds. The scanner and radio do start on battery. The Neuron never completed a wireless session in either test, even with the pipe up.
-4. Leave the right half on cable with its switch on to charge, then repeat. A 100% reading on cable can reflect the charger, and the switch has mostly been off.
-5. Offline, contain LED, strip and SPI driver errors, which still stop the scanner. Find why the session never completes. Keep the last stop reason across a watchdog reset and report it after the cable returns, so a stop and a power loss can be told apart. If both fail on a charged battery, compare with stock on the same half. Stock ran on this battery on 24 December.
+4. The owner reports the battery is full. With their agreement to each write, install scanner `64b39802` on the right half. Repeat the unplug for 20 seconds, reconnect and log the levels for 70 seconds.
+5. Decode the record. A power loss points at the board supply, so compare with stock on the same half. A radio fault names the frame to reproduce in a host test.
 6. Leave the left on stock until the right works wirelessly.
 
-The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the new images and tools. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
+The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the images and tools for `e73cd28d`. Save a fresh backup there as `before1.record` first, because `run.sh normal` compares against it. To return the right half to stock, use `run.sh temp`, `write-right-stock` and `normal` in that order.
 
 The earlier private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
 

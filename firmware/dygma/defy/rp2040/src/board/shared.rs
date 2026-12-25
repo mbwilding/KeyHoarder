@@ -140,12 +140,28 @@ impl super::Cable for Radio<'_> {
     }
 
     fn radio_event(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        {
+            self.seen = frame.command;
+        }
         let result = self.receive_at(now, frame);
         #[cfg(any(
             test,
             all(feature = "dock-budget", target_arch = "arm", target_os = "none")
         ))]
-        if result.is_err() {
+        if let Err(_error) = result {
+            #[cfg(all(
+                feature = "dock-budget",
+                feature = "mixed-budget",
+                any(test, target_os = "none")
+            ))]
+            {
+                self.note_fault(_error as u32 + 1, self.seen);
+            }
             self.contain_fault();
             return Ok(());
         }
@@ -224,6 +240,16 @@ impl Bus {
         }
     }
 
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    pub(super) fn abandon(&mut self) {
+        self.len = 0;
+        self.link.reset_session();
+    }
+
     pub(super) fn active(&self) -> bool {
         self.len != 0
     }
@@ -280,10 +306,24 @@ impl Bus {
             self.release(port);
         }
         let mut received = Ok(());
-        let result = self.link.complete(&self.bytes[..len], |frame| {
+        let sink = |frame: Frame<'_>| {
             let result = deliver(frame);
             received = received.and(result);
-        });
+        };
+        // One decoder for every caller, to fit the dock package.
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        let mut sink = sink;
+        #[cfg(all(
+            feature = "dock-budget",
+            feature = "mixed-budget",
+            any(test, target_os = "none")
+        ))]
+        let sink: &mut dyn FnMut(Frame<'_>) = &mut sink;
+        let result = self.link.complete(&self.bytes[..len], sink);
         // A malformed probe reply leaves the startup deadline in charge of cable fallback.
         let result = if PROBE { Ok(()) } else { result.and(received) };
         if body {

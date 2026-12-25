@@ -362,6 +362,53 @@ impl Detector {
 
 #[cfg(any(test, feature = "mixed-budget"))]
 impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    pub(super) fn traced_cycle(
+        &mut self,
+        scheduler: &mut Scheduler,
+        detector: &mut Detector,
+        dock: &mut super::dock::Session,
+        trace: &mut super::trace::Trace,
+    ) -> Result<(), Error> {
+        if let Err(error) = self.auto_cycle(scheduler, detector, dock) {
+            trace.fail(&mut self.matrix.0.regs, error);
+            // Drop a docked session through its usual loss path.
+            if dock.scanner.is_some() {
+                dock.misses = 3;
+            }
+            self.recover(scheduler.clock.now_ms())?;
+        }
+        if dock.scanner.is_none() {
+            trace.update(
+                &mut self.matrix.0.regs,
+                scheduler.clock.now_ms(),
+                &mut self.half,
+            );
+        }
+        Ok(())
+    }
+
+    /// Release the shared bus after a driver error. The strip stays off until a restart.
+    #[cfg(all(
+        feature = "dock-budget",
+        feature = "mixed-budget",
+        any(test, target_os = "none")
+    ))]
+    fn recover(&mut self, now: u32) -> Result<(), Error> {
+        self.matrix.0.shift = None;
+        self.matrix.0.release_bus()?;
+        self.radio.abandon();
+        self.pending = None;
+        self.displayed = None;
+        self.due = None;
+        self.half.recover(now);
+        Ok(())
+    }
+
     #[cfg(all(feature = "dock-budget", feature = "mixed-budget"))]
     pub(super) fn auto_cycle(
         &mut self,
@@ -389,7 +436,7 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
             }
             return Ok(());
         }
-        let idle = self.dock_cycle(&mut scheduler.clock, dock)?;
+        let idle = dock.misses < 3 && self.dock_cycle(&mut scheduler.clock, dock)?;
         if dock.misses >= 3 {
             let scanner = dock.scanner.take().unwrap();
             let keys = scanner.local.half.keys;

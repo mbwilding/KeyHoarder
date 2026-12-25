@@ -166,6 +166,14 @@ impl Link {
         Some(slot)
     }
 
+    /// Call before a transfer. A shorter one cannot have read the armed slot, so send it again.
+    pub fn keep_unread(&mut self, rx: &[u8]) {
+        let armed = self.response().len();
+        if armed > HEADER && rx.len() < armed && self.pending.is_none() {
+            self.pending = self.reply[HEADER..].try_into().ok();
+        }
+    }
+
     /// Complete one transaction and prepare the reply for the next one.
     pub fn transfer(&mut self, rx: &[u8]) {
         self.transfer_with(rx, None::<fn() -> Option<Slot>>);

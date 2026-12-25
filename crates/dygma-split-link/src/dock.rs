@@ -147,6 +147,12 @@ impl Dock {
 
     pub fn transfer(&mut self, now: u32, rx: &[u8], display: &mut Display) {
         self.tick(now);
+        if self.probe.is_some() || PORTS.iter().any(|&port| self.peers.bound(port).is_some()) {
+            self.link.keep_unread(rx);
+        } else {
+            // An unread slot for a half that left would confuse the next one to dock.
+            self.link.replace_tx(None);
+        }
         if rx == [0xff, 0xff] {
             for port in PORTS {
                 if self.peers.connected(port).is_some() {

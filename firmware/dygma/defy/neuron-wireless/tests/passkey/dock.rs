@@ -24,6 +24,19 @@ fn slot(device: u8, command: u8, payload: &[u8]) -> Slot {
     .unwrap()
 }
 
+/// A real half clocks out the whole armed reply.
+trait Clocked {
+    fn clock(&mut self, now: u32, events: &Events, pad: &Keypad, rx: &[u8]) -> Result<(), Error>;
+}
+
+impl Clocked for Relay {
+    fn clock(&mut self, now: u32, events: &Events, pad: &Keypad, rx: &[u8]) -> Result<(), Error> {
+        let mut bytes = rx.to_vec();
+        bytes.resize(rx.len().max(self.response().len()), 255);
+        self.transfer(now, events, pad, &bytes)
+    }
+}
+
 #[derive(Default)]
 struct Harness {
     relay: Relay,
@@ -32,16 +45,14 @@ struct Harness {
 
 impl Harness {
     fn send(&mut self, events: &Events, now: u32, slots: &[Slot]) -> Result<(), Error> {
-        self.relay.transfer(now, events, &self.pad, &[2, 1])?;
+        self.relay.clock(now, events, &self.pad, &[2, 1])?;
         let mut bytes = vec![(2 + slots.len() * SLOT_SIZE) as u8, 3];
         bytes.extend_from_slice(slots.as_flattened());
-        self.relay.transfer(now, events, &self.pad, &bytes)
+        self.relay.clock(now, events, &self.pad, &bytes)
     }
 
     fn read(&mut self, events: &Events, now: u32) -> Option<(u8, u8)> {
-        self.relay
-            .transfer(now, events, &self.pad, &[2, 2])
-            .unwrap();
+        self.relay.clock(now, events, &self.pad, &[2, 2]).unwrap();
         let bytes = self.relay.response();
         if bytes.len() == 2 {
             return None;
@@ -211,9 +222,7 @@ fn cold_dock_probes_as_bluetooth_neuron_only_on_a_read_grant() {
     let mut h = Harness::default();
     let start = u32::MAX - 50;
     for _ in 0..4 {
-        h.relay
-            .transfer(start, &events, &h.pad, &[255, 255])
-            .unwrap();
+        h.relay.clock(start, &events, &h.pad, &[255, 255]).unwrap();
         assert_eq!(h.relay.response(), [2, 0x85]);
     }
     assert_eq!(h.read(&events, start), Some((8, 1)));
@@ -241,7 +250,7 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
         .step_by(10)
         .find_map(|now| boot.sample(now, dock_signals([true, false])));
     assert_eq!(port, Some(Port::One));
-    relay.transfer(0, &events, &pad, &[2, 2]).unwrap();
+    relay.clock(0, &events, &pad, &[2, 2]).unwrap();
     let probe = relay.response()[2..].try_into().unwrap();
     let mut radio = configure_from_probe(Side::Left, probe);
     peers[0].receive(probe).unwrap();
@@ -263,11 +272,11 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
             assert_eq!(
                 radio.forward(|packet| {
                     assert_eq!(packet, slot(10, 3, &[]));
-                    relay.transfer(now, &events, &pad, &[2, 1]).unwrap();
+                    relay.clock(now, &events, &pad, &[2, 1]).unwrap();
                     let mut tx = [0; 34];
                     tx[..2].copy_from_slice(&[34, 3]);
                     tx[2..].copy_from_slice(&packet);
-                    relay.transfer(now, &events, &pad, &tx).unwrap();
+                    relay.clock(now, &events, &pad, &tx).unwrap();
                     true
                 }),
                 Ok(Receive::Accepted(6))
@@ -290,7 +299,7 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
             write_ack(&mut radio, now, 0);
         }
         relay.tick(now, &events, &pad);
-        relay.transfer(now, &events, &pad, &[2, 2]).unwrap();
+        relay.clock(now, &events, &pad, &[2, 2]).unwrap();
         if relay.response().len() > 2 {
             let id = relay.response()[3];
             let slot = relay.response()[2..].try_into().unwrap();
@@ -360,11 +369,11 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
                 } else {
                     slot
                 };
-                relay.transfer(now, &events, &pad, &[2, 1]).unwrap();
+                relay.clock(now, &events, &pad, &[2, 1]).unwrap();
                 let mut tx = [0; 34];
                 tx[..2].copy_from_slice(&[34, 3]);
                 tx[2..].copy_from_slice(&slot);
-                relay.transfer(now, &events, &pad, &tx).unwrap();
+                relay.clock(now, &events, &pad, &tx).unwrap();
                 peer.accepted(now);
             }
             if now == 1140 {
@@ -1123,13 +1132,13 @@ fn exchange_cable(
                 assert_eq!(data[2], HAS_KEYS);
                 data[5] ^= 1;
                 assert_eq!(
-                    h.relay.transfer(now, events, &h.pad, data),
+                    h.relay.clock(now, events, &h.pad, data),
                     Err(Error::InvalidCrc)
                 );
             } else if fault == Some(CableFault::Lost) && step == 2 {
                 assert_eq!(data[2], HAS_KEYS);
             } else {
-                h.relay.transfer(now, events, &h.pad, data)?;
+                h.relay.clock(now, events, &h.pad, data)?;
             }
             data.fill(255);
             if lose != Some(step) || fault == Some(CableFault::Corrupt) {
@@ -1596,8 +1605,8 @@ fn check_slot_hold(device: u8, key: u8, missing: u8, delay: u32, keep_alive: boo
         let mut rx = [0; 2 + SLOT_SIZE];
         rx[..2].copy_from_slice(&[(2 + SLOT_SIZE) as u8, 3]);
         rx[2..].copy_from_slice(&packet);
-        h.relay.transfer(now, &events, &h.pad, &[2, 1]).unwrap();
-        h.relay.transfer(now, &events, &h.pad, &rx).unwrap();
+        h.relay.clock(now, &events, &h.pad, &[2, 1]).unwrap();
+        h.relay.clock(now, &events, &h.pad, &rx).unwrap();
         if now == 6 {
             assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
             assert!(poll_once(h.pad.wait_ready()).is_ready());
@@ -1620,7 +1629,7 @@ fn dock_idle_polls_preserve_holds_until_link_silence() {
     assert!(h.pad.resume());
     let idle = |h: &mut Harness, now| {
         h.relay.tick(now, &events, &h.pad);
-        h.relay.transfer(now, &events, &h.pad, &[255, 255]).unwrap();
+        h.relay.clock(now, &events, &h.pad, &[255, 255]).unwrap();
     };
     for now in (10..=5010).step_by(10) {
         idle(&mut h, now);
@@ -1684,9 +1693,7 @@ fn dock_holds_across_idle_polls_until_release_or_disconnect() {
                         .unwrap(),
                     2020 => h.send(events, now, &[slot(id, HAS_KEYS, &[0; 5])]).unwrap(),
                     4040 => h.send(events, now, &[slot(id, 3, &[])]).unwrap(),
-                    _ if now % 250 == 0 => {
-                        h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap()
-                    }
+                    _ if now % 250 == 0 => h.relay.clock(now, events, &h.pad, &[255, 255]).unwrap(),
                     _ => {}
                 }
                 if binding == layer {
@@ -1798,10 +1805,10 @@ fn connected_menu_returns_to_typing_even_if_the_second_tap_is_lost() {
             let mut menu = core::pin::pin!(h.pad.choose(occupied));
             assert!(poll_once(menu.as_mut()).is_pending());
             for (now, bits) in [(5, 0), (6, 2)] {
-                h.relay.transfer(now, events, &h.pad, &[2, 1]).unwrap();
+                h.relay.clock(now, events, &h.pad, &[2, 1]).unwrap();
                 let mut rx = vec![(2 + SLOT_SIZE) as u8, 3];
                 rx.extend_from_slice(&slot(9, HAS_KEYS, &[bits, 0, 0, 0, 0]));
-                h.relay.transfer(now, events, &h.pad, &rx).unwrap();
+                h.relay.clock(now, events, &h.pad, &rx).unwrap();
             }
             assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
         }
@@ -1817,7 +1824,7 @@ fn connected_menu_returns_to_typing_even_if_the_second_tap_is_lost() {
         for now in 102..=16_100 {
             h.relay.tick(now, events, &h.pad);
             if now % 250 == 0 {
-                h.relay.transfer(now, events, &h.pad, &[255, 255]).unwrap();
+                h.relay.clock(now, events, &h.pad, &[255, 255]).unwrap();
             }
             if let Some(key) = close {
                 if now == 5010 {

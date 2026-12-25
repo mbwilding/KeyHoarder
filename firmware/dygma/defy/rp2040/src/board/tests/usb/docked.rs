@@ -151,3 +151,50 @@ fn a_silent_radio_leaves_the_local_half_docked() {
         assert_eq!(joins, 1);
     }
 }
+
+/// Solid colors travel with the mode. Layer colors need every earlier message.
+#[test]
+fn a_busy_neuron_never_loses_the_layer_colors() {
+    let run = |i: usize, start: u32, span: u32| {
+        let mut lit = (Vec::new(), Vec::new());
+        let joins = dock(i, 4000, |regs, now| {
+            if now == DOCKED {
+                let state = &mut regs.peer.borrow_mut().display.state;
+                for (n, value) in state.palette.iter_mut().enumerate() {
+                    *value = 64 + n as u8;
+                }
+                for layer in 0..10 {
+                    let colors = core::array::from_fn::<_, 178, _>(|n| ((n + layer) % 16) as u8);
+                    state.colors.write(178 * layer, &colors).unwrap();
+                }
+                state.brightness = [255; 2];
+                state.wireless = [255; 2];
+            }
+            if let Some(dock) = &mut regs.dock {
+                use dygma_split_link::dock::Selector::*;
+                dock.set_selector(if now < 2500 { Choosing } else { Hidden });
+                if regs.selected.is_none() {
+                    regs.floating = (start..start + span).contains(&now);
+                }
+            }
+            if now >= 2600 && now % 100 == 0 {
+                let state = &mut regs.peer.borrow_mut().display;
+                state.set_layer((now / 100 % 10) as u8);
+                lit.0.push(regs.strips.last().unwrap().1);
+                lit.1
+                    .push(regs.frames.iter().rev().find(|f| f.len() > 100).cloned());
+            }
+        });
+        assert_eq!(joins, 1);
+        lit
+    };
+    for i in 0..2 {
+        let clean = run(i, 0, 0);
+        assert!(clean.0.iter().flatten().all(|&led| led != 0));
+        for start in 1001..1040 {
+            for span in [2, 40] {
+                assert!(run(i, start, span) == clean, "{i} {start} {span}");
+            }
+        }
+    }
+}

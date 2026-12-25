@@ -80,7 +80,8 @@ Next steps:
 5. Done on 26 December. Installed `4911a5c7` with approval. Unplugged at 00:28:08 AWST, the right half joined over RF at once and the owner confirmed typing. It read 100% on battery with no further disconnect in the first 30 seconds.
 6. Done on 26 December. The owner confirmed layer and Shift holds, the first key after two idle minutes and a switch off and on. The RF link held for three and a half minutes until the switch went off and returned about two seconds later on battery alone.
 7. Done on 26 December. Installed `4911a5c7` on the left half directly from stock with approval. All 221,184 bytes verified. With both halves unplugged the owner confirmed typing. Both moved to RF at 100% on battery. The underglow was dark because the saved wireless underglow brightness is 0. Wired is 255.
-8. Raise the wireless underglow brightness in the Configurator and confirm both strips light on battery. Then a longer session, battery life and the dock.
+8. Done on 26 December. The owner raised the wireless underglow to a very low level in the Configurator and confirmed it works.
+9. Test a longer session, battery life and the dock.
 
 The private archive `~/Documents/Dygma/defy-2026-12-26-right5-7LPtYU` holds the images, tools and fresh backups for `4911a5c7`. `defy-2026-12-25-right4-mYxDme` beside it holds those for `64b39802` and the recorded run in `wireless.log`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.
 

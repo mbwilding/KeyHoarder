@@ -166,8 +166,9 @@ fn main() -> Result<()> {
         ["build"] => build().map(drop),
         ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
-        _ => {
-            Err("usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features]".into())
-        }
+        _ => Err(
+            "usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features]"
+                .into(),
+        ),
     }
 }

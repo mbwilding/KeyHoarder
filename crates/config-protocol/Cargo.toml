@@ -11,5 +11,6 @@ half-probe = []
 radio-trial = []
 
 [dependencies]
+keyboard-links.workspace = true
 postcard = { version = "1", default-features = false }
 serde = { version = "1", default-features = false, features = ["derive"] }

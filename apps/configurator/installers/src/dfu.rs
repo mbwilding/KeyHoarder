@@ -260,3 +260,10 @@ pub async fn program(
 
 #[cfg(test)]
 mod tests;
+
+pub fn image(package: &crate::Package, target: Target) -> Result<&[u8], String> {
+    match package.payload(target)? {
+        crate::Payload::Dfu(bytes) => Ok(bytes),
+        _ => Err("Wrong DFU firmware package.".into()),
+    }
+}

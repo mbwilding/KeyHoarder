@@ -1,7 +1,7 @@
 use crate::half_lighting::HalfLighting;
 use crate::{
     Matrix,
-    battery::Filter,
+    battery::{Filter, policy},
     delivery::Delivery,
     lighting::{Lighting, RETRY_LAYERS},
 };
@@ -22,63 +22,7 @@ const CONFIGURATION: u8 = 51;
 pub(crate) const HOST_CONNECTION: u8 = 52;
 const HOST_CONNECTION_STATUS: u8 = 53;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Info {
-    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
-    pub wireless_device: Option<u8>,
-    pub connected: bool,
-    pub level: Option<u8>,
-    pub status: Option<u8>,
-    pub version: Option<u32>,
-}
-
-impl Info {
-    pub const fn new() -> Self {
-        Self {
-            #[cfg(any(feature = "host-model", feature = "rf-replay"))]
-            wireless_device: None,
-            connected: false,
-            level: None,
-            status: None,
-            version: None,
-        }
-    }
-
-    pub fn device(&self, cable: u16) -> u16 {
-        #[cfg(any(feature = "host-model", feature = "rf-replay"))]
-        if let Some(device) = self.wireless_device {
-            return device.into();
-        }
-        cable * u16::from(self.connected)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Telemetry {
-    pub left: Info,
-    pub right: Info,
-}
-
-impl Telemetry {
-    pub const fn new() -> Self {
-        Self {
-            left: Info::new(),
-            right: Info::new(),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Port {
-    One,
-    Two,
-}
-
-impl Port {
-    pub const fn index(self) -> usize {
-        self as usize
-    }
-}
+pub use keyboard_links::{Info, Port, Sample, Telemetry};
 
 enum Phase {
     Waiting { sent_ms: Option<u32>, fresh: bool },
@@ -131,19 +75,11 @@ impl Peer {
     }
 
     fn report_status(&mut self, status: u8) {
-        if let Some(value) = self.status_filter.observe(self.side, status) {
-            self.info.status = crate::battery::reading(value);
+        let status = crate::battery::reading(status);
+        if self.status_filter.observe(policy(self.side), status) {
+            self.info.status = status;
         }
     }
-}
-
-#[cfg(any(feature = "host-model", feature = "rf-replay"))]
-#[derive(Clone, Copy)]
-pub enum Sample {
-    Keys,
-    Level(u8),
-    Status(u8),
-    Disconnect,
 }
 
 #[derive(Default)]
@@ -439,7 +375,8 @@ impl Wired {
                 peer.report_status(*status);
                 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
                 {
-                    self.samples[usize::from(side == Side::Right)] = Some(Sample::Status(*status));
+                    self.samples[usize::from(side == Side::Right)] =
+                        Some(Sample::Status(crate::battery::reading(*status)));
                 }
             }
             (Phase::Connected(_), VERSION) => {

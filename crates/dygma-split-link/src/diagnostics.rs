@@ -163,3 +163,37 @@ fn a_rejoin_is_counted_even_without_expiry() {
     trace.slot(false, side, true);
     assert_eq!(trace.snapshot()[7], u16::MAX);
 }
+
+/// SPI diagnostics as little endian 16 bit words, returning the byte length.
+pub fn spi_words(live: Option<dygma_device::diagnostic_wire::Live>, out: &mut [u8]) -> usize {
+    use crate::{diagnostics, wired::Port};
+    use dygma_device::diagnostic_wire::VERSION;
+    let mut words = out.as_chunks_mut::<2>().0.iter_mut();
+    let mut len = 0;
+    let mut put = |value: u16| {
+        if let Some(word) = words.next() {
+            *word = value.to_le_bytes();
+            len += 2;
+        }
+    };
+    put(if live.is_some() { VERSION } else { 1 });
+    diagnostics::snapshot().into_iter().for_each(&mut put);
+    for port in [Port::One, Port::Two] {
+        diagnostics::port(port)
+            .snapshot()
+            .into_iter()
+            .for_each(&mut put);
+    }
+    if let Some(live) = live {
+        for value in live
+            .words()
+            .into_iter()
+            .chain(diagnostics::port(Port::One).lengths())
+            .chain(diagnostics::port(Port::Two).lengths())
+        {
+            put(value as u16);
+            put((value >> 16) as u16);
+        }
+    }
+    len
+}

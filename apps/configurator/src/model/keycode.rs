@@ -164,7 +164,12 @@ pub const MOUSE_WHEEL: &[Special] = &[
     special(20504, "Scroll", "Right", "Scroll right"),
 ];
 
-pub const BATTERY: &[Special] = &[special(54108, "Batt", "Level", "Show battery level")];
+pub const BATTERY: &[Special] = &[special(
+    54108,
+    "Batt",
+    "Level",
+    "Battery shortcut inactive. Check the level on Home.",
+)];
 
 pub const WIRELESS: &[Special] = &[special(
     hid_reports::names::BLUETOOTH_PAIRING,
@@ -500,6 +505,7 @@ pub fn action_label(code: u16) -> String {
             describe(code).compact()
         }
         Action::OneShotModifier(_) | Action::TapHoldModifier { .. } => describe(code).compact(),
+        Action::Special(s) if s.code == BATTERY[0].code => "Battery (inactive)".into(),
         _ => name(code),
     }
 }

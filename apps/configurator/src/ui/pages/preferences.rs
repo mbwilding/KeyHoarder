@@ -1,9 +1,9 @@
 //! Settings: every scalar the firmware reports, grouped and labelled.
 
-use super::devices::battery_cards;
 use super::layout::layer_chips;
 use crate::app::{Dialog, Keyboard, PrefsTab, State};
 use crate::model::settings::{self, Control, Section, Setting};
+use crate::ui::components::battery;
 use crate::ui::components::controls::Scroll;
 use crate::ui::components::{Icon, controls, keyboard, surface};
 use crate::ui::pages::body;
@@ -123,7 +123,7 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
     }
     if section == Section::Battery
         && features.lighting
-        && kb.has_radio()
+        && features.wireless
         && kb.settings.power.sleep_enabled
     {
         let idle = kb.settings.lighting.wireless.idle_timeout_s;
@@ -226,9 +226,9 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
     surface::card(p, "Lighting effect", body)
 }
 
-fn battery(p: &Palette, kb: &Keyboard) -> El {
+fn battery(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let status = match kb.battery_sides() {
-        Some(sides) => battery_cards(p, sides),
+        Some(sides) => battery::cards(p, s, sides),
         None => surface::note(p, "No reading yet."),
     };
     surface::card(p, "Battery level", status)
@@ -304,7 +304,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         (PrefsTab::Mouse, Section::Mouse.title(), features.mouse),
         (PrefsTab::Lighting, "Lighting", features.lighting),
         (PrefsTab::Battery, "Battery", kb.has_battery()),
-        (PrefsTab::Radio, "Radio", kb.has_radio()),
         (PrefsTab::Backups, "Backups", true),
     ];
     let selected = options
@@ -366,7 +365,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         let icon = match tab {
             PrefsTab::Keys => Icon::Keyboard,
             PrefsTab::Lighting => Icon::Lighting,
-            PrefsTab::Radio => Icon::Wireless,
             PrefsTab::Battery => Icon::Battery,
             PrefsTab::Mouse => Icon::Mouse,
             PrefsTab::Backups => Icon::Save,
@@ -405,27 +403,25 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             .child(controls::appearance(s, p, width))
     };
     let content = match selected {
-        PrefsTab::Keys => col()
-            .gap(16.0)
-            .child(layers(p, kb))
-            .child(sections(
-                p,
-                kb,
-                &[
-                    Section::TapHold,
-                    Section::Chords,
-                    Section::AutoShift,
-                    Section::CapsWord,
-                ],
-            ))
-,
+        PrefsTab::Keys => col().gap(16.0).child(layers(p, kb)).child(sections(
+            p,
+            kb,
+            &[
+                Section::TapHold,
+                Section::Chords,
+                Section::AutoShift,
+                Section::CapsWord,
+            ],
+        )),
         PrefsTab::Mouse => sections(p, kb, &[Section::Mouse]),
         PrefsTab::Lighting => {
             let mut list = col().gap(12.).child(lighting(p, kb));
             let wired = section(p, kb, Section::Wired);
             let wireless = section(p, kb, Section::Wireless);
             match (wired, wireless) {
-                (Some(left), Some(right)) if crate::ui::room() >= if narrow { 640. } else { 890. } => {
+                (Some(left), Some(right))
+                    if crate::ui::room() >= if narrow { 640. } else { 890. } =>
+                {
                     list = list.child(
                         row()
                             .w_full()
@@ -441,12 +437,10 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         PrefsTab::Battery => {
             col()
                 .gap(16.)
-                .child(battery(p, kb))
+                .child(battery(s, p, kb))
                 .children(section(p, kb, Section::Battery))
         }
-        PrefsTab::Radio => sections(p, kb, &[Section::Radio])
-            .child(surface::note(p, "The firmware stores transmit power and channel hopping for future RF support. These settings currently have no effect on the radio or Bluetooth.")),
-        PrefsTab::Backups => backups(s,p),
+        PrefsTab::Backups => backups(s, p),
     };
     let card = content.key(format!("prefs/{selected:?}")).w_full();
     col().grow(1.0).min_h(0.0).gap(16.0).child(if narrow {

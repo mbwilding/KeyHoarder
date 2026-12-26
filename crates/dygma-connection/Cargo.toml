@@ -9,6 +9,8 @@ host-model = ["dygma-split-link/host-model"]
 rf-replay = ["dygma-split-link/rf-replay"]
 
 [dependencies]
+keyboard-bluetooth.workspace = true
+keyboard-links.workspace = true
 dygma-protocol.workspace = true
 dygma-split-link.workspace = true
 keyboard-engine.workspace = true

@@ -1,4 +1,4 @@
-use super::{Package, Target};
+use super::{Bundle, Target, Validate};
 use firmware_manifest::{Manifest, digest};
 
 enum Catalogue {
@@ -37,7 +37,7 @@ impl Catalogue {
     }
 }
 
-impl Package {
+impl<P: Validate> Bundle<P> {
     pub async fn hosted_version(target: Target) -> Result<Option<String>, String> {
         match Catalogue::load().await? {
             Catalogue::Release(release) => Ok(Some(

@@ -106,3 +106,19 @@ impl Hands {
         self.rows[index(side)]
     }
 }
+
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
+impl keyboard_links::Radio<ROWS> for Hands {
+    fn preferred(&self, side: Side) -> Option<keyboard_links::Link> {
+        use keyboard_links::Link;
+        match route(self.preferred(side)?)?.1 {
+            CABLE => Some(Link::Cable),
+            RF => Some(Link::Radio),
+            RELAY => Some(Link::Bluetooth),
+            _ => None,
+        }
+    }
+    fn rows(&self) -> [u16; ROWS] {
+        self.matrix().rows()
+    }
+}

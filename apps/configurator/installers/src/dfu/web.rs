@@ -200,7 +200,7 @@ pub async fn install(
     inspection: &Inspection,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<(), String> {
-    let image = package.dfu(inspection.target)?;
+    let image = super::image(package, inspection.target)?;
     let mut link = Link {
         device: open(inspection.target, false).await?,
         progress,

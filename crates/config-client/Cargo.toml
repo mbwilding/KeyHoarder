@@ -3,7 +3,7 @@ name = "config-client"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Host side of the HID configuration protocol: request IDs, reassembly, events and a Linux hidraw transport."
+description = "Host side of the HID configuration protocol: request IDs, reassembly, events and desktop HID transports."
 
 [features]
 model = ["dep:keyboard-settings"]
@@ -11,3 +11,9 @@ model = ["dep:keyboard-settings"]
 [dependencies]
 config-protocol.workspace = true
 keyboard-settings = { workspace = true, optional = true }
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+hidapi = { version = "2.6.7", default-features = false, features = ["macos-shared-device"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["event"] }

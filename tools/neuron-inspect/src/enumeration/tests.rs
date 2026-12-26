@@ -238,7 +238,7 @@ fn hid_application(port: &Path) -> Result<()> {
         fs::write(dir.join("bInterfaceClass"), "03")?;
         fs::write(dir.join("hid/report_descriptor"), report)?;
     }
-    fs::write(port.join("descriptors"), usb::rust_descriptors())?;
+    fs::write(port.join("descriptors"), usb::hid_descriptors())?;
     for (attr, value) in [
         ("devnum", "4"),
         ("idVendor", "35ef"),
@@ -288,7 +288,7 @@ fn the_hid_application_has_two_reports_and_no_cdc() -> Result<()> {
     assert_eq!(observe(&watch), None);
     fs::remove_dir_all(port.join("1-2:1.0/tty"))?;
     assert_eq!(observe(&watch), Some(Profile::Hid));
-    let mut bytes = usb::rust_descriptors();
+    let mut bytes = usb::hid_descriptors();
     bytes[18 + 33] = 201;
     assert_eq!(profile(&bytes), None);
     assert!(Watch::application("/dev/ttyACM0", Profile::Hid).is_err());

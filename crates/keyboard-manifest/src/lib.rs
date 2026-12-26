@@ -135,14 +135,15 @@ pub struct Features {
     pub animations: bool,
     pub audio: bool,
     pub battery: bool,
+    pub bluetooth: bool,
     pub caps_word: bool,
     pub chords: bool,
     pub lighting: bool,
     pub macros: bool,
     pub mouse: bool,
     pub multi: bool,
+    pub rf: bool,
     pub split: bool,
-    pub wireless: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -498,12 +499,7 @@ impl Manifest {
                     return Err(Error::Artifact(name.into()));
                 }
                 let compatible = match install.driver {
-                    InstallDriver::FocusN2 => {
-                        firmware.board == "neuron-wireless"
-                            && firmware.package == "dygma-neuron-wireless"
-                            && self.features.split
-                            && self.features.wireless
-                    }
+                    InstallDriver::FocusN2 => self.features.split && self.features.rf,
                     InstallDriver::Stm32Dfu => {
                         firmware.board == "stm32f303"
                             && firmware
@@ -919,7 +915,7 @@ mod tests {
 
     fn small(keys: &str) -> String {
         format!(
-            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[features]\nanimations = false\naudio = false\nbattery = false\ncaps_word = false\nchords = false\nlighting = false\nmacros = false\nmouse = false\nmulti = false\nsplit = false\nwireless = false\n[layout]\nkeys = [{keys}]\n"
+            "schema = 1\n[keyboard]\nvendor = \"v\"\nmodel = \"m\"\nflash_instructions = \"Press reset.\"\n[usb]\nvendor_id = 1\nproduct_id = 2\nmanufacturer = \"v\"\n[matrix]\nrows = 2\ncolumns = 2\n[features]\nanimations = false\naudio = false\nbattery = false\nbluetooth = false\ncaps_word = false\nchords = false\nlighting = false\nmacros = false\nmouse = false\nmulti = false\nrf = false\nsplit = false\n[layout]\nkeys = [{keys}]\n"
         )
     }
 
@@ -929,6 +925,21 @@ mod tests {
         Manifest::parse(&text).unwrap();
         for replacement in ["", "caps_word = 1\n", "caps_word = \"true\"\n"] {
             assert!(Manifest::parse(&text.replace("caps_word = false\n", replacement)).is_err());
+        }
+    }
+
+    #[test]
+    fn host_bluetooth_and_rf_are_independent() {
+        let text = small("{ at = [0, 1], x = 0, y = 0 }");
+        for rf in [false, true] {
+            for bluetooth in [false, true] {
+                let text = text
+                    .replace("rf = false", &format!("rf = {rf}"))
+                    .replace("bluetooth = false", &format!("bluetooth = {bluetooth}"));
+                let features = Manifest::parse(&text).unwrap().features;
+                assert_eq!((features.rf, features.bluetooth), (rf, bluetooth));
+                assert!(!features.battery);
+            }
         }
     }
 
@@ -1093,7 +1104,13 @@ mod tests {
         assert_eq!(m.layout.keys.len(), 70);
         let thumbs = m.layout.keys.iter().filter(|k| k.at[0] == 4).count();
         assert_eq!(thumbs, 16);
-        assert!(m.features.battery && m.features.wireless && m.features.split && m.features.macros);
+        assert!(
+            m.features.battery
+                && m.features.bluetooth
+                && m.features.rf
+                && m.features.split
+                && m.features.macros
+        );
         assert_eq!(m.firmware[0].package, "dygma-neuron-wireless");
         let (w, h) = m.extent();
         assert!(w > 15.0 && w < 18.0 && h > 6.0 && h < 8.5, "{w} {h}");

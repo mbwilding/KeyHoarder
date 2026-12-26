@@ -312,11 +312,10 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "half-recovery")]
     {
         #[cfg(feature = "radio-trial")]
-        if let Some(mode) = events.maintenance.radio_requested() {
-            if mode != dygma_device::defy::trial::Mode::Bluetooth {
-                Timer::after_millis(250).await;
-            }
-            radio_trial::restart(radio_trial::Mail::Run(mode));
+        if events.maintenance.bluetooth_requested() {
+            radio_trial::restart(radio_trial::Mail::Run(
+                dygma_device::defy::trial::Mode::Bluetooth,
+            ));
         }
         Timer::after_millis(250).await;
         #[cfg(not(feature = "rf-runtime"))]

@@ -227,3 +227,19 @@ impl Controller {
         Some(result)
     }
 }
+
+#[cfg(any(feature = "host-model", feature = "rf-replay"))]
+impl keyboard_links::Wired for Controller {
+    fn telemetry(&self) -> Telemetry {
+        self.telemetry()
+    }
+    fn connected(&self, port: Port) -> Option<Side> {
+        self.connected(port)
+    }
+    fn take_samples(&mut self) -> (u32, [Option<crate::wired::Sample>; 2]) {
+        self.take_samples()
+    }
+    fn battery_policy(&self, side: Side) -> crate::battery::Policy {
+        crate::battery::policy(side)
+    }
+}

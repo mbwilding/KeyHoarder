@@ -3,7 +3,7 @@ use dygma_protocol::{
     rf::{self, Incoming},
 };
 use dygma_split_link::{
-    battery::Battery,
+    battery::{Battery, policy, reading},
     wired::{BATTERY_LEVEL, BATTERY_STATUS},
 };
 use heapless::Deque;
@@ -11,7 +11,7 @@ use heapless::Deque;
 pub fn apply(side: Side, battery: &mut Battery, packet: Packet<'_>) -> Result<(), Error> {
     match (packet.command, packet.payload) {
         (BATTERY_LEVEL, [level] | [level, _, _]) => battery.level_sample(*level),
-        (BATTERY_STATUS, [status]) => battery.status_sample(side, *status),
+        (BATTERY_STATUS, [status]) => battery.status_sample(policy(side), reading(*status)),
         _ => return Err(Error::InvalidLength),
     }
     Ok(())

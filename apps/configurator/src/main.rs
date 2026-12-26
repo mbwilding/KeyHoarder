@@ -1,3 +1,5 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 /// The window and taskbar icon: the executable's own icon resource on Windows, the same picture
 /// as a PNG elsewhere. build.rs draws both.
 #[cfg(not(target_arch = "wasm32"))]

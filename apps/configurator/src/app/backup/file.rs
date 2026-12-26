@@ -274,7 +274,7 @@ mod tests {
                 board.features.lighting
             );
             for field in ["transmit_power =", "channel_hop ="] {
-                assert_eq!(contents.contains(field), board.features.wireless);
+                assert_eq!(contents.contains(field), board.features.rf);
             }
             assert_eq!(
                 contents.contains("underglow_brightness"),

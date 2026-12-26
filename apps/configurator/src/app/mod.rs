@@ -40,7 +40,7 @@ impl Page {
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Devices => "Keyboard Manager",
+            Page::Devices => "Home",
             Page::Layout => "Layout Editor",
             Page::Preferences => "Settings",
             Page::Firmware => "Firmware Update",
@@ -76,7 +76,6 @@ pub enum PrefsTab {
     Mouse,
     Lighting,
     Battery,
-    Radio,
     Backups,
 }
 
@@ -109,6 +108,7 @@ pub struct ChordDraft {
 pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
+    pub show_details: bool,
     pub virtual_brand: Option<&'static str>,
     pub virtual_search: TextEdit,
     pub layer: u8,
@@ -152,6 +152,7 @@ impl Default for Ui {
         Self {
             expanded: false,
             choosing_virtual: false,
+            show_details: false,
             virtual_brand: None,
             virtual_search: TextEdit::new(""),
             layer: 0,
@@ -272,6 +273,13 @@ impl State {
     }
 
     pub fn go(&mut self, page: Page) {
+        if page == Page::Devices && self.ready().is_some() {
+            return self.go_home();
+        }
+        self.navigate(page);
+    }
+
+    fn navigate(&mut self, page: Page) {
         self.stop_capture();
         if self.page == Page::Firmware && page != Page::Firmware && self.install.target.is_some() {
             self.cancel_install();

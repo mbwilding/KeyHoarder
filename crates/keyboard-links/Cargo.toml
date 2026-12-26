@@ -1,0 +1,6 @@
+[package]
+name = "keyboard-links"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Shared split keyboard input, battery readings and transport handover."

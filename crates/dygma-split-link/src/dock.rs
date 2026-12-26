@@ -52,12 +52,12 @@ impl Dock {
 
     pub fn telemetry(&self) -> crate::wired::Telemetry {
         let mut telemetry = self.peers.telemetry();
-        for (port, info, device) in [
-            (Port::One, &mut telemetry.left, LEFT),
-            (Port::Two, &mut telemetry.right, RIGHT),
+        for (port, info) in [
+            (Port::One, &mut telemetry.left),
+            (Port::Two, &mut telemetry.right),
         ] {
             if self.peers.connected(port).is_some() {
-                info.wireless_device = Some(device);
+                info.link = keyboard_links::Link::Bluetooth;
             } else {
                 *info = Default::default();
             }

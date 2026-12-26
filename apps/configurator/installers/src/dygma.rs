@@ -51,3 +51,35 @@ pub fn simulate(
         Err("The simulated loader holds a different image.".into())
     }
 }
+
+use crate::{Package, Payload, Target};
+pub fn check_neuron(target: Target, bytes: &[u8]) -> Result<Image, String> {
+    let image = Image::from_bin(bytes)
+        .map_err(|_| "Choose a valid KeyHoarder firmware file for your Neuron.")?;
+    if Some(target.profile) != target.firmware.first_install
+        || !dygma_device::defy::supports_install(target.keyboard, target.firmware)
+        || ![
+            target.keyboard.vendor,
+            target.keyboard.model,
+            target.firmware.board,
+        ]
+        .iter()
+        .all(|id| bytes.windows(id.len()).any(|w| w == id.as_bytes()))
+    {
+        return Err(format!(
+            "Choose the Neuron firmware file for your {}.",
+            target.keyboard.name
+        ));
+    }
+    Ok(image)
+}
+
+pub fn images(package: &Package, target: Target) -> Result<(&Image, &[u8]), String> {
+    match package.payload(target)? {
+        Payload::Focus {
+            controller,
+            scanner,
+        } => Ok((controller, scanner)),
+        _ => Err("Wrong Focus firmware package.".into()),
+    }
+}

@@ -4,7 +4,6 @@ mod lighting;
 mod rf;
 mod sockets;
 mod typing;
-mod webusb;
 
 use usb_sim as support;
 
@@ -112,7 +111,7 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
         assert_eq!(descriptor(0x80, 1, 0, 0), &stock[..18]);
         let keyboard = &dygma_device::defy::usb::REPORT_DESCRIPTOR[..200];
         let report = config_protocol::REPORT_DESCRIPTOR.len() as u8;
-        let mut config = vec![9, 2, 113, 0, 3, 1, 0, 0xe0, 0xfa];
+        let mut config = vec![9, 2, 82, 0, 2, 1, 0, 0xe0, 0xfa];
         config.extend_from_slice(&[8, 11, 0, 1, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 4, 0, 0, 1, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, 200, 0]);
@@ -121,10 +120,7 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
         config.extend_from_slice(&[9, 4, 1, 0, 2, 3, 0, 0, 0]);
         config.extend_from_slice(&[9, 33, 0x10, 1, 0, 1, 34, report, 0]);
         config.extend_from_slice(&[7, 5, 0x82, 3, 64, 0, 1, 7, 5, 0x01, 3, 64, 0, 1]);
-        config.extend_from_slice(&[8, 11, 2, 1, 0xff, 0x60, 0x61, 0]);
-        config.extend_from_slice(&[9, 4, 2, 0, 2, 0xff, 0x60, 0x61, 0]);
-        config.extend_from_slice(&[7, 5, 0x83, 2, 64, 0, 0, 7, 5, 0x02, 2, 64, 0, 0]);
-        assert_eq!(config.len(), 113);
+        assert_eq!(config.len(), 82);
         assert_eq!(config[..2], stock[18..20]);
         assert_eq!(config[5..9], stock[23..27]);
         assert_eq!(descriptor(0x80, 2, 0, 0), config);
@@ -212,7 +208,7 @@ fn saturated_queue_releases_before_resending_held_volume() {
             assert!(events.mouse(1, 0, 0, 0, 0));
         }
         assert!(!events.mouse(0, 0, 0, 0, 0));
-        events.scan(&matrix);
+        events.scan_rows(matrix.rows(), &mut || {});
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [&[1][..], &[0; 29]].concat());
         assert_eq!(io.recv(0x81).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -220,7 +216,7 @@ fn saturated_queue_releases_before_resending_held_volume() {
         assert_eq!(io.recv(0x81).unwrap(), [4, 0]);
         assert_eq!(io.recv(0x81).unwrap(), [3, 0xe9, 0, 0, 0, 0, 0, 0, 0]);
         matrix.release(dygma_protocol::Side::Left);
-        events.scan(&matrix);
+        events.scan_rows(matrix.rows(), &mut || {});
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [3, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(io.recv(0x81), None);
@@ -229,7 +225,7 @@ fn saturated_queue_releases_before_resending_held_volume() {
 
 fn macro_scan(io: &Io, events: &Events, poll: &mut dyn FnMut(), now: u32, expected: Option<u8>) {
     events.tick(now);
-    events.scan(&dygma_split_link::Matrix::default());
+    events.scan_rows([0; dygma_protocol::ROWS], &mut || {});
     poll();
     if let Some(bits) = expected {
         let mut report = [0; 30];
@@ -269,14 +265,14 @@ fn mapped_macro_stops_on_usb_reset_and_requires_another_press() {
         request(io, poll, &format!("keymap.custom {keys}\n"));
         let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [1, 0, 0, 0, 0]);
-        events.scan(&matrix);
+        events.scan_rows(matrix.rows(), &mut || {});
         macro_scan(io, events, poll, 1, Some(1 << 4));
         io.event(Event::Reset);
         address_and_configure(io, poll);
         for t in [2, 12, 13, 14] {
             macro_scan(io, events, poll, t, None);
         }
-        events.scan(&matrix);
+        events.scan_rows(matrix.rows(), &mut || {});
         macro_scan(io, events, poll, 15, Some(1 << 4));
     });
 }
@@ -398,7 +394,7 @@ fn pointer_bindings_drag_repeat_and_release() {
         request(io, poll, "mouse.repeat_ms 4\n");
         let mut matrix = dygma_split_link::Matrix::default();
         matrix.update(dygma_protocol::Side::Left, [3, 0, 0, 0, 0]);
-        events.scan(&matrix);
+        events.scan_rows(matrix.rows(), &mut || {});
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [2, 1, 0, 0, 0, 0]);
         events.tick(4);
@@ -407,7 +403,7 @@ fn pointer_bindings_drag_repeat_and_release() {
         events.tick(5);
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [2, 1, 9, 0, 0, 0]);
-        events.scan(&dygma_split_link::Matrix::default());
+        events.scan_rows([0; dygma_protocol::ROWS], &mut || {});
         poll();
         assert_eq!(io.recv(0x81).unwrap(), [2, 0, 0, 0, 0, 0]);
         events.tick(12);

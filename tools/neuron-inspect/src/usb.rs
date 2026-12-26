@@ -10,17 +10,20 @@ pub const HID: &[u8] = dygma_device::defy::usb::REPORT_DESCRIPTOR;
 pub const KEYBOARD: &[u8] = HID.split_at(200).0;
 pub const CONFIGURATION: &[u8] = config_protocol::REPORT_DESCRIPTOR;
 
-/// The Rust application: the stock device descriptor, then keyboard HID on interface 0 (IN 0x81)
-/// and configuration on HID interface 1 and optional bulk interface 2.
-pub fn rust_descriptors() -> Vec<u8> {
+/// Legacy firmware added a bulk configuration interface after the two HID interfaces.
+pub fn legacy_descriptors() -> Vec<u8> {
     let mut bytes = hid_descriptors();
-    let (class, sub, protocol) = config_protocol::BULK_INTERFACE;
+    let (class, sub, protocol) = (0xff, 0x60, 0x61);
     bytes.extend_from_slice(&[8, 11, 2, 1, class, sub, protocol, 0]);
     bytes.extend_from_slice(&[9, 4, 2, 0, 2, class, sub, protocol, 0]);
     bytes.extend_from_slice(&[7, 5, 0x83, 2, 64, 0, 0, 7, 5, 0x02, 2, 64, 0, 0]);
     bytes[20] = (bytes.len() - 18) as u8;
     bytes[22] = 3;
     bytes
+}
+
+pub fn is_application(bytes: &[u8]) -> bool {
+    bytes == hid_descriptors() || bytes == legacy_descriptors()
 }
 
 pub fn hid_descriptors() -> Vec<u8> {
@@ -121,8 +124,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rust_descriptors_match_the_composite_build() {
-        let bytes = rust_descriptors();
+    fn legacy_descriptors_match_the_old_composite_build() {
+        let bytes = legacy_descriptors();
         assert_eq!(&bytes[..18], &DEVICE[..18]);
         assert_eq!(
             &bytes[18..],

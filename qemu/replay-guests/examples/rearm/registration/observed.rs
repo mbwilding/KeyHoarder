@@ -185,7 +185,7 @@ pub(super) fn diagnose(mut poll: impl FnMut()) {
 
 fn snapshot(expected: [u32; 8]) {
     let mut config = keyboard_settings::Configuration::default();
-    config.set_spi_sampler(live);
+    config.set_spi_sampler(|out| dygma_split_link::diagnostics::spi_words(Some(live()), out));
     let mut output = [0u8; 256];
     let len = config.spi_words(&mut output);
     assert!(len > 64);

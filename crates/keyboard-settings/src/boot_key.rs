@@ -1,5 +1,5 @@
-use crate::wired::Port;
 use core::cell::Cell;
+use keyboard_links::Port;
 
 const WINDOW_MS: u64 = 30_000;
 

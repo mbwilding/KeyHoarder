@@ -1,4 +1,4 @@
-//! HID and USB bulk configuration interfaces. One task owns the configuration and handles each
+//! HID configuration interface. One task owns the configuration and handles each
 //! request before reading the next.
 
 use crate::{Events, Platform};
@@ -6,9 +6,6 @@ use config_protocol::{
     self as protocol, Assembler, Description, LoaderState, LoaderStep, MAX_CHUNK, MAX_MESSAGE,
     REPORT, Reason, Request, Response, SaveState, Table,
 };
-use dygma_protocol::Recovery;
-#[cfg(feature = "maintenance")]
-use dygma_protocol::Side;
 use embassy_futures::{
     select::{Either, select},
     yield_now,
@@ -16,9 +13,12 @@ use embassy_futures::{
 use embassy_usb::{
     Builder,
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
-    driver::{Driver, EndpointError, EndpointIn, EndpointOut},
+    driver::{Driver, EndpointError},
 };
 use keyboard_engine::geometry::{COLORS, KEYS, LIGHTING, PALETTE_BYTES};
+use keyboard_links::Recovery;
+#[cfg(feature = "maintenance")]
+use keyboard_links::Side;
 use keyboard_settings::{Configuration, Model};
 
 const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, PALETTE_BYTES, COLORS];
@@ -26,9 +26,6 @@ const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, PALETTE_BYTES, COL
 pub struct Config<'d, D: Driver<'d>> {
     reader: HidReader<'d, D, REPORT>,
     writer: HidWriter<'d, D, REPORT>,
-    bulk_in: D::EndpointIn,
-    bulk_out: D::EndpointOut,
-    bulk: bool,
     assembler: Assembler<MAX_MESSAGE>,
 }
 
@@ -46,14 +43,7 @@ pub fn build<'d, D: Driver<'d>>(
     };
     let (reader, writer) =
         HidReaderWriter::<_, REPORT, REPORT>::new(builder, state, config).split();
-    let (class, subclass, protocol) = protocol::BULK_INTERFACE;
-    let mut function = builder.function(class, subclass, protocol);
-    let mut interface = function.interface();
-    let mut alt = interface.alt_setting(class, subclass, protocol, None);
     Config {
-        bulk_in: alt.endpoint_bulk_in(None, REPORT as u16),
-        bulk_out: alt.endpoint_bulk_out(None, REPORT as u16),
-        bulk: false,
         reader,
         writer,
         assembler: Assembler::default(),
@@ -71,29 +61,11 @@ pub enum After {
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
     pub async fn read(&mut self, frame: &mut [u8; REPORT]) -> Result<usize, EndpointError> {
-        let mut packet = [0; REPORT];
-        let (bulk, len) =
-            match select(self.reader.read(frame), self.bulk_out.read(&mut packet)).await {
-                Either::First(Ok(n)) => (false, n),
-                Either::First(Err(ReadError::Disabled)) => return Err(EndpointError::Disabled),
-                Either::First(Err(_)) => return Ok(0),
-                Either::Second(result) => {
-                    let n = result?;
-                    if n != REPORT {
-                        return Ok(0);
-                    }
-                    *frame = packet;
-                    (true, n)
-                }
-            };
-        if self.bulk != bulk {
-            if len != REPORT || frame[0] & protocol::FIRST == 0 {
-                return Ok(0);
-            }
-            self.assembler = Assembler::default();
-            self.bulk = bulk;
+        match self.reader.read(frame).await {
+            Ok(n) => Ok(n),
+            Err(ReadError::Disabled) => Err(EndpointError::Disabled),
+            Err(_) => Ok(0),
         }
-        Ok(len)
     }
 
     /// Adds a frame and copies a complete message into `input`, returning its ID and length.
@@ -111,11 +83,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         message: &[u8],
     ) -> Result<(), EndpointError> {
         for frame in protocol::frames(id, event, message) {
-            if self.bulk {
-                self.bulk_in.write(&frame).await?;
-            } else {
-                self.writer.write(&frame).await?;
-            }
+            self.writer.write(&frame).await?;
             yield_now().await;
         }
         Ok(())
@@ -232,7 +200,7 @@ pub fn record_part<'a>(
     }
 }
 
-/// A Defy half drops its cable after about 2 ms without a reply, so record work yields between
+/// Keep the split link responsive on short cable deadlines. Record work yields between
 /// pieces of this size.
 const RECORD_PIECE: usize = 64;
 
@@ -407,30 +375,27 @@ pub fn handle<'s>(
         }
         #[cfg(has_battery)]
         Request::WatchBattery { on } => {
-            events.watch_battery(on);
+            events.watch(on.then_some(crate::Watch::Battery));
+            Response::Done
+        }
+        #[cfg(has_battery)]
+        Request::WatchTelemetry { on } => {
+            events.watch(on.then_some(crate::Watch::Telemetry));
             Response::Done
         }
         #[cfg(not(has_battery))]
-        Request::WatchBattery { .. } | Request::RefreshBattery { .. } => {
+        Request::WatchBattery { .. }
+        | Request::WatchTelemetry { .. }
+        | Request::RefreshBattery { .. } => {
             return reject(Reason::Unsupported);
         }
-        Request::Telemetry => {
-            let telemetry = config.telemetry();
-            let side = |info: &dygma_split_link::wired::Info, cable| protocol::Side {
-                connected: info.connected,
-                device: info.device(cable),
-                level: info.level,
-                status: info.status,
-                version: info.version,
-            };
-            Response::Telemetry([side(&telemetry.left, 1), side(&telemetry.right, 2)])
-        }
+        Request::Telemetry => Response::Telemetry(protocol::Side::telemetry(config.telemetry())),
         #[cfg(has_battery)]
         Request::RefreshBattery { right } => {
             config.battery_status_read(if right {
-                dygma_protocol::Side::Right
+                keyboard_links::Side::Right
             } else {
-                dygma_protocol::Side::Left
+                keyboard_links::Side::Left
             });
             Response::Done
         }
@@ -458,7 +423,7 @@ pub fn handle<'s>(
         #[cfg(feature = "maintenance")]
         Request::Maintenance(action) if platform.maintenance_available() => {
             use protocol::Maintenance::*;
-            if matches!(action, LeftRecovery(_) | RightRecovery(_) | UpdateDefy(_))
+            if matches!(action, LeftRecovery(_) | RightRecovery(_) | UpdateHalves(_))
                 && !platform.scanner_service_available()
             {
                 return reject(Reason::Unsupported);
@@ -466,7 +431,7 @@ pub fn handle<'s>(
             let (step, target) = match action {
                 LeftRecovery(step) => (step, Recovery::Half(Side::Left)),
                 RightRecovery(step) => (step, Recovery::Half(Side::Right)),
-                UpdateDefy(step) => {
+                UpdateHalves(step) => {
                     if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
                         events.cancel_confirmation();
                         return reject(Reason::Busy);
@@ -507,7 +472,7 @@ fn diagnostics<'s>(
     let response = match kind {
         #[cfg(all(feature = "settings-diagnostics", feature = "registration-replay"))]
         protocol::Diagnostic::SettingsPages => {
-            use dygma_device::diagnostic_wire::SettingsPages;
+            use keyboard_links::SettingsPages;
             Response::Pages(match config.settings_pages {
                 SettingsPages::Unknown => protocol::Pages::Unknown,
                 SettingsPages::ReadFailed => protocol::Pages::ReadFailed,
@@ -596,7 +561,7 @@ fn loader<'s>(
                 #[cfg(feature = "maintenance")]
                 if let Some(target) = _recovery {
                     let action = match target {
-                        Recovery::Update => protocol::Maintenance::UpdateDefy(step),
+                        Recovery::Update => protocol::Maintenance::UpdateHalves(step),
                         Recovery::Half(Side::Left) => protocol::Maintenance::LeftRecovery(step),
                         Recovery::Half(Side::Right) => protocol::Maintenance::RightRecovery(step),
                     };
@@ -629,11 +594,35 @@ fn loader<'s>(
     }
 }
 
+pub(crate) fn refresh(config: &mut Configuration, events: &Events) {
+    config.set_telemetry(events.telemetry.get());
+    if LIGHTING {
+        config.sync_display(&events.change_display());
+    }
+    config.update_keyboard(&events.keyboard.borrow());
+}
+
+pub(crate) async fn apply_edits(config: &mut Configuration, events: &Events) {
+    #[cfg(feature = "rf-replay")]
+    if let Some(event) = config.take_side_event() {
+        events
+            .wireless
+            .record(&event, &mut events.inputs.borrow_mut());
+    }
+    if let Some(value) = config.take_keyscan_interval() {
+        events.keyscan.set(Some(value));
+    }
+    while config.remap_step() {
+        yield_now().await;
+    }
+    apply_settings(config, events, false);
+}
+
 pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starting: bool) {
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
         #[cfg(feature = "rf-replay")]
-        events.rf.load(config);
+        events.wireless.load(config);
         #[cfg(has_battery)]
         events.battery_saving.set(Some(config.saving_mode()));
         let previous = keyboard.top_layer();
@@ -674,7 +663,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
     fn reset_subscriptions(events: &Events) {
         events.watch_keys(false);
         #[cfg(has_battery)]
-        events.watch_battery(false);
+        events.watch(None);
         #[cfg(feature = "key-confirm")]
         events.cancel_confirmation();
     }
@@ -686,7 +675,6 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         platform: &mut impl Platform,
     ) -> Result<(), EndpointError> {
         config.reset_session();
-        self.bulk = false;
         self.assembler = Assembler::default();
         Self::reset_subscriptions(events);
         platform.session(config);
@@ -714,28 +702,21 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                 let links = events.telemetry.get();
                 if events.online()
                     && platform.maintenance_available()
-                    && links.left.device(1) == 1
-                    && links.right.device(2) == 2
+                    && links.left.wired()
+                    && links.right.wired()
                     && !events.maintenance.edited.get()
                     && matches!(save_state(config), SaveState::Loaded | SaveState::Saved)
                     && events.boot_key.status(now) == KeyStatus::KeyRequired
                     && events.maintenance.right_key.status(now) == KeyStatus::KeyRequired
                 {
-                    events
-                        .maintenance
-                        .radio
-                        .set(Some(dygma_device::defy::trial::Mode::Bluetooth));
+                    events.maintenance.bluetooth_requested.set(true);
                     events.maintenance.stop.signal(());
                     core::future::pending::<()>().await;
                 }
             }
-            let previous = self.bulk;
             match select(self.read(&mut frame), events.config_wake.wait()).await {
                 Either::First(n) => {
                     let n = n?;
-                    if previous != self.bulk {
-                        Self::reset_subscriptions(events);
-                    }
                     self.request(&frame[..n], config, events, platform).await?;
                 }
                 Either::Second(()) => {
@@ -796,11 +777,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         let Some((id, len)) = self.accept(frame, &mut input) else {
             return Ok(());
         };
-        config.set_telemetry(events.telemetry.get());
-        if LIGHTING {
-            config.sync_display(&events.change_display());
-        }
-        config.update_keyboard(&events.keyboard.borrow());
+        refresh(config, events);
         let mut scratch = [0u8; MAX_CHUNK];
         let (mut response, after) = match protocol::decode::<Request<'_>>(&input[..len]) {
             Some(Request::ReadRecord) => {
@@ -810,17 +787,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
             None => (Response::Rejected(Reason::Malformed), After::Nothing),
         };
         finish_snapshot(&mut response, config.model()).await;
-        #[cfg(feature = "rf-replay")]
-        if let Some(event) = config.take_side_event() {
-            events.rf.record(&event, &mut events.inputs.borrow_mut());
-        }
-        if let Some(value) = config.take_keyscan_interval() {
-            events.keyscan.set(Some(value));
-        }
-        while config.remap_step() {
-            yield_now().await;
-        }
-        apply_settings(config, events, false);
+        apply_edits(config, events).await;
         if !matches!(after, After::Save) {
             self.respond(id, &response).await?;
         }
@@ -834,9 +801,10 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     events.cancel_confirmation();
                     match action {
                         RestartHalves => events.maintenance.restart_halves.set(true),
-                        RestartController | RightRecovery(_) | LeftRecovery(_) | UpdateDefy(_) => {
+                        RestartController | RightRecovery(_) | LeftRecovery(_)
+                        | UpdateHalves(_) => {
                             events.maintenance.recover.set(match action {
-                                UpdateDefy(_) => Some(Recovery::Update),
+                                UpdateHalves(_) => Some(Recovery::Update),
                                 LeftRecovery(_) => Some(Recovery::Half(Side::Left)),
                                 RightRecovery(_) => Some(Recovery::Half(Side::Right)),
                                 _ => None,
@@ -875,7 +843,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
 #[test]
 fn only_a_half_on_its_battery_reads_low() {
     let events = Events::new();
-    let mut t = dygma_split_link::wired::Telemetry::new();
+    let mut t = keyboard_links::Telemetry::new();
     t.right.connected = true;
     for (level, status, low) in [
         (Some(20), Some(0), true),
@@ -907,7 +875,7 @@ fn battery_subscription_matches_the_compiled_manifest() {
         &crate::NoPlatform,
         &mut bytes,
     );
-    let mut t = dygma_split_link::wired::Telemetry::new();
+    let mut t = keyboard_links::Telemetry::new();
     t.left.level = Some(50);
     events.set_telemetry(t);
     if keyboards::BOARD.features.battery {
@@ -989,4 +957,56 @@ fn bluetooth_key_interrupts_stalled_live_reports_without_a_host_read() {
     assert!(matches!(poll_once(send.as_mut()), Poll::Ready(Ok(false))));
     assert!(events.config_wake.signaled());
     assert_eq!(events.take_config_event(), Some(protocol::Event::Layer(2)));
+}
+
+#[test]
+fn telemetry_subscription_tracks_link_only_changes_without_polling() {
+    let events = Events::new();
+    let mut config = Configuration::new();
+    let mut request = |request| {
+        let mut bytes = [0; MAX_CHUNK];
+        let reply = handle(
+            request,
+            &mut config,
+            &events,
+            &crate::NoPlatform,
+            &mut bytes,
+        )
+        .0;
+        if keyboards::BOARD.features.battery {
+            assert_eq!(reply, Response::Done);
+        } else {
+            assert_eq!(reply, Response::Rejected(Reason::Unsupported));
+        }
+    };
+    let mut t = keyboard_links::Telemetry::new();
+    t.left.connected = true;
+    t.left.level = Some(80);
+    events.set_telemetry(t);
+    request(Request::WatchBattery { on: true });
+    use protocol::Link;
+    t.left.link = Link::Radio;
+    events.set_telemetry(t);
+    assert_eq!(events.take_config_event(), None);
+    request(Request::WatchTelemetry { on: true });
+    for link in [Link::Cable, Link::Radio, Link::Bluetooth] {
+        t.left.link = link;
+        events.set_telemetry(t);
+        assert_eq!(
+            events.take_config_event(),
+            keyboards::BOARD
+                .features
+                .battery
+                .then(|| protocol::Event::Telemetry(protocol::Side::telemetry(t)))
+        );
+        events.set_telemetry(t);
+        assert_eq!(events.take_config_event(), None);
+    }
+    t.left.level = Some(81);
+    events.set_telemetry(t);
+    request(Request::WatchTelemetry { on: false });
+    assert_eq!(events.take_config_event(), None);
+    t.left.level = Some(82);
+    events.set_telemetry(t);
+    assert_eq!(events.take_config_event(), None);
 }

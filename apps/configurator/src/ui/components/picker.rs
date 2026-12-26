@@ -1265,14 +1265,13 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
     let height = if layout { COMPACT } else { 216. };
     let (colors, chords) = extras.map_or((None, None), |e| (e.colors, e.chords));
     let Some(kb) = s.ready() else { return el() };
-    let power = kb.has_battery() || kb.has_radio();
     let features = kb.features();
     let picking = layout && s.picking_result();
     let offered = |tab| match tab {
         PickerTab::Keys => scope != Scope::Special,
         PickerTab::Macros => features.macros,
         PickerTab::Mouse => features.mouse,
-        PickerTab::Wireless => power,
+        PickerTab::Wireless => features.bluetooth,
         PickerTab::Colors => colors.is_some() && !picking,
         PickerTab::Chords => chords.is_some() && !picking,
         _ => true,
@@ -1316,7 +1315,6 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             continue;
         }
         let title = match tab {
-            PickerTab::Wireless if !kb.has_radio() => "Battery",
             PickerTab::Media if !features.lighting => "Media",
             _ => tab.title(),
         };
@@ -1327,7 +1325,6 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             PickerTab::Macros => Icon::Macros,
             PickerTab::Media => Icon::Media,
             PickerTab::Mouse => Icon::Mouse,
-            PickerTab::Wireless if !kb.has_radio() => Icon::Battery,
             PickerTab::Wireless => Icon::Wireless,
             PickerTab::Chords => Icon::Chords,
             PickerTab::Colors => Icon::Colors,
@@ -1436,19 +1433,16 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .child(specials(p, "Mouse", kc::MOUSE_MOVE, code))
             .child(specials(p, "Scroll", kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
-            .gap(12.0)
-            .children(
-                kb.has_battery()
-                    .then(|| specials(p, "Battery", kc::BATTERY, code)),
-            )
-            .children(
-                kb.has_radio()
-                    .then(|| specials(p, "Wireless", kc::WIRELESS, code)),
-            )
+            .gap(12.)
+            .child(specials(p, "Wireless", kc::WIRELESS, code))
             .child(super::surface::note(
                 p,
-                "These assignments can be saved. The current firmware cannot run them yet.",
-            )),
+                "Assign Bluetooth to a key. Press it on your keyboard to switch devices or pair a new one.",
+            ))
+            .children(kb.has_battery().then(|| super::surface::note(
+                p,
+                "Check battery levels on Home or in Settings under Battery.",
+            ))),
         PickerTab::Colors => col().children(colors),
         PickerTab::Chords => col().children(chords),
     };

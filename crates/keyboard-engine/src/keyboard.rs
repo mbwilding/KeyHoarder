@@ -963,12 +963,19 @@ impl Keyboard {
 }
 
 #[cfg(test)]
+fn first_row(bits: u16) -> [u16; crate::geometry::ROWS] {
+    let mut rows = [0; crate::geometry::ROWS];
+    rows[0] = bits;
+    rows
+}
+
+#[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
 
     fn scan(keyboard: &mut Keyboard, bits: u16) {
-        keyboard.scan_rows([bits, 0, 0, 0, 0], || {}, |_| {});
+        keyboard.scan_rows(crate::keyboard::first_row(bits), || {}, |_| {});
     }
 
     fn entry_keyboard(actions: [u16; 5]) -> Keyboard {
@@ -988,7 +995,7 @@ mod tests {
         let mut sent = std::vec::Vec::new();
         k.tick(time);
         k.scan_rows(
-            [bits, 0, 0, 0, 0],
+            crate::keyboard::first_row(bits),
             || {},
             |out| {
                 if let Output::Keyboard(_) = out {
@@ -1181,7 +1188,7 @@ mod tests {
                 assert_eq!(k.keys, [0; 29]);
             }
         }
-        assert!(plain > 30);
+        assert!(plain >= keyboards::BOARD.keys.len() / 2);
     }
 
     #[test]

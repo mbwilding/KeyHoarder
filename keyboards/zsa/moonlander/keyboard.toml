@@ -19,14 +19,15 @@ columns = 16
 animations = true
 audio = true
 battery = false
+bluetooth = false
 caps_word = true
 chords = true
 lighting = true
 macros = true
 mouse = true
 multi = true
+rf = false
 split = true
-wireless = false
 
 [[firmware]]
 board = "stm32f303"

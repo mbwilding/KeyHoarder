@@ -30,14 +30,15 @@ columns = 16
 animations = true
 audio = false
 battery = true
+bluetooth = true
 caps_word = true
 chords = true
 lighting = true
 macros = true
 mouse = true
 multi = true
+rf = true
 split = true
-wireless = true
 
 # One entry per controller. `cargo xtask firmware dygma/defy` builds them.
 [[firmware]]

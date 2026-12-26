@@ -107,7 +107,7 @@ fn requests_and_responses_round_trip_through_postcard() {
         Request::Maintenance(Maintenance::RestartHalves),
         Request::Maintenance(Maintenance::RightRecovery(LoaderStep::Arm)),
         Request::Maintenance(Maintenance::LeftRecovery(LoaderStep::Arm)),
-        Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Arm)),
+        Request::Maintenance(Maintenance::UpdateHalves(LoaderStep::Arm)),
     ];
     let mut buf = [0u8; MAX_MESSAGE];
     for request in requests {
@@ -119,9 +119,9 @@ fn requests_and_responses_round_trip_through_postcard() {
         Response::Table(&table),
         Response::Description(Description {
             protocol: VERSION,
-            vendor: "dygma",
-            model: "defy",
-            board: "neuron-wireless",
+            vendor: "example",
+            model: "split",
+            board: "controller",
             version: "0.1.0",
             rows: 5,
             columns: 16,
@@ -177,6 +177,7 @@ fn live_event_numbers_survive_retiring_event_one() {
         (Event::Save(SaveState::Saved), 2),
         (Event::Keys([0; KEY_BYTES]), 3),
         (Event::Battery([absent; 2]), 4),
+        (Event::Telemetry([Side::default(); 2]), 5),
     ] {
         let bytes = encode(&event, &mut buf).unwrap();
         assert_eq!(bytes[0], number);
@@ -224,6 +225,67 @@ fn bluetooth_round_trips_and_drops_incomplete_messages() {
 #[test]
 fn the_update_request_keeps_its_number() {
     let mut buf = [0; MAX_MESSAGE];
-    let request = Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Arm));
+    let request = Request::Maintenance(Maintenance::UpdateHalves(LoaderStep::Arm));
     assert_eq!(encode(&request, &mut buf).unwrap()[1..], [9, 1]);
+}
+
+#[test]
+fn telemetry_subscriptions_append_to_the_original_protocol() {
+    let mut buf = [0; MAX_MESSAGE];
+    for (request, bytes) in [
+        (Request::WatchBattery { on: true }, &[29, 1][..]),
+        (Request::Snapshot, &[31]),
+        (Request::ReadRecord, &[32]),
+        (Request::WatchTelemetry { on: true }, &[33, 1]),
+    ] {
+        assert_eq!(encode(&request, &mut buf).unwrap(), bytes);
+        assert_eq!(decode::<Request<'_>>(bytes), Some(request));
+    }
+}
+
+#[test]
+fn only_recognised_connected_links_define_a_route() {
+    for (device, link) in [
+        (1, Some(Link::Cable)),
+        (2, Some(Link::Cable)),
+        (3, Some(Link::Radio)),
+        (4, Some(Link::Radio)),
+        (9, Some(Link::Bluetooth)),
+        (10, Some(Link::Bluetooth)),
+        (0, None),
+        (u16::MAX, None),
+    ] {
+        let mut side = Side {
+            device,
+            ..Side::default()
+        };
+        assert_eq!(side.link(), None);
+        side.connected = true;
+        assert_eq!(side.link(), link);
+    }
+}
+
+#[test]
+fn side_links_keep_original_device_numbers_on_the_wire() {
+    for (link, devices) in [
+        (Link::Cable, [1, 2]),
+        (Link::Radio, [3, 4]),
+        (Link::Bluetooth, [9, 10]),
+    ] {
+        let info = keyboard_links::Info {
+            connected: true,
+            link,
+            ..Default::default()
+        };
+        let sides = Side::telemetry(keyboard_links::Telemetry {
+            left: info,
+            right: info,
+        });
+        assert_eq!(sides.map(|s| s.device), devices);
+        assert_eq!(sides.map(|s| s.link()), [Some(link); 2]);
+    }
+    assert_eq!(
+        Side::telemetry(keyboard_links::Telemetry::new()),
+        [Side::default(); 2]
+    );
 }

@@ -154,11 +154,11 @@ fn compare<const N: usize>(held: u16, program: [Edge; N], boundaries: u32, impli
             actual.push([report[1], report[2]]);
         }
     };
-    k.scan_rows([1, 0, 0, 0, 0], || {}, &mut capture);
+    k.scan_rows(crate::keyboard::first_row(1), || {}, &mut capture);
     k.playback.start(0, 0);
     for now in 1..=2 * N as u32 + 3 {
         if k.tick(now) {
-            k.scan_rows([1, 0, 0, 0, 0], || {}, &mut capture);
+            k.scan_rows(crate::keyboard::first_row(1), || {}, &mut capture);
         }
     }
     assert_eq!(

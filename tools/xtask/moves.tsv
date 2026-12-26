@@ -72,7 +72,7 @@ firmware/dygma/defy/neuron-wireless/src/reports.rs	crates/usb-composite/src/repo
 firmware/dygma/defy/neuron-wireless/src/lens.rs	crates/usb-composite/src/lens.rs
 firmware/dygma/defy/neuron-wireless/src/tracked.rs	crates/usb-composite/src/tracked.rs
 firmware/dygma/defy/neuron-wireless/src/platform.rs	crates/usb-composite/src/platform.rs
-firmware/dygma/defy/neuron-wireless/src/connection/rf.rs	crates/usb-composite/src/rf.rs
+firmware/dygma/defy/neuron-wireless/src/connection/rf.rs	firmware/dygma/defy/neuron-wireless/src/rf.rs
 firmware/dygma/defy/neuron-wireless/tests/usb/support.rs	crates/usb-sim/src/lib.rs
 firmware/dygma/defy/neuron-wireless/src/wired.rs	firmware/dygma/defy/neuron-wireless/src/bridge.rs
 firmware/dygma/defy/neuron-wireless/src/bootloader.rs	firmware/dygma/defy/neuron-wireless/src/n2.rs

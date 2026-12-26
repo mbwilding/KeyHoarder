@@ -202,7 +202,11 @@ pub(super) fn measure(
             packets
                 .push(match event {
                     Event::Layer(layer) => Packet::Layer(layer),
-                    Event::Reserved(_) | Event::Save(_) | Event::Keys(_) | Event::Battery(_) => {
+                    Event::Reserved(_)
+                    | Event::Save(_)
+                    | Event::Keys(_)
+                    | Event::Battery(_)
+                    | Event::Telemetry(_) => {
                         unreachable!()
                     }
                 })

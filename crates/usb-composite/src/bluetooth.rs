@@ -461,7 +461,7 @@ mod tests {
             connection.subscribe(input, true);
         }
         drain(&mut connection);
-        let mut rows = [0; dygma_protocol::ROWS];
+        let mut rows = [0; keyboard_engine::geometry::ROWS];
         for pressed in [true, false] {
             rows[0] = u16::from(pressed);
             connection.events().scan_rows(rows, &mut || {});

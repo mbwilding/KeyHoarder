@@ -13,6 +13,7 @@ pub struct Identity {
 
 /// Board services the USB runtime reaches through the configuration.
 pub trait Platform {
+    const USB_RELEASE: u16 = 0x0100;
     const SELF_POWERED: bool = true;
 
     fn identity(&self) -> Identity;
@@ -83,8 +84,8 @@ impl Platform for NoPlatform {
             model: "none",
             board: "none",
             version: keyboards::VERSION,
-            rows: 5,
-            columns: 16,
+            rows: keyboards::BOARD.rows,
+            columns: keyboards::BOARD.columns,
         }
     }
 }

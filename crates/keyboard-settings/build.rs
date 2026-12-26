@@ -15,7 +15,7 @@ fn main() {
         ("wireless_lighting", board.wireless_lighting),
         ("wireless_underglow", board.wireless_underglow),
         ("battery", board.battery),
-        ("wireless", board.wireless),
+        ("rf", board.rf),
     ] {
         println!("cargo::rustc-check-cfg=cfg(settings_{name})");
         if all_boards || supported {

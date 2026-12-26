@@ -1,11 +1,10 @@
-//! Keyboard Manager: connect, see what is connected and its state.
+//! Home and the virtual keyboard picker.
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{Icon, battery::Gauge, controls, keyboard, surface};
+use crate::ui::components::{Icon, battery, controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
-use config_protocol::Side;
 use rune::{El, col, el, row, text};
 
 fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
@@ -25,74 +24,16 @@ fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
         )
 }
 
-pub fn battery_cards(p: &Palette, sides: &[Side]) -> El {
-    let names: &[&str] = if sides.len() == 1 {
-        &["Keyboard"]
-    } else {
-        &["Left half", "Right half"]
-    };
-    row().gap(12.0).w_full().children(
-        names
-            .iter()
-            .zip(sides)
-            .map(|(name, reading)| side(p, name, reading)),
-    )
-}
-
-fn side(p: &Palette, name: &str, side: &Side) -> El {
-    let state = if side.connected {
-        "Connected"
-    } else {
-        "Not connected"
-    };
-    let battery = Gauge::new(p, side);
-    col()
-        .key(format!("side/{name}"))
-        .gap(4.0)
-        .padding(14.0)
-        .grow(1.0)
-        .radius(theme::RADIUS)
-        .fill(p.raised)
-        .child(text(name).font(theme::STRONG).color(p.text))
-        .child(
-            text(state)
-                .font(theme::SMALL)
-                .color(if side.connected { p.good } else { p.muted }),
-        )
-        .child(
-            row()
-                .items_center()
-                .gap(6.)
-                .child(battery.icon())
-                .child(text(battery.label()).font(theme::SMALL).color(p.soft)),
-        )
-}
-
-fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool) -> El {
+fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
     let kb = session.ready().unwrap();
     let id = session.id;
-    let current = id == s.id;
-    let virtual_board = matches!(session.port, device::Port::Sim(_));
-    let key = |name: &str| {
-        if current {
-            name.to_string()
-        } else {
-            format!("{name}/{id}")
-        }
-    };
+    let virtual_board = session.simulated();
+    let key = |name: &str| format!("{name}/{id}");
     let label = kb.layout.map_or("Keyboard", |l| l.name);
     let layer = kb.active_layer.map_or_else(
         || "Unknown layer".into(),
         |l| format!("#{}  {}", l + 1, kb.layer_title(l)),
     );
-    let link = if virtual_board {
-        "Virtual".into()
-    } else {
-        session
-            .device
-            .as_ref()
-            .map_or_else(|| "USB".into(), device::Found::description)
-    };
     let mut card = col()
         .key(key("session"))
         .w(width)
@@ -100,7 +41,7 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
         .gap(if compact { 8. } else { 12. })
         .radius(12.)
         .fill(p.card)
-        .border(1., if current { p.accent } else { p.line })
+        .border(1., p.line)
         .child(
             row()
                 .items_center()
@@ -136,7 +77,7 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                         })
                 }))
                 .child(
-                    text(if virtual_board { "Virtual" } else { "USB" })
+                    text(session.connection_label())
                         .font(theme::SMALL)
                         .color(if virtual_board { p.accent_soft } else { p.good }),
                 ),
@@ -158,7 +99,7 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
     } else if virtual_board {
         format!("{} keys", kb.layout.map_or(0, |l| l.keys.len()))
     } else {
-        link
+        kb.device.version.clone()
     };
     card.child(
         row()
@@ -180,6 +121,10 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                     .color(if kb.dirty { p.warn } else { p.muted }),
             ),
     )
+    .children(
+        kb.battery_sides()
+            .map(|sides| battery::cards(p, session, sides)),
+    )
     .child(
         row()
             .gap(6.)
@@ -197,13 +142,25 @@ fn connected(s: &State, p: &Palette, session: &State, width: f32, compact: bool)
                 move |s| s.remove_session(id),
             ))
             .child(el().grow(1.))
+            .child(
+                controls::outline(p, key("details"), "Details", true, move |s| {
+                    s.route(id, |s| s.ui.show_details = !s.ui.show_details)
+                })
+                .expanded(session.ui.show_details),
+            )
             .child(controls::edit(p, key("edit-device"), move |s| {
                 s.edit_session(id)
             })),
     )
+    .children(
+        session
+            .ui
+            .show_details
+            .then(|| details(session, p, width >= 630.)),
+    )
 }
 
-pub fn tools(s: &State, p: &Palette) -> El {
+fn tools(s: &State, p: &Palette) -> El {
     if s.ui.choosing_virtual {
         return controls::outline(p, "virtual-back", "Back", true, |s| {
             s.ui.virtual_search = rune::TextEdit::new("");
@@ -226,10 +183,8 @@ pub fn tools(s: &State, p: &Palette) -> El {
             State::connect,
         )
     });
-    let install = s.ready().is_none().then(|| {
-        controls::outline(p, "nav/Firmware", "Install firmware", true, |s| {
-            s.go(crate::app::Page::Firmware)
-        })
+    let install = controls::outline(p, "nav/Firmware", "Install firmware", true, |s| {
+        s.go(crate::app::Page::Firmware)
     });
     let add = controls::button(p, "add-virtual", "Add virtual", true, !usb)
         .on_press(|s: &mut State| s.ui.choosing_virtual = true);
@@ -241,21 +196,17 @@ pub fn tools(s: &State, p: &Palette) -> El {
                 .child(first.px(4.))
                 .child(add.px(4.))
         };
-        return match (connect, install) {
-            (connect, Some(install)) => col()
-                .w_full()
-                .gap(8.)
-                .children(connect)
-                .child(pair(install, add)),
-            (Some(connect), None) => pair(connect, add),
-            _ => add.w_full(),
-        };
+        return col()
+            .w_full()
+            .gap(8.)
+            .children(connect)
+            .child(pair(install, add));
     }
     row()
         .items_center()
         .gap(10.)
         .children(connect)
-        .children(install)
+        .child(install)
         .child(add)
 }
 
@@ -352,56 +303,60 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     let choosing = s.ui.choosing_virtual;
     let narrow = crate::ui::narrow();
     let mut list = col().w_full().gap(12.);
-    if s.ready().is_none() {
-        let heading = if narrow && !choosing {
-            col()
-        } else {
-            row().items_center()
-        };
-        list = list.child(
-            heading
-                .w_full()
-                .gap(12.)
-                .child(
-                    row()
-                        .items_center()
-                        .gap(10.)
-                        .grow(1.)
-                        .children(
-                            (!choosing || crate::ui::room() >= 350.)
-                                .then(|| crate::ui::components::nav::logo(p, 36., choosing)),
-                        )
-                        .child(
-                            text(if choosing {
-                                "Virtual keyboards"
-                            } else {
-                                "KeyHoarder"
-                            })
-                            .font(if choosing && narrow {
-                                theme::HEADING
-                            } else {
-                                theme::BIG
-                            })
-                            .color(p.text),
-                        ),
-                )
-                .child(tools(s, p)),
-        );
-    } else if narrow {
-        list = list.child(tools(s, p));
-    }
-    if s.ready().is_none() && !choosing {
-        let theme_row = if narrow {
-            row().justify_between()
-        } else {
-            row()
-        };
+    let heading = if narrow && !choosing {
+        col()
+    } else {
+        row().items_center()
+    };
+    list = list.child(
+        heading
+            .w_full()
+            .gap(12.)
+            .child(
+                row()
+                    .items_center()
+                    .gap(10.)
+                    .grow(1.)
+                    .children(
+                        (!choosing || crate::ui::room() >= 350.)
+                            .then(|| crate::ui::components::nav::logo(p, 36., choosing)),
+                    )
+                    .child(
+                        text(if choosing {
+                            "Virtual keyboards"
+                        } else {
+                            "KeyHoarder"
+                        })
+                        .font(if choosing && narrow {
+                            theme::HEADING
+                        } else {
+                            theme::BIG
+                        })
+                        .color(p.text),
+                    ),
+            )
+            .child(tools(s, p)),
+    );
+    if !choosing {
+        let theme_row = row().flex_wrap();
         list = list.child(
             theme_row
                 .gap(10.)
                 .items_center()
-                .child(surface::heading(p, "Theme"))
-                .child(controls::appearance(s, p, 172.)),
+                .children((crate::ui::room() >= 420.).then(|| surface::heading(p, "Theme")))
+                .child(controls::appearance(s, p, if narrow { 148. } else { 172. }))
+                .child(el().grow(1.))
+                .child(
+                    text("Quick start")
+                        .key("quick-start")
+                        .font(theme::STRONG)
+                        .color(if p.dark { p.accent_soft } else { p.accent })
+                        .hover_brightness(1.15)
+                        .focusable(true)
+                        .href(
+                            "https://github.com/mbwilding/KeyHoarder/blob/main/docs/quick-start.md",
+                        ),
+                ),
         );
     }
     if choosing {
@@ -420,26 +375,11 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     let columns = if width >= 630. && total > 1 { 2 } else { 1 };
     let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
     if total > 0 {
-        if total == 1 && width >= 860. && s.ready().is_some() {
-            list = list.child(
-                row()
-                    .w_full()
-                    .gap(16.)
-                    .child(connected(s, p, s, 380., false))
-                    .child(
-                        col()
-                            .grow(1.)
-                            .shrink()
-                            .child(details(s, p, "Keyboard details", false)),
-                    ),
-            );
-        } else {
-            let grid = row().w_full().gap(16.).flex_wrap().children(
-                s.sessions()
-                    .map(|session| connected(s, p, session, card_width, compact)),
-            );
-            list = list.child(grid);
-        }
+        let grid = row().w_full().gap(16.).flex_wrap().children(
+            s.sessions()
+                .map(|session| connected(p, session, card_width, compact)),
+        );
+        list = list.child(grid);
     }
     for (i, found) in s.manager.found.iter().enumerate() {
         let session = std::iter::once(s)
@@ -466,32 +406,80 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             move |s| s.open_found(&found, true),
         ));
     }
-    if s.ready().is_some() && (total > 1 || width < 860.) {
-        list = list.child(details(s, p, "Selected keyboard", width >= 630.));
-    }
     if total > 0 || extra {
         return list;
     }
-    let (title, hint) = if !device::supported() {
-        (
-            "USB unavailable",
-            "Try a virtual keyboard here. For USB, open this page in desktop Chrome or Edge over HTTPS.",
-        )
-    } else if cfg!(target_arch = "wasm32") {
-        (
-            "Connect a keyboard",
-            "Plug in your keyboard, then choose Connect USB. If it still has its original firmware, choose Install firmware first.",
-        )
-    } else {
-        (
-            "No keyboards found",
-            "Plug in a keyboard and rescan, or add a virtual keyboard.",
-        )
-    };
-    list.child(surface::empty(p, Icon::Keyboard, title, hint).key("keyboard-empty"))
+    list.child(welcome(p, width))
 }
 
-fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
+fn welcome(p: &Palette, width: f32) -> El {
+    let hint = if !device::supported() {
+        "To connect a real keyboard, open this page in desktop Chrome or Edge over HTTPS. You can still try a virtual keyboard here."
+    } else if cfg!(target_arch = "wasm32") {
+        "Choose Install firmware for a first install. If your keyboard already runs KeyHoarder, plug it in and choose Connect USB."
+    } else {
+        "Plug in a keyboard running KeyHoarder, then choose Rescan. For a first install, choose Install firmware."
+    };
+    let stacked = width < 680.;
+    let w = if stacked {
+        (width - 52.).clamp(90., 300.)
+    } else {
+        width * 0.41
+    };
+    let board = &keyboards::DYGMA_DEFY;
+    let preview = keyboard::thumbnail_with(p, board, [w, w * 0.44], |index| {
+        let colour = board
+            .keys
+            .iter()
+            .find(|key| board.index(key) == index)
+            .and_then(|key| key.led)
+            .map(|led| board.factory_color(usize::from(led)))
+            .and_then(|entry| board.palette.get(usize::from(entry)).copied())
+            .map(crate::app::colour::preview)
+            .filter(|rgb| *rgb != [0; 3]);
+        keyboard::Face {
+            led: colour,
+            ..Default::default()
+        }
+    });
+    let message = col()
+        .gap(12.)
+        .child(
+            text("Set up your keyboard")
+                .font(theme::TITLE)
+                .color(p.text)
+                .wrap(),
+        )
+        .child(surface::note(
+            p,
+            "Remap keys, set up chords and preview lighting as you edit.",
+        ))
+        .child(surface::note(p, hint))
+        .child(
+            controls::primary(p, "try-defy", "Try a virtual Defy", true, |s| {
+                s.add_virtual(&keyboards::DYGMA_DEFY)
+            })
+            .self_start(),
+        );
+    let card = if stacked {
+        col().child(preview.self_center()).child(message)
+    } else {
+        row()
+            .items_center()
+            .child(message.grow(1.).shrink())
+            .child(preview)
+    };
+    card.key("keyboard-empty")
+        .w_full()
+        .gap(if stacked { 12. } else { 32. })
+        .padding(if stacked { 16. } else { 32. })
+        .radius(12.)
+        .fill(p.card)
+        .border(1., p.line)
+}
+
+fn details(s: &State, p: &Palette, split: bool) -> El {
+    let id = s.id;
     let Some(kb) = s.ready() else {
         return surface::note(p, "Nothing connected.");
     };
@@ -508,6 +496,7 @@ fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
             "Identity",
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
+        .child(fact(p, "Connection", s.connection_label()))
         .child(fact(p, "Firmware", d.version.clone()))
         .child(fact(p, "Protocol", d.protocol.to_string()));
     let second = col()
@@ -548,10 +537,7 @@ fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
             "KeyHoarder has no manifest for this model, so it shows the keys as a plain matrix.",
         ));
     }
-    if let Some(sides) = kb.battery_sides() {
-        facts = facts.child(battery_cards(p, sides).pt(6.0));
-    }
-    let header = if crate::ui::narrow() {
+    let header = if !split {
         col()
     } else {
         row().items_center().justify_between()
@@ -563,30 +549,26 @@ fn details(s: &State, p: &Palette, title: &str, split: bool) -> El {
                 .items_center()
                 .gap(8.)
                 .child(Icon::Keyboard.badge(p, 28.))
-                .child(text(title).font(theme::HEADING).color(p.soft)),
+                .child(text("Keyboard details").font(theme::HEADING).color(p.soft)),
         )
         .child(controls::outline(
             p,
-            "reload",
+            format!("reload/{id}"),
             "Read settings again",
-            !s.loading,
-            State::reload,
+            !s.loading && !s.saving && !s.discarding,
+            move |s| s.route(id, State::reload),
         ));
-    surface::card(p, "", col().gap(10.).child(heading).child(facts))
+    col().gap(10.).child(heading).child(facts)
 }
 
 pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let page = col()
-        .key("keyboard-manager")
+        .key("home")
         .w_full()
         .max_w(960.)
         .self_center()
-        .py(if s.ready().is_some() { 0. } else { 12. })
+        .py(12.)
         .child(choices(s, p, height));
     let centred = col().w_full().pl(controls::GUTTER).child(page);
-    if s.ready().is_some() {
-        super::scrolling(p, "page-body", centred)
-    } else {
-        body(p, centred)
-    }
+    body(p, centred)
 }

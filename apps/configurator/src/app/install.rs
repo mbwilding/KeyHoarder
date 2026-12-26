@@ -222,7 +222,7 @@ impl State {
                     ),
                 )
             } else if target.profile.scanner_artifact.is_some() {
-                Package::check_neuron(target, &bytes)?;
+                firmware_installer::dygma::check_neuron(target, &bytes)?;
                 self.install.controller = Some(bytes);
                 self.install.source = Some(name);
                 self.install.stage = Stage::Source(None);

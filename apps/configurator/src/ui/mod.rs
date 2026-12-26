@@ -208,9 +208,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
         return None;
     }
     let (max_w, max_h) = match s.page {
-        Page::Layout => return None,
-        Page::Devices if s.ready().is_none() => return None,
-        Page::Devices => (1000., 850.),
+        Page::Layout | Page::Devices => return None,
         Page::Preferences if s.ready().is_some() => (1030., 1200.),
         Page::Preferences => return None,
         Page::Firmware => (800., 620.),
@@ -231,24 +229,21 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     };
     let old = ROOM.replace((width - 2. * padding).max(1.));
     let body = match s.page {
-        Page::Devices => pages::devices::view(s, p, height),
         Page::Preferences => pages::preferences::view(s, p, height),
         Page::Firmware => pages::firmware::view(s, p),
-        Page::Layout => unreachable!(),
+        Page::Layout | Page::Devices => unreachable!(),
     };
     let close = if s.ready().is_some() {
         "nav/Layout"
     } else {
         "nav/Devices"
     };
-    let title = if s.page == Page::Devices && s.ui.choosing_virtual {
-        "Virtual keyboards".into()
-    } else if s.page != Page::Devices && s.ready().is_some() && width >= 520. {
+    let title = if s.ready().is_some() && width >= 520. {
         format!("{}  ·  {}", s.page.title(), s.session_name())
     } else {
         s.page.title().into()
     };
-    let mut header = row()
+    let header = row()
         .items_center()
         .gap(10.)
         .child(nav::page_icon(s.page).badge(p, 32.))
@@ -264,9 +259,6 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                 .shrink()
                 .truncate(),
         );
-    if s.page == Page::Devices && !narrow() {
-        header = header.child(pages::devices::tools(s, p));
-    }
     ROOM.set(old);
     Some(
         el().key("workspace-scrim")

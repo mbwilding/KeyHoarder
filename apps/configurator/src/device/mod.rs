@@ -18,15 +18,22 @@ pub struct Found {
     #[cfg(target_arch = "wasm32")]
     pub slot: usize,
     pub name: String,
+    pub bluetooth: bool,
     pub id: Option<(u16, u16)>,
 }
 
 impl Found {
+    pub fn connection_label(&self) -> &'static str {
+        if self.bluetooth { "Bluetooth" } else { "USB" }
+    }
+
     pub fn description(&self) -> String {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(target_os = "linux")]
         return self.path.display().to_string();
+        #[cfg(any(windows, target_os = "macos"))]
+        return self.connection_label().to_owned();
         #[cfg(target_arch = "wasm32")]
-        format!("USB keyboard {}", self.slot + 1)
+        format!("{} keyboard {}", self.connection_label(), self.slot + 1)
     }
 }
 
@@ -62,5 +69,5 @@ pub fn supported() -> bool {
     #[cfg(target_arch = "wasm32")]
     return web::supported();
     #[cfg(not(target_arch = "wasm32"))]
-    cfg!(target_os = "linux")
+    cfg!(any(target_os = "linux", windows, target_os = "macos"))
 }

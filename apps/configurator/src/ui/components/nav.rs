@@ -78,11 +78,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
                 row()
                     .items_center()
                     .justify_between()
-                    .child(
-                        text(if s.simulated() { "Virtual" } else { "USB" })
-                            .font(theme::TINY)
-                            .color(p.muted),
-                    )
+                    .child(text(s.connection_label()).font(theme::TINY).color(p.muted))
                     .children(tight.then(arrow)),
             );
         }
@@ -181,10 +177,10 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         }
         list.child(super::controls::tool(
             p,
-            "manage-keyboards",
-            "Manage keyboards",
+            "keyboard-home",
+            "Home",
             true,
-            |s| s.go(Page::Devices),
+            State::go_home,
         ))
         .vertical(p)
     });
@@ -227,11 +223,7 @@ pub fn status(s: &State, p: &Palette) -> El {
         } else {
             ["Left", "Right"][index]
         };
-        let status = if side.connected {
-            "Connected"
-        } else {
-            "Disconnected"
-        };
+        let status = super::battery::status(side, s.simulated());
         let gauge = super::battery::Gauge::new(p, side);
         let hint = format!("{name} · {status} · {}", gauge.label());
         if index > 0 {

@@ -4,11 +4,6 @@
 //! Live keyboard configuration: the persistent [`Model`] plus the session state a configuration
 //! client reads and edits.
 
-#[allow(unused_imports)]
-use dygma_device::diagnostic_wire;
-#[cfg(feature = "spi-diagnostics")]
-use dygma_split_link::diagnostics;
-use dygma_split_link::wired;
 use keyboard_engine::{chords, delivery, entries, keyboard, lighting};
 
 use crate::entries::{
@@ -38,7 +33,7 @@ const NO_LAYER: u8 = 0x7e;
 #[derive(Clone, Copy)]
 pub enum SideEvent {
     Brightness([[u8; 2]; 2]),
-    BatteryStatus(dygma_protocol::Side),
+    BatteryStatus(keyboard_links::Side),
     BatterySaving(u8),
     Keyscan(u8),
 }
@@ -96,10 +91,10 @@ pub struct Configuration {
     trigger: Option<u8>,
     layer_edit: Option<LayerEdit>,
     #[cfg(feature = "settings-diagnostics")]
-    pub settings_pages: crate::diagnostic_wire::SettingsPages,
+    pub settings_pages: keyboard_links::SettingsPages,
     #[cfg(feature = "spi-diagnostics")]
-    spi_sampler: Option<fn() -> crate::diagnostic_wire::Live>,
-    telemetry: crate::wired::Telemetry,
+    spi_sampler: Option<fn(&mut [u8]) -> usize>,
+    telemetry: keyboard_links::Telemetry,
     id: Option<[u32; 2]>,
     pub chip_info: Option<[u32; 5]>,
     reboot_available: bool,
@@ -132,8 +127,8 @@ impl Configuration {
             #[cfg(feature = "spi-diagnostics")]
             spi_sampler: None,
             #[cfg(feature = "settings-diagnostics")]
-            settings_pages: crate::diagnostic_wire::SettingsPages::Unknown,
-            telemetry: crate::wired::Telemetry::new(),
+            settings_pages: keyboard_links::SettingsPages::Unknown,
+            telemetry: keyboard_links::Telemetry::new(),
             id: None,
             chip_info: None,
             reboot_available: false,
@@ -176,39 +171,9 @@ impl Configuration {
         }
     }
 
-    /// SPI diagnostics as little endian 16 bit words, returning the byte length.
     #[cfg(feature = "spi-diagnostics")]
     pub fn spi_words(&self, out: &mut [u8]) -> usize {
-        use crate::{diagnostic_wire::VERSION, diagnostics, wired::Port};
-        let live = self.spi_sampler.map(|sample| sample());
-        let mut words = out.as_chunks_mut::<2>().0.iter_mut();
-        let mut len = 0;
-        let mut put = |value: u16| {
-            if let Some(word) = words.next() {
-                *word = value.to_le_bytes();
-                len += 2;
-            }
-        };
-        put(if live.is_some() { VERSION } else { 1 });
-        diagnostics::snapshot().into_iter().for_each(&mut put);
-        for port in [Port::One, Port::Two] {
-            diagnostics::port(port)
-                .snapshot()
-                .into_iter()
-                .for_each(&mut put);
-        }
-        if let Some(live) = live {
-            for value in live
-                .words()
-                .into_iter()
-                .chain(diagnostics::port(Port::One).lengths())
-                .chain(diagnostics::port(Port::Two).lengths())
-            {
-                put(value as u16);
-                put((value >> 16) as u16);
-            }
-        }
-        len
+        self.spi_sampler.map_or(0, |read| read(out))
     }
 
     pub fn chip_id(&self) -> Option<[u32; 2]> {
@@ -301,12 +266,12 @@ impl Configuration {
         }
     }
 
-    pub fn telemetry(&self) -> crate::wired::Telemetry {
+    pub fn telemetry(&self) -> keyboard_links::Telemetry {
         self.telemetry
     }
 
     /// Asks the radio for a fresh battery status from one side.
-    pub fn battery_status_read(&mut self, side: dygma_protocol::Side) {
+    pub fn battery_status_read(&mut self, side: keyboard_links::Side) {
         #[cfg(any(feature = "host-model", feature = "rf-replay"))]
         {
             self.pending_side = Some(SideEvent::BatteryStatus(side));
@@ -358,11 +323,11 @@ impl Configuration {
     }
 
     #[cfg(feature = "spi-diagnostics")]
-    pub fn set_spi_sampler(&mut self, sampler: fn() -> crate::diagnostic_wire::Live) {
+    pub fn set_spi_sampler(&mut self, sampler: fn(&mut [u8]) -> usize) {
         self.spi_sampler = Some(sampler);
     }
 
-    pub fn set_telemetry(&mut self, telemetry: crate::wired::Telemetry) {
+    pub fn set_telemetry(&mut self, telemetry: keyboard_links::Telemetry) {
         self.telemetry = telemetry;
     }
 

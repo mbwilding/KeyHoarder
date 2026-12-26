@@ -62,7 +62,7 @@ pub async fn scanners(
     mut progress: impl FnMut(Step),
     mut checkpoint: impl FnMut(&Pending) -> Result<(), String>,
 ) -> Result<Option<String>, Failure> {
-    let (_, scanner) = package.focus(target).map_err(Failure::Stopped)?;
+    let (_, scanner) = super::images(package, target).map_err(Failure::Stopped)?;
     let mut link = open(target.usb(), Port::Focus)
         .await
         .map_err(Failure::Stopped)?;
@@ -111,7 +111,7 @@ pub async fn controller(
         .target()
         .filter(|_| pending.phase == Phase::Loader && pending.matches(package))
         .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
-    let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
+    let (image, _) = super::images(package, target).map_err(Failure::Recovery)?;
     let ops = neuron_loader::stock_script(image);
     #[cfg(target_arch = "wasm32")]
     let mut link = super::web::loader(target.loader(), automatic).await?;

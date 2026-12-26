@@ -125,9 +125,14 @@ fn invalid_changes_and_foreign_formats_do_not_modify_flash() {
             assert_eq!(peers.pair(&mut f, bad).await.err(), Some(Error::Length));
         }
         assert_eq!(f.left, usize::MAX);
-        settings_store::save(&mut f, LAYOUT, None, &[1; SIZE])
-            .await
-            .unwrap();
+        settings_store::save(
+            &mut f,
+            Bonds::LAYOUT,
+            None,
+            &[1; keyboard_bluetooth::bonds::SIZE],
+        )
+        .await
+        .unwrap();
         let left = f.left;
         assert_eq!(Bonds::load(&mut f).await.err(), Some(Error::Format));
         assert_eq!(f.left, left);

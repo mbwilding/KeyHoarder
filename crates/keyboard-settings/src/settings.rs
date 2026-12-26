@@ -61,7 +61,7 @@ pub struct Settings {
     pub power: Power,
     #[cfg(settings_mouse)]
     pub mouse: Mouse,
-    #[cfg(settings_wireless)]
+    #[cfg(settings_rf)]
     pub rf: Rf,
 }
 
@@ -103,7 +103,7 @@ impl Settings {
         },
         #[cfg(settings_mouse)]
         mouse: Mouse::DEFAULT,
-        #[cfg(settings_wireless)]
+        #[cfg(settings_rf)]
         rf: Rf {
             transmit_power: 0,
             channel_hop: 0,
@@ -243,8 +243,8 @@ fields! {
     26 ScrollRepeat [settings_mouse] => mouse.scroll_repeat_ms, 0..=65535;
     27 MouseMaxSpeed [settings_mouse] => mouse.max_speed, 0..=255;
     28 BatterySaving [settings_battery] => power.battery_saving_mode, 0..=255;
-    29 TransmitPower [settings_wireless] => rf.transmit_power, 0..=2;
-    30 ChannelHop [settings_wireless] => rf.channel_hop, 0..=65535;
+    29 TransmitPower [settings_rf] => rf.transmit_power, 0..=2;
+    30 ChannelHop [settings_rf] => rf.channel_hop, 0..=65535;
     31 AnimationSpeed [settings_animations] => lighting.animation_speed_percent, 25..=200;
 }
 
@@ -268,7 +268,7 @@ impl Field {
             WirelessKeys | WirelessIdle => f.wireless_lighting,
             WirelessUnderglow => f.wireless_underglow,
             SleepEnabled | SleepDelay | BatterySaving => f.battery,
-            TransmitPower | ChannelHop => f.wireless,
+            TransmitPower | ChannelHop => f.rf,
             CapsWordEnabled | CapsWordIdleTimeout | ContinueOnDigits | ContinueOnBackspace => {
                 f.caps_word
             }

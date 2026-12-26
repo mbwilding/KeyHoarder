@@ -485,7 +485,7 @@ fn controller_only_service_rejects_scanner_operations_without_arming_a_key() {
     crate::typing::connect(&bridge, Port::Two, 0);
     crate::typing::connect(&bridge, Port::One, 0);
     for step in [Arm, Status, Confirm] {
-        for action in [LeftRecovery(step), RightRecovery(step), UpdateDefy(step)] {
+        for action in [LeftRecovery(step), RightRecovery(step), UpdateHalves(step)] {
             let reply = link.ask(&mut poll, &Request::Maintenance(action));
             assert_eq!(response(&reply), Response::Rejected(Reason::Unsupported));
         }
@@ -558,8 +558,8 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         (RestartHalves, false),
         (RightRecovery(Confirm), false),
         (LeftRecovery(Confirm), false),
-        (UpdateDefy(Confirm), false),
-        (UpdateDefy(Confirm), true),
+        (UpdateHalves(Confirm), false),
+        (UpdateHalves(Confirm), true),
     ] {
         let driver = MockDriver::default();
         let io = driver.io();
@@ -641,20 +641,20 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
                 key.sample_mask(Some(Port::Two), &mut row, 1 << 15, || time);
             };
             sample(0, 100);
-            assert!(!ask(Request::Maintenance(UpdateDefy(Arm))));
+            assert!(!ask(Request::Maintenance(UpdateHalves(Arm))));
             sample(0x8000, 101);
             assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
             assert!(!ask(Request::Loader(Confirm)));
-        } else if action == UpdateDefy(Confirm) {
+        } else if action == UpdateHalves(Confirm) {
             let sample =
                 |mut row: u16, time| events.boot_key.sample(Some(Port::One), &mut row, || time);
             sample(0, 100);
             assert!(!ask(Request::Maintenance(RightRecovery(Arm))));
             sample(1, 101);
-            assert!(!ask(Request::Maintenance(UpdateDefy(Confirm))));
+            assert!(!ask(Request::Maintenance(UpdateHalves(Confirm))));
             events.boot_key.cancel();
             sample(0, 102);
-            assert!(!ask(Request::Maintenance(UpdateDefy(Arm))));
+            assert!(!ask(Request::Maintenance(UpdateHalves(Arm))));
             sample(1, 103);
             assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
             assert!(!ask(Request::Maintenance(RightRecovery(Confirm))));
@@ -687,7 +687,7 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         let recovery = match action {
             LeftRecovery(_) => Some(dygma_protocol::Recovery::Half(Side::Left)),
             RightRecovery(_) => Some(dygma_protocol::Recovery::Half(Side::Right)),
-            UpdateDefy(_) => Some(dygma_protocol::Recovery::Update),
+            UpdateHalves(_) => Some(dygma_protocol::Recovery::Update),
             _ => None,
         };
         assert_eq!(
@@ -702,11 +702,11 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         assert!(!events.maintenance.take_half_restart());
         assert_eq!(events.maintenance.recovery_requested(), None);
         #[cfg(feature = "radio-trial")]
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         sent.set(true);
         poll();
         #[cfg(feature = "radio-trial")]
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         assert_eq!(io.pullup(), action == RestartHalves);
         assert_eq!(
             events.maintenance.take_half_restart(),
@@ -803,7 +803,6 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         support::{MockDriver, drain},
         typing::{connect, send},
     };
-    use dygma_device::defy::trial::Mode;
     use dygma_neuron_wireless::{Events, Neuron, Platform, bridge::Bridge};
     use dygma_protocol::HAS_KEYS;
     use dygma_split_link::wired::Port;
@@ -850,20 +849,20 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         };
         tap(101, 1);
         poll();
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         connect(&bridge, Port::One, 104);
         events.scan_rows([1, 0, 0, 0, 0], &mut || {});
         events.scan_rows([0; 5], &mut || {});
         poll();
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         assert!(events.boot_key.arm(100));
         tap(105, 2);
         poll();
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         tap(108, 1);
         poll();
         assert!(events.boot_key.confirm(110));
-        assert_eq!(events.maintenance.radio_requested(), None);
+        assert!(!events.maintenance.bluetooth_requested());
         if edited {
             let mut link = Link::new(&io);
             assert_eq!(
@@ -889,10 +888,7 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         }
         tap(115, 1);
         poll();
-        assert_eq!(
-            events.maintenance.radio_requested(),
-            (!edited).then_some(Mode::Bluetooth)
-        );
+        assert_eq!(events.maintenance.bluetooth_requested(), !edited);
         assert_eq!(io.pullup(), edited);
     }
 }

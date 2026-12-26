@@ -19,14 +19,15 @@ columns = 12
 animations = false
 audio = false
 battery = true
+bluetooth = true
 caps_word = true
 chords = true
 lighting = false
 macros = true
 mouse = true
 multi = true
+rf = false
 split = true
-wireless = true
 
 [layout]
 mirror = true

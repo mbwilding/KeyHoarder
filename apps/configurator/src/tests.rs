@@ -1,6 +1,10 @@
 //! The whole app against the simulated keyboard: clicks go through the views, edits through the
 //! protocol, and results are read back from the simulated settings.
 
+mod hardware;
+mod home;
+mod session;
+
 use crate::app::{Link, Page, State, Tone};
 use crate::device::Port;
 use crate::model::{chords, keycode as kc, macros, multi_actions};
@@ -66,12 +70,12 @@ fn choose_virtual(rt: &mut Runtime<State>, board: &keyboards::Keyboard) {
     click_visible(rt, &format!("virtual/{}/{}", board.vendor, board.model));
 }
 
-fn open_manager(rt: &mut Runtime<State>) {
+fn open_home(rt: &mut Runtime<State>) {
     click(rt, "keyboard-select");
     assert_eq!(rt.state.page, Page::Layout);
     assert!(rt.find("workspace-dialog").is_none());
     assert!(rt.find(&format!("switch/{}", rt.state.id)).is_some());
-    click(rt, "manage-keyboards");
+    click(rt, "keyboard-home");
     assert_eq!(rt.state.page, Page::Devices);
 }
 
@@ -120,55 +124,6 @@ fn device_words(s: &mut State, table: Table, len: usize) -> Vec<u16> {
 }
 
 #[test]
-fn keyboard_reads_show_progress_independently_and_clear_on_failure() {
-    for size in [(320., 578.), (1360., 900.)] {
-        let mut primary = connected();
-        let key = format!("read-progress/{}", primary.id);
-        primary.loading = true;
-        primary.read_progress = (4, 10);
-        let mut rt = sized(primary, size);
-        assert!(rt.find(&key).is_some());
-        change(&mut rt, |s| s.connect_failed("Disconnected".into()));
-        assert!(rt.find(&key).is_none());
-        assert_eq!(rt.state.read_progress, (0, 0));
-
-        let mut manager = State::new();
-        let mut session = State::new();
-        session.link = Link::Connecting;
-        let key = format!("read-progress/{}", session.id);
-        manager.manager.others.push(session);
-        let rt = sized(manager, size);
-        assert!(rt.find(&key).is_some());
-        assert!(rt.find("keyboard-empty").is_none());
-    }
-}
-
-#[test]
-fn connecting_reads_every_setting() {
-    let s = connected();
-    assert!(matches!(s.link, Link::Connected(_)));
-    assert_eq!((s.page, s.pending, s.loading), (Page::Layout, 0, false));
-    let (done, total) = s.read_progress;
-    assert!(total > 0 && done == total);
-    let kb = s.ready().unwrap();
-    assert_eq!(kb.keys.len(), 800);
-    assert_eq!((kb.key(0, 0), kb.key(2, 1)), (41, 0x3a));
-    assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
-    assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
-    assert!(!kb.settings.caps_word.enabled);
-    assert_eq!(kb.settings.tap_hold.hold_ms, 200);
-    assert_eq!(kb.settings.chords.window_ms, 30);
-    assert_eq!(kb.layer_names[..3], ["Base", "Navigation", "FKeys"]);
-    assert_eq!(kb.layer_title(3), "Layer 4");
-    assert_eq!(kb.keyscan, 15);
-    assert_eq!(kb.active_layer, Some(0));
-    assert!(kb.sides.is_some() && !kb.dirty);
-    assert_eq!(kb.macros.len(), 1);
-    assert_eq!(kb.multi_actions, [[262, 281, 2329, 283, 1]]);
-    assert!(kb.chords.is_empty());
-}
-
-#[test]
 fn every_manifest_opens_a_scene_with_its_factory_tables() {
     for board in keyboards::ALL {
         let path = format!("{}/{}", board.vendor, board.model);
@@ -213,7 +168,7 @@ fn manifest_features_control_the_layout_editor() {
             ("picker-tab/Chords", features.chords),
             ("picker-tab/Macros", features.macros),
             ("picker-tab/Mouse", features.mouse),
-            ("picker-tab/Wireless", features.battery || features.wireless),
+            ("picker-tab/Wireless", features.bluetooth),
         ] {
             assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
         }
@@ -225,7 +180,7 @@ fn manifest_features_control_the_layout_editor() {
             ("prefs-tab/Mouse", features.mouse),
             ("prefs-tab/Lighting", features.lighting),
             ("prefs-tab/Battery", features.battery),
-            ("prefs-tab/Radio", features.wireless),
+            ("prefs-tab/Radio", false),
         ] {
             assert_eq!(rt.find(id).is_some(), enabled, "{} {id}", board.name);
         }
@@ -696,11 +651,14 @@ fn layer_selection_and_events_stay_in_sync_through_reload_and_dialogs() {
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(2));
     change(&mut rt, State::reload);
     assert_eq!(rt.state.ui.layer, 2);
-    open_manager(&mut rt);
-    assert!(rt.find("home-preview").is_some());
-    change(&mut rt, |s| s.device_event(protocol::Event::Layer(1)));
+    let id = rt.state.id;
+    open_home(&mut rt);
+    assert!(rt.find(&format!("home-preview/{id}")).is_some());
+    change(&mut rt, |s| {
+        s.route(id, |s| s.device_event(protocol::Event::Layer(1)))
+    });
+    click(&mut rt, &format!("edit-device/{id}"));
     assert_eq!(rt.state.ui.layer, 1);
-    click(&mut rt, "nav/Layout");
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
     click(&mut rt, "layer-select");
     click(&mut rt, "layer/0");
@@ -1229,7 +1187,7 @@ fn all_settings_are_reachable_from_their_device_menus() {
     ] {
         assert!(rt.find(&format!("setting/{}", field.name())).is_some());
     }
-    click(&mut rt, "prefs-tab/Radio");
+    assert!(rt.find("prefs-tab/Radio").is_none());
     assert!(rt.find("setting/rf.channel_hop").is_none());
     click(&mut rt, "prefs-tab/Backups");
     assert!(rt.find("backup-restore").is_some());
@@ -1246,8 +1204,9 @@ fn settings_write_scalars_layout_and_mode() {
     rt.state.set_setting(Field::HoldTime, 300);
     click(&mut rt, "prefs-tab/Lighting");
     click(&mut rt, "led-mode/2");
-    click(&mut rt, "prefs-tab/Radio");
-    click(&mut rt, "setting/rf.transmit_power/2");
+    assert!(rt.find("prefs-tab/Radio").is_none());
+    assert!(rt.find("setting/rf.transmit_power/2").is_none());
+    rt.state.set_setting(Field::TransmitPower, 2);
     click(&mut rt, "prefs-tab/Backups");
     assert!(rt.find("backup-save").is_some());
     assert!(rt.find("keyscan").is_none());
@@ -1450,28 +1409,6 @@ fn a_backup_restores_every_setting() {
 }
 
 #[test]
-fn a_rejected_change_is_reported() {
-    let mut s = connected();
-    s.write(&config_protocol::Request::WriteMode { mode: 99 });
-    let (tone, line) = s.notice.clone().unwrap();
-    assert_eq!(tone, Tone::Bad);
-    assert!(line.contains("OutOfRange"), "{line}");
-    assert!(s.ready().is_some());
-}
-
-#[test]
-fn disconnecting_returns_to_the_keyboard_manager() {
-    let mut rt = runtime(connected());
-    open_manager(&mut rt);
-    click(&mut rt, "disconnect");
-    assert_eq!(rt.state.link, Link::Idle);
-    assert!(rt.state.kb.is_none() && !rt.state.port.is_open());
-    rt.state.set_key(0, 0, 4);
-    rt.state.save();
-    assert!(!rt.state.saving);
-}
-
-#[test]
 fn every_page_renders_at_small_and_large_sizes() {
     for size in [(1024.0, 700.0), (1920.0, 1200.0)] {
         for page in Page::ALL {
@@ -1480,7 +1417,10 @@ fn every_page_renders_at_small_and_large_sizes() {
             s.add_chord();
             s.go(page);
             let rt = sized(s, size);
-            assert_eq!(rt.find("workspace-dialog").is_some(), page != Page::Layout);
+            assert_eq!(
+                rt.find("workspace-dialog").is_some(),
+                matches!(page, Page::Preferences | Page::Firmware)
+            );
         }
         let mut s = connected();
         s.add_macro();
@@ -1488,99 +1428,6 @@ fn every_page_renders_at_small_and_large_sizes() {
         let rt = sized(s, size);
         assert!(rt.find("macro-back").is_some() && rt.find("timeline").is_some());
     }
-}
-
-/// Reads every setting from an attached keyboard through the desktop transport. It sends no
-/// write, save or loader request. Run with `cargo test -- --ignored attached`.
-#[test]
-#[ignore = "needs an attached keyboard"]
-#[cfg(target_os = "linux")]
-fn an_attached_keyboard_loads() {
-    use std::{sync::mpsc::channel, time::Duration};
-
-    let (changes, queue) = channel();
-    let found = crate::device::native::scan()
-        .expect("look for keyboards")
-        .into_iter()
-        .find(|f| std::env::var("ATTACHED").map_or(true, |name| f.name == name))
-        .expect("an attached keyboard");
-    let post: crate::device::native::Post = Box::new(move |change| {
-        let _ = changes.send(change);
-    });
-    let (worker, name) = crate::device::native::open(&found.path, post).expect("open the keyboard");
-    let mut s = State::new();
-    s.opened(Port::Native(worker), name);
-    while s.loading || s.pending > 0 {
-        let change = queue
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the keyboard stopped answering");
-        change(&mut s);
-    }
-    assert!(matches!(s.link, Link::Connected(_)), "{:?}", s.link);
-    assert_eq!(s.pending, 0);
-    let kb = s.ready().expect("settings");
-    let layout = kb.layout.expect("a known keyboard");
-    if layout.features.lighting {
-        println!(
-            "Mode {}, brightness {:?}, palette {:?}, first LEDs {:?}",
-            kb.mode,
-            kb.settings.brightness(),
-            &kb.tables[Table::Palette as usize][..8],
-            &kb.tables[Table::Colors as usize][..8]
-        );
-    }
-    assert_eq!(
-        kb.positions(),
-        usize::from(layout.rows) * usize::from(layout.columns)
-    );
-    assert_eq!(kb.keys.len(), kb.positions() * usize::from(kb.layers()));
-    assert!(!kb.fields.is_empty() && !kb.dirty);
-    let record = s.record().expect("a backup record");
-    assert!(keyboard_settings::Model::decode_record(&record).is_ok());
-    for &field in kb.fields.iter().flatten() {
-        let (min, max) = field.range();
-        assert!((min..=max).contains(&field.get(&kb.settings)), "{field:?}");
-    }
-    println!(
-        "{} {} on {}, firmware {}, protocol {}: {} layers, {} macros, {} multi_actions, {} chords, {} scalars, store {:?}",
-        kb.device.vendor,
-        kb.device.model,
-        kb.device.board,
-        kb.device.version,
-        kb.device.protocol,
-        kb.layers(),
-        kb.macros.len(),
-        kb.multi_actions.len(),
-        kb.chords.len(),
-        kb.fields.len(),
-        kb.save,
-    );
-}
-
-#[test]
-fn reload_skips_only_an_unchanged_record() {
-    let mut s = connected();
-    let requests = |s: &State| {
-        let Port::Sim(sim) = &s.port else {
-            unreachable!()
-        };
-        sim.served
-    };
-    let first = requests(&s);
-    let baseline = s.record().unwrap();
-    s.reload();
-    assert_eq!(baseline, s.record().unwrap());
-    let cached = requests(&s) - first;
-    s.begin_rename(0);
-    s.ui.layer_name = rune::TextEdit::new("Scratch");
-    s.rename_layer();
-    let changed = s.record().unwrap();
-    assert_ne!(changed, baseline);
-    let before = requests(&s);
-    s.reload();
-    assert_eq!(requests(&s) - before, cached + 1);
-    assert_eq!(changed, s.record().unwrap());
-    assert!(s.ready().unwrap().dirty);
 }
 
 #[test]
@@ -2333,7 +2180,7 @@ fn picker_actions_keep_readable_equal_columns_even_in_sparse_groups() {
                 PickerTab::Mouse,
                 &[kc::MOUSE_BUTTONS, kc::MOUSE_MOVE, kc::MOUSE_WHEEL][..],
             ),
-            (PickerTab::Wireless, &[kc::BATTERY, kc::WIRELESS][..]),
+            (PickerTab::Wireless, &[kc::WIRELESS][..]),
         ] {
             change(&mut rt, |s| s.ui.picker = tab);
             let [left, top, panel, height] = rt.presented("picker-content").unwrap().0;
@@ -2629,111 +2476,6 @@ fn virtual_zsa_backups_restore_keys_and_colours() {
 }
 
 #[test]
-fn manager_centres_the_list_and_switches_to_the_virtual_chooser() {
-    for width in [320., 412., 1024., 1904.] {
-        let mut state = State::new();
-        state.scanned(vec![crate::device::Found {
-            name: "Dygma Defy".into(),
-            path: "/dev/hidraw9".into(),
-            id: Some((
-                keyboards::DYGMA_DEFY.usb_vendor,
-                keyboards::DYGMA_DEFY.usb_product,
-            )),
-        }]);
-        let mut rt = sized(state, (width, 700.));
-        let [x, _, w, _] = rt.presented("connect-found/0").unwrap().0;
-        assert!((x + w / 2. - width / 2.).abs() < 1. && w <= 960.);
-        assert!(rt.find("virtual/dygma/defy").is_none());
-        click(&mut rt, "add-virtual");
-        assert!(rt.find("connect-found/0").is_none());
-        for board in keyboards::ALL {
-            assert!(rt.find(&format!("brand/{}", board.vendor)).is_some());
-        }
-        let last = keyboards::ALL.last().unwrap();
-        choose_virtual(&mut rt, last);
-        assert_eq!(rt.state.page, Page::Layout);
-        assert_eq!(rt.state.ready().unwrap().layout, Some(last));
-    }
-}
-
-#[test]
-fn virtual_search_matches_brand_and_model_and_resets() {
-    let mut rt = runtime(State::new());
-    click(&mut rt, "add-virtual");
-    click(&mut rt, "virtual-search");
-    rt.paste("zSa");
-    settle(&mut rt);
-    assert!(rt.find("virtual/zsa/voyager").is_some());
-    assert!(rt.find("virtual/zsa/moonlander").is_some());
-    assert!(rt.find("virtual/dygma/defy").is_none());
-    rt.paste(" moon");
-    settle(&mut rt);
-    assert!(rt.find("virtual/zsa/voyager").is_none());
-    assert!(rt.find("virtual/zsa/moonlander").is_some());
-    rt.paste("xyz");
-    settle(&mut rt);
-    assert!(rt.find("virtual-empty").is_some());
-    click(&mut rt, "virtual-back");
-    click(&mut rt, "add-virtual");
-    assert!(rt.find("brand/foostan").is_some());
-    click(&mut rt, "virtual-search");
-    rt.paste("corne");
-    settle(&mut rt);
-    click(&mut rt, "virtual/foostan/corne-mini");
-    assert_eq!(
-        rt.state.ready().unwrap().layout,
-        Some(&keyboards::FOOSTAN_CORNE_MINI)
-    );
-}
-
-#[test]
-fn hotplug_keeps_virtual_selection_and_open_sessions_intact() {
-    let mut rt = runtime(State::new());
-    let found = crate::device::Found {
-        name: "Dygma Defy".into(),
-        path: "/dev/hidraw9".into(),
-        id: None,
-    };
-    click(&mut rt, "add-virtual");
-    change(&mut rt, |s| s.discovery_changed(vec![found.clone()], true));
-    assert!(rt.find("brand/dygma").is_some());
-    click(&mut rt, "virtual-back");
-    assert!(rt.find("connect-found/0").is_some());
-    change(&mut rt, |s| s.discovery_changed(vec![], false));
-    assert!(rt.find("connect-found/0").is_none());
-    change(&mut rt, State::connect_demo);
-    change(&mut rt, |s| s.discovery_changed(vec![found], true));
-    assert!(matches!(rt.state.port, Port::Sim(_)));
-    assert_eq!(rt.state.page, Page::Layout);
-}
-
-#[test]
-fn several_keyboards_are_offered_by_name() {
-    use crate::device::native::Found;
-    let mut rt = runtime(State::new());
-    let found = |name: &str, path: &str| Found {
-        path: path.into(),
-        name: name.into(),
-        id: None,
-    };
-    let both = vec![
-        found("Dygma Defy", "/dev/hidraw9"),
-        found("ZSA Voyager", "/dev/hidraw11"),
-    ];
-    change(&mut rt, |s| {
-        s.page = Page::Devices;
-        s.scanned(both);
-        s.connect_single();
-    });
-    assert!(!rt.state.port.is_open());
-    assert!(rt.find("connect-found/0").is_some() && rt.find("connect-found/1").is_some());
-    change(&mut rt, |s| s.scanned(Vec::new()));
-    assert!(matches!(rt.state.link, Link::Idle));
-    assert!(rt.find("keyboard-empty").is_some());
-    assert!(rt.find("connect-found/0").is_none());
-}
-
-#[test]
 fn a_notice_counts_down_unless_the_pointer_is_on_it() {
     let mut s = State::new();
     s.notify(Tone::Good, "Saved");
@@ -2818,157 +2560,6 @@ fn the_notice_bar_runs_down_waits_under_the_pointer_and_the_card_then_goes() {
     assert!(rt.state.notice.is_some(), "counts again from the start");
     rt.frame(5.0);
     assert!(rt.state.notice.is_none() && rt.find("notice").is_none());
-}
-
-#[test]
-fn battery_events_update_the_defy_without_reading_again() {
-    let mut rt = runtime(connected());
-    let Port::Sim(sim) = &rt.state.port else {
-        unreachable!()
-    };
-    let before = sim.served;
-    let reading = protocol::Battery {
-        connected: true,
-        level: Some(53),
-        status: Some(1),
-    };
-    change(&mut rt, |s| {
-        s.device_event(protocol::Event::Battery([reading; 2]))
-    });
-    let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.battery_sides().unwrap()[1].level, Some(53));
-    assert!(!kb.dirty);
-    let Port::Sim(sim) = &rt.state.port else {
-        unreachable!()
-    };
-    assert_eq!(sim.served, before);
-    click(&mut rt, "picker-tab/Wireless");
-    assert!(rt.find("pick/code/54108").is_some());
-    assert!(rt.find("pick/code/54109").is_some());
-    for code in 54111..=54114 {
-        assert!(rt.find(&format!("pick/code/{code}")).is_none());
-    }
-    click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Battery");
-    assert!(rt.find("battery-refresh").is_none());
-    assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_some());
-    assert!(rt.find("side/Left half").is_some() && rt.find("side/Right half").is_some());
-}
-
-#[test]
-fn voyager_never_requests_or_displays_batteries() {
-    let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
-    s.device_event(protocol::Event::Battery(
-        [protocol::Battery {
-            connected: true,
-            level: Some(45),
-            status: None,
-        }; 2],
-    ));
-    assert!(s.ready().unwrap().sides.is_none());
-    let mut rt = runtime(s);
-    assert!(rt.find("link-status").is_some());
-    assert!(rt.find("picker-tab/Wireless").is_none());
-    click(&mut rt, "nav/Preferences");
-    assert!(rt.find("prefs-tab/Battery").is_none());
-    assert!(rt.find("battery-refresh").is_none());
-    click(&mut rt, "prefs-tab/Lighting");
-    assert!(
-        rt.find("setting/lighting.wireless.key_brightness")
-            .is_none()
-    );
-    assert!(
-        rt.find("setting/lighting.wired.underglow_brightness")
-            .is_none()
-    );
-    assert!(rt.find("setting/lighting.wired.key_brightness").is_some());
-}
-
-#[test]
-fn a_required_battery_subscription_cannot_be_rejected_silently() {
-    const MISMATCH: keyboards::Keyboard = keyboards::Keyboard {
-        features: keyboards::Features {
-            battery: false,
-            ..keyboards::DYGMA_DEFY.features
-        },
-        ..keyboards::DYGMA_DEFY
-    };
-    let mut state = State::new();
-    state.connect_virtual(&MISMATCH);
-    assert!(matches!(state.link, Link::Failed(ref reason) if reason.contains("Unsupported")));
-    assert!(state.ready().is_none());
-    assert_eq!(state.pending, 0);
-}
-
-#[test]
-fn a_radio_does_not_imply_a_battery() {
-    const RADIO: keyboards::Keyboard = keyboards::Keyboard {
-        features: keyboards::Features {
-            battery: false,
-            ..keyboards::DYGMA_DEFY.features
-        },
-        ..keyboards::DYGMA_DEFY
-    };
-    let mut state = connected();
-    state.kb.as_mut().unwrap().layout = Some(&RADIO);
-    let mut rt = runtime(state);
-    assert!(rt.find("link-status").is_some());
-    click(&mut rt, "picker-tab/Wireless");
-    assert!(rt.find("pick/code/54108").is_none());
-    assert!(rt.find("pick/code/54109").is_some());
-    click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Radio");
-    assert!(rt.find("battery-refresh").is_none());
-    assert!(rt.find("setting/power.battery_saving_mode").is_none());
-    assert!(rt.find("setting/rf.transmit_power/2").is_some());
-}
-
-#[test]
-fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
-    const SINGLE: keyboards::Keyboard = keyboards::Keyboard {
-        features: keyboards::Features {
-            split: false,
-            ..keyboards::DYGMA_DEFY.features
-        },
-        ..keyboards::DYGMA_DEFY
-    };
-    let mut state = connected();
-    state.kb.as_mut().unwrap().layout = Some(&SINGLE);
-    let mut rt = sized(state, (1360.0, 2000.0));
-    let readings = rt.state.ready().unwrap().battery_sides().unwrap();
-    assert_eq!(readings.len(), 1);
-    assert_eq!(readings[0].level, Some(86));
-    let first = protocol::Battery {
-        connected: true,
-        level: Some(39),
-        status: None,
-    };
-    change(&mut rt, |s| {
-        s.device_event(protocol::Event::Battery([
-            first,
-            protocol::Battery {
-                level: Some(99),
-                ..first
-            },
-        ]))
-    });
-    assert_eq!(
-        rt.state.ready().unwrap().battery_sides().unwrap()[0].level,
-        Some(39)
-    );
-    assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_none());
-    click(&mut rt, "nav/Preferences");
-    click(&mut rt, "prefs-tab/Battery");
-    let check_card = |rt: &Runtime<State>| {
-        assert!(rt.find("side/Keyboard").is_some());
-        assert!(rt.find("side/Left half").is_none() && rt.find("side/Right half").is_none());
-        assert!(rt.find("battery-refresh").is_none());
-    };
-    check_card(&rt);
-    click(&mut rt, "nav/Layout");
-    open_manager(&mut rt);
-    check_card(&rt);
 }
 
 #[test]
@@ -3428,51 +3019,6 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
 }
 
 #[test]
-fn light_keyboard_selector_and_manager_highlight_actions_on_hover() {
-    fn fill(rt: &Runtime<State>, key: &str) -> Option<rune::Color> {
-        rt.elements()
-            .into_iter()
-            .find(|e| e.key.as_deref() == Some(key))
-            .unwrap()
-            .effective_fill
-    }
-    fn hovered(rt: &mut Runtime<State>, key: &str) -> Option<rune::Color> {
-        let before = fill(rt, key);
-        let (x, y) = rt.find(key).unwrap();
-        rt.pointer_move(x, y);
-        settle(rt);
-        let after = fill(rt, key);
-        assert_ne!(before, after, "{key}");
-        rt.pointer_move(2., 2.);
-        settle(rt);
-        assert_eq!(fill(rt, key), before);
-        after
-    }
-    let mut s = connected();
-    s.manager.appearance = crate::ui::theme::Theme::Light;
-    let other = format!("switch/{}", s.id);
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
-    let active = format!("switch/{}", s.id);
-    let mut rt = runtime(s);
-    hovered(&mut rt, "keyboard-select");
-    click(&mut rt, "keyboard-select");
-    let selected = fill(&rt, &active);
-    assert_ne!(hovered(&mut rt, &other), selected);
-    hovered(&mut rt, &active);
-    click(&mut rt, "manage-keyboards");
-    let p = rt.state.manager.appearance.palette(true);
-    assert_eq!(hovered(&mut rt, "disconnect"), Some(p.bad.alpha(0.09)));
-    for key in ["add-virtual", "reload", "nav/Layout"] {
-        assert_eq!(fill(&rt, key), Some(p.card));
-        hovered(&mut rt, key);
-    }
-    assert_eq!(fill(&rt, "edit-device"), Some(p.primary));
-    hovered(&mut rt, "edit-device");
-    click(&mut rt, "edit-device");
-    assert_eq!(rt.state.page, Page::Layout);
-}
-
-#[test]
 fn only_newer_firmware_shows_an_update() {
     use crate::app::FirmwareStatus as Status;
     let mut s = connected();
@@ -3489,150 +3035,6 @@ fn only_newer_firmware_shows_an_update() {
     ] {
         s.kb.as_mut().unwrap().firmware_status = Status::compare(running, hosted);
         assert_eq!(s.available_update().is_some(), update);
-    }
-}
-
-#[test]
-fn update_badges_open_the_right_keyboard_and_preserve_other_edits() {
-    let mut s = connected();
-    let a = s.id;
-    s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::compare("0.1.9", "0.1.10");
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
-    let b = s.id;
-    s.set_key(0, 17, 4);
-    let mut rt = runtime(s);
-    assert!(rt.find("firmware-badge").is_none());
-    open_manager(&mut rt);
-    assert!(rt.find("session-update").is_none());
-    click(&mut rt, &format!("session-update/{a}"));
-    assert_eq!(rt.state.id, a);
-    assert_eq!(rt.state.page, Page::Firmware);
-    assert!(rt.find("firmware-status").is_some());
-    click(&mut rt, "nav/Layout");
-    click(&mut rt, "firmware-badge");
-    assert_eq!(rt.state.page, Page::Firmware);
-    click(&mut rt, "nav/Layout");
-    open_manager(&mut rt);
-    click(&mut rt, "session-update");
-    assert_eq!(rt.state.page, Page::Firmware);
-    rt.state.edit_session(b);
-    assert!(rt.state.ready().unwrap().dirty);
-    assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
-}
-
-#[test]
-fn logo_returns_home_without_losing_sessions_or_edits() {
-    for size in [(390., 720.), (820., 690.), (1360., 900.)] {
-        let mut s = connected();
-        let id = s.id;
-        s.set_key(0, 17, 4);
-        let mut rt = sized(s, size);
-        open_manager(&mut rt);
-        assert!(rt.find("workspace-dialog").is_some());
-        assert!(rt.find("keyboard").is_some());
-        click(&mut rt, "nav/Layout");
-        click(&mut rt, "nav/Home");
-        assert!(rt.find("workspace-dialog").is_none());
-        assert!(rt.find("keyboard").is_none());
-        assert!(rt.find("appearance").is_some());
-        assert!(rt.find("nav/Firmware").is_some());
-        assert_eq!(rt.state.sessions().count(), 1);
-        change(&mut rt, |s| {
-            s.route(id, |s| s.device_event(protocol::Event::Layer(1)))
-        });
-        click_visible(&mut rt, &format!("edit-device/{id}"));
-        assert_eq!(rt.state.id, id);
-        assert_eq!(rt.state.ui.layer, 1);
-        assert_eq!(rt.state.ready().unwrap().key(0, 17), 4);
-        assert!(rt.state.ready().unwrap().dirty);
-        assert!(rt.state.manager.others.is_empty());
-
-        change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER));
-        let second = rt.state.id;
-        click(&mut rt, "nav/Home");
-        assert_eq!(rt.state.sessions().count(), 2);
-        for session in [id, second] {
-            assert!(rt.find(&format!("edit-device/{session}")).is_some());
-        }
-        click_visible(&mut rt, &format!("edit-device/{second}"));
-        assert_eq!(rt.state.id, second);
-        open_manager(&mut rt);
-        assert!(rt.find("workspace-dialog").is_some());
-        assert!(rt.find(&format!("edit-device/{id}")).is_some());
-    }
-}
-
-#[test]
-fn home_leaves_virtual_selection_and_firmware_setup() {
-    let mut rt = runtime(State::new());
-    for key in ["add-virtual", "nav/Firmware"] {
-        click(&mut rt, key);
-        click(&mut rt, "nav/Home");
-        assert!(rt.find("appearance").is_some());
-        assert!(rt.find("nav/Home").is_none());
-        assert_eq!(rt.state.sessions().count(), 0);
-    }
-}
-
-#[test]
-fn switching_sessions_keeps_edits_and_routes_background_events() {
-    let mut s = connected();
-    let a = s.id;
-    s.set_key(0, 17, 4);
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
-    let b = s.id;
-    s.route(a, |s| s.device_event(protocol::Event::Layer(1)));
-    assert_ne!(s.ready().unwrap().active_layer, Some(1));
-    let mut rt = runtime(s);
-    click(&mut rt, "keyboard-select");
-    click(&mut rt, &format!("switch/{a}"));
-    assert_eq!(rt.state.id, a);
-    let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.active_layer, Some(1));
-    assert_eq!(kb.key(0, 17), 4);
-    assert!(kb.dirty);
-    open_manager(&mut rt);
-    assert!(rt.find("add-virtual").is_some());
-    assert!(rt.find(&format!("home-preview/{b}")).is_some());
-    click(&mut rt, &format!("edit-device/{b}"));
-    assert_eq!(rt.state.id, b);
-    rt.state.remove_session(a);
-    rt.state
-        .route(a, |_| panic!("closed session received a reply"));
-    assert_eq!(rt.state.sessions().count(), 1);
-}
-
-#[test]
-#[ignore = "needs two attached keyboards"]
-#[cfg(target_os = "linux")]
-fn two_attached_keyboards_load_concurrently() {
-    use std::{sync::mpsc::channel, time::Duration};
-    let (changes, queue) = channel();
-    let mut s = State::new();
-    for found in crate::device::native::scan().unwrap() {
-        let mut session = State::new();
-        let id = session.id;
-        let tx = changes.clone();
-        let post: crate::device::native::Post = Box::new(move |change| {
-            let _ = tx.send((id, change));
-        });
-        let (worker, name) = crate::device::native::open(&found.path, post).unwrap();
-        session.device = Some(found);
-        session.opened(Port::Native(worker), name);
-        s.manager.others.push(session);
-    }
-    let count = s.manager.others.len();
-    assert!(count >= 2);
-    while s.manager.others.iter().any(|k| k.loading || k.pending > 0) {
-        let (id, change) = queue.recv_timeout(Duration::from_secs(5)).unwrap();
-        s.route(id, change);
-    }
-    assert_eq!(s.sessions().count(), count);
-    let records: Vec<_> = s.sessions().map(|k| (k.id, k.record().unwrap())).collect();
-    for (id, record) in records {
-        s.edit_session(id);
-        assert_eq!(s.record().unwrap(), record);
-        assert!(!s.ready().unwrap().dirty);
     }
 }
 
@@ -3663,7 +3065,6 @@ fn dialogs_keep_their_controls_inside_the_window() {
     ] {
         let mut rt = sized(connected(), size);
         for (page, key) in [
-            (Page::Devices, "add-virtual"),
             (Page::Firmware, "firmware-version"),
             (Page::Preferences, "prefs-tab/Keys"),
         ] {
@@ -3861,30 +3262,6 @@ fn choose_a_picker_layout_before_selecting_any_key() {
 }
 
 #[test]
-fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
-    let mut rt = runtime(connected());
-    for (button, target) in [
-        ("keyboard-select", "manage-keyboards"),
-        ("manage-keyboards", "add-virtual"),
-        ("add-virtual", "brand/zsa"),
-        ("brand/zsa", "virtual/zsa/voyager"),
-        ("virtual-back", "brand/zsa"),
-        ("virtual-back", "add-virtual"),
-        ("nav/Layout", "keyboard"),
-    ] {
-        let (x, y) = rt.find(button).unwrap();
-        rt.pointer_down(x, y);
-        rt.pointer_up(x, y);
-        rt.frame(1.0 / 60.0);
-        let first = rt
-            .presented(target)
-            .unwrap_or_else(|| panic!("{target} missing after {button}"));
-        settle(&mut rt);
-        assert_eq!(first, rt.presented(target).unwrap(), "{button}");
-    }
-}
-
-#[test]
 fn macro_add_buttons_stay_with_their_inputs() {
     for size in [(320., 640.), (390., 720.), (768., 1024.), (1360., 900.)] {
         let mut s = without_factory_actions();
@@ -4025,8 +3402,17 @@ fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
         let mut rt = sized(connected(), size);
         click(&mut rt, "nav/Preferences");
         let ([left, _, width, _], _) = rt.presented("appearance").unwrap();
-        let ([tab, _, tab_width, _], _) = rt.presented("prefs-tab/Backups").unwrap();
-        assert!((left + width - tab - tab_width).abs() < 1.);
+        let right = rt
+            .elements()
+            .into_iter()
+            .filter(|e| {
+                e.key
+                    .as_deref()
+                    .is_some_and(|k| k.starts_with("prefs-tab/"))
+            })
+            .map(|e| e.rect[0] + e.rect[2])
+            .fold(0.0_f32, f32::max);
+        assert!((left + width - right).abs() < 1.);
         let ([start, ..], _) = rt.presented("prefs-tab/Keys").unwrap();
         assert!((start..=start + 60.).contains(&left));
         click(&mut rt, "appearance");
@@ -4182,36 +3568,6 @@ fn colour_and_key_controls_fit_short_desktop_windows() {
 }
 
 #[test]
-fn overflowing_manager_keeps_the_scrollbar_outside_cards() {
-    for size in [(412., 760.), (1024., 620.)] {
-        let mut s = connected();
-        s.add_virtual(&keyboards::ZSA_VOYAGER);
-        s.add_virtual(&keyboards::ZSA_MOONLANDER);
-        s.go(Page::Devices);
-        let mut rt = sized(s, size);
-        let [x, y, w, h] = rt.presented("page-body").unwrap().0;
-        for session in rt.state.sessions() {
-            let key = if session.id == rt.state.id {
-                "session".into()
-            } else {
-                format!("session/{}", session.id)
-            };
-            let [left, _, width, _] = rt.presented(&key).unwrap().0;
-            assert!(
-                left + width <= x + w + 1.,
-                "{size:?}: {left} + {width} > {x} + {w}"
-            );
-        }
-        rt.wheel(x + w / 2., y + h / 2., -2600.);
-        settle(&mut rt);
-        let [_, bottom, _, height] = rt.presented("reload").unwrap().0;
-        assert!(bottom >= y && bottom + height <= y + h + 1., "{size:?}");
-        let [_, top, _, height] = rt.presented("keyboard-manager").unwrap().0;
-        assert!(top + height <= y + h + 1., "{size:?}");
-    }
-}
-
-#[test]
 fn caps_word_availability_is_independent_of_its_default() {
     const WITHOUT: keyboards::Keyboard = {
         let mut board = keyboards::DYGMA_DEFY;
@@ -4265,88 +3621,4 @@ fn static_lighting_has_no_animated_modes_or_speed_slider() {
     assert_eq!(rt.state.ready().unwrap().mode, 4);
     rt.state.set_mode(1);
     assert_eq!(rt.state.ready().unwrap().mode, 4);
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "requires an approved Bluetooth trial and a matching backup"]
-fn bluetooth_record_trial() {
-    use std::{env, fs, sync::mpsc::channel, time::Duration};
-    let baseline = fs::read(env::var("DEFY_BASELINE").unwrap()).unwrap();
-    let original = keyboard_settings::Model::decode_record(&baseline).unwrap();
-    let mut trial = keyboard_settings::Model::decode_record(&baseline).unwrap();
-    trial.set_layer_name(9, "BT test").unwrap();
-    let changed = config_client::model::record(&trial).unwrap();
-    let operation = env::var("DEFY_OPERATION").unwrap();
-    let paths: Vec<_> = crate::device::native::scan()
-        .unwrap()
-        .into_iter()
-        .filter(|f| {
-            if operation == "usb-benchmark" {
-                return f.id == Some((0x35ef, 0x0012));
-            }
-            let root = std::path::Path::new("/sys/class/hidraw")
-                .join(f.path.file_name().unwrap())
-                .join("device");
-            fs::read(root.join("report_descriptor"))
-                .unwrap()
-                .ends_with(config_protocol::BLE_DESCRIPTOR)
-                && fs::read_to_string(root.join("uevent"))
-                    .unwrap()
-                    .contains("HID_ID=0005:")
-        })
-        .collect();
-    assert_eq!(paths.len(), 1);
-    let (tx, rx) = channel();
-    let (worker, name) = crate::device::native::open(
-        &paths[0].path,
-        Box::new(move |change| {
-            let _ = tx.send(change);
-        }),
-    )
-    .unwrap();
-    let mut s = State::new();
-    let start = std::time::Instant::now();
-    s.opened(Port::Native(worker), name);
-    let drain = |s: &mut State| {
-        while s.loading || s.pending > 0 || s.saving {
-            rx.recv_timeout(Duration::from_secs(12)).unwrap()(s);
-        }
-    };
-    drain(&mut s);
-    let kb = s.ready().expect("load failed");
-    assert_eq!(kb.device.model, "defy");
-    assert!(!kb.dirty);
-    let before = s.record().unwrap();
-    println!("save state {:?}, original {}", kb.save, before == baseline);
-    let (expected, name, after) = match operation.as_str() {
-        "bt-benchmark" | "usb-benchmark" => {
-            println!("First load {:?}", start.elapsed());
-            assert!(before == baseline);
-            let reload = std::time::Instant::now();
-            s.reload();
-            drain(&mut s);
-            println!("Cached load {:?}", reload.elapsed());
-            assert!(s.record().unwrap() == baseline);
-            return;
-        }
-        "read" => {
-            assert!(before == baseline || before == changed);
-            println!("Original record matches: {}", before == baseline);
-            return;
-        }
-        "rename-and-save" => (&baseline, "BT test", &changed),
-        "restore-and-save" => (&changed, original.layer_name(9).unwrap(), &baseline),
-        _ => panic!(),
-    };
-    assert!(&before == expected);
-    s.begin_rename(9);
-    s.ui.layer_name = rune::TextEdit::new(name);
-    s.rename_layer();
-    drain(&mut s);
-    assert!(&s.record().unwrap() == after && s.ready().unwrap().dirty);
-    s.save();
-    drain(&mut s);
-    println!("result {:?}", s.notice);
-    assert!(&s.record().unwrap() == after && !s.ready().unwrap().dirty);
 }

@@ -3,7 +3,7 @@
 use super::{Keyboard, Link, Page, State, Tone, Ui};
 use crate::device::{Job, Port, Reply, sim::Sim};
 use config_client::Device;
-use config_protocol::{self as protocol, Event, MAX_MESSAGE, Request, Response};
+use config_protocol::{self as protocol, Event, MAX_MESSAGE, Reason, Request, Response};
 
 #[derive(PartialEq)]
 struct CacheKey {
@@ -18,6 +18,12 @@ thread_local! {
 }
 
 const TIMEOUT_MS: u32 = 2000;
+
+enum Recovery {
+    None,
+    RetryDescribe,
+    LegacyBattery,
+}
 
 impl State {
     pub fn is_reading(&self) -> bool {
@@ -40,6 +46,22 @@ impl State {
         timeout_ms: u32,
         then: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
     ) {
+        let recovery = match request {
+            Request::Describe if self.loading => Recovery::RetryDescribe,
+            Request::WatchTelemetry { on: true } => Recovery::LegacyBattery,
+            _ => Recovery::None,
+        };
+        self.queue(request, timeout_ms, recovery, then);
+    }
+
+    fn queue(
+        &mut self,
+        request: &Request<'_>,
+        timeout_ms: u32,
+        recovery: Recovery,
+        then: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
+    ) {
+        self.flush_brightness_preview();
         let mut buffer = [0u8; MAX_MESSAGE];
         let Some(message) = protocol::encode(request, &mut buffer) else {
             self.notify(Tone::Bad, "That request is too large to send.");
@@ -49,8 +71,9 @@ impl State {
             message: message.to_vec(),
             timeout_ms,
             then: Box::new(move |s: &mut State, reply: Reply| {
-                s.reply(reply, then);
+                s.reply(reply, recovery, then);
                 if s.pending == 0 {
+                    s.flush_brightness_preview();
                     s.flush_colour_preview();
                 }
             }),
@@ -81,16 +104,30 @@ impl State {
         }
     }
 
-    fn reply(&mut self, reply: Reply, then: impl FnOnce(&mut State, Response<'_>)) {
+    fn reply(
+        &mut self,
+        reply: Reply,
+        recovery: Recovery,
+        then: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
+    ) {
         self.pending = self.pending.saturating_sub(1);
         let failure = match &reply {
             Ok(bytes) => match protocol::decode::<Response<'_>>(bytes) {
+                Some(Response::Rejected(Reason::Malformed | Reason::Unsupported))
+                    if matches!(recovery, Recovery::LegacyBattery) =>
+                {
+                    return self.send(&Request::WatchBattery { on: true }, then);
+                }
                 Some(Response::Rejected(reason)) => {
                     format!("The keyboard rejected the request: {reason:?}.")
                 }
                 Some(response) => return then(self, response),
                 None => "The keyboard sent a reply this version does not understand.".into(),
             },
+            // A recently reopened keyboard can miss the first report. Never replay writes.
+            Err(_) if matches!(recovery, Recovery::RetryDescribe) && self.port.is_open() => {
+                return self.queue(&Request::Describe, TIMEOUT_MS, Recovery::None, then);
+            }
             Err(why) => why.clone(),
         };
         if self.loading {
@@ -189,7 +226,7 @@ impl State {
         self.link = Link::Connecting;
         let post: crate::device::native::Post =
             Box::new(move |change| handle.update(move |s, _| s.route(id, change)));
-        match crate::device::native::open(&found.path, post) {
+        match crate::device::native::open(found, post) {
             Ok((worker, name)) => self.opened(Port::Native(worker), name),
             Err(why) => self.connect_failed(why),
         }
@@ -225,7 +262,7 @@ impl State {
     pub fn disconnect(&mut self) {
         self.close();
         self.link = Link::Idle;
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         self.scan_keyboards();
         #[cfg(target_arch = "wasm32")]
         if let Some(handle) = self.handle.clone() {
@@ -262,12 +299,21 @@ impl State {
                     kb.save = Some(state);
                 }
             }
+            Event::Telemetry(sides) => {
+                if let Some(kb) = self.kb.as_mut().filter(|kb| kb.has_battery()) {
+                    kb.sides = Some(sides);
+                }
+            }
             Event::Battery(readings) => {
                 if let Some(kb) = self.kb.as_mut().filter(|kb| kb.has_battery())
                     && let Some(sides) = &mut kb.sides
                 {
                     for (side, reading) in sides.iter_mut().zip(readings) {
-                        side.connected = reading.connected;
+                        if !reading.connected {
+                            *side = protocol::Side::default();
+                            continue;
+                        }
+                        side.connected = true;
                         side.level = reading.level;
                         side.status = reading.status;
                     }
@@ -304,7 +350,12 @@ impl State {
         if !unsaved {
             self.baseline = None;
         }
-        self.send(&Request::Describe, move |s, response| {
+        let timeout = if self.device.as_ref().is_some_and(|d| d.bluetooth) {
+            TIMEOUT_MS
+        } else {
+            400
+        };
+        self.send_within(&Request::Describe, timeout, move |s, response| {
             let Response::Description(d) = response else {
                 return s.connect_failed("The keyboard did not describe itself.".into());
             };
@@ -424,7 +475,7 @@ impl State {
             if !s.kb.as_ref().is_some_and(Keyboard::has_battery) {
                 return s.loaded(name, unsaved);
             }
-            s.send(&Request::WatchBattery { on: true }, move |s, reply| {
+            s.send(&Request::WatchTelemetry { on: true }, move |s, reply| {
                 if reply != Response::Done {
                     return s
                         .connect_failed("The keyboard did not confirm battery updates.".into());
@@ -447,6 +498,7 @@ impl State {
     /// Reads every setting again, dropping the local copy.
     pub fn reload(&mut self) {
         if self.port.is_open() && !self.loading {
+            self.flush_brightness_preview();
             let unsaved = self.kb.as_ref().is_some_and(|kb| kb.dirty);
             self.load("reloaded".into(), unsaved);
         }

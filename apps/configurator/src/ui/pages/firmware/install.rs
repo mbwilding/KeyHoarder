@@ -261,14 +261,6 @@ fn progress(p: &Palette, label: &str, done: usize, total: usize) -> El {
 
 fn focus(s: &State, p: &Palette, target: Target) -> El {
     use dygma::Step;
-    #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
-    if !crate::device::supported() {
-        return surface::alert(
-            p,
-            "Automatic restore unavailable",
-            "Use the web installer for this keyboard on this platform.",
-        );
-    }
     #[cfg(target_arch = "wasm32")]
     if !dygma::web::supported() || !crate::device::web::supported() {
         return surface::alert(
@@ -429,7 +421,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 .child(buttons.child(controls::outline(
                     p,
                     "dfu-done",
-                    "Keyboard Manager",
+                    "Home",
                     !s.flash.busy(),
                     |s| s.go(Page::Devices),
                 )))

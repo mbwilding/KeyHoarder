@@ -1,8 +1,6 @@
 //! One tap-hold engine. A key bound to an [`Entry`] of up to five actions is decided from its
 //! own presses and releases and the keys typed around it, and everything comes out in the order
 //! it was typed. Keys with a single action pass straight through.
-//!
-//! This is not wired into [`crate::keyboard`] yet; see the merged engine steps in `PLAN.md`.
 
 /// An empty action in an [`Entry`].
 pub const NONE: u16 = 1;

@@ -37,15 +37,15 @@ impl Pending {
         })
     }
     pub(crate) fn bind(&mut self, package: &crate::Package) {
-        self.bundle = package.digest;
-        self.local = package.local.then_some(package.digest);
+        self.bundle = package.digest();
+        self.local = package.local().then_some(package.digest());
     }
     pub fn needs_files(&self) -> bool {
         self.local.is_some()
     }
     pub fn matches(&self, package: &crate::Package) -> bool {
-        self.artifact == package.target.firmware.artifact
-            && self.local.unwrap_or(self.bundle) == package.digest
+        self.artifact == package.target().firmware.artifact
+            && self.local.unwrap_or(self.bundle) == package.digest()
     }
     pub fn target(&self) -> Option<Target> {
         crate::targets()

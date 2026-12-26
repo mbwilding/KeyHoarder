@@ -24,14 +24,15 @@ columns = 12
 animations = true
 audio = false
 battery = false
+bluetooth = false
 caps_word = true
 chords = true
 lighting = true
 macros = true
 mouse = true
 multi = true
+rf = false
 split = true
-wireless = false
 
 # One entry per controller. `cargo xtask firmware zsa/voyager` builds them.
 [[firmware]]

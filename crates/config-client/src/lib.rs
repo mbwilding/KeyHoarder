@@ -9,6 +9,8 @@ use config_protocol::{
 };
 use std::{fmt, io, time::Duration};
 
+#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+pub mod hid;
 #[cfg(target_os = "linux")]
 pub mod hidraw;
 #[cfg(feature = "model")]
@@ -56,7 +58,7 @@ pub struct Session {
     next: u16,
     record: Option<RecordStream>,
     assembler: Assembler<MAX_MESSAGE>,
-    ble_events: Assembler<24>,
+    ble_events: Assembler<32>,
 }
 
 struct RecordStream {

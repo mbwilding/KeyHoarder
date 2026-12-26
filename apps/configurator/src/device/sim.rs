@@ -308,7 +308,7 @@ impl Sim {
             }
             Request::SaveStatus => Response::Save(self.save),
             Request::Loader(step)
-            | Request::Maintenance(protocol::Maintenance::UpdateDefy(step)) => {
+            | Request::Maintenance(protocol::Maintenance::UpdateHalves(step)) => {
                 use protocol::LoaderStep::{Arm, Confirm, Status};
                 self.loader = match (step, self.loader) {
                     (Arm, _) => LoaderState::Waiting,
@@ -333,7 +333,9 @@ impl Sim {
                 Response::Done
             }
             Request::TriggerMacro { .. } => Response::Done,
-            Request::RefreshBattery { .. } | Request::WatchBattery { .. } => {
+            Request::RefreshBattery { .. }
+            | Request::WatchBattery { .. }
+            | Request::WatchTelemetry { .. } => {
                 done(self.board.features.battery, Reason::Unsupported)
             }
             Request::Telemetry => {

@@ -7,16 +7,31 @@ use std::time::{Duration, Instant};
 
 fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
     let candidates = serialport::available_ports().map_err(|_| "Cannot list serial ports.")?;
-    let mut matches = candidates.into_iter().filter_map(|p| {
-        let serialport::SerialPortType::UsbPort(info) = p.port_type else {
-            return None;
-        };
-        let id = (info.vid, info.pid);
-        crate::targets()
-            .any(|t| {
-                t.profile.driver == crate::Driver::FocusN2 && [t.usb(), t.loader()].contains(&id)
-            })
-            .then_some((id, p.port_name))
+    let ports = candidates
+        .into_iter()
+        .filter_map(|p| {
+            let serialport::SerialPortType::UsbPort(info) = p.port_type else {
+                return None;
+            };
+            let id = (info.vid, info.pid);
+            crate::targets()
+                .any(|t| {
+                    t.profile.driver == crate::Driver::FocusN2
+                        && [t.usb(), t.loader()].contains(&id)
+                })
+                .then_some((id, p.port_name))
+        })
+        .collect::<Vec<_>>();
+    select_port(usb, &ports)
+}
+
+fn select_port(usb: (u16, u16), ports: &[((u16, u16), String)]) -> Result<Option<String>, String> {
+    let mut matches = ports.iter().filter(|(id, name)| {
+        !name.strip_prefix("/dev/tty.").is_some_and(|suffix| {
+            ports
+                .iter()
+                .any(|(other, alias)| id == other && alias.strip_prefix("/dev/cu.") == Some(suffix))
+        })
     });
     let Some((id, name)) = matches.next() else {
         return Ok(None);
@@ -24,7 +39,7 @@ fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
     if matches.next().is_some() {
         return Err("Connect only the keyboard you want to install.".into());
     }
-    Ok((id == usb).then_some(name))
+    Ok((*id == usb).then(|| name.clone()))
 }
 
 pub(super) enum Port {
@@ -217,4 +232,22 @@ fn transfer(
         }
     }
     Ok(())
+}
+
+#[test]
+fn macos_serial_aliases_count_as_one_device_but_two_loaders_are_ambiguous() {
+    let id = (0x35ef, 0x0012);
+    let mut ports = vec![
+        (id, "/dev/tty.usbmodem1".into()),
+        (id, "/dev/cu.usbmodem1".into()),
+    ];
+    assert_eq!(
+        select_port(id, &ports),
+        Ok(Some("/dev/cu.usbmodem1".into()))
+    );
+    assert_eq!(select_port((0x35ef, 0x0020), &ports), Ok(None));
+    ports.push((id, "/dev/tty.usbmodem2".into()));
+    assert!(select_port(id, &ports).is_err());
+    ports.push((id, "/dev/cu.usbmodem2".into()));
+    assert!(select_port(id, &ports).is_err());
 }

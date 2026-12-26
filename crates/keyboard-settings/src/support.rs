@@ -11,7 +11,7 @@ pub struct Support {
     pub wireless_lighting: bool,
     pub wireless_underglow: bool,
     pub battery: bool,
-    pub wireless: bool,
+    pub rf: bool,
 }
 
 impl Support {
@@ -29,7 +29,7 @@ impl Support {
             wireless_lighting: f.lighting && f.wireless,
             wireless_underglow: underglow && f.wireless,
             battery: f.battery,
-            wireless: f.wireless,
+            rf: f.rf,
         }
     }
 }

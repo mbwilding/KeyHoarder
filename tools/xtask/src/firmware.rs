@@ -216,6 +216,9 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
                 })?;
             }
             keyboards::InstallDriver::FocusN2 => {
+                if !dygma_device::defy::supports_install(keyboard, firmware) {
+                    return Err(format!("Unsupported N2 installation target {id}").into());
+                }
                 let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
                 publish(scanner, &mut |run| build_scanner(root, &target, &id, run))?;
                 publish(artifact, &mut |run| web_controller(root, &id, run))?;

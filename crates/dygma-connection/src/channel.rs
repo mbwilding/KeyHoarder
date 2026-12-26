@@ -15,170 +15,19 @@ fn slot(column: u8) -> Option<u8> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Choice {
-    Pair(u8),
-    Reconnect(u8),
-    Forget(u8),
-    Exit,
-}
-
-/// Stock asks for three seconds.
-pub const CLEAR_HOLD_MS: u32 = 1000;
+pub use keyboard_bluetooth::menu::{CLEAR_HOLD_MS, Choice};
+pub type Menu = keyboard_bluetooth::menu::Menu<Columns, 5>;
 
 #[derive(Default)]
-pub struct Menu {
-    gesture: Gesture,
-    interrupted: Option<u32>,
-}
+pub struct Columns;
 
-#[derive(Default)]
-enum Gesture {
-    #[default]
-    WaitForRelease,
-    Ready,
-    Selecting(u8),
-    Clearing {
-        column: u8,
-        since: u32,
-    },
-}
+impl keyboard_bluetooth::menu::Mapping for Columns {
+    const REJOIN_MS: u32 = dygma_split_link::wired::REJOIN_MS;
+    const COLUMNS: u16 = u16::MAX;
+    const EXIT: u16 = 1 | (1 << 9);
 
-impl Menu {
-    pub fn selecting(&self) -> bool {
-        matches!(self.gesture, Gesture::Selecting(_))
-    }
-
-    pub fn after_release() -> Self {
-        Self {
-            gesture: Gesture::Ready,
-            ..Self::default()
-        }
-    }
-
-    pub fn docked(
-        &mut self,
-        rows: [u16; 5],
-        columns: u16,
-        previous_columns: u16,
-        toggle: bool,
-        occupied: [bool; 5],
-        now_ms: u32,
-    ) -> Option<Choice> {
-        let previous = core::mem::take(&mut self.gesture);
-        if columns != 0 && rows == [0; 5] {
-            self.gesture = Gesture::Ready;
-            return None;
-        }
-        if toggle && matches!(previous, Gesture::Ready) {
-            return Some(Choice::Exit);
-        }
-        if let [0, below, 0, 0, 0] = rows
-            && below & columns & previous_columns != 0
-        {
-            return self.clearing(below, previous, occupied, now_ms);
-        }
-        let [top, 0, 0, 0, 0] = rows else { return None };
-        if !matches!(previous, Gesture::Ready)
-            || !top.is_power_of_two()
-            || top & columns & previous_columns == 0
-        {
-            return None;
-        }
-        let column = top.trailing_zeros() as u8;
-        if matches!(column, 0 | 9) {
-            return Some(Choice::Exit);
-        }
-        let id = slot(column)?;
-        Some(Self::chosen(id, occupied))
-    }
-
-    fn chosen(id: u8, occupied: [bool; 5]) -> Choice {
-        if occupied[usize::from(id)] {
-            Choice::Reconnect(id)
-        } else {
-            Choice::Pair(id)
-        }
-    }
-
-    #[inline(never)]
-    fn clearing(
-        &mut self,
-        row: u16,
-        previous: Gesture,
-        occupied: [bool; 5],
-        now_ms: u32,
-    ) -> Option<Choice> {
-        let column = row.trailing_zeros() as u8;
-        let id = slot(column)?;
-        if !row.is_power_of_two() || !occupied[usize::from(id)] {
-            return None;
-        }
-        let since = match previous {
-            Gesture::Ready => now_ms,
-            Gesture::Clearing {
-                column: held,
-                since,
-            } if held == column => since,
-            _ => return None,
-        };
-        if now_ms.wrapping_sub(since) >= CLEAR_HOLD_MS {
-            return Some(Choice::Forget(id));
-        }
-        self.gesture = Gesture::Clearing { column, since };
-        None
-    }
-
-    pub fn sample(
-        &mut self,
-        rows: [u16; 5],
-        reported_columns: u16,
-        occupied: [bool; 5],
-        now_ms: u32,
-    ) -> Option<Choice> {
-        use dygma_split_link::wired::REJOIN_MS;
-        if self
-            .interrupted
-            .is_some_and(|start| now_ms.wrapping_sub(start) >= REJOIN_MS)
-        {
-            self.gesture = Gesture::WaitForRelease;
-        }
-        if reported_columns != u16::MAX {
-            if self.selecting() {
-                self.interrupted.get_or_insert(now_ms);
-            } else {
-                self.gesture = Gesture::WaitForRelease;
-            }
-            return None;
-        }
-        self.interrupted = None;
-        let previous = core::mem::take(&mut self.gesture);
-        if rows == [0; 5] {
-            self.gesture = Gesture::Ready;
-            if let Gesture::Selecting(column) = previous {
-                let id = slot(column)?;
-                return Some(Self::chosen(id, occupied));
-            }
-            return None;
-        }
-        if rows.iter().map(|row| row.count_ones()).sum::<u32>() != 1 {
-            return None;
-        }
-        let column = (rows[0] | rows[1]).trailing_zeros() as u8;
-        if rows[0] != 0 {
-            if matches!(column, 0 | 9) && matches!(previous, Gesture::Ready) {
-                return Some(Choice::Exit);
-            }
-            if slot(column).is_some()
-                && (matches!(previous, Gesture::Ready)
-                    || matches!(previous, Gesture::Selecting(held) if held == column))
-            {
-                self.gesture = Gesture::Selecting(column);
-            }
-        } else if rows[1] != 0 {
-            return self.clearing(rows[1], previous, occupied, now_ms);
-        }
-        None
+    fn slot(column: u8) -> Option<u8> {
+        slot(column)
     }
 }
 

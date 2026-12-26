@@ -13,11 +13,13 @@ pub mod capture;
 #[cfg(feature = "half-recovery")]
 pub mod recovery;
 #[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
+pub mod rf;
+#[cfg(any(not(target_os = "none"), feature = "rf-replay"))]
 pub mod connection {
+    pub use crate::rf;
     pub use dygma_connection::*;
     #[cfg(feature = "rf-replay")]
     pub use dygma_rf_gateway as gateway;
-    pub use usb_composite::rf;
 }
 #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
 pub mod diagnostics;

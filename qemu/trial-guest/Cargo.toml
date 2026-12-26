@@ -17,13 +17,13 @@ test = false
 bench = false
 
 [features]
-historical = []
+historical = ["dep:dygma-device"]
 stock-survey = ["historical"]
 bounded = []
 rc-replay = []
 
 [dependencies]
-dygma-device.workspace = true
+dygma-device = { workspace = true, optional = true }
 
 [lints.clippy]
 needless_range_loop = "allow"

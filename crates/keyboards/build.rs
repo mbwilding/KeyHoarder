@@ -34,7 +34,16 @@ fn main() {
         Err(e) => panic!("invalid GITHUB_RUN_NUMBER: {e}"),
     };
     println!("cargo::rustc-env=KEYHOARDER_VERSION={version}");
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../keyboards");
+    println!("cargo::rerun-if-env-changed=KEYBOARD");
+    let chosen = env::var("KEYBOARD")
+        .expect("set KEYBOARD=<vendor>/<model>; .cargo/config.toml names the one host checks use");
+    let examples = chosen.starts_with("example/");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if examples {
+        "../../fixtures/keyboards"
+    } else {
+        "../../keyboards"
+    });
+    let single = examples || env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut out = String::new();
     let mut names = Vec::new();
@@ -44,6 +53,9 @@ fn main() {
     let mut published = std::collections::BTreeSet::new();
     for vendor in directories(&root) {
         for model in directories(&vendor) {
+            if single && model != root.join(&chosen) {
+                continue;
+            }
             let path = model.join("keyboard.toml");
             let Ok(text) = fs::read_to_string(&path) else {
                 continue;
@@ -103,7 +115,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.keyboard.model,
@@ -120,14 +132,16 @@ fn main() {
                 m.features.lighting && m.features.animations,
                 m.features.audio,
                 m.features.battery,
+                m.features.bluetooth,
                 m.features.caps_word,
                 m.features.chords,
                 m.features.lighting,
                 m.features.macros,
                 m.features.mouse,
                 m.features.multi,
+                m.features.rf,
                 m.features.split,
-                m.features.wireless,
+                m.features.rf || m.features.bluetooth,
                 m.firmware
                     .iter()
                     .map(|f| format!(
@@ -201,9 +215,6 @@ fn main() {
             names.push(name);
         }
     }
-    println!("cargo::rerun-if-env-changed=KEYBOARD");
-    let chosen = env::var("KEYBOARD")
-        .expect("set KEYBOARD=<vendor>/<model>; .cargo/config.toml names the one host checks use");
     let board = chosen.to_uppercase().replace(['/', '-'], "_");
     assert!(
         names.contains(&board),

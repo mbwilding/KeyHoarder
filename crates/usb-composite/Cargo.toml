@@ -11,9 +11,8 @@ radio-trial = ["maintenance", "config-protocol/radio-trial", "keyboard-engine/pa
 ble-replay = []
 half-probe = ["config-protocol/half-probe"]
 maintenance = ["key-confirm"]
-host-model = ["rf-replay", "dygma-connection/host-model", "keyboard-settings/host-model"]
-compact-rf = ["rf-replay"]
-rf-replay = ["dep:dygma-connection", "dygma-connection/rf-replay", "keyboard-settings/rf-replay"]
+host-model = ["rf-replay", "keyboard-settings/host-model"]
+rf-replay = ["keyboard-settings/rf-replay"]
 hid-tracking = []
 rearm-recovery = []
 registration-replay = []
@@ -23,12 +22,9 @@ settings-diagnostics = ["keyboard-settings/settings-diagnostics"]
 spi-diagnostics = ["keyboard-settings/spi-diagnostics"]
 
 [dependencies]
+keyboard-links.workspace = true
 settings-store.workspace = true
 config-protocol.workspace = true
-dygma-connection = { workspace = true, optional = true }
-dygma-device.workspace = true
-dygma-protocol.workspace = true
-dygma-split-link.workspace = true
 embassy-futures.workspace = true
 embassy-sync.workspace = true
 embassy-usb.workspace = true

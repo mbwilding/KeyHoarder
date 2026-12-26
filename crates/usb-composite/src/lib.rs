@@ -8,7 +8,9 @@ mod ep0;
 mod platform;
 mod reports;
 #[cfg(feature = "rf-replay")]
-pub mod rf;
+mod wireless;
+#[cfg(feature = "rf-replay")]
+pub use wireless::{Inputs, SideEvents};
 #[cfg(feature = "hid-tracking")]
 mod tracked;
 pub mod vbus;
@@ -22,9 +24,6 @@ use core::{
     pin::pin,
     sync::atomic::{AtomicBool, Ordering},
 };
-use dygma_device::defy::usb;
-#[cfg(defy_matrix)]
-use dygma_split_link::Matrix;
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -70,23 +69,30 @@ const SCAN_RESERVE: usize = 4;
 // A macro group can send four keyboard transitions, consumer and mouse.
 const MACRO_REPORTS: usize = 6;
 
+#[cfg(has_battery)]
+#[derive(Clone, Copy)]
+enum Watch {
+    Battery,
+    Telemetry,
+}
+
 pub struct Events {
     #[cfg(feature = "maintenance")]
     pub maintenance: Maintenance,
     #[cfg(feature = "rf-replay")]
-    pub inputs: RefCell<dygma_connection::inputs::Inputs>,
+    pub inputs: RefCell<Inputs>,
     #[cfg(feature = "rf-replay")]
-    rf: rf::SideEvents,
+    pub wireless: SideEvents,
     pub keyscan: Cell<Option<u8>>,
     #[cfg(has_battery)]
     battery_saving: Cell<Option<u8>>,
     #[cfg(feature = "key-confirm")]
     pub boot_key: keyboard_settings::boot_key::BootKey,
-    telemetry: Cell<dygma_split_link::wired::Telemetry>,
+    telemetry: Cell<keyboard_links::Telemetry>,
     #[cfg(has_battery)]
-    watching_battery: Cell<bool>,
+    watching: Cell<Option<Watch>>,
     #[cfg(has_battery)]
-    battery_changed: Cell<bool>,
+    telemetry_changed: Cell<bool>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
@@ -127,14 +133,14 @@ impl Default for Events {
             #[cfg(feature = "key-confirm")]
             boot_key: Default::default(),
             #[cfg(feature = "rf-replay")]
-            rf: Default::default(),
+            wireless: Default::default(),
             #[cfg(feature = "rf-replay")]
             inputs: Default::default(),
             telemetry: Cell::default(),
             #[cfg(has_battery)]
-            watching_battery: Cell::default(),
+            watching: Cell::default(),
             #[cfg(has_battery)]
-            battery_changed: Cell::default(),
+            telemetry_changed: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),
             wake_enabled: Cell::new(false),
@@ -243,7 +249,7 @@ impl Events {
     }
 
     #[cfg(has_battery)]
-    fn battery(t: dygma_split_link::wired::Telemetry) -> [config_protocol::Battery; 2] {
+    fn battery(t: keyboard_links::Telemetry) -> [config_protocol::Battery; 2] {
         [t.left, t.right].map(|s| config_protocol::Battery {
             connected: s.connected,
             level: s.level,
@@ -251,12 +257,14 @@ impl Events {
         })
     }
 
-    pub fn set_telemetry(&self, value: dygma_split_link::wired::Telemetry) {
+    pub fn set_telemetry(&self, value: keyboard_links::Telemetry) {
         #[cfg(has_battery)]
-        if self.watching_battery.get()
-            && Self::battery(self.telemetry.get()) != Self::battery(value)
-        {
-            self.battery_changed.set(true);
+        if match self.watching.get() {
+            Some(Watch::Battery) => Self::battery(self.telemetry.get()) != Self::battery(value),
+            Some(Watch::Telemetry) => self.telemetry.get() != value,
+            None => false,
+        } {
+            self.telemetry_changed.set(true);
             self.config_wake.signal(());
         }
         self.telemetry.set(value);
@@ -271,9 +279,9 @@ impl Events {
     }
 
     #[cfg(has_battery)]
-    fn watch_battery(&self, on: bool) {
-        self.watching_battery.set(on);
-        self.battery_changed.set(false);
+    fn watch(&self, watch: Option<Watch>) {
+        self.watching.set(watch);
+        self.telemetry_changed.set(false);
     }
 
     pub(crate) fn take_config_event(&self) -> Option<config_protocol::Event> {
@@ -281,10 +289,14 @@ impl Events {
             return Some(config_protocol::Event::Layer(layer));
         }
         #[cfg(has_battery)]
-        if self.battery_changed.replace(false) {
-            return Some(config_protocol::Event::Battery(Self::battery(
-                self.telemetry.get(),
-            )));
+        if self.telemetry_changed.replace(false) {
+            let t = self.telemetry.get();
+            return Some(match self.watching.get()? {
+                Watch::Battery => config_protocol::Event::Battery(Self::battery(t)),
+                Watch::Telemetry => {
+                    config_protocol::Event::Telemetry(config_protocol::Side::telemetry(t))
+                }
+            });
         }
         if !self.keys_changed.replace(false) {
             return None;
@@ -386,9 +398,9 @@ impl Events {
         }
     }
 
-    #[cfg(defy_matrix)]
-    pub fn scan(&self, matrix: &Matrix) {
-        self.scan_rows(matrix.rows(), &mut || {});
+    #[cfg(feature = "rf-replay")]
+    pub fn scanned_rows(&self) -> [u16; keyboard_engine::geometry::ROWS] {
+        self.scanned.each_ref().map(Cell::get)
     }
 
     /// Mark the wired contribution to the next scan before mixing in radio input.
@@ -537,7 +549,7 @@ impl Events {
         self.layer_events.borrow_mut().clear();
         self.watch_keys(false);
         #[cfg(has_battery)]
-        self.watch_battery(false);
+        self.watch(None);
         self.transition();
     }
 }
@@ -688,7 +700,7 @@ impl<'a, P: Platform> Usb<'a, P> {
         settings.chip_info = self.chip_info;
         let mut config = Config::new(BOARD.usb_vendor, BOARD.usb_product);
         config.bcd_usb = UsbVersion::Two;
-        config.device_release = usb::RELEASE;
+        config.device_release = P::USB_RELEASE;
         config.manufacturer = Some(BOARD.usb_manufacturer);
         config.product = Some(if cfg!(feature = "ble-config") {
             BOARD.usb_product_name()
@@ -814,18 +826,18 @@ pub struct Maintenance {
     edited: Cell<bool>,
     stop: Signal<NoopRawMutex, ()>,
     pub right_key: keyboard_settings::boot_key::BootKey,
-    recovery_armed: Cell<Option<dygma_protocol::Recovery>>,
-    recover: Cell<Option<dygma_protocol::Recovery>>,
+    recovery_armed: Cell<Option<keyboard_links::Recovery>>,
+    recover: Cell<Option<keyboard_links::Recovery>>,
     restart_halves: Cell<bool>,
     #[cfg(feature = "radio-trial")]
-    radio: Cell<Option<dygma_device::defy::trial::Mode>>,
+    bluetooth_requested: Cell<bool>,
 }
 
 #[cfg(feature = "maintenance")]
 impl Maintenance {
     #[cfg(feature = "radio-trial")]
-    pub fn radio_requested(&self) -> Option<dygma_device::defy::trial::Mode> {
-        self.radio.take()
+    pub fn bluetooth_requested(&self) -> bool {
+        self.bluetooth_requested.take()
     }
 
     #[cfg(feature = "radio-trial")]
@@ -838,7 +850,7 @@ impl Maintenance {
         self.stop.signal(());
     }
 
-    pub fn recovery_requested(&self) -> Option<dygma_protocol::Recovery> {
+    pub fn recovery_requested(&self) -> Option<keyboard_links::Recovery> {
         self.recover.get()
     }
 
@@ -849,7 +861,7 @@ impl Maintenance {
 
 #[cfg(feature = "registration-replay")]
 impl Events {
-    pub fn registration_telemetry(&self) -> dygma_split_link::wired::Telemetry {
+    pub fn registration_telemetry(&self) -> keyboard_links::Telemetry {
         self.telemetry.get()
     }
 }

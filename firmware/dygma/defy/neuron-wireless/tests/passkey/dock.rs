@@ -205,7 +205,10 @@ fn dock_routes_pairing_lights_and_expires_each_battery_independently() {
         .unwrap();
     let t = h.relay.telemetry();
     assert_eq!((t.left.level, t.right.level), (Some(71), Some(68)));
-    assert_eq!((t.left.device(1), t.right.device(2)), (9, 10));
+    assert_eq!(
+        config_protocol::Side::telemetry(t).map(|side| side.device),
+        [9, 10]
+    );
     h.send(&events, 985, &[slot(9, 40, &[70])]).unwrap();
     h.relay.tick(1005, &events, &h.pad);
     let t = h.relay.telemetry();

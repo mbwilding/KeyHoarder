@@ -169,7 +169,11 @@ mod tests {
 
     fn scan(k: &mut Keyboard, bits: u16) -> Vec<Output> {
         let mut events = Vec::new();
-        k.scan_rows([bits, 0, 0, 0, 0], || {}, |out| events.push(out));
+        k.scan_rows(
+            crate::keyboard::first_row(bits),
+            || {},
+            |out| events.push(out),
+        );
         events
     }
 

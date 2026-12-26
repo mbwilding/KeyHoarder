@@ -19,6 +19,7 @@ pub struct Keyboard {
     /// Raw tables in protocol order, filled while loading and kept for backups.
     pub tables: [Vec<u8>; 6],
     pub(super) colour_preview: Option<(u8, [u8; 4])>,
+    pub(super) brightness_preview: Option<(u16, u16)>,
     pub keys: Vec<u16>,
     pub multi_actions: Vec<MultiAction>,
     pub macros: Vec<Macro>,
@@ -52,6 +53,7 @@ impl Keyboard {
             layout,
             tables,
             colour_preview: None,
+            brightness_preview: None,
             keys: Vec::new(),
             multi_actions: Vec::new(),
             macros: Vec::new(),
@@ -85,10 +87,6 @@ impl Keyboard {
 
     pub fn has_battery(&self) -> bool {
         self.features().battery
-    }
-
-    pub fn has_radio(&self) -> bool {
-        self.features().wireless
     }
 
     pub fn battery_sides(&self) -> Option<&[Side]> {

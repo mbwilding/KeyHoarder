@@ -1,6 +1,6 @@
 use super::{IO, Packet, fail, get, print, put, redirect, word};
 use dygma_protocol::{BATTERY_UNAVAILABLE, Side};
-use dygma_split_link::battery::Battery;
+use dygma_split_link::battery::{Battery, policy, reading};
 
 const NOW: usize = 0x20011eb0;
 const STATUS: usize = 0x20009b90;
@@ -38,7 +38,9 @@ fn read_status(i: usize, battery: &mut Battery, now: u32) {
     word(NOW, now);
     put(COUNT, 0);
     focus(0, command.as_ptr().cast());
-    if get(COUNT) != 1 || get(RESPONSE) != battery.request_status(now) {
+    if get(COUNT) != 1
+        || get(RESPONSE) != battery.request_status(now).unwrap_or(BATTERY_UNAVAILABLE)
+    {
         fail(b"battery focus\0")
     }
 }
@@ -64,13 +66,13 @@ fn event(model: &mut [Battery; 2], i: usize, device: u8, cmd: u8, sample: u8, no
     match cmd {
         3 => model[i].disconnected(now),
         40 => model[i].level_sample(sample),
-        _ => model[i].status_sample([Side::Left, Side::Right][i], sample),
+        _ => model[i].status_sample(policy([Side::Left, Side::Right][i]), reading(sample)),
     }
     if cmd != 41 && get(MINIMUM) != model[0].level.min(model[1].level) {
         fail(b"battery minimum\0")
     }
     if cmd == 41 && sample == BATTERY_UNAVAILABLE {
-        if model[i].readings().1.is_some() || model[i].status != BATTERY_UNAVAILABLE {
+        if model[i].readings().1.is_some() {
             fail(b"battery unavailable\0")
         }
     } else {
@@ -79,7 +81,7 @@ fn event(model: &mut [Battery; 2], i: usize, device: u8, cmd: u8, sample: u8, no
 }
 fn check(model: &[Battery; 2]) {
     for (i, b) in model.iter().enumerate() {
-        if b.level != get(LEVEL + i) || b.status != get(STATUS + i) {
+        if b.level != get(LEVEL + i) || b.status.unwrap_or(BATTERY_UNAVAILABLE) != get(STATUS + i) {
             fail(b"battery sample\0")
         }
     }
@@ -89,7 +91,7 @@ fn tick(model: &mut [Battery; 2], now: u32) {
     word(NOW, now);
     put(REFRESH, 0);
     run(0);
-    let request = model[0].tick(Side::Left, now) | model[1].tick(Side::Right, now);
+    let request = model[0].tick(policy(Side::Left), now) | model[1].tick(policy(Side::Right), now);
     if get(REFRESH) != u8::from(request) {
         fail(b"battery refresh\0")
     }

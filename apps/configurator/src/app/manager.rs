@@ -23,6 +23,16 @@ impl State {
             .filter(|s| s.ready().is_some())
     }
 
+    pub fn connection_label(&self) -> &'static str {
+        if self.simulated() {
+            "Virtual"
+        } else {
+            self.device
+                .as_ref()
+                .map_or("Unknown", Found::connection_label)
+        }
+    }
+
     pub fn session_name(&self) -> String {
         let name = self
             .ready()
@@ -57,7 +67,7 @@ impl State {
         if self.flash.busy() {
             return;
         }
-        self.go(Page::Devices);
+        self.navigate(Page::Devices);
         if self.ready().is_some() {
             let mut home = self.new_session();
             home.manager = std::mem::take(&mut self.manager);

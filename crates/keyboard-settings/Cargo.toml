@@ -5,19 +5,17 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-host-model = ["keyboard-engine/host-model", "dygma-split-link/host-model"]
-rf-replay = ["keyboard-engine/wireless", "dygma-split-link/rf-replay"]
-spi-diagnostics = ["dygma-split-link/spi-diagnostics"]
-settings-diagnostics = ["dygma-device/settings-diagnostics"]
+host-model = ["keyboard-engine/host-model"]
+rf-replay = ["keyboard-engine/wireless"]
+spi-diagnostics = []
+settings-diagnostics = []
 key-confirm = []
 
 [dependencies]
+keyboard-links.workspace = true
 keyboards.workspace = true
-dygma-protocol.workspace = true
 hid-reports.workspace = true
 keyboard-engine.workspace = true
-dygma-split-link.workspace = true
-dygma-device.workspace = true
 
 [build-dependencies]
 keyboards.workspace = true

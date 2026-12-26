@@ -669,7 +669,7 @@ fn active_rf_uses_battery_levels_even_before_socket_signals_settle() {
 }
 
 #[test]
-fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor() {
+fn blocked_brightness_edits_send_only_the_latest_levels_to_both_halves_and_the_survivor() {
     use dygma_neuron_wireless::connection::{Ble, Signals};
     for bits in 0..8 {
         session(|io, events, poll| {
@@ -705,21 +705,14 @@ fn blocked_brightness_edits_select_the_pair_at_each_write_and_reach_the_survivor
             }
             poll();
             turn(&mut pair, events, 6);
-            let levels = if bits == 3 {
-                [[187, 255], [187, 48], [187, 48], [187, 48]]
-            } else {
-                [[128, 128], [128, 128], [82, 128], [82, 29]]
-            };
+            let [keys, glow] = if bits == 3 { [187, 48] } else { [82, 29] };
             for side in SIDES {
-                for [keys, glow] in levels {
-                    outgoing(&mut pair, side, 20, &[keys, glow, 0, 1], false);
-                }
+                outgoing(&mut pair, side, 20, &[keys, glow, 0, 1], false);
                 gateway(&mut pair, side, &[], None);
             }
             pair.pipe(Left).set_online(false);
             turn(&mut pair, events, 7);
             turn(&mut pair, events, 8);
-            let [keys, glow] = levels[3];
             outgoing(&mut pair, Right, 20, &[keys, glow, 0, 1], false);
             gateway(&mut pair, Right, &[], None);
             assert_eq!(io.recv(0x82), None);

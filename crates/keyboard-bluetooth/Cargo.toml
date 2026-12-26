@@ -1,0 +1,11 @@
+[package]
+name = "keyboard-bluetooth"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Bluetooth keyboard peer storage and slot selection."
+
+[dependencies]
+embedded-storage-async.workspace = true
+settings-store.workspace = true
+zeroize = { version = "1.9", default-features = false }

@@ -298,6 +298,14 @@ mod tests {
         let mut queue = Delivery::default();
         queue.start();
         queue.set_sleep(true);
+        if !crate::geometry::LIGHTING {
+            assert_eq!(queue.next_status(), Some((Update::Brightness, true)));
+            queue.sent(Update::Brightness);
+            assert_eq!(queue.next_status(), Some((Update::Sleep, false)));
+            queue.sent(Update::Sleep);
+            assert_eq!(queue.next(true), None);
+            return;
+        }
         for (expected, more) in [
             (Update::Brightness, true),
             (Update::Mode, true),

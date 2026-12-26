@@ -1013,10 +1013,28 @@ impl State {
         if field.get(&kb.settings) == value || field.set(&mut kb.settings, value).is_err() {
             return;
         }
-        self.write(&Request::WriteScalar {
-            index: index as u16,
-            value,
-        });
+        let index = index as u16;
+        use keyboard_settings::Field;
+        if matches!(
+            field,
+            Field::WiredKeys
+                | Field::WiredUnderglow
+                | Field::WirelessKeys
+                | Field::WirelessUnderglow
+        ) && self.pending != 0
+            && kb.brightness_preview.is_none_or(|(old, _)| old == index)
+        {
+            kb.dirty = true;
+            kb.brightness_preview = Some((index, value));
+            return;
+        }
+        self.write(&Request::WriteScalar { index, value });
+    }
+
+    pub(super) fn flush_brightness_preview(&mut self) {
+        if let Some((index, value)) = self.kb.as_mut().and_then(|kb| kb.brightness_preview.take()) {
+            self.write(&Request::WriteScalar { index, value });
+        }
     }
 
     pub fn set_mode(&mut self, mode: u8) {

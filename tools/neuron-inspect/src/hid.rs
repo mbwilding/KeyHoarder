@@ -97,7 +97,7 @@ fn loader_step(
 ) -> Result<LoaderState> {
     let action = match target {
         Entry::Neuron => return Ok(client.loader(step)?),
-        Entry::Update => Maintenance::UpdateDefy(step),
+        Entry::Update => Maintenance::UpdateHalves(step),
         Entry::Left => Maintenance::LeftRecovery(step),
         Entry::Right => Maintenance::RightRecovery(step),
     };

@@ -19,8 +19,6 @@ pub const VERSION: u16 = 1;
 /// HID usage page and usage of the configuration collection.
 pub const USAGE_PAGE: u16 = 0xff60;
 pub const USAGE: u16 = 0x61;
-/// Vendor interface carrying the same frames over USB bulk transfers.
-pub const BULK_INTERFACE: (u8, u8, u8) = (0xff, 0x60, 0x61);
 
 pub const FIRST: u8 = 1;
 pub const LAST: u8 = 2;
@@ -176,13 +174,13 @@ pub enum Maintenance {
     RestartHalves,
     RightRecovery(LoaderStep),
     LeftRecovery(LoaderStep),
-    // Removed tests. Keyboards already in use number UpdateDefy after them.
+    // Removed tests. Keyboards already in use number UpdateHalves after them.
     Removed4,
     Removed5,
     Removed6,
     Removed7,
     Removed8,
-    UpdateDefy(LoaderStep),
+    UpdateHalves(LoaderStep),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +266,10 @@ pub enum Request<'a> {
     Maintenance(Maintenance),
     Snapshot,
     ReadRecord,
+    /// Subscribe to changes in battery readings and active links.
+    WatchTelemetry {
+        on: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,8 +296,41 @@ pub struct Side {
     pub version: Option<u32>,
 }
 
+pub use keyboard_links::Link;
+
 impl Side {
-    /// Stock Defy halves report full with 1% on cable while the battery switch is off.
+    /// Preserve the original side numbers for hosts using the battery only subscription.
+    pub fn telemetry(t: keyboard_links::Telemetry) -> [Self; 2] {
+        let side = |info: keyboard_links::Info, right: u16| {
+            let first = match info.link {
+                Link::Cable => 1,
+                Link::Radio => 3,
+                Link::Bluetooth => 9,
+            };
+            Self {
+                connected: info.connected,
+                device: if info.connected { first + right } else { 0 },
+                level: info.level,
+                status: info.status,
+                version: info.version,
+            }
+        };
+        [side(t.left, 0), side(t.right, 1)]
+    }
+
+    pub fn link(&self) -> Option<Link> {
+        if !self.connected {
+            return None;
+        }
+        match self.device {
+            1 | 2 => Some(Link::Cable),
+            3 | 4 => Some(Link::Radio),
+            9 | 10 => Some(Link::Bluetooth),
+            _ => None,
+        }
+    }
+
+    /// Full at 1% on cable is reserved for a disconnected battery switch.
     pub fn battery_switch_off(&self) -> bool {
         self.connected
             && matches!(self.device, 1 | 2)
@@ -416,6 +451,7 @@ pub enum Event {
     Keys([u8; KEY_BYTES]),
     /// Latest left and right readings, only while subscribed.
     Battery([Battery; 2]),
+    Telemetry([Side; 2]),
 }
 
 /// Bytes of the [`Event::Keys`] bitmap.

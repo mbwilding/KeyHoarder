@@ -4,7 +4,6 @@ use config_protocol::{
     self as protocol, Assembler, BLE_REPORT, EVENT, FrameError, MAX_CHUNK, MAX_MESSAGE, Reason,
     Request, Response,
 };
-use keyboard_engine::geometry::LIGHTING;
 use keyboard_settings::Configuration;
 
 pub struct Channel<'a> {
@@ -95,11 +94,7 @@ impl<'a> Channel<'a> {
             None => Response::Rejected(Reason::Malformed),
             Some(request) if allowed(request) => {
                 let events = self.events;
-                settings.set_telemetry(events.telemetry.get());
-                if LIGHTING {
-                    settings.sync_display(&events.change_display());
-                }
-                settings.update_keyboard(&events.keyboard.borrow());
+                config::refresh(settings, events);
                 let (mut response, after) =
                     config::handle(request, settings, events, platform, &mut scratch);
                 config::finish_snapshot(&mut response, settings.model()).await;
@@ -111,10 +106,7 @@ impl<'a> Channel<'a> {
                     after,
                     config::After::Nothing | config::After::Save
                 ));
-                while settings.remap_step() {
-                    embassy_futures::yield_now().await;
-                }
-                config::apply_settings(settings, events, false);
+                config::apply_edits(settings, events).await;
                 if matches!(after, config::After::Save) {
                     Response::Save(config::save_state(settings))
                 } else {
@@ -140,7 +132,7 @@ impl Drop for Channel<'_> {
     fn drop(&mut self) {
         self.events.watch_keys(false);
         #[cfg(has_battery)]
-        self.events.watch_battery(false);
+        self.events.watch(None);
     }
 }
 
@@ -169,6 +161,49 @@ fn allowed(request: Request<'_>) -> bool {
             | Save
             | Telemetry
             | WatchBattery { .. }
+            | WatchTelemetry { .. }
             | WatchKeys { .. }
     )
+}
+
+#[cfg(all(test, has_battery))]
+#[test]
+fn link_only_changes_reach_an_authenticated_host_and_stop_on_drop() {
+    use embassy_futures::block_on;
+    let events = Events::new();
+    let mut settings = Configuration::new();
+    let mut channel = Channel::authenticated(&events);
+    let mut buf = [0; MAX_MESSAGE];
+    let request = protocol::encode(&Request::WatchTelemetry { on: true }, &mut buf).unwrap();
+    let frame = protocol::bluetooth_frames(1, false, request)
+        .next()
+        .unwrap();
+    let reply = block_on(channel.receive(&frame, &mut settings, &mut crate::NoPlatform))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        protocol::decode(&reply.bytes[..reply.len]),
+        Some(Response::Done)
+    );
+    let mut t = keyboard_links::Telemetry::new();
+    t.left.connected = true;
+    t.left.level = Some(70);
+    t.left.version = Some(u32::MAX);
+    t.right = t.left;
+    for link in [protocol::Link::Radio, protocol::Link::Bluetooth] {
+        t.right.link = link;
+        events.set_telemetry(t);
+        let event = channel.event().unwrap();
+        assert_eq!(event.id, 0);
+        assert!(event.reports().count() > 1);
+        assert_eq!(
+            protocol::decode(&event.bytes[..event.len]),
+            Some(protocol::Event::Telemetry(protocol::Side::telemetry(t)))
+        );
+        assert!(channel.event().is_none());
+    }
+    drop(channel);
+    t.right.link = protocol::Link::Cable;
+    events.set_telemetry(t);
+    assert!(events.take_config_event().is_none());
 }

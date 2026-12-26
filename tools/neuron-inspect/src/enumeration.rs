@@ -19,7 +19,7 @@ fn profile(bytes: &[u8]) -> Option<Profile> {
     if bytes == usb::DEVICE {
         return Some(Profile::Stock);
     }
-    if bytes == usb::rust_descriptors() || bytes == usb::hid_descriptors() {
+    if usb::is_application(bytes) {
         return Some(Profile::Hid);
     }
     // Embassy adds the HID interface association and advertises HID 1.10.

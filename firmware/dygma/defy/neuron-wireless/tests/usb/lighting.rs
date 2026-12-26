@@ -114,7 +114,7 @@ fn scan(events: &Events, now: u32, bits: u8) {
     let mut matrix = Matrix::default();
     matrix.update(dygma_protocol::Side::Left, [bits, 0, 0, 0, 0]);
     events.tick(now);
-    events.scan(&matrix);
+    events.scan_rows(matrix.rows(), &mut || {});
 }
 
 use crate::ConfigEvent;

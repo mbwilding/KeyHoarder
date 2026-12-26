@@ -30,22 +30,15 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: firmware_instal
             if !ok {
                 return;
             }
-            // The application needs a moment to enumerate before it can be opened.
-            for _ in 0..10 {
-                std::thread::sleep(Duration::from_secs(1));
-                let id = Some(target.usb());
-                let found = crate::device::native::scan().unwrap_or_default();
-                if let Some(found) = found.into_iter().find(|f| f.id == id) {
+            match crate::device::native::wait_for_keyboard(target.usb(), 26) {
+                Ok(found) => {
                     std::thread::sleep(Duration::from_millis(500));
                     handle.update(move |s, _| s.connect_to(&found));
-                    return;
                 }
+                Err(why) => handle.update(move |s, _| {
+                    s.fail_flash(&format!("The image was installed and started. {why}"))
+                }),
             }
-            handle.update(|s, _| {
-                s.fail_flash(
-                    "The image was installed and started, but the keyboard did not come back.",
-                )
-            });
         }
     });
     if spawned.is_err() {

@@ -106,7 +106,7 @@ fn application(dir: &Path) -> Result<(String, Firmware)> {
     let bytes = fs::read(dir.join("descriptors"))?;
     if bytes == DEVICE {
         Ok((usb::interfaces(dir)?, Firmware::Stock))
-    } else if bytes == usb::rust_descriptors() {
+    } else if usb::is_application(&bytes) {
         Ok((usb::hid_interfaces(dir)?, Firmware::Rust))
     } else {
         Err("USB descriptors match neither the stock capture nor the Rust application".into())
@@ -307,11 +307,13 @@ mod tests {
             fs::write(dir.join("hid/report_descriptor"), report)?;
         }
         fs::write(port.join("serial"), "synthetic")?;
-        fs::write(port.join("descriptors"), usb::rust_descriptors())?;
-        assert_eq!(application(&port)?, ("synthetic".into(), Firmware::Rust));
+        for descriptors in [usb::hid_descriptors(), usb::legacy_descriptors()] {
+            fs::write(port.join("descriptors"), descriptors)?;
+            assert_eq!(application(&port)?, ("synthetic".into(), Firmware::Rust));
+        }
         fs::write(port.join("descriptors"), DEVICE)?;
         assert!(application(&port).is_err());
-        fs::write(port.join("descriptors"), usb::rust_descriptors())?;
+        fs::write(port.join("descriptors"), usb::hid_descriptors())?;
         fs::write(port.join("1-2:1.1/hid/report_descriptor"), HID)?;
         assert!(application(&port).is_err());
         fs::remove_dir_all(root)?;

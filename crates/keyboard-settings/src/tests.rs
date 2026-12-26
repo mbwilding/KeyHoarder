@@ -61,7 +61,10 @@ fn keys_written_in_chunks_match_one_upload() {
     for (i, &key) in keys.iter().enumerate() {
         assert_eq!(chunked.key(i), Some(key));
     }
-    assert_eq!(chunked.set_keys(799, &[1, 2]), Err(Rejected));
+    assert_eq!(
+        chunked.set_keys(keyboard_engine::geometry::KEYS - 1, &[1, 2]),
+        Err(Rejected)
+    );
 }
 
 fn configured() -> Model {
@@ -80,7 +83,9 @@ fn configured() -> Model {
     model.set_keys(0, &keys).unwrap();
     let macros: Vec<u8> = (0..2048).map(|i| ((i * 7) % 256) as u8).collect();
     model.set_macros(0, &macros).unwrap();
-    let palette: Vec<u8> = (0..64).map(|i| (i * 3) as u8).collect();
+    let palette: Vec<u8> = (0..keyboard_engine::geometry::PALETTE_BYTES)
+        .map(|i| (i * 3) as u8)
+        .collect();
     model.set_palette(0, &palette).unwrap();
     let colors: Vec<u8> = (0..keyboard_engine::geometry::COLORS)
         .map(|i| (i % 16) as u8)
@@ -89,7 +94,11 @@ fn configured() -> Model {
     model
         .set_chords(&[0, 1, 2, 255, 255, 255, 255, 4, 5])
         .unwrap();
-    model.set_mode(4).unwrap();
+    if keyboard_engine::geometry::LIGHTING {
+        model.set_mode(4).unwrap();
+    } else {
+        assert_eq!(model.set_mode(4), Err(Rejected));
+    }
     model.set(Field::MouseMaxSpeed, 90).unwrap();
     model.keyscan = 9;
     while model.remap_step() {}
@@ -143,7 +152,7 @@ fn records_round_trip_the_configured_model() {
     assert_eq!(loaded.tables.palette, model.tables.palette);
     assert_eq!(loaded.tables.colors, model.tables.colors);
     assert_eq!(loaded.tables.chords, model.tables.chords);
-    assert_eq!(loaded.tables.mode, 4);
+    assert_eq!(loaded.tables.mode, model.tables.mode);
     assert_eq!(loaded.keyscan, 9);
     assert_eq!(loaded.layer_name(2), Some("Gaming"));
     assert_eq!(loaded.layer_name(0), model.layer_name(0));
@@ -241,85 +250,6 @@ fn a_saved_chord_window_overrides_the_factory_default() {
 }
 
 #[test]
-fn defy_factory_thumb_keys_send_the_greeting_and_editing_shortcuts() {
-    fn reports(column: usize, held: impl Fn(u32) -> bool) -> Vec<(u8, usize)> {
-        let mut keyboard = Keyboard::default();
-        Configuration::new().apply_keyboard(&mut keyboard);
-        let mut strokes = Vec::new();
-        for now in 0..600 {
-            keyboard.tick(now);
-            let mut rows = [0; 5];
-            if held(now) {
-                rows[4] = 1 << column;
-            }
-            keyboard.scan_rows(
-                rows,
-                || {},
-                |event| {
-                    if let Output::Keyboard(report) = event {
-                        for (i, &bits) in report[2..].iter().enumerate() {
-                            if bits != 0 {
-                                strokes.push((report[1], i * 8 + bits.trailing_zeros() as usize));
-                            }
-                        }
-                    }
-                },
-            );
-        }
-        strokes
-    }
-    assert_eq!(reports(0, |t| t < 20), [(1, 6)]);
-    assert_eq!(reports(0, |t| t < 300), [(1, 25)]);
-    assert_eq!(reports(0, |t| t < 20 || (50..350).contains(&t)), [(3, 25)]);
-    assert_eq!(reports(0, |t| t < 20 || (50..70).contains(&t)), [(1, 27)]);
-    assert_eq!(
-        reports(15, |t| t < 20),
-        [
-            (32, 11),
-            (0, 8),
-            (0, 28),
-            (0, 54),
-            (0, 44),
-            (32, 7),
-            (0, 28),
-            (0, 10),
-            (0, 16),
-            (0, 4),
-            (0, 23),
-            (0, 8)
-        ]
-    );
-}
-
-#[test]
-fn defy_navigation_is_one_shot_and_fkeys_is_momentary() {
-    let mut keyboard = Keyboard::default();
-    let mut scan = |time, second_row, thumbs| {
-        keyboard.tick(time);
-        keyboard.scan_rows([0, second_row, 0, 0, thumbs], || {}, |_| {});
-        keyboard.top_layer()
-    };
-    assert_eq!(scan(0, 0, 1 << 12), 1);
-    assert_eq!(scan(10, 0, 0), 1);
-    assert_eq!(scan(50, 1 << 3, 0), 0);
-    assert_eq!(scan(60, 0, 0), 0);
-    assert_eq!(scan(100, 0, 2), 2);
-    assert_eq!(scan(110, 0, 0), 0);
-}
-
-#[test]
-fn a_live_edit_keeps_factory_fallthrough_on_navigation() {
-    let mut keyboard = Keyboard::default();
-    keyboard.activate(1, |_| {});
-    let mut model = Model::default();
-    model.set_keys(1, &[4]).unwrap();
-    model.apply_keymap(&mut keyboard);
-    let mut events = Vec::new();
-    keyboard.scan_rows([0, 0, 0, 0, 4], || {}, |event| events.push(event));
-    assert!(matches!(events.as_slice(), [Output::Keyboard(report)] if report[7] == 16));
-}
-
-#[test]
 fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
     let settings = model.settings();
@@ -365,14 +295,14 @@ fn settings_match_the_board_capabilities() {
         assert_eq!(has(WirelessKeys), f.lighting && f.wireless);
         assert_eq!(has(WirelessUnderglow), f.wireless && has(WiredUnderglow));
         assert_eq!(has(BatterySaving), f.battery);
-        assert_eq!(has(ChannelHop), f.wireless);
+        assert_eq!(has(ChannelHop), f.rf);
         for &field in schema.fields() {
             assert_eq!(Field::from_id(field as u8), Some(field));
             assert_eq!(Field::from_name(field.name()), Some(field));
             assert_eq!(field.path().join("."), field.name());
         }
     }
-    let mut board = keyboards::DYGMA_DEFY;
+    let mut board = keyboards::BOARD;
     board.features = Default::default();
     let schema = Schema::for_board(&board);
     assert_eq!(schema.fields(), &[AutoShiftEnabled, AutoShiftHold]);

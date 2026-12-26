@@ -267,7 +267,7 @@ fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
         Request::Loader(LoaderStep::Arm),
         Request::TriggerMacro { id: 1 },
         Request::Maintenance(Maintenance::RestartController),
-        Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Confirm)),
+        Request::Maintenance(Maintenance::UpdateHalves(LoaderStep::Confirm)),
         Request::Maintenance(Maintenance::RightRecovery(LoaderStep::Arm)),
     ] {
         assert_eq!(

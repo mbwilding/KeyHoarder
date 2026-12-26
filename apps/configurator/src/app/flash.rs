@@ -29,7 +29,7 @@ impl Payload {
     fn request(&self, step: LoaderStep) -> Request<'static> {
         match self {
             Self::Neuron(_) => Request::Loader(step),
-            Self::Halves(_) => Request::Maintenance(Maintenance::UpdateDefy(step)),
+            Self::Halves(_) => Request::Maintenance(Maintenance::UpdateHalves(step)),
         }
     }
 }
@@ -168,7 +168,7 @@ impl State {
                     Package::scanner_bytes(target).await?
                 } else {
                     let package = Package::download(target).await?;
-                    let (image, halves) = package.focus(target)?;
+                    let (image, halves) = firmware_installer::dygma::images(&package, target)?;
                     return Ok((
                         Payload::Neuron(Arc::new(image.clone())),
                         Some(Arc::new(halves.to_vec())),
@@ -261,7 +261,9 @@ impl State {
         let image = match bytes {
             Ok(bytes) if halves::is_image(&bytes) => Ok(Payload::Halves(Arc::new(bytes))),
             Ok(bytes) => match self.focus_target() {
-                Some(target) if !self.simulated() => Package::check_neuron(target, &bytes),
+                Some(target) if !self.simulated() => {
+                    firmware_installer::dygma::check_neuron(target, &bytes)
+                }
                 _ => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
             }
             .map(|image| Payload::Neuron(Arc::new(image))),

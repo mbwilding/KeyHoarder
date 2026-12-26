@@ -406,7 +406,7 @@ fn continuous_rf_stops_before_handing_both_cabled_halves_to_the_updater() {
     use crate::typing::{connect, send};
     use config_protocol::{
         LoaderStep::{Arm, Confirm},
-        Maintenance::UpdateDefy,
+        Maintenance::UpdateHalves,
     };
     use dygma_neuron_wireless::{Neuron, Platform, bridge::Bridge};
     use dygma_split_link::wired::Port;
@@ -458,7 +458,7 @@ fn continuous_rf_stops_before_handing_both_cabled_halves_to_the_updater() {
     connect(&bridge, Port::Two, 100);
     connect(&bridge, Port::One, 100);
     for step in [Arm, Confirm] {
-        post(&io, QUERY, &Request::Maintenance(UpdateDefy(step)));
+        post(&io, QUERY, &Request::Maintenance(UpdateHalves(step)));
         drain(session.as_mut());
         if step == Arm {
             assert_eq!(incoming(&io).replies, [QUERY]);

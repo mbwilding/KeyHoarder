@@ -391,7 +391,7 @@ mod tests {
             .unwrap();
         assert!(poll_once(task.as_mut()).is_pending());
         assert_eq!(last.get(), (94, 29, 0));
-        let mut rows = [0; dygma_protocol::ROWS];
+        let mut rows = [0; keyboard_engine::geometry::ROWS];
         rows[0] = 1;
         producer.scan_rows(rows, &mut || {});
         assert!(poll_once(task.as_mut()).is_pending());

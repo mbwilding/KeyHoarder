@@ -1,5 +1,4 @@
-//! Browser configuration. Only the transport adapter knows which USB API is in use.
-mod bulk;
+//! Browser configuration over WebHID.
 mod transport;
 
 use super::{Found, Job};
@@ -26,7 +25,7 @@ struct Inbox {
 
 struct Connection {
     device: Device,
-    _reports: Option<Reports>,
+    _reports: Reports,
     session: Rc<RefCell<Session>>,
     inbox: Rc<Inbox>,
     queue: RefCell<VecDeque<Job>>,
@@ -52,6 +51,7 @@ fn identify(d: &Device) -> Found {
     let name = keyboards::find_usb(id).map_or_else(|| d.product_name(), |b| b.name.into());
     Found {
         slot,
+        bluetooth: d.bluetooth(),
         id: Some(id),
         name,
     }
@@ -86,7 +86,7 @@ pub fn connect(handle: AppHandle<State>) {
 
 pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
     if !supported() {
-        return Err("Open this page in a browser with USB support.".into());
+        return Err("Open this page in a desktop browser with WebHID.".into());
     }
     choose(Some(usb)).await
 }
@@ -94,7 +94,7 @@ pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
 async fn choose(usb: Option<(u16, u16)>) -> Result<Found, String> {
     let device = transport::choose(usb).await?;
     let found = identify(&device);
-    if usb.is_some() && found.id != usb {
+    if usb.is_some() && (found.id != usb || found.bluetooth) {
         return Err("Choose the keyboard used for installation.".into());
     }
     Ok(found)
@@ -135,8 +135,15 @@ pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
     let Ok(known) = granted().await else {
         return false;
     };
-    let device = known.into_iter().find(|device| device.id() == usb);
-    let Some(device) = device else { return false };
+    let mut matching = known
+        .into_iter()
+        .filter(|d| d.id() == usb && !d.bluetooth());
+    let Some(device) = matching.next() else {
+        return false;
+    };
+    if matching.next().is_some() || device.opened() {
+        return false;
+    }
     let found = identify(&device);
     let id = crate::app::manager::next_id();
     match attach(handle.clone(), id, device).await {
@@ -160,7 +167,6 @@ async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<
     let bluetooth = device.bluetooth();
     let decoder = session.clone();
     let pending = inbox.clone();
-    let failed = handle.clone();
     let listener = device
         .listen(
             move |bytes| match decoder.borrow_mut().transport_accept(bluetooth, bytes) {
@@ -176,11 +182,6 @@ async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<
                     handle.update(move |s, _| s.route(key, move |s| s.device_event(event)))
                 }
                 _ => {}
-            },
-            move |why| {
-                if CONNECTIONS.with(|all| all.borrow().contains_key(&key)) {
-                    failed.update(move |s, _| s.route(key, move |s| s.disconnected(&why)));
-                }
             },
         )
         .await?;
@@ -286,7 +287,10 @@ async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<Device>, St
     }
     for _ in 0..8 {
         let _ = JsFuture::from(sleep(400)).await;
-        let mut matching = granted().await?.into_iter().filter(|d| d.id() == usb);
+        let mut matching = granted()
+            .await?
+            .into_iter()
+            .filter(|d| d.id() == usb && !d.bluetooth());
         if let Some(device) = matching.next() {
             return Ok(matching.next().is_none().then_some(device));
         }

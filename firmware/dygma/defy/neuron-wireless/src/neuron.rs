@@ -52,6 +52,7 @@ impl<'d> Neuron<'d> {
 }
 
 impl Platform for Neuron<'_> {
+    const USB_RELEASE: u16 = dygma_device::defy::usb::RELEASE;
     #[cfg(feature = "half-probe")]
     fn half_loaders(&self) -> Option<&[u8]> {
         self.half_report.as_ref().map(|v| v.as_slice())
@@ -84,8 +85,14 @@ impl Platform for Neuron<'_> {
     }
 
     fn session(&mut self, _config: &mut Configuration) {
-        #[cfg(all(feature = "spi-diagnostics", target_arch = "arm"))]
-        _config.set_spi_sampler(crate::diagnostics::live);
+        #[cfg(feature = "spi-diagnostics")]
+        _config.set_spi_sampler(|out| {
+            #[cfg(target_arch = "arm")]
+            let live = Some(crate::diagnostics::live());
+            #[cfg(not(target_arch = "arm"))]
+            let live = None;
+            dygma_split_link::diagnostics::spi_words(live, out)
+        });
     }
 
     fn loader_available(&self) -> bool {

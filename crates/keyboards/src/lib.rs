@@ -50,12 +50,14 @@ pub struct Features {
     pub animations: bool,
     pub audio: bool,
     pub battery: bool,
+    pub bluetooth: bool,
     pub caps_word: bool,
     pub chords: bool,
     pub lighting: bool,
     pub macros: bool,
     pub mouse: bool,
     pub multi: bool,
+    pub rf: bool,
     pub split: bool,
     pub wireless: bool,
 }
@@ -67,7 +69,7 @@ impl Features {
             1..=3 => self.lighting && self.animations,
             4..=8 => self.lighting,
             9 => self.lighting && self.battery,
-            10 => self.lighting && self.wireless,
+            10 => self.lighting && self.bluetooth,
             _ => false,
         }
     }

@@ -2,6 +2,8 @@
 
 use super::Job;
 use crate::app::State;
+use config_client::{Client, hid};
+#[cfg(target_os = "linux")]
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
@@ -14,6 +16,11 @@ pub struct Worker {
 }
 
 impl Worker {
+    pub(crate) fn queued() -> (Self, Receiver<Job>) {
+        let (jobs, queue) = channel();
+        (Self { jobs }, queue)
+    }
+
     pub fn send(&self, job: Job) -> Result<(), Job> {
         self.jobs.send(job).map_err(|e| e.0)
     }
@@ -21,82 +28,81 @@ impl Worker {
 
 pub use super::Found;
 
-#[cfg(target_os = "linux")]
-pub fn scan() -> Result<Vec<Found>, String> {
-    use config_client::hidraw;
-
-    let paths = hidraw::devices().map_err(|e| e.to_string())?;
-    Ok(paths
-        .into_iter()
-        .map(|path| {
-            let id = hidraw::usb_id(&path);
-            let board = id.and_then(keyboards::find_usb);
-            Found {
-                name: board
-                    .map(|b| b.name.to_owned())
-                    .or_else(|| hidraw::bluetooth_name(&path))
-                    .unwrap_or_else(|| "Keyboard".into()),
-                path,
-                id,
-            }
-        })
-        .collect())
+fn identify(endpoint: hid::Endpoint) -> Option<Found> {
+    let name = if endpoint.bluetooth {
+        endpoint.name.unwrap_or_else(|| "Keyboard".into())
+    } else {
+        keyboards::find_usb(endpoint.usb?)?.name.to_owned()
+    };
+    Some(Found {
+        name,
+        id: endpoint.usb,
+        path: endpoint.path,
+        bluetooth: endpoint.bluetooth,
+    })
 }
 
-#[cfg(not(target_os = "linux"))]
 pub fn scan() -> Result<Vec<Found>, String> {
-    Err("Desktop device access is only implemented on Linux so far. Use the browser build.".into())
+    let endpoints = hid::devices().map_err(|e| format!("Could not list HID keyboards. {e}"))?;
+    Ok(endpoints.into_iter().filter_map(identify).collect())
 }
 
 pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
     wait_for_keyboard(usb, 8)
 }
 
-fn wait_for_keyboard(usb: (u16, u16), attempts: u8) -> Result<Found, String> {
+fn installed(found: Vec<Found>, usb: (u16, u16)) -> Result<Option<Found>, String> {
+    let mut matches = found
+        .into_iter()
+        .filter(|d| !d.bluetooth && d.id == Some(usb));
+    let first = matches.next();
+    if matches.next().is_some() {
+        return Err("Connect only the keyboard you just installed.".into());
+    }
+    Ok(first)
+}
+
+pub(super) fn wait_for_keyboard(usb: (u16, u16), attempts: u8) -> Result<Found, String> {
     for attempt in 0..attempts {
         if attempt > 0 {
             std::thread::sleep(Duration::from_millis(400));
         }
-        let mut matches = scan()?.into_iter().filter(|d| d.id == Some(usb));
-        if let Some(device) = matches.next() {
-            if matches.next().is_some() {
-                return Err("Connect only the keyboard you just installed.".into());
-            }
+        if let Some(device) = installed(scan()?, usb)? {
             return Ok(device);
         }
     }
     Err("Keyboard not found. Check the USB connection and try again.".into())
 }
 
-#[cfg(target_os = "linux")]
-pub fn open(path: &Path, post: Post) -> Result<(Worker, String), String> {
-    use config_client::{Client, hidraw};
-
-    let device = hidraw::Hidraw::open(path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::PermissionDenied {
-            format!(
-                "No permission to open {}. Add a udev rule for the keyboard or run with access to hidraw.",
-                path.display()
-            )
-        } else {
-            format!("{}: {e}", path.display())
+fn connect(found: &Found) -> Result<hid::Connection, String> {
+    let device = hid::Connection::open(&found.path).map_err(|error| {
+        #[cfg(target_os = "linux")]
+        if error.kind() == std::io::ErrorKind::PermissionDenied {
+            return format!("No permission to open {}. Install the KeyHoarder udev rules and reconnect the keyboard.", found.path.display());
         }
+        let advice = if cfg!(target_os = "macos") {
+            "Check Input Monitoring in System Settings under Privacy & Security, then reopen KeyHoarder."
+        } else {
+            "Close other configurators and reconnect the keyboard."
+        };
+        format!("Cannot open {}. {advice} {error}", found.name)
     })?;
-    let (jobs, queue) = channel();
-    let name = path.display().to_string();
+    if config_client::Transport::bluetooth(&device) != found.bluetooth {
+        return Err("The keyboard connection changed. Rescan and try again.".into());
+    }
+    Ok(device)
+}
+
+pub fn open(found: &Found, post: Post) -> Result<(Worker, String), String> {
+    let device = connect(found)?;
+    let (worker, queue) = Worker::queued();
     std::thread::Builder::new()
         .name("keyboard".into())
         .spawn(move || run(Client::new(device), queue, post))
         .map_err(|e| e.to_string())?;
-    Ok((Worker { jobs }, name))
+    Ok((worker, found.description()))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn open(_path: &Path, _post: Post) -> Result<(Worker, String), String> {
-    Err("Desktop device access is only implemented on Linux so far. Use the browser build.".into())
-}
-
-#[cfg(target_os = "linux")]
 fn run<T: config_client::Transport>(
     mut client: config_client::Client<T>,
     queue: Receiver<Job>,
@@ -129,6 +135,30 @@ fn run<T: config_client::Transport>(
             return;
         }
     }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
+    use futures_lite::StreamExt;
+    let backend = async_hid::HidBackend::default();
+    let mut changes = backend
+        .watch()
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    std::thread::Builder::new()
+        .name("HID discovery".into())
+        .spawn(move || {
+            while pollster::block_on(changes.next()).is_some() {
+                std::thread::sleep(Duration::from_millis(150));
+                while let Some(Some(_)) =
+                    pollster::block_on(futures_lite::future::poll_once(changes.next()))
+                {
+                }
+                if let Ok(found) = scan() {
+                    handle.update(move |s, _| s.discovery_changed(found, true));
+                }
+            }
+        })?;
+    Ok(())
 }
 
 #[cfg(target_os = "linux")]
@@ -221,7 +251,6 @@ pub(crate) fn restore_settings(
     });
 }
 
-#[cfg(target_os = "linux")]
 fn restore_device(
     handle: &rune::AppHandle<State>,
     pending: &firmware_installer::restore::Pending,
@@ -230,7 +259,7 @@ fn restore_device(
     let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
     let found = wait_for_keyboard(usb, if retry { 1 } else { 30 })?;
     std::thread::sleep(Duration::from_millis(300));
-    let device = config_client::hidraw::Hidraw::open(&found.path).map_err(|e| e.to_string())?;
+    let device = connect(&found)?;
     let mut client = config_client::Client::new(device);
     handle.update(|s, _| s.install.stage = crate::app::install::Stage::Restoring);
     pollster::block_on(firmware_installer::restore::restore(
@@ -244,13 +273,34 @@ fn restore_device(
     Ok(found)
 }
 
-#[cfg(not(target_os = "linux"))]
-fn restore_device(
-    _: &rune::AppHandle<State>,
-    _: &firmware_installer::restore::Pending,
-    _: bool,
-) -> Result<Found, String> {
-    Err("Use KeyHoarder in a browser to restore your settings.".into())
+#[test]
+fn discovery_filters_unregistered_usb_collections_and_restores_over_usb_only() {
+    let usb = (0x3297, 0x1977);
+    let endpoint = |id| hid::Endpoint {
+        path: "usb".into(),
+        usb: Some(id),
+        bluetooth: false,
+        name: None,
+    };
+    assert!(identify(endpoint((0xffff, 0xffff))).is_none());
+    let wired = identify(endpoint(usb)).unwrap();
+    assert_eq!(wired.name, keyboards::ZSA_VOYAGER.name);
+    let wireless = identify(hid::Endpoint {
+        path: "bt".into(),
+        usb: None,
+        name: Some("Bluetooth keyboard".into()),
+        bluetooth: true,
+    })
+    .unwrap();
+    assert_eq!(wireless.connection_label(), "Bluetooth");
+    assert_eq!(installed(vec![wireless.clone()], usb), Ok(None));
+    assert_eq!(
+        installed(vec![wireless, wired.clone()], usb),
+        Ok(Some(wired.clone()))
+    );
+    let mut duplicate = wired.clone();
+    duplicate.path = "usb2".into();
+    assert!(installed(vec![wired, duplicate], usb).is_err());
 }
 
 #[test]
@@ -264,9 +314,8 @@ fn failed_save_preserves_live_edits_for_backup_and_retry() {
     state.set_key(0, 17, 4);
     let edited = state.record().unwrap();
     assert_ne!(baseline.as_ref(), Some(&edited));
-    let (jobs, queue) = channel();
-    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(Worker { jobs }))
-    else {
+    let (worker, queue) = Worker::queued();
+    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(worker)) else {
         unreachable!()
     };
     state.save();
@@ -308,9 +357,8 @@ fn colour_drags_keep_only_the_latest_preview_while_waiting_for_a_reply() {
     state.connect_virtual(&keyboards::ZSA_VOYAGER);
     state.open_colors();
     state.choose_color(1);
-    let (jobs, queue) = channel();
-    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(Worker { jobs }))
-    else {
+    let (worker, queue) = Worker::queued();
+    let Port::Sim(mut sim) = std::mem::replace(&mut state.port, Port::Native(worker)) else {
         unreachable!()
     };
     let mut reply = |s: &mut State, red: u8| {

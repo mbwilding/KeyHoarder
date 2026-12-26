@@ -33,17 +33,7 @@ const CRC8: [u8; 256] = {
     table
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Left,
-    Right,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Recovery {
-    Half(Side),
-    Update,
-}
+pub use keyboard_links::{Recovery, Side};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

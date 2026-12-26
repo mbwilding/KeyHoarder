@@ -1,5 +1,4 @@
 //! Host replay of two RF links, from gateway queues to keyboard callbacks.
-use core::cell::{Cell, RefCell};
 use dygma_connection::samples;
 use dygma_connection::{
     hands::Hands,
@@ -11,7 +10,7 @@ use dygma_protocol::{
 };
 use dygma_split_link::radio_delivery::RadioLighting;
 use dygma_split_link::{
-    battery::Battery,
+    battery::{Battery, policy, reading},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use heapless::Deque;
@@ -19,33 +18,6 @@ use keyboard_engine::lighting::{
     BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update,
 };
 use keyboard_settings::SideEvent;
-
-#[derive(Default)]
-pub(crate) struct SideEvents {
-    mode: Cell<u8>,
-    levels: Cell<Option<[[u8; 2]; 2]>>,
-    edits: RefCell<Deque<SideEvent, QUEUE_CAPACITY>>,
-}
-
-impl SideEvents {
-    pub(crate) fn load(&self, config: &keyboard_settings::Configuration) {
-        self.mode.set(config.saving_mode());
-        self.levels.set(Some(config.brightness()));
-    }
-
-    pub(crate) fn record(&self, event: &SideEvent, inputs: &mut dygma_connection::inputs::Inputs) {
-        match *event {
-            SideEvent::BatteryStatus(side) => {
-                inputs.request(side);
-                return;
-            }
-            SideEvent::Keyscan(_) => (),
-            SideEvent::BatterySaving(mode) => self.mode.set(mode),
-            SideEvent::Brightness(levels) => self.levels.set(Some(levels)),
-        }
-        let _ = self.edits.borrow_mut().push_back(*event);
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Release {
@@ -356,7 +328,7 @@ impl Pipe {
             && !p.more
             && let Some(status) = self.session.read_idle(p.payload)
         {
-            battery.status_sample(self.side, status);
+            battery.status_sample(policy(self.side), reading(status));
             if self.last_keys.is_some_and(|keys| keys.rows != [0; ROWS]) {
                 callback = Some(HAS_KEYS);
                 packet = Some(Packet {
@@ -559,7 +531,12 @@ impl Pair {
         const HOST_CONNECTION_STATUS: u8 = 53;
         self.before_reporting(events, now_us);
         let signals = dygma_connection::Signals {
-            battery_status: events.inputs.borrow().battery.each_ref().map(|b| b.status),
+            battery_status: events
+                .inputs
+                .borrow()
+                .battery
+                .each_ref()
+                .map(|b| b.status.unwrap_or(dygma_protocol::BATTERY_UNAVAILABLE)),
             ..signals
         };
         let now = (now_us / 1000) as u32;
@@ -619,7 +596,7 @@ impl Pair {
         }
         let both_wired = self.use_wired_levels();
         let levels = levels
-            .or_else(|| events.rf.levels.get())
+            .or_else(|| events.wireless.levels())
             .unwrap_or(DEFAULT_LEVELS);
         let enabled = !events.display.borrow().disabled();
         let payload = Lighting::brightness_payload(levels, both_wired, enabled);
@@ -737,7 +714,8 @@ impl Pair {
         events.set_telemetry(events.inputs.borrow().telemetry());
         let repeated = repeats.rows();
         if repeated != [0; ROWS] {
-            let released = core::array::from_fn(|i| events.scanned[i].get() & !repeated[i]);
+            let scanned = events.scanned_rows();
+            let released = core::array::from_fn(|i| scanned[i] & !repeated[i]);
             events.scan_rows(released, &mut || {});
         }
         events.scan_rows(rows, &mut || {});
@@ -746,8 +724,8 @@ impl Pair {
     }
 
     fn before_reporting(&mut self, events: &crate::Events, now_us: u64) {
-        self.saving_mode = events.rf.mode.get();
-        while let Some(edit) = events.rf.edits.borrow_mut().pop_front() {
+        self.saving_mode = events.wireless.saving_mode();
+        while let Some(edit) = events.wireless.take_edit() {
             match edit {
                 SideEvent::BatterySaving(mode) => self.send_setting(0, false, BATTERY_SAVING, mode),
                 SideEvent::Keyscan(interval) => {
@@ -757,11 +735,10 @@ impl Pair {
                 SideEvent::BatteryStatus(_) => unreachable!(),
             }
         }
-        if events
-            .inputs
-            .borrow_mut()
-            .before_reporting((now_us / 1000) as u32)
-        {
+        if events.inputs.borrow_mut().before_reporting(
+            (now_us / 1000) as u32,
+            [Side::Left, Side::Right].map(policy),
+        ) {
             let _ = self.send(Packet {
                 device: 0,
                 command: BATTERY_STATUS,

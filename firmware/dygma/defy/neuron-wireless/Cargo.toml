@@ -19,8 +19,9 @@ paged-recovery = ["half-recovery", "defy-half-loader/paged-recovery"]
 radio-guest = ["dock-replay"]
 radio-trial = ["half-recovery", "rf-replay", "ble-replay", "usb-composite/radio-trial", "dep:p256"]
 rf-runtime = ["rf-controller"]
-rf-controller = ["radio-trial", "usb-composite/compact-rf", "first-save"]
-ble-replay = ["usb-composite/ble-replay", "dep:settings-store", "dep:embedded-storage-async", "dep:zeroize"]
+compact-rf = ["rf-replay"]
+rf-controller = ["radio-trial","compact-rf", "first-save"]
+ble-replay = ["dep:keyboard-bluetooth","usb-composite/ble-replay", "dep:settings-store", "dep:embedded-storage-async", "dep:zeroize"]
 keyhoarder-survey = ["half-capture", "defy-half-loader/keyhoarder-survey"]
 half-capture = ["dep:defy-half-loader", "embassy-nrf/time"]
 half-recovery = ["half-capture", "defy-half-loader/rescue", "usb-composite/maintenance"]
@@ -28,8 +29,8 @@ half-probe = ["dep:defy-half-loader", "usb-composite/half-probe", "embassy-nrf/t
 device = []
 rf-replay = ["dep:dygma-rf-gateway", "keyboard-settings/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
 registration-replay = ["device", "usb-composite/registration-replay"]
-spi-diagnostics = ["device", "keyboard-settings/spi-diagnostics", "usb-composite/spi-diagnostics"]
-settings-diagnostics = ["device", "keyboard-settings/settings-diagnostics", "usb-composite/settings-diagnostics", "dep:embedded-storage"]
+spi-diagnostics = ["device", "dygma-split-link/spi-diagnostics", "keyboard-settings/spi-diagnostics", "usb-composite/spi-diagnostics"]
+settings-diagnostics = ["device", "dygma-device/settings-diagnostics", "keyboard-settings/settings-diagnostics", "usb-composite/settings-diagnostics", "dep:embedded-storage"]
 first-save = ["settings-diagnostics", "key-confirm", "usb-composite/first-save", "dep:embedded-storage-async", "dep:settings-store"]
 rearm-recovery = ["device", "usb-composite/rearm-recovery"]
 hid-tracking = ["usb-composite/hid-tracking"]
@@ -47,6 +48,7 @@ embassy-executor = { workspace = true, features = ["platform-cortex-m", "executo
 embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "unstable-pac", "time-driver-rtc1"] }
 
 [dependencies]
+keyboard-bluetooth = { workspace = true, optional = true }
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh"], optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
 dygma-rf-gateway = { workspace = true, optional = true }

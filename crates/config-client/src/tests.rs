@@ -151,6 +151,7 @@ fn hidraw_discovery_matches_the_vendor_collection_only() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn usb_ids_come_from_the_kernel_event() {
     let event = "DRIVER=hid-generic\nHID_ID=0003:00003297:00001977\nHID_NAME=ZSA Voyager\n";
     assert_eq!(hidraw::parse_usb_id(event), Some((0x3297, 0x1977)));
@@ -212,4 +213,24 @@ fn record_stream_rejects_gaps_repeats_and_changing_lengths() {
         ));
         assert!(matches!(part(offset,total),Some(Incoming::Reply{bytes,..}) if bytes.is_empty()));
     }
+}
+
+#[test]
+fn bluetooth_reassembles_both_sides_at_maximum_wire_size() {
+    let mut session = Session::default();
+    let event = Event::Telemetry(
+        [protocol::Side {
+            connected: true,
+            device: u16::MAX,
+            level: Some(100),
+            status: Some(2),
+            version: Some(u32::MAX),
+        }; 2],
+    );
+    let mut buf = [0; MAX_MESSAGE];
+    let bytes = protocol::encode(&event, &mut buf).unwrap();
+    let mut parts = protocol::bluetooth_frames(0, true, bytes);
+    assert!(
+        matches!(parts.find_map(|frame|session.accept_bluetooth(&frame)), Some(Incoming::Event(value)) if value == event)
+    );
 }

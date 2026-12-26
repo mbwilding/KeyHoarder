@@ -17,6 +17,7 @@ pub use ui::view;
 
 /// A simulated keyboard with a few edits, for snapshots and tests.
 pub fn demo(s: &mut State) {
+    s.manager.found.clear();
     s.connect_demo();
     s.ui.selected = Some(17);
 }
@@ -142,20 +143,12 @@ fn demo_firmware(s: &mut State) {
     s.go(Page::Firmware);
 }
 
-fn demo_keyboards(s: &mut State) {
+fn demo_sessions(s: &mut State) {
     demo(s);
-    s.manager.found.clear();
     s.select_layer(1);
     s.simulate_key(18);
-    s.go(Page::Devices);
-}
-
-fn demo_sessions(s: &mut State) {
-    demo_keyboards(s);
-    let defy = s.id;
     s.add_virtual(&keyboards::DYGMA_DEFY);
-    s.edit_session(defy);
-    s.go(Page::Devices);
+    s.go_home();
 }
 
 include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
@@ -260,10 +253,6 @@ const SCENES: &[Scene] = scenes!(
         demo_settings(s);
         s.ui.prefs = app::PrefsTab::Lighting;
     }),
-    ("settings-radio", |s| {
-        demo_settings(s);
-        s.ui.prefs = app::PrefsTab::Radio;
-    }),
     ("settings-backups", |s| {
         demo_settings(s);
         s.ui.prefs = app::PrefsTab::Backups;
@@ -310,9 +299,8 @@ const SCENES: &[Scene] = scenes!(
             .expect("Defy installer");
         s.select_install(defy, false);
     }),
-    ("keyboards", demo_keyboards),
     ("sessions", demo_sessions),
-    ("manager", |_| {}),
+    ("welcome", |s| s.manager.found.clear()),
     ("home", |s| {
         demo(s);
         s.go_home();
@@ -358,7 +346,7 @@ pub fn start() {
             device::web::scan(watch.clone(), true);
         })
     };
-    #[cfg(target_os = "linux")]
+    #[cfg(not(target_arch = "wasm32"))]
     let app = {
         let startup = handle.clone();
         app.on_ready(move |_| {
@@ -394,7 +382,7 @@ pub fn start() {
         };
         #[cfg(target_arch = "wasm32")]
         state.resume_install();
-        #[cfg(target_os = "linux")]
+        #[cfg(not(target_arch = "wasm32"))]
         state.scan_keyboards();
         // Preloads an image for the Firmware Update page, for runs driven without dialogs.
         #[cfg(not(target_arch = "wasm32"))]

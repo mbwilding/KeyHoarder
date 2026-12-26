@@ -10,6 +10,17 @@ struct Link<F> {
     progress: F,
 }
 
+fn dfu_error(error: nusb::Error) -> String {
+    let advice = if cfg!(windows) {
+        "Check the STM32 DFU bootloader uses WinUSB. Leave the keyboard HID driver unchanged."
+    } else if cfg!(target_os = "linux") {
+        "Install the KeyHoarder udev rules and reconnect the keyboard."
+    } else {
+        "Reconnect the keyboard in DFU mode."
+    };
+    format!("Cannot access DFU. Close other flashing tools. {advice} {error}")
+}
+
 fn identify(layout: Layout) -> Result<nusb::Device, String> {
     let mut devices = nusb::list_devices()
         .wait()
@@ -21,10 +32,19 @@ fn identify(layout: Layout) -> Result<nusb::Device, String> {
     if devices.next().is_some() {
         return Err("Connect only one keyboard in DFU mode.".into());
     }
-    let device = device
-        .open()
-        .wait()
-        .map_err(|e| format!("Cannot open DFU. Check USB permissions. {e}"))?;
+    let device = device.open().wait().map_err(dfu_error)?;
+    #[cfg(target_os = "macos")]
+    if device.active_configuration().is_err() {
+        let mut configs = device.configurations();
+        let config = configs.next().ok_or("No USB configuration.")?;
+        if configs.next().is_some() || descriptors::map_index(config.as_bytes()).is_none() {
+            return Err("Unexpected DFU configuration.".into());
+        }
+        device
+            .set_configuration(config.configuration_value())
+            .wait()
+            .map_err(dfu_error)?;
+    }
     let config = device
         .active_configuration()
         .map_err(|_| "No active DFU configuration.")?;
@@ -53,7 +73,7 @@ fn open(layout: Layout) -> Result<Interface, String> {
     identify(layout)?
         .claim_interface(0)
         .wait()
-        .map_err(|e| format!("Cannot claim DFU. Close other flashing tools. {e}"))
+        .map_err(dfu_error)
 }
 
 impl<F: FnMut(Step, usize, usize)> Bus for Link<F> {
@@ -117,7 +137,7 @@ pub async fn install(
     inspection: &Inspection,
     progress: impl FnMut(Step, usize, usize),
 ) -> Result<(), String> {
-    let image = package.dfu(inspection.target)?;
+    let image = super::image(package, inspection.target)?;
     let mut link = Link {
         interface: open(Layout::for_target(inspection.target)?)?,
         progress,

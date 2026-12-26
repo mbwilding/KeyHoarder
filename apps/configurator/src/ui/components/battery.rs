@@ -1,6 +1,73 @@
-use crate::ui::theme::Palette;
-use config_protocol::Side;
-use rune::{Color, El, el, row};
+use crate::ui::theme::{self, Palette};
+use config_protocol::{Link, Side};
+use rune::{Color, El, col, el, row, text};
+
+pub fn status(side: &Side, simulated: bool) -> &'static str {
+    if !side.connected {
+        return "Disconnected";
+    }
+    if simulated {
+        return "Virtual";
+    }
+    match side.link() {
+        Some(Link::Cable) => "Cable",
+        Some(Link::Radio) => "RF",
+        Some(Link::Bluetooth) => "Bluetooth",
+        None => "Connected",
+    }
+}
+
+pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
+    let names: &[&str] = if sides.len() == 1 {
+        &["Keyboard"]
+    } else {
+        &["Left half", "Right half"]
+    };
+    row()
+        .gap(10.)
+        .w_full()
+        .children(names.iter().zip(sides).map(|(name, side)| {
+            let battery = Gauge::new(p, side);
+            let link = status(side, session.simulated());
+            let charging = side.connected && side.status == Some(1);
+            let label = if charging {
+                format!("{} · Charging", battery.label())
+            } else {
+                battery.label()
+            };
+            let heading = row()
+                .gap(6.)
+                .items_center()
+                .flex_wrap()
+                .justify_between()
+                .child(text(*name).font(theme::STRONG).color(p.text))
+                .children((!session.simulated() || !side.connected).then(|| {
+                    text(link).font(theme::SMALL).color(if side.connected {
+                        p.good
+                    } else {
+                        p.muted
+                    })
+                }));
+            col()
+                .key(format!("side/{}/{name}", session.id))
+                .label(format!("{name} · {link} · {label}"))
+                .gap(6.)
+                .padding(10.)
+                .flex_basis(0.)
+                .grow(1.)
+                .min_w(0.)
+                .radius(theme::RADIUS)
+                .fill(p.raised)
+                .child(heading)
+                .child(
+                    row()
+                        .items_center()
+                        .gap(6.)
+                        .child(battery.icon())
+                        .child(text(label).font(theme::SMALL).color(p.soft).shrink().wrap()),
+                )
+        }))
+}
 
 pub struct Gauge {
     level: Option<u8>,

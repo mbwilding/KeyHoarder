@@ -123,7 +123,7 @@ The stock radio application returns `0107` at file offset `22dc2` for writes to 
 
 Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. It was installed on the left half at 12:35 AWST.
 
-The owner docked it at 19:01 AWST and reported that everything worked and the right half connected fast. The first 12 digits of the left record read `5e10000f 0000`: one docked session, no faults and the right half online. The log ended before the last four digits, which hold the session length. The previous scanner recorded at least 15 faults. The same code on an undocked half still ends the session.
+The owner docked it at 19:01 AWST and reported that everything worked and the right half connected fast. The left record read `5e10000f 00000145`: one docked session of about 83 seconds, no faults and the right half online. Both halves then read 100% and charging, so the jumping levels before that were only the record. The previous scanner recorded at least 15 faults. The same code on an undocked half still ends the session.
 
 The sealed package is 52,736 bytes in 13 pages. The dock only measurement build grew to eight pages, so its limit rose from seven. That build is never installed.
 

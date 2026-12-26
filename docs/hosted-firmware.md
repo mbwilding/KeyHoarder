@@ -45,7 +45,9 @@ The [N2 script](../crates/neuron-loader/src/lib.rs) checks the loader, MBR point
 
 ### Updating a KeyHoarder Defy
 
-**Not yet tested on hardware.** Open **Firmware Update** with both halves cabled.
+**Hardware result, 26 December 2026.** The owner updated the Neuron and both halves from the website to release 0.1.34. All 2,324 settings bytes matched afterwards. Interrupted updates are only simulated.
+
+Open **Firmware Update** with both halves cabled.
 
 1. **Get latest firmware** downloads the Neuron and scanner images. The Neuron installs first through its loader, restarts and has its settings compared.
 2. The page then offers the update for both halves. Confirm with the top left key again. The browser may ask for the keyboard's serial port. The right half updates before the left, and a half that already matches is skipped.

@@ -542,7 +542,7 @@ cargo flash-neuron --update-defy "$scanner"
 
 To install, append `--device "$hid" --backup "$new_record" --write "$scanner_sha256"` with a new private backup path. The updater verifies a fresh settings backup before asking for the key, uses the same client as the Configurator, then compares all live settings after USB returns.
 
-**The results below used the earlier service**, which only accepted listed scanner images and could continue into the Neuron loader. The new service is untested on hardware.
+**The results below used the earlier service**, which only accepted listed scanner images and could continue into the Neuron loader. The new service has updated both halves [from the website](hosted-firmware.md#updating-a-keyhoarder-defy). This command line path is untested on hardware.
 
 **Hardware result, 23 December 2026.** With `f5c2d72f`, one tap updated both scanners to `aa30b203…2e9b` and verified 221,184 bytes on each side. The Neuron returned directly to HID. All 2,256 settings bytes matched. That build disabled the USB peripheral before the loader power check, which requires USB regulator readiness. The revision calls the guarded loader path while USB is still active. The simulator checks this ordering and rejects a controller handoff after a failed scanner check.
 

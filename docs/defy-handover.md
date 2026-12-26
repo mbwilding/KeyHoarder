@@ -6,10 +6,9 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 
 | Component | Last verified state |
 | --- | --- |
-| Wireless Neuron | KeyHoarder dock build `a1f14c33`, installed on 26 December over `2abcff4c`. Cable links and settings verified. Wireless and docked use last worked on `2abcff4c`. |
-| Next Neuron | `6e2e86e3` adds the [halves update service](hosted-firmware.md#updating-a-keyhoarder-defy). Built and rehearsed, not installed. |
-| Left half | KeyHoarder dock scanner `bca9ff39`, verified over all 221,184 bytes. Connects on cable. Battery and dock use last worked on `fedb4aa8`. |
-| Right half | KeyHoarder dock scanner `bca9ff39`, verified over all 221,184 bytes. Connects on cable. Battery use last worked on `f7a1d229`. The radio coprocessors in both halves still run Dygma's firmware. |
+| Wireless Neuron | KeyHoarder release 0.1.34, installed from the website on 26 December over `a1f14c33`. Settings verified. Wireless and docked use last worked on `2abcff4c`. |
+| Left half | KeyHoarder release 0.1.34, updated from the website according to the owner. Battery and dock use last worked on `fedb4aa8`. |
+| Right half | KeyHoarder release 0.1.34, updated from the website according to the owner. Battery use last worked on `f7a1d229`. The radio coprocessors in both halves still run Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 

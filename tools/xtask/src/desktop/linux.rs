@@ -9,7 +9,6 @@ use std::{
 const RUNTIME: &str =
     "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64";
 const SHA256: &str = "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d";
-const ID: &str = "com.keyhoarder.configurator";
 
 fn link(app: &Path, path: &str, alias: &str) -> Result<()> {
     symlink(path, app.join(alias))?;
@@ -26,18 +25,18 @@ pub(super) fn appdir(root: &Path, target: &Path, app: &Path, version: &str) -> R
     fs::create_dir_all(app.join("usr/bin"))?;
     fs::copy(
         target.join("release/configurator"),
-        app.join("usr/bin/keyhoarder"),
+        app.join("usr/bin/KeyHoarder"),
     )?;
-    link(app, "usr/bin/keyhoarder", "AppRun")?;
+    link(app, "usr/bin/KeyHoarder", "AppRun")?;
 
     let icons = "usr/share/icons/hicolor/256x256/apps";
     fs::create_dir_all(app.join(icons))?;
-    let png = format!("{icons}/{ID}.png");
+    let png = format!("{icons}/{NAME}.png");
     fs::write(app.join(&png), icon(&target.join("release/build"))?)?;
-    link(app, &png, &format!("{ID}.png"))?;
+    link(app, &png, &format!("{NAME}.png"))?;
     link(app, &png, ".DirIcon")?;
 
-    let desktop = format!("usr/share/applications/{ID}.desktop");
+    let desktop = format!("usr/share/applications/{NAME}.desktop");
     fs::create_dir_all(app.join("usr/share/applications"))?;
     fs::write(
         app.join(&desktop),
@@ -46,16 +45,16 @@ pub(super) fn appdir(root: &Path, target: &Path, app: &Path, version: &str) -> R
 Type=Application
 Name={NAME}
 Comment=Configure your keyboard and update its firmware
-Exec=keyhoarder
-Icon={ID}
+Exec={NAME}
+Icon={NAME}
 Terminal=false
 Categories=Settings;HardwareSettings;
-StartupWMClass={ID}
+StartupWMClass={NAME}
 X-AppImage-Version={version}
 "
         ),
     )?;
-    link(app, &desktop, &format!("{ID}.desktop"))?;
+    link(app, &desktop, &format!("{NAME}.desktop"))?;
     Ok(())
 }
 
@@ -69,7 +68,7 @@ pub(super) fn package(
 ) -> Result<()> {
     let app = work.join("AppDir");
     appdir(root, target, &app, version)?;
-    run(Command::new("desktop-file-validate").arg(app.join(format!("{ID}.desktop"))))?;
+    run(Command::new("desktop-file-validate").arg(app.join(format!("{NAME}.desktop"))))?;
     run(Command::new("curl")
         .args(["-fsSL", "--retry", "3", RUNTIME, "-o"])
         .arg(output))?;

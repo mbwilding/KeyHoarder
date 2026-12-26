@@ -103,8 +103,8 @@ jobs:
           "$APPIMAGE" --appimage-extract
           test -x squashfs-root/AppRun
           cmp squashfs-root/AppRun "$GITHUB_WORKSPACE/target/release/configurator"
-          cmp squashfs-root/.DirIcon squashfs-root/com.keyhoarder.configurator.png
-          desktop-file-validate squashfs-root/com.keyhoarder.configurator.desktop
+          cmp squashfs-root/.DirIcon squashfs-root/KeyHoarder.png
+          desktop-file-validate squashfs-root/KeyHoarder.desktop
       - name: Verify the mounted disk image
         if: runner.os == 'macOS'
         env:

@@ -12,7 +12,7 @@ fn set_icon() {
 
 fn main() {
     #[cfg(target_os = "linux")]
-    rune::set_app_id("com.keyhoarder.configurator");
+    rune::set_app_id("KeyHoarder");
     #[cfg(not(target_arch = "wasm32"))]
     set_icon();
     configurator::start();

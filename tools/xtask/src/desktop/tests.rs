@@ -48,15 +48,12 @@ fn linux_appdir_has_a_launcher_matching_the_window_icon_and_bundled_rules() -> R
     assert_ne!(fs::metadata(&exe)?.permissions().mode() & 0o111, 0);
     assert_eq!(fs::read(exe)?, fs::read(binary)?);
     assert_eq!(fs::read(folder.join(".DirIcon"))?, b"png");
-    assert_eq!(
-        fs::read(folder.join("com.keyhoarder.configurator.png"))?,
-        b"png"
-    );
-    let desktop = fs::read_to_string(folder.join("com.keyhoarder.configurator.desktop"))?;
+    assert_eq!(fs::read(folder.join("KeyHoarder.png"))?, b"png");
+    let desktop = fs::read_to_string(folder.join("KeyHoarder.desktop"))?;
     for line in [
-        "Icon=com.keyhoarder.configurator",
-        "Exec=keyhoarder",
-        "StartupWMClass=com.keyhoarder.configurator",
+        "Icon=KeyHoarder",
+        "Exec=KeyHoarder",
+        "StartupWMClass=KeyHoarder",
         "X-AppImage-Version=2.3.4",
     ] {
         assert!(desktop.lines().any(|entry| entry == line));

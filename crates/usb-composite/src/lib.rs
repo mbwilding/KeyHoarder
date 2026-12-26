@@ -266,6 +266,14 @@ impl Events {
         self.telemetry.set(value);
     }
 
+    /// A half running on its battery at 20% or less.
+    pub fn battery_low(&self) -> bool {
+        let t = self.telemetry.get();
+        [t.left, t.right].iter().any(|half| {
+            half.connected && half.status == Some(0) && half.level.is_some_and(|level| level <= 20)
+        })
+    }
+
     #[cfg(has_battery)]
     fn watch_battery(&self, on: bool) {
         self.watching_battery.set(on);

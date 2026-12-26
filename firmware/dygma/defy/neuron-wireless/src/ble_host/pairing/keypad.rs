@@ -249,6 +249,11 @@ impl Keypad {
         }
     }
 
+    /// Whether a host is receiving the keys.
+    pub fn connected(&self) -> bool {
+        matches!(self.state.borrow().phase, Phase::Drain | Phase::Typing)
+    }
+
     pub fn unlock(&self) -> bool {
         let mut state = self.state.borrow_mut();
         if !matches!(state.phase, Phase::Submitted) {

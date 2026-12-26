@@ -5,6 +5,7 @@ mod critical;
 #[cfg(any(feature = "half-probe", feature = "half-capture"))]
 #[cfg_attr(feature = "rf-runtime", allow(dead_code))]
 mod half_probe;
+mod led;
 mod power;
 #[cfg(feature = "radio-trial")]
 mod radio_trial;
@@ -30,31 +31,6 @@ bind_interrupts!(struct Irqs {
     CLOCK_POWER => power::InterruptHandler;
 });
 
-// Matches the stock green level: high for 20 of 2,500 ticks at 125 kHz.
-fn light_status_led() {
-    use core::sync::atomic::AtomicU16;
-    const GREEN: usize = 10;
-    static LOW_TICKS: AtomicU16 = AtomicU16::new(2480);
-    if pac::UICR.nfcpins().read().protect() != pac::uicr::vals::Protect::Disabled {
-        return;
-    }
-    pac::P0.outclr().write(|w| w.set_pin(GREEN, true));
-    pac::P0.pin_cnf(GREEN).write(|w| {
-        w.set_dir(pac::gpio::vals::Dir::Output);
-        w.set_input(pac::gpio::vals::Input::Disconnect);
-    });
-    let pwm = pac::PWM1;
-    pwm.psel().out(0).write(|w| w.0 = GREEN as u32);
-    pwm.enable().write(|w| w.set_enable(true));
-    pwm.prescaler()
-        .write(|w| w.set_prescaler(pac::pwm::vals::Prescaler::Div128));
-    pwm.countertop().write(|w| w.set_countertop(2500));
-    let sequence = pwm.dma().seq(0);
-    sequence.ptr().write_value(LOW_TICKS.as_ptr() as u32);
-    sequence.maxcnt().write(|w| w.0 = 1);
-    pwm.tasks_dma().seq(0).start().write_value(1);
-}
-
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
     let mut config = Config::default();
@@ -62,7 +38,7 @@ async fn main(_spawner: Spawner) {
     config.hfclk_source = HfclkSource::ExternalXtal;
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
-    light_status_led();
+    led::start();
     #[cfg(feature = "rf-typing-trial")]
     let events = Events::new();
     #[cfg(feature = "radio-trial")]
@@ -296,6 +272,7 @@ async fn main(_spawner: Spawner) {
                     connectors.set(high);
                     events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
                     bridge.tick_with_service(now_ms(), high, service);
+                    led::show(true, events.battery_low());
                     timer = Some(Timer::after_millis(1));
                 }
             };

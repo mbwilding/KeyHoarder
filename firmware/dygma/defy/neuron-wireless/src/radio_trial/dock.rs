@@ -160,6 +160,7 @@ async fn run(
         return Err((Stage::SETTINGS, 2, 0));
     }
     let endpoint = Endpoint::new(events);
+    let events = endpoint.events();
     let keypad = Keypad::docked();
     let _one = Input::new(p.P0_28, Pull::None);
     let _two = Input::new(p.P0_29, Pull::None);
@@ -183,6 +184,7 @@ async fn run(
             cx.waker().wake_by_ref();
         }
         timer = Some(next);
+        crate::led::show(keypad.connected(), events.battery_low());
         let check = now().wrapping_sub(last) >= 10;
         if check {
             last = now();

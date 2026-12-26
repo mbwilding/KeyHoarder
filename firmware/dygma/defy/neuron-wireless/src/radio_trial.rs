@@ -249,6 +249,7 @@ async fn pair(
         return Err((Stage::SETTINGS, 2, 0));
     }
     let endpoint = Endpoint::new(events);
+    let events = endpoint.events();
     let keypad = if mode == Mode::Bluetooth {
         Keypad::mapped()
     } else if mode == Mode::Devices {
@@ -271,6 +272,7 @@ async fn pair(
             .is_none_or(|t| Pin::new(t).poll(cx).is_ready())
         {
             bridge.tick_with_service(now(), [left.is_high(), right.is_high()], service);
+            crate::led::show(keypad.connected(), events.battery_low());
             let mut next = Timer::after_millis(1);
             if Pin::new(&mut next).poll(cx).is_ready() {
                 cx.waker().wake_by_ref();

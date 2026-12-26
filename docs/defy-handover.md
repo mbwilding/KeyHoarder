@@ -133,11 +133,15 @@ Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green 
 
 The owner could not delete slot 1 to pair a PC. On `ba1899e0` that is expected in the dock. It ignores removal and new pairings there, yet still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
 
-Neuron `99d656ef` allows both in the dock. Installed on 26 December with settings unchanged. Not yet tried in the dock. The keys match the cabled menu.
+Neuron `99d656ef` allows both in the dock. Installed on 26 December with settings unchanged. The owner deleted a slot and paired the PC in the dock, but the connection dropped about five seconds later. The keys match the cabled menu.
 
 * Hold the red key below a slot for three seconds to delete it. Deleting from the menu of a connected session ends that session first. The Neuron then reconnects the previous host, or shows the menu again if that host was the one deleted.
 * Press a blue slot to pair. Code entry needs both halves connected. The new host types straight away. About two seconds after the Neuron sees it subscribe to input, the Neuron disconnects, stops S140, saves the pairing and reconnects that slot. Expect one short dropout.
 * Undocking, or the host leaving, before that save loses the pairing. The host then needs to forget the keyboard and pair again.
+
+The PC log shows a pairing at 19:35:08 AWST, the keyboard ready at 19:35:20 and a fresh pairing at 19:36:04. A PC that still held the key would have reconnected instead, so the planned reconnect probably failed. Why is not known. The saved slot has not been checked since.
+
+Neuron `3a2a8b39` saves the pairing through S140 while the host stays connected, so nothing disconnects. It uses the same flash calls as saving settings over Bluetooth, which worked on hardware on 24 December. A failed write is tried three times. If the host leaves before the save, the bond is written after S140 stops. The delete hold is now one second in both menus, as the owner asked. Stock uses three (`HMI_CHANNEL_ERASE_KEY_HOLD_TIMEOUT_MS`). **It is not installed.** The simulated S140 case types, saves, types again and then reconnects from the saved pages. It does not model how long an erase stalls the processor. The application is 178,856 bytes with 1,368 spare. It also lights the [green status LED](startup.md#clock-power-and-pin-configuration).
 
 The dock supplies USB power, so the existing power checks for bond writes still apply. A simulated S140 case covers docked pairing, the save and the reconnect. The deletion hold and menu return have host tests only. The dock build no longer contains the temporary `--test-pair` trial, which the slot menu replaced. That took the application from 64 bytes over its limit to 177,864 bytes, with 2,360 spare.
 

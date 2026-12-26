@@ -12,8 +12,8 @@ const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
 const SLOT_DOCK: &str = "7c9fa177777aa08f11082a4d19d716423f0e720836138d01a7ede5ebdb5301d5";
 const SLOT_DOCK_CRC: &str = "C0002e000,0002b6c8,99d656ef#";
-const LIVE_DOCK: &str = "c376f7fc6055535ad60165c59b268b70474665ddf9c52b8780f939539df390cb";
-const LIVE_DOCK_CRC: &str = "C0002e000,0002ba78,3b655b23#";
+const LIVE_DOCK: &str = "ff1d0ead16f417a7524195ec10775569a626d602541cf764a379a0f52d69b867";
+const LIVE_DOCK_CRC: &str = "C0002e000,0002baa8,3a2a8b39#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]
@@ -22,8 +22,8 @@ const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
 const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
 #[cfg(test)]
 const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
-const PAGED_DOCK: &str = "bb0716a3940189a05d40c998c5005ad464105f05d8cf373573cb5a930df5bc3d";
-const PAGED_DOCK_CRC: &str = "C0002e000,0001c028,dafb26de#";
+const PAGED_DOCK: &str = "7cc5453c8745426f59dfc0c3b2a76c3a57c4df0e82e4946d5148980bba7461a7";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001c068,818faa13#";
 const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
 const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";

@@ -133,6 +133,8 @@ Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green 
 
 The owner could not delete slot 1 to pair a PC. If that was in the dock, it is expected. `radio_trial.rs` and `Menu::docked` ignore both removal and new pairings there, yet the menu still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
 
+The owner had already removed the keyboard from the PC and said slot 1 then looked connected. The PC has no Defy pairing and logged no Bluetooth keyboard during the test. In the code a saved slot only counts as connected after the host encrypts with the stored key. Until then it advertises to that host alone for up to 61 seconds while the slot pulses and the edge chases. A host that forgot the keyboard never answers. The lights the owner saw were probably that wait. This is inferred from the source and not reproduced.
+
 ### SPI faults found from the record
 
 Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/trace.rs) failed on `64b39802` sources.

@@ -12,13 +12,13 @@ The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy** to foll
 
 ## Use a real keyboard
 
-Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or unpack the [desktop archive](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. See [what has been tested](verification.md) before installing.
+Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. See [what has been tested](verification.md) before installing.
 
-* **Linux x86_64** requires glibc 2.35 or later. [Install the device rules](linux.md), reconnect the keyboard and run `./KeyHoarder` from the extracted folder.
-* **Windows x64** users can open `KeyHoarder.exe` directly. It includes the Visual C++ runtime.
-* **macOS 11 or later** on Intel or Apple silicon can run the same `KeyHoarder.app`. Allow keyboard access if prompted. Check **System Settings → Privacy & Security → Input Monitoring** if the device opens but reports no input.
+* **Linux x86_64** requires glibc 2.35 or later. Download `KeyHoarder-<version>-linux-x86_64.AppImage`. [Make it executable, install the device rules and run it](linux.md#install).
+* On **Windows x64**, open `KeyHoarder-<version>-windows-x86_64.exe` directly. It includes the Visual C++ runtime.
+* On **macOS 11 or later**, open `KeyHoarder-<version>-macos-universal.dmg` on either Intel or Apple silicon. Drag **KeyHoarder.app** onto the **Applications** shortcut, eject the disk image and open **KeyHoarder** from Applications. Allow keyboard access if prompted. If the keyboard connects but reports no input, check **System Settings → Privacy & Security → Input Monitoring**.
 
-The desktop archives have no publisher signature or notarisation. The Mac app has an ad hoc signature.
+The desktop apps have no publisher signature. The Mac app has an ad hoc signature and is not notarised.
 
 ### First installation
 

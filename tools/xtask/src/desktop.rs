@@ -8,7 +8,12 @@ use std::{
 };
 
 const NAME: &str = "KeyHoarder";
-const RULE: &str = "packaging/linux/70-keyhoarder.rules";
+#[cfg(unix)]
+mod linux;
+#[cfg(unix)]
+mod macos;
+mod windows;
+
 type Run<'a> = dyn FnMut(&mut Command) -> Result<String> + 'a;
 
 pub fn package(root: &Path, version: Option<&str>) -> Result<()> {
@@ -86,6 +91,7 @@ impl Drop for Staging {
     }
 }
 
+#[cfg(unix)]
 fn licences(root: &Path, folder: &Path) -> Result<()> {
     fs::create_dir_all(folder)?;
     let assets = root.join("apps/configurator/assets");
@@ -104,9 +110,9 @@ fn build(
     run: &mut Run<'_>,
 ) -> Result<PathBuf> {
     let suffix = match (os, arch) {
-        ("macos", _) => "macos-universal.zip",
-        ("windows", "x86_64") => "windows-x86_64.zip",
-        ("linux", "x86_64") => "linux-x86_64.tar.gz",
+        ("macos", _) => "macos-universal.dmg",
+        ("windows", "x86_64") => "windows-x86_64.exe",
+        ("linux", "x86_64") => "linux-x86_64.AppImage",
         ("windows" | "linux", _) => {
             return Err("Windows and Linux packages require an x86_64 host".into());
         }
@@ -116,61 +122,20 @@ fn build(
     let work = Staging::new(&output)?;
     let filename = format!("{NAME}-{version}-{suffix}");
     let archive = work.0.join(&filename);
-    if os == "macos" {
-        macos(root, target, &work.0, &archive, version, run)?;
-    } else {
-        let folder = work.0.join(NAME);
-        licences(root, &folder)?;
-        if os == "windows" {
-            let exe = target.join("release/configurator.exe");
-            let imports = run(Command::new("llvm-readobj").arg("--coff-imports").arg(&exe))?;
-            check_windows_runtime(&imports)?;
-            fs::copy(exe, folder.join(format!("{NAME}.exe")))?;
-            let windows = env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-            run(Command::new(Path::new(&windows).join("System32/tar.exe"))
-                .current_dir(&work.0)
-                .args(["-a", "-cf", &filename, NAME]))?;
-        } else {
-            fs::copy(target.join("release/configurator"), folder.join(NAME))?;
-            for path in [RULE, "docs/linux.md"] {
-                let file = folder.join(path);
-                fs::create_dir_all(file.parent().unwrap())?;
-                fs::copy(root.join(path), file)?;
-            }
-            run(Command::new("tar")
-                .current_dir(&work.0)
-                .args(["-czf", &filename, NAME]))?;
-        }
+    match os {
+        #[cfg(unix)]
+        "macos" => macos::package(root, target, &work.0, &archive, version, run)?,
+        #[cfg(unix)]
+        "linux" => linux::package(root, target, &work.0, &archive, version, run)?,
+        "windows" => windows::package(target, &archive, run)?,
+        _ => return Err(format!("Cannot package {os} on this host").into()),
     }
     let published = output.join(filename);
     fs::rename(archive, &published)?;
     Ok(published)
 }
 
-fn check_windows_runtime(imports: &str) -> Result<()> {
-    let mut kernel = false;
-    for line in imports.lines() {
-        let lower = line.trim().to_ascii_lowercase();
-        let Some(name) = lower.strip_prefix("name:").map(str::trim) else {
-            continue;
-        };
-        if !name.ends_with(".dll") {
-            continue;
-        }
-        kernel |= name == "kernel32.dll";
-        if ["vcruntime", "msvcp1", "ucrtbase", "api-ms-win-crt-"]
-            .iter()
-            .any(|prefix| name.starts_with(prefix))
-        {
-            return Err(format!("Expected the static Visual C++ runtime, found {name}").into());
-        }
-    }
-    if !kernel {
-        return Err("Could not verify Windows DLL imports".into());
-    }
-    Ok(())
-}
-
+#[cfg(unix)]
 fn icon(build: &Path) -> Result<Vec<u8>> {
     let mut pending = vec![build.to_path_buf()];
     let mut newest = None;
@@ -192,87 +157,8 @@ fn icon(build: &Path) -> Result<Vec<u8>> {
             }
         }
     }
-    let (_, file) = newest.ok_or("Missing macOS application icon. Build the ARM release first.")?;
-    let png = fs::read(file)?;
-    let size = u32::try_from(png.len() + 16)?;
-    let mut icns = b"icns".to_vec();
-    icns.extend(size.to_be_bytes());
-    icns.extend(b"ic08");
-    icns.extend((size - 8).to_be_bytes());
-    icns.extend(png);
-    Ok(icns)
-}
-
-fn plist(version: &str, minimum: &str) -> String {
-    let minimum = minimum
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>{NAME}</string>
-    <key>CFBundleIdentifier</key><string>com.keyhoarder.configurator</string>
-    <key>CFBundleExecutable</key><string>{NAME}</string>
-    <key>CFBundleIconFile</key><string>{NAME}.icns</string>
-    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>{version}</string>
-    <key>CFBundleVersion</key><string>{version}</string>
-    <key>LSMinimumSystemVersion</key><string>{minimum}</string>
-    <key>NSHighResolutionCapable</key><true/>
-    <key>NSBluetoothAlwaysUsageDescription</key>
-    <string>Connect to a paired keyboard to read and edit its settings.</string>
-</dict>
-</plist>
-"#
-    )
-}
-
-fn macos(
-    root: &Path,
-    target: &Path,
-    work: &Path,
-    archive: &Path,
-    version: &str,
-    run: &mut Run<'_>,
-) -> Result<()> {
-    let app = work.join(format!("{NAME}.app"));
-    let contents = app.join("Contents");
-    let executable = contents.join("MacOS").join(NAME);
-    fs::create_dir_all(contents.join("MacOS"))?;
-    let resources = contents.join("Resources");
-    licences(root, &resources)?;
-    let arm = target.join("aarch64-apple-darwin/release");
-    let intel = target.join("x86_64-apple-darwin/release");
-    run(Command::new("lipo")
-        .arg("-create")
-        .arg(arm.join("configurator"))
-        .arg(intel.join("configurator"))
-        .arg("-output")
-        .arg(&executable))?;
-    run(Command::new("lipo")
-        .arg(&executable)
-        .args(["-verify_arch", "arm64", "x86_64"]))?;
-    fs::write(
-        resources.join(format!("{NAME}.icns")),
-        icon(&arm.join("build"))?,
-    )?;
-    let minimum = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "11.0".into());
-    fs::write(contents.join("Info.plist"), plist(version, &minimum))?;
-    run(Command::new("codesign")
-        .args(["--force", "--sign", "-", "--timestamp=none"])
-        .arg(&app))?;
-    run(Command::new("codesign")
-        .args(["--verify", "--strict"])
-        .arg(&app))?;
-    run(Command::new("ditto")
-        .args(["-c", "-k", "--keepParent"])
-        .arg(&app)
-        .arg(archive))?;
-    Ok(())
+    let (_, file) = newest.ok_or("Missing application icon. Build the Configurator first.")?;
+    Ok(fs::read(file)?)
 }
 
 #[cfg(test)]

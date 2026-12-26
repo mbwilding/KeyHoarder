@@ -4,7 +4,7 @@ Use the repository root. The Rust workspace contains the firmware, protocol, set
 
 ## Tools
 
-`nix develop` provides the pinned compiler, targets, Rust sources, native build tools, QEMU and Linux graphics libraries. With rustup, use Rust 1.100.1, the compiler pinned in the [release workflow](.github/workflows/release.yml). On Linux the packaging tests use `tar`, `zip` and `unzip`.
+`nix develop` provides the pinned compiler, targets, Rust sources, native build tools, QEMU and Linux graphics libraries. With rustup, use Rust 1.100.1, the compiler pinned in the [release workflow](.github/workflows/release.yml).
 
 ```sh
 rustup toolchain install 1.100.1 --component rust-src,rustfmt,clippy
@@ -112,7 +112,7 @@ Set `CHROME_BIN` to the browser executable if Chrome is outside its usual instal
 
 The [release workflow](.github/workflows/release.yml) runs on pull requests and pushes that touch the listed paths. Most Markdown edits are excluded. Only a successful run on `main` deploys the website and publishes downloads. The workflow can also be run manually from **Actions → Release → Run workflow**. Select `main` to publish.
 
-Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). The website includes every supported firmware image. The first GitHub release includes all images and desktop archives. Later releases include changed firmware, desktop archives when their inputs change, the manifest and SHA256 checksums. A website change alone can deploy without creating a download release.
+Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). The website includes every supported firmware image. The first GitHub release includes all images and desktop apps. Later releases include changed firmware, desktop apps when their inputs change, the manifest and SHA256 checksums. A website change alone can deploy without creating a download release.
 
 The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
 
@@ -122,11 +122,13 @@ Cargo supplies the major and minor version. The workflow run number supplies the
 
 For example, changing one Voyager key assignment can update only the Voyager firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
 
-### Desktop archives
+### Desktop packages
 
-Build the Configurator with `cargo build --locked --release -p configurator` on Linux or Windows x86_64. On macOS the workflow runs on Apple silicon and builds both `aarch64-apple-darwin` and `x86_64-apple-darwin`. The [packaging task](tools/xtask/src/desktop.rs) uses `lipo` to combine and verify both architectures, applies an ad hoc signature with `codesign` and archives the app with `ditto`. The archives have no publisher signature or notarisation.
+Run `cargo build --locked --release -p configurator` on Linux or Windows x86_64. On macOS add `--target aarch64-apple-darwin --target x86_64-apple-darwin` to that command. Then run `cargo xtask package-desktop 0.1.0` with the desired version. The [packaging task](tools/xtask/src/desktop.rs) writes one download for the current platform to `target/desktop`. All three packages include the same [icon](apps/configurator/assets/icon.svg) and licences. They have no publisher signature or notarisation.
 
-The Windows MSVC target links the C runtime statically. Packaging uses LLVM's `llvm-readobj` to check that the executable can run without the Visual C++ Redistributable. Linux archives are built on Ubuntu 22.04 to keep the glibc requirement low. Avoid copying compiled dependencies from a newer distribution into that build.
+* **Linux** uses `curl`, `desktop-file-validate` and `mksquashfs`. The task checks the pinned [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108) against its SHA256 before adding the application. CI builds on Ubuntu 22.04 for glibc 2.35 compatibility and extracts the AppImage to check the executable, launcher, icon and device rules.
+* **Windows** links the MSVC runtime statically and embeds the icon and licence files in the executable. Packaging checks the imports and resources with LLVM's `llvm-readobj`.
+* **macOS** uses `lipo` to combine and verify both architectures, `codesign` for an ad hoc signature and `hdiutil` for a compressed disk image. CI mounts the image and checks the app, icon and Applications shortcut.
 
 ## Documentation
 

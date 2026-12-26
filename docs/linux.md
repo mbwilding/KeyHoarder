@@ -4,18 +4,31 @@ Install the [KeyHoarder udev rules](../packaging/linux/70-keyhoarder.rules) once
 
 ## Install
 
-Run these commands from the repository root or the extracted Linux folder on a distribution with a writable `/etc/udev/rules.d`.
+On [NixOS](#nixos), use the module below. On other distributions with a writable `/etc/udev/rules.d`, open a terminal in your download folder.
+
+**Desktop app.** Download the [Linux AppImage](https://github.com/mbwilding/KeyHoarder/releases) and extract the rules it contains. Replace `<version>` with the version in the filename.
 
 ```sh
-sudo install -Dm644 packaging/linux/70-keyhoarder.rules /etc/udev/rules.d/70-keyhoarder.rules
+app='./KeyHoarder-<version>-linux-x86_64.AppImage'
+chmod +x "$app"
+"$app" --appimage-extract packaging/linux/70-keyhoarder.rules
+rules=squashfs-root/packaging/linux/70-keyhoarder.rules
+```
+
+**Browser only.** Download [70-keyhoarder.rules](../packaging/linux/70-keyhoarder.rules) and run `rules=70-keyhoarder.rules` in the terminal.
+
+**For either option**, install the rules in the same terminal.
+
+```sh
+sudo install -Dm644 "$rules" /etc/udev/rules.d/70-keyhoarder.rules
 sudo udevadm control --reload-rules
 ```
 
-Reconnect the keyboard once. For Bluetooth, disconnect and reconnect the saved slot. Keep the pairing. Open KeyHoarder as your usual desktop user. Browser device selection and permissions still apply.
+Reconnect the keyboard once. For Bluetooth, disconnect and reconnect the saved slot. Keep the pairing. Run `"$app"` in the same terminal as your usual desktop user, or open [KeyHoarder](https://keyhoarder.com/) in the browser. Browser device selection and permissions still apply.
 
 ## NixOS
 
-Copy the rules beside your NixOS module and include both files in the flake source. Use the following module, then rebuild and reconnect. If your host already includes the KeyHoarder feature, just rebuild.
+Download [70-keyhoarder.rules](../packaging/linux/70-keyhoarder.rules) beside your NixOS module and include both files in the flake source. Use the following module, then rebuild and reconnect. If your host already includes the KeyHoarder feature, just rebuild. Open the downloaded AppImage with `appimage-run` or use the browser.
 
 ```nix
 { pkgs, ... }:

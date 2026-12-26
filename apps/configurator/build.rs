@@ -1,4 +1,4 @@
-//! Rasterise the shared SVG for the desktop window and Windows executable.
+//! Rasterise the shared SVG and embed the Windows icon and licences.
 
 mod artwork;
 use artwork::{ICON, png};
@@ -109,11 +109,21 @@ fn main() {
     let ico_path = out.join("icon.ico");
     std::fs::write(&ico_path, ico(&entries)).unwrap();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        let rc = out.join("icon.rc");
-        let path = ico_path.display().to_string().replace('\\', "/");
-        std::fs::write(&rc, format!("1 ICON \"{path}\"\n")).unwrap();
+        let rc = out.join("windows.rc");
+        let filename = |path: &Path| path.display().to_string().replace('\\', "/");
+        let mut resources = format!("1 ICON \"{}\"\n", filename(&ico_path));
+        for (name, file) in [
+            ("COPYING", "../../COPYING"),
+            ("FONT_LICENCE", "assets/fonts/OFL.txt"),
+            ("ICON_LICENCE", "assets/icons/README.md"),
+        ] {
+            println!("cargo:rerun-if-changed={file}");
+            let path = std::path::absolute(file).unwrap();
+            resources.push_str(&format!("{name} RCDATA \"{}\"\n", filename(&path)));
+        }
+        std::fs::write(&rc, resources).unwrap();
         embed_resource::compile(&rc, embed_resource::NONE)
-            .manifest_optional()
+            .manifest_required()
             .unwrap();
     }
 }

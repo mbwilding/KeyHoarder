@@ -2,7 +2,7 @@
 
 The [0.1.42 release](https://github.com/mbwilding/KeyHoarder/releases/tag/v0.1.42) passed the [automated checks](https://github.com/mbwilding/KeyHoarder/actions/runs/51995140772). The three desktop archives, four firmware images and manifest matched the published checksums. The website served the same firmware as the release.
 
-The physical browser and Linux checks below used [build 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869). Check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
+The physical browser and Linux checks below used [build 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869). Those checks predate the Linux AppImage, standalone Windows executable and macOS disk image. See [desktop setup](quick-start.md#use-a-real-keyboard) for the new downloads and check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
 
 ## Configurator
 
@@ -34,7 +34,7 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 
 ## Test a candidate before publishing
 
-Download the desktop and Pages archives from the same workflow run. The desktop app's **Get latest firmware** button downloads the public release. To test an unpublished build, select the local files for the exact model from the Pages archive's `firmware/` directory. The Defy needs both the Neuron and keyscanner files.
+Download the desktop app and Pages archive from the same workflow run. The desktop app's **Get latest firmware** button downloads the public release. To test an unpublished build, select the local files for the exact model from the Pages archive's `firmware/` directory. The Defy needs both the Neuron and keyscanner files.
 
 To test the published files without rebuilding the site, extract the Pages archive into a separate directory. From the repository root, pass the directory containing `index.html` to the preview server.
 
@@ -52,6 +52,6 @@ Open [the local site](http://127.0.0.1:8000/) in desktop Chrome. This build read
 4. **Wired operation.** Type on both halves, disconnect and reconnect each, then power cycle. Verify the saved layout, lighting and key releases.
 5. **Wireless operation.** Compare key reports across cable, RF, mixed links and Bluetooth. Check brightness changes and unplug after five idle minutes. Pair a new host in the dock, undock and redock. Verify reconnection, deletion and the two corner return gesture. Check both halves for dark lights and stale battery readings.
 6. **Shared editor.** Test remapping, chords, macros, lighting and backups on each supported platform. Discard must restore the session and Save must survive a power cycle. Confirm a rejected edit leaves settings unchanged.
-7. **Distribution.** Check desktop launch, permission errors, browser startup, virtual mode, concurrent keyboard access and model selection. Verify archive checksums and confirm that unchanged images retain their versions. Test rejection of damaged downloads before any write.
+7. **Distribution.** Launch the Linux AppImage and Windows executable. On macOS, copy the app from the disk image to Applications, eject the image and launch the installed app. Check permission errors, browser startup, virtual mode, concurrent keyboard access and model selection. Verify download checksums and confirm that unchanged firmware images retain their versions. Test rejection of damaged downloads before any write.
 
 Update the relevant row when a check passes on hardware. Include the app version, device revision and firmware version. Keep simulated results separate from physical verification.

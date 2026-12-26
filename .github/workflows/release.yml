@@ -75,7 +75,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev squashfs-tools desktop-file-utils
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.os }}
@@ -83,17 +83,45 @@ jobs:
         if: runner.os != 'Linux'
         run: cargo test --locked --lib -p config-client -p firmware-installer
       - name: Build portable desktop app
+        id: package
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
             cargo build --locked --release -p configurator --target x86_64-apple-darwin --target aarch64-apple-darwin
           else
             cargo build --locked --release -p configurator
           fi
-          cargo xtask package-desktop
+          package=$(cargo xtask package-desktop)
+          echo "path=$package" >> "$GITHUB_OUTPUT"
+      - name: Verify the AppImage contents without mounting it
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE: ${{ steps.package.outputs.path }}
+        run: |
+          cd "$(mktemp -d)"
+          "$APPIMAGE" --appimage-extract packaging/linux/70-keyhoarder.rules
+          cmp squashfs-root/packaging/linux/70-keyhoarder.rules "$GITHUB_WORKSPACE/packaging/linux/70-keyhoarder.rules"
+          "$APPIMAGE" --appimage-extract
+          test -x squashfs-root/AppRun
+          cmp squashfs-root/AppRun "$GITHUB_WORKSPACE/target/release/configurator"
+          cmp squashfs-root/.DirIcon squashfs-root/com.keyhoarder.configurator.png
+          desktop-file-validate squashfs-root/com.keyhoarder.configurator.desktop
+      - name: Verify the mounted disk image
+        if: runner.os == 'macOS'
+        env:
+          DMG: ${{ steps.package.outputs.path }}
+        run: |
+          volume="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" "$DMG"
+          trap 'hdiutil detach "$volume"' EXIT
+          [[ "$(readlink "$volume/Applications")" == /Applications ]]
+          app="$volume/KeyHoarder.app"
+          cmp "$volume/.VolumeIcon.icns" "$app/Contents/Resources/KeyHoarder.icns"
+          codesign --verify --strict "$app"
+          lipo "$app/Contents/MacOS/KeyHoarder" -verify_arch arm64 x86_64
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ runner.os }}
-          path: target/desktop/KeyHoarder-*
+          path: ${{ steps.package.outputs.path }}
           if-no-files-found: error
 
   build:
@@ -209,13 +237,16 @@ jobs:
         run: |
           if [[ "$DESKTOP" == true ]]; then
             [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 3 ]]
+            for suffix in linux-x86_64.AppImage macos-universal.dmg windows-x86_64.exe; do
+              test -s "downloads/KeyHoarder-${TAG#v}-$suffix"
+            done
           fi
           (cd downloads && sha256sum ./* > SHA256SUMS && sha256sum --check SHA256SUMS)
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
             [[ "$draft" == true ]] || exit 0
           else
             gh release create "$TAG" --draft --verify-tag --title "KeyHoarder $TAG" --generate-notes \
-              --notes "Open [KeyHoarder](https://keyhoarder.com/) for the full firmware catalogue and guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop archives have no publisher signature or notarisation. Unchanged images keep their existing versions."
+              --notes "Open [KeyHoarder](https://keyhoarder.com/) for the full firmware catalogue and guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation. Unchanged firmware keeps its existing version."
           fi
           gh release upload "$TAG" downloads/* --clobber
           gh release edit "$TAG" --draft=false

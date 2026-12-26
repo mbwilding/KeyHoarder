@@ -54,7 +54,12 @@
               llvm
               nodejs
               qemu
-            ]);
+            ])
+            ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.curl
+              pkgs.desktop-file-utils
+              pkgs.squashfsTools
+            ];
             LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             LD_LIBRARY_PATH = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
               pkgs.lib.makeLibraryPath (

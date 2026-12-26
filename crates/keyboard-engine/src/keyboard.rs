@@ -975,7 +975,7 @@ mod tests {
         let mut keyboard = Keyboard::default();
         let mut map = [u16::MAX; KEYS];
         map[..3].copy_from_slice(&[53980, 5, 0xd367]);
-        map[81] = 6;
+        map[POSITIONS + 1] = 6;
         keyboard.configure_keymap(&map);
         let mut multi_actions = [u16::MAX; 774];
         multi_actions[..5].copy_from_slice(&actions);
@@ -1392,8 +1392,8 @@ mod tests {
         let mut k = Keyboard::default();
         let mut map = [0xffff; KEYS];
         map[..4].copy_from_slice(&[TOGGLE + 1, 4, 5, MOVE + 2]);
-        map[81] = 0;
-        map[163] = MOVE;
+        map[POSITIONS + 1] = 0;
+        map[2 * POSITIONS + 3] = MOVE;
         k.configure_keymap(&map);
         scan(&mut k, 1);
         scan(&mut k, 1);
@@ -1414,8 +1414,8 @@ mod tests {
         let mut k = Keyboard::default();
         let mut map = [0xffff; KEYS];
         map[..4].copy_from_slice(&[SHIFT + 1, SHIFT + 1, 4, 5]);
-        map[82] = 6;
-        map[83] = 7;
+        map[POSITIONS + 2] = 6;
+        map[POSITIONS + 3] = 7;
         k.configure_keymap(&map);
         scan(&mut k, 3);
         scan(&mut k, 6);

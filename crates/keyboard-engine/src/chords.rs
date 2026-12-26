@@ -357,6 +357,7 @@ mod tests {
     use super::*;
 
     const NONE: Rows = [0; ROWS];
+    const LAST: usize = POSITIONS - 1;
 
     fn rows(positions: &[usize]) -> Rows {
         let mut out = NONE;
@@ -384,13 +385,16 @@ mod tests {
 
     #[test]
     fn first_release_ends_action_and_held_members_stay_owned() {
-        for survivor in [0, 79] {
-            let mut c = configured(&[chord(&[0, 79], 44)], 0);
+        for survivor in [0, LAST] {
+            let mut c = configured(&[chord(&[0, LAST as u16], 44)], 0);
             assert_eq!(c.update(rows(&[0]), 0, 0), (NONE, None));
             assert_eq!(c.status(), [1, 10, 1, 1, 0, 0]);
-            assert_eq!(c.update(rows(&[0, 79]), 0, 9), (NONE, Some(44)));
+            assert_eq!(c.update(rows(&[0, LAST]), 0, 9), (NONE, Some(44)));
             assert_eq!(c.status(), [1, 10, 2, 0, 2, 0]);
-            assert_eq!(c.update(rows(&[0, 79, 21]), 1, 10), (rows(&[21]), Some(44)));
+            assert_eq!(
+                c.update(rows(&[0, LAST, 21]), 1, 10),
+                (rows(&[21]), Some(44))
+            );
             assert_eq!(c.update(rows(&[survivor, 21]), 1, 11), (rows(&[21]), None));
             assert_eq!(c.update(rows(&[survivor]), 1, 12), (NONE, None));
             assert_eq!(c.update(NONE, 1, 13), (NONE, None));
@@ -407,14 +411,14 @@ mod tests {
             &[
                 chord(&[4, 5], 9),
                 chord(&[4, 5], 10),
-                chord(&[0, 2, 4, 5, 7, 79], 11),
+                chord(&[0, 2, 4, 5, 7, LAST as u16], 11),
             ],
             0,
         );
         assert_eq!(c.update(rows(&[4, 5]), 0, 20), (NONE, None));
         assert!(c.pending());
         assert_eq!(
-            c.update(rows(&[0, 2, 4, 5, 7, 79]), 0, 21),
+            c.update(rows(&[0, 2, 4, 5, 7, LAST]), 0, 21),
             (NONE, Some(11))
         );
         c.reset();

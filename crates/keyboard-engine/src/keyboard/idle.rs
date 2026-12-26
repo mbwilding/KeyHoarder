@@ -195,6 +195,7 @@ mod tests {
     fn holding_and_releasing_a_key_reset_the_timer_and_preserve_the_wake_key() {
         let mut k = Keyboard::default();
         k.idle.configure(1, 1, Some(0));
+        k.configure_keymap(&[4; crate::geometry::KEYS]);
         scan(&mut k, 1);
         assert!(tick(&mut k, 4000, true).is_empty());
         scan(&mut k, 0);

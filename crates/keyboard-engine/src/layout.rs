@@ -101,11 +101,20 @@ mod tests {
     use super::*;
     use crate::hid::Key::*;
 
+    const DEFY: bool = matches!(keyboards::BOARD.model.as_bytes(), b"defy");
+
     #[test]
-    fn focus_defaults_use_kaleidoscope_key_codes() {
-        assert_eq!(default_code(0), 0x29);
+    fn volume_keys_use_keyboard_codes() {
         assert_eq!(Key(KeyboardVolumeUp).code(), 0x80);
         assert_eq!(Key(KeyboardVolumeDown).code(), 0x81);
+    }
+
+    #[test]
+    fn defy_defaults_use_kaleidoscope_key_codes() {
+        if !DEFY {
+            return;
+        }
+        assert_eq!(default_code(0), 0x29);
         assert_eq!(default_code(181), 0x5ce9);
         assert_eq!(default_code(197), 0x5cea);
         assert_eq!(default_code(38), 0x4300);
@@ -116,7 +125,10 @@ mod tests {
     }
 
     #[test]
-    fn thumb_groups_follow_scanner_order() {
+    fn defy_thumb_groups_follow_scanner_order() {
+        if !DEFY {
+            return;
+        }
         let thumb = |column: usize| default_code(64 + column);
         assert_eq!(thumb(2), Key(Space).code());
         assert_eq!(thumb(1), SHIFT + 2);
@@ -127,7 +139,10 @@ mod tests {
     }
 
     #[test]
-    fn base_has_two_unassigned_thumb_keys_and_ten_gaps() {
+    fn defy_base_has_two_unassigned_thumb_keys_and_ten_gaps() {
+        if !DEFY {
+            return;
+        }
         assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 68);
         assert_eq!([default_code(70), default_code(71)], [0; 2]);
         for layer in [0, 80] {
@@ -137,7 +152,10 @@ mod tests {
     }
 
     #[test]
-    fn lighting_defaults_come_from_the_manifest() {
+    fn defy_lighting_defaults_come_from_the_manifest() {
+        if !DEFY {
+            return;
+        }
         let palette = default_palette();
         assert_eq!(palette[..8], [255, 196, 0, 0, 0, 254, 24, 0]);
         let colors = crate::lighting::ColorMap::factory();

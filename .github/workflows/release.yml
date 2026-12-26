@@ -64,7 +64,7 @@ jobs:
         run: cargo test --locked -p firmware-manifest -p firmware-installer -p neuron-loader
       - name: Build KeyHoarder and verify the published firmware
         run: |
-          cargo config-web build
+          cargo web build
           cd target/web/firmware
           sha256sum --check ../../web-firmware/SHA256SUMS
       - uses: actions/configure-pages@v6

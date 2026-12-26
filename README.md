@@ -147,7 +147,7 @@ cargo xtask image bin "${candidate:?Set candidate to the reviewed directory}/neu
 sha256sum target/defy.bin
 ```
 
-Check the SHA256 against the reviewed application digest. Open [KeyHoarder](https://keyhoarder.com/) in Chrome or Edge, or run ``cargo config-desktop``. Connect to the Defy, open **Firmware Update**, choose `target/defy.bin` and confirm installation. Press the top left key when prompted. In the browser, select the Neuron loader in the serial chooser. Wait for CRC32 verification, restart and the settings comparison.
+Check the SHA256 against the reviewed application digest. Open [KeyHoarder](https://keyhoarder.com/) in Chrome or Edge, or run ``cargo desktop``. Connect to the Defy, open **Firmware Update**, choose `target/defy.bin` and confirm installation. Press the top left key when prompted. In the browser, select the Neuron loader in the serial chooser. Wait for CRC32 verification, restart and the settings comparison.
 
 ## Verify the install
 

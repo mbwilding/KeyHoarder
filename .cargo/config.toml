@@ -4,8 +4,8 @@ inspect-neuron = "run --locked --quiet -p neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"
 check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --bin neuron-recovery --"
 xtask = "run --locked --quiet -p xtask --"
-config-desktop = "run -p configurator --"
-config-web = "run --quiet -p configurator-xtask --"
+desktop = "run -p configurator --"
+web = "run --quiet -p configurator-xtask --"
 
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg=web_sys_unstable_apis"]

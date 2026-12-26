@@ -86,7 +86,7 @@ Before saving, KeyHoarder reads back the key assignments and multi-action entrie
 
 **Meh** holds Ctrl, Alt and Shift together. **Hyper** adds Super, Win or Cmd. Both include Shift, so the keycap shows the chord name once even when the stored base key is Left Shift. A shortcut with another key still shows it, for example **Hyper+A**.
 
-A colored arrow on Firmware or a connected keyboard opens [the available update](../../docs/hosted-firmware.md#firmware-versions) for that controller. Updates are optional. Locally built apps check the published manifest by default. Build with `cargo build -p configurator --no-default-features` or `cargo config-web build --no-default-features` for local files only.
+A colored arrow on Firmware or a connected keyboard opens [the available update](../../docs/hosted-firmware.md#firmware-versions) for that controller. Updates are optional. Locally built apps check the published manifest by default. Build with `cargo build -p configurator --no-default-features` or `cargo web build --no-default-features` for local files only.
 
 The desktop and web apps offer [Install firmware](../../docs/hosted-firmware.md#choose-firmware) in Keyboard Manager before connection. Select **Get latest firmware** or choose local files. The app detects the restarting Neuron automatically when it has access. If prompted, use **Connect Neuron** to grant access. The Defy Wireless installer reads and verifies the custom layout directly over Focus. After updating both scanners and the Neuron, it automatically restores, saves and verifies supported settings on the same chip. Keep the app or tab open until it finishes. The STM32 Voyager and revision A Moonlander installers verify all exposed flash pages without saving a firmware backup. After restart, select **Connect** for your model to open the editor. The browser requests access to the restarted keyboard separately from the firmware loader.
 
@@ -125,7 +125,7 @@ The [Bazecor palettes](src/ui/theme/bazecor.rs) define the colors for each mode.
 ## Run
 
 ```sh
-cargo config-desktop
+cargo desktop
 ```
 
 Desktop scans at startup. One keyboard opens directly in the Layout Editor. If several are connected, the app reads them concurrently and shows their previews in Keyboard Manager. Keyboard Manager updates when keyboards are plugged in or removed. A newly attached keyboard opens automatically if it is the only one available. An existing session or open virtual chooser stays in place. **Rescan** remains available if automatic detection fails. **Disconnect** returns to the list without reconnecting automatically. Choose **Add virtual** and select a model to edit without hardware. Desktop device access is hidraw on Linux and needs [read and write access](../../docs/linux.md) to the keyboard's configuration interface.
@@ -137,10 +137,10 @@ Use Chrome or Edge over HTTPS or localhost. On Android, connect the keyboard dir
 The browser uses WebHID when available and WebUSB otherwise. Each API has separate device permissions. Use **Connect USB** to grant access to a keyboard. On subsequent visits and when devices connect or disconnect, KeyHoarder checks for keyboards the browser still allows this site to use. It opens each approved keyboard automatically and shows the editor directly for a single match. New or revoked permissions require the chooser again.
 
 ```sh
-cargo config-web serve
+cargo web serve
 ```
 
-Open <http://localhost:8000/>. `cargo config-web build` writes the page, search and sharing metadata, robots.txt and sitemap.xml to `target/web`. The [artwork generator](xtask/src/branding.rs) creates the 1200 × 630 sharing image at `target/web/preview.png` and the Apple touch icon from the [app icon](assets/icon.svg). Check the [local preview](http://localhost:8000/preview.png) while the server is running.
+Open <http://localhost:8000/>. `cargo web build` writes the page, search and sharing metadata, robots.txt and sitemap.xml to `target/web`. The [artwork generator](xtask/src/branding.rs) creates the 1200 × 630 sharing image at `target/web/preview.png` and the Apple touch icon from the [app icon](assets/icon.svg). Check the [local preview](http://localhost:8000/preview.png) while the server is running.
 
 The [Release workflow](../../.github/workflows/release.yml) runs that build on each push to `main` that touches the app, the shared crates or a keyboard, and publishes it to [keyhoarder.com](https://keyhoarder.com/) through GitHub Pages. You can also start it manually. The build runs wasm-bindgen as a library, so no CLI install is needed. The Nix shell provides the `wasm32-unknown-unknown` target.
 
@@ -166,8 +166,8 @@ The [screenshot task](examples/screenshots.rs) writes one 1360 × 900 PNG per [s
 Running the command again replaces matching PNGs and leaves other files alone. To list scenes or capture one at a different size, run the desktop renderer directly.
 
 ```sh
-cargo config-desktop --list-scenes
-cargo config-desktop --snap layout.png --scene layout --settle --size 1360x900 --scale 1
+cargo desktop --list-scenes
+cargo desktop --snap layout.png --scene layout --settle --size 1360x900 --scale 1
 ```
 
 The Nix shell puts the window system and Vulkan libraries on `LD_LIBRARY_PATH`, which the window and the snapshots both need on NixOS.
@@ -175,14 +175,14 @@ The Nix shell puts the window system and Vulkan libraries on `LD_LIBRARY_PATH`, 
 A debug build can also be driven in its real window through Rune's inspect socket, newline delimited JSON-RPC on a Unix socket:
 
 ```sh
-cargo config-desktop --inspect-socket /tmp/configurator.sock --inspect-background
+cargo desktop --inspect-socket /tmp/configurator.sock --inspect-background
 ```
 
 `find` looks an element up by `key` or `text`, `input` with `{"key": "connect-keyboard"}` taps it, `wait` blocks on a key, a text or `{"idle": true}` and `snap` writes the window to a PNG. Element keys are the ones the tests click, such as `nav/Layout`, `layer/9`, `key/17`, `pick/5` and `save`.
 
 ## Rune
 
-Edit [icon.svg](assets/icon.svg) to change the desktop window icon, the seven sizes in the Windows `.ico`, the favicon, touch icon and sharing preview. Windows loads the embedded executable icon as resource 1. The [navigation bar](src/ui/components/nav.rs) and Keyboard Manager draw the mark with the current theme gradient. Run `cargo config-web build` to regenerate the site in `target/web`.
+Edit [icon.svg](assets/icon.svg) to change the desktop window icon, the seven sizes in the Windows `.ico`, the favicon, touch icon and sharing preview. Windows loads the embedded executable icon as resource 1. The [navigation bar](src/ui/components/nav.rs) and Keyboard Manager draw the mark with the current theme gradient. Run `cargo web build` to regenerate the site in `target/web`.
 
 Pinned to Rune `daff516`, which needs no `[patch.crates-io]` entries. Every Rune line must name the same revision. The browser build disables Rune's default features and enables `embedded-fonts`, `layer-effects` and `webgl`; without `layer-effects` the web renderer skips every shape, so keys and icons vanish. WebHID and WebUSB need `--cfg=web_sys_unstable_apis`, which `.cargo/config.toml` sets for wasm32.
 

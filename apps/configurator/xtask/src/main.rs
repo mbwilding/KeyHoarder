@@ -1,5 +1,5 @@
-//! `cargo config-web build` compiles KeyHoarder for wasm32 and runs wasm-bindgen as a library.
-//! `cargo config-web serve [port]` also serves the page on localhost, a secure context for WebHID.
+//! `cargo web build` compiles KeyHoarder for wasm32 and runs wasm-bindgen as a library.
+//! `cargo web serve [port]` also serves the page on localhost, a secure context for WebHID.
 
 #[path = "../../artwork.rs"]
 mod artwork;
@@ -167,7 +167,7 @@ fn main() -> Result<()> {
         ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
         _ => {
-            Err("usage: cargo config-web build | cargo config-web serve [port] [--offline] [--no-default-features]".into())
+            Err("usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features]".into())
         }
     }
 }

@@ -108,10 +108,10 @@ cargo fetch --locked
 cargo xtask web-firmware
 export KEYHOARDER_WEB_FIRMWARE="$PWD/target/web-firmware"
 cargo test --locked -p firmware-manifest -p firmware-installer -p neuron-loader
-cargo config-web build
+cargo web build
 ```
 
-Use `cargo config-web serve` with the same environment for localhost. Without the environment variable the development app uses `https://keyhoarder.com/firmware/manifest.json`, just like desktop. If the service still only publishes [checksums](https://keyhoarder.com/firmware/SHA256SUMS), downloads remain available without update badges. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
+Use `cargo web serve` with the same environment for localhost. Without the environment variable the development app uses `https://keyhoarder.com/firmware/manifest.json`, just like desktop. If the service still only publishes [checksums](https://keyhoarder.com/firmware/SHA256SUMS), downloads remain available without update badges. The [firmware task](../tools/xtask/src/firmware.rs) reads the [manifests](keyboards.md#manifest), builds the selected STM32 images, uses the Neuron clock and settings build, and seals the shared RP2040 scanner image.
 
 The [web build](../apps/configurator/xtask/src/main.rs) publishes the declared binaries, `manifest.json` and `SHA256SUMS` from `target/web-firmware/` to `target/web/firmware/`. Pages serves them under `https://keyhoarder.com/firmware/`. The [installer build](../crates/firmware-installer/build.rs) includes only the manifest in WebAssembly. Missing or altered images fail the build.
 
@@ -119,8 +119,8 @@ To disable update checks and hosted downloads at build time, omit the default `h
 
 ```sh
 cargo build -p configurator --no-default-features
-cargo config-web build --no-default-features
-cargo config-web serve --no-default-features
+cargo web build --no-default-features
+cargo web serve --no-default-features
 ```
 
 Opening the app or browsing the catalogue downloads no firmware images. Selecting **Get latest firmware** downloads only the files for the selected keyboard. The [installer](../crates/firmware-installer/src/package.rs) checks the size, full digest and hardware format of every required image before offering USB access. It keeps the verified bytes in memory through the install. Resuming at the Neuron loader after a refresh requires fresh verification of the controller and scanner images. A failed download can be retried before flashing. The checksums identify the build outputs and do not attest to a hardware test or independent approval.

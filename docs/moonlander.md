@@ -40,7 +40,7 @@ The drawing uses Oryx’s column pitch as one unit. Rows are 1.03 units apart. T
 The five rows of sixteen positions are a logical matrix. The first three rows have seven switches on each side. Row four includes the shaped keys. Row five includes the other six thumbs. The 72 LED indices follow Oryx key order, left 0 through 35 and right 36 through 71. The [shared scanner](../firmware/stm32f303/src/wiring.rs) derives the switch table from the [manifest wiring](keyboards.md#stm32f303-wiring).
 
 ```sh
-cargo config-desktop --snap target/moonlander.png --scene moonlander --settle --size 1500x950 --scale 1
+cargo desktop --snap target/moonlander.png --scene moonlander --settle --size 1500x950 --scale 1
 KEYBOARD=zsa/moonlander cargo test --locked -p keyboard-engine the_factory_layer
 ```
 

@@ -252,7 +252,7 @@ impl Model {
             }
         });
         w.section(LAYOUT, 4, |b| {
-            // The first byte once hid two fixed layers and is kept so saved records still match.
+            // Keep the reserved first byte at 1 for compatibility with saved records.
             b.bytes(&[1, self.keyscan]);
             b.words(1, |_| self.default_layer);
         });

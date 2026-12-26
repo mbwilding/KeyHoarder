@@ -1,5 +1,5 @@
-//! The offline trial rehearsal, formerly `tools/trial/{run,loader,historical}.sh` and
-//! `tools/trial/bounded/{build,run,rc,rc_cases}.sh`.
+//! Rehearses firmware installation, startup and recovery offline.
+//! Clock tests cover oscillator selection and startup timeouts.
 
 use crate::{
     Result,
@@ -402,7 +402,7 @@ impl Trial {
         Ok((log?, trace_text))
     }
 
-    /// The flags the shell scripts exported to every step. The capture test reads them.
+    /// Selects the image directory and scenarios for the command stream capture test.
     fn flag_env<'a>(&'a self, dir: &'a OsString) -> Vec<(&'static str, &'a OsStr)> {
         let bit = |b: bool| OsStr::new(if b { "1" } else { "0" });
         let mut env = vec![
@@ -1056,7 +1056,7 @@ impl Trial {
         )
     }
 
-    /// The patched Embassy build, formerly `tools/trial/bounded/build.sh`.
+    /// Builds the Defy controller with time limits on clock startup.
     fn bounded_build(&self, rc: bool) -> Result<()> {
         self.bounded_controller(rc, "dygma/defy")
     }
@@ -1920,7 +1920,7 @@ pub fn historical_into(root: &Path, out: &Path) -> Result<()> {
     .historical()
 }
 
-/// The internal RC selector replay, formerly `tools/trial/bounded/rc.sh`.
+/// Replays internal RC oscillator selection during startup.
 pub fn rc(root: &Path, half: Option<HalfDiagnostic>) -> Result<()> {
     let o = Options {
         n2_reboot: true,

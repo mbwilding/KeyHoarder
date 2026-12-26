@@ -1,4 +1,4 @@
-//! Read-only battery telemetry from the Defy coprocessor. See docs/hardware.md.
+//! Read-only battery telemetry from the Defy coprocessor. See docs/devices/dygma/defy.md#hardware-reference.
 use crate::Battery;
 use dygma_protocol::Error;
 

@@ -1,6 +1,6 @@
 # Settings store
 
-The Rust firmware stores settings in its own versioned record. The stock 2.6.0 pages stay untouched, so rolling back to stock still finds the last stock-format settings.
+KeyHoarder stores settings in its own versioned record. On the Defy the store leaves the original EEPROM pages untouched. A firmware installer can still erase settings. [Back up your layout](quick-start.md#first-installation) before changing firmware.
 
 ## Factory defaults
 
@@ -26,60 +26,37 @@ The encoder omits only exact trailing padding. Macro bytes and packed colours en
 
 ## Slots
 
-The [`settings-store`](../crates/settings-store/src/lib.rs) crate is vendor neutral. It keeps one record in two alternating slots. Each slot starts with a 24 byte header: magic, format, sequence, length, payload CRC32 and header CRC32. The payload follows at offset 32. Loading picks the valid slot with the newest sequence and checks both CRCs.
+The [`settings-store`](../crates/settings-store/src/lib.rs) crate is vendor neutral. It keeps one record in two alternating slots. The 24 byte slot header contains the magic number, format, sequence, length, payload CRC32 and header CRC32. The payload follows at offset 32. Loading picks the valid slot with the newest sequence and checks both CRCs.
 
 Records end on a four byte boundary. The STM32F303 flash driver accepts writes in multiples of eight bytes. If the last write falls short, the store appends four erased bytes (`0xff`) to that write only. The recorded length, checksum and readback comparison exclude those bytes. Existing slots remain compatible.
 
-A save works in this order:
+The store commits a save in four steps.
+
 1. Erase the slot that does not hold the current record.
 2. Write the payload.
 3. Write the header.
 4. Read both back.
 
-The previous record stays valid until the new header is complete. A host test cuts power after every page erase and every word write of a full save. Each cut tears the interrupted operation, and every cut still loaded the old or the new record. Saving again afterwards also succeeded.
+The previous record stays valid until the new header is complete. A host test simulates power loss during each page erase and word write. After each interruption the store must load either the old or the new record and accept another save.
 
-## Neuron layout
-
-| Range | Use |
-| --- | --- |
-| `0x6F000..0x72000` | Slot A, three pages |
-| `0x72000..0x75000` | Slot B, three pages |
-| `0x75000..0x77000` | Stock 2.6.0 settings pages, never written by the Rust store |
-| `0x77000` | Historical N2 loader |
-
-The [board adapter](../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. Its boot buffer fits the slot payload so a longer record with unknown sections can still be checked. Saving only reserves the current maximum record size. It accepts settings reads, writes and erases only inside `0x6F000..0x75000`. It verifies each erased page and writes only to blank words while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
-
-The Neuron erases each page in 100 intervals of 1 ms, keeping the cumulative 100 ms erase time. See the [nRF52833 flash specification](https://docs.nordicsemi.com/r/bundle/ps_nrf52833/page/nvmc.html?section=register.ERASEPAGEPARTIALCFG). A timer gives the wired scanners 1 ms to exchange data after each interval and before each batch of up to 16 words. A single executor yield could start another erase before a scanner retried. The separate Bluetooth peer store still uses ten 10 ms intervals. The [scanner replay](../firmware/dygma/defy/rp2040/src/board/tests.rs) checks both lighting and typing during saves.
-
-A stock update's sized erase reaches `0x72000` and clears slot A. That loses Rust settings only when stock firmware is deliberately reinstalled.
+See the [Defy flash map](devices/dygma/defy/memory.md#saving-settings) for page locations, power checks and erase timing. The [STM32F303 store](../firmware/stm32f303/src/store.rs) handles the Voyager and Moonlander.
 
 ## Boot and save
 
-At boot the firmware loads the newest valid record. Without one it starts from defaults and reports `ready`; the stock pages are never read for settings. Nothing is written until a save. Restore earlier settings with `cargo flash-neuron --restore` and `--save`.
+At boot the firmware loads the newest valid record. Without one it uses defaults and reports `ready`. Loading defaults leaves flash unchanged. To restore earlier settings, [open a backup](../apps/configurator/README.md#save-a-backup) in the Configurator and choose **Save changes**.
 
 `SaveStatus` reports `ready`, `loaded`, `saved`, `failed`, `pending` or `disabled`. `Save` works from any state except `disabled` and `pending`, and replies once the record has verified or failed.
 
-## QEMU evidence
+## Save tests
 
-`cargo xtask alarm --first-save` runs 14 cases in the alarm guest with the real adapter. The guest maps flash as RAM and emulates partial page erase between executor turns. The profile is a synthetic fixture uploaded over the configuration interface. The fixture generator also writes a two-slot region built on the host with the same record and store code.
+Run `cargo xtask alarm --first-save` with the [offline harness](harness.md). The [save tests](../qemu/alarm/save.rs) exercise the Neuron adapter using emulated flash and a synthetic profile.
 
-| Case | Setup | Result |
-| --- | --- | --- |
-| 42 | Blank store and stock pages, profile uploaded | Two saves verified, in slots A then B |
-| 43 | Blank, defaults | First record verified |
-| 44 | Profile in the stock pages | Defaults served, nothing migrated; save verified; stock pages unchanged |
-| 45 | Preloaded record | `loaded`; readback matches; next save goes to slot B; slot A unchanged |
-| 46 | VBUS lost during a save | `failed`; no header in slot A |
-| 47 | A written word changed during a save | `failed` by read-back verification |
-| 48 | Newer slot B with a corrupt payload | Falls back to slot A, `loaded` |
-| 49 | Corrupt only record | `ready`; save replaces it in slot A |
-| 50 to 52 | Loader word `0x75000`, mismatched UICR, or unknown loader | `disabled` |
-| 53 | USB reset event during a save | `failed` |
-| 54 | Preloaded record, VBUS lost while saving to slot B | `failed`; slot A unchanged |
-| 55 | Three saves | Sequences 1, 2 and 3 alternate between slots A, B and A |
+| Case | Expected behaviour |
+| --- | --- |
+| Blank store or data in stock pages only | Load defaults and save to slot A without modifying stock pages |
+| Repeated saves | Alternate slots and increment the sequence number |
+| Corrupt newest record | Load the previous valid record, or defaults if neither is valid |
+| Lost power, USB reset or changed data during a write | Report failure and keep any previous valid slot intact |
+| Unsupported or conflicting loader addresses | Disable saves |
 
-The [save replay](../qemu/alarm/save.rs) advances the virtual RTC to each alarm. It requires at least 33 ticks between partial erases, checks the 1 ms duration register and applies a page erase after the hundredth interval. Each enabled save must erase exactly the three pages of one slot. All cases check that the stock pages and adjacent words are unchanged and that NVMC returns to read only mode.
-
-## Image padding
-
-The persistence trial build once ended exactly on a page boundary. Historical N2 programmes one word past a page aligned image, outside the requested erase. `neuron_inspect::elf::inspect` now appends one erased word in that case, so the erase covers the next page. `cargo xtask` and the trial guest apply the same rule. Previously pinned images were not page aligned, so their digests are unchanged.
+The emulator checks the 1 ms partial erase intervals, verifies that a completed save erases only the three pages of one slot and checks that the controller returns to read only mode.

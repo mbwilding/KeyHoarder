@@ -1,4 +1,4 @@
-//! SPI rearm, registration and HID replays, formerly `tools/rearm/run.sh`.
+//! Checks SPI rearming, half registration and HID report delivery in QEMU.
 
 use crate::{
     Result,

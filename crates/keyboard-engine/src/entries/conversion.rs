@@ -25,7 +25,7 @@ pub(crate) fn registered([tap, hold, a, b, c]: [u16; 5]) -> Option<u16> {
         let index = ((hold & 0xff) - FIRST_MOD) | side;
         MODIFIER + (index << 8)
     } else if (SHIFT..SHIFT + 10).contains(&hold) {
-        // The stock range search finds layer shifts but misses layer locks.
+        // Layer holds must be momentary. Layer locks have no tap hold encoding.
         LAYER + ((hold - SHIFT) << 8)
     } else {
         return None;

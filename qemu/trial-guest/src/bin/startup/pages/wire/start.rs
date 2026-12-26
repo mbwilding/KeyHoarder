@@ -136,12 +136,12 @@ fn complete(pos: usize) -> usize {
 }
 
 pub(in crate::pages) fn exercise() {
-    // Restore the parser loop and timer, then stop after USB teardown.
+    // This replay exercises the parser and timer through USB teardown.
     super::poll_return(false);
     patch(0x78b5c, 0x4770, 0xb570);
     patch(0x7c1f2, 0x4b18, 0x2001);
     patch(0x7c1f4, 0xf04f, 0xbde0);
-    // Redirect POWER, NVIC and USBD to guest RAM.
+    // Guest RAM models the POWER, NVIC and USBD registers.
     patch(0x793ac, 0xf04f, 0xf44f);
     patch(0x793ae, 0x4380, 0x1300);
     for at in [0x79070, 0x78828, 0x7899c, 0x7a67c] {

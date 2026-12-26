@@ -6,7 +6,7 @@ const SPAN: usize = 0x7b8e8;
 const STREAM: &[u8; 112] = include_bytes!(concat!(env!("TRIAL_DIR"), "/identity.stream"));
 
 extern "C" fn reply_queue() -> usize {
-    // Only install the guest return after the loader has finished reading itself.
+    // The loader must finish its CRC check before the guest changes the return path.
     poll_return(true);
     TX
 }

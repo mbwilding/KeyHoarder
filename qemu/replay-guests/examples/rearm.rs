@@ -131,7 +131,7 @@ extern "C" fn second() {
 }
 
 fn stock_init(i: usize) {
-    // Reconstruct the pinned link, HAL and nrfx objects without running board startup.
+    // The guest supplies the link, HAL and nrfx state normally set up during board startup.
     let link = 0x20010000 + i * 0x100;
     let hal = link + 0x40;
     let instance = link + 0x60;

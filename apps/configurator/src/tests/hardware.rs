@@ -2,8 +2,8 @@ use super::*;
 
 static ATTACHED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Reads every setting from an attached keyboard through the desktop transport. It sends no
-/// write, save or loader request. Run with `cargo test -- --ignored attached`.
+/// Read settings without writing, saving or entering the loader.
+/// Run with `cargo test -p configurator an_attached_keyboard_loads -- --ignored`.
 #[test]
 #[ignore = "needs an attached keyboard"]
 fn an_attached_keyboard_loads() {
@@ -113,7 +113,7 @@ fn two_attached_keyboards_load_concurrently() {
 }
 
 #[test]
-#[ignore = "requires an approved Bluetooth trial and a matching backup"]
+#[ignore = "requires DEFY_BASELINE and DEFY_OPERATION. Save operations write to the keyboard"]
 fn bluetooth_record_trial() {
     let _attached = ATTACHED.lock().unwrap();
     use std::{env, fs, sync::mpsc::channel, time::Duration};

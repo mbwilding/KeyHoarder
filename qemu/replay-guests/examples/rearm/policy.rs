@@ -87,7 +87,7 @@ fn check(index: usize, timed: bool, packets: &[Packet]) {
         (10 | 11, true) if tracked => &[K(ESC), K(BOTH), K(BACKSPACE), Aux, Aux, Aux, UP],
         (8, true) => &[K(ESC), K(BOTH), K(BACKSPACE), UP, Aux, Aux, Aux],
         (9, true) => &[K(ESC), K(BOTH), K(ESC), UP, Aux, Aux, Aux],
-        // Known failures: a held key can repeat, and a deeper release pair collapses.
+        // Without tracking, a held key can repeat and two queued releases can merge.
         (10 | 11, true) => &[
             K(ESC),
             K(BOTH),

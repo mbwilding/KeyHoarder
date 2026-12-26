@@ -1,5 +1,5 @@
-//! RTC1 alarm, software entry and first save replays, formerly `tools/trial/alarm.sh`. Builds the
-//! rearm example in a scratch workspace with the alarm guest spliced in and RAM backed peripherals.
+//! Replays RTC1 alarms, software loader entry and the first settings save.
+//! A temporary build of the rearm guest models the peripherals in RAM.
 
 use crate::{
     Result,

@@ -126,7 +126,7 @@ impl Report {
     }
 }
 
-// The 2.6.0 gateway suggestion at 0x273a0 reads FICR.DEVICEADDR[0].
+// The Defy 2.6.0 gateway derives the pairing address from FICR.DEVICEADDR[0].
 fn suggested_address(word: u32) -> Option<Address> {
     Address::new(match word >> 24 {
         0x55 | 0xaa => word ^ 0xc000_0000,

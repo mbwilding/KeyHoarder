@@ -1,4 +1,4 @@
-//! Cabled Defy scanner. Only the four sectors covered by the keys trial may change.
+//! Cabled Defy scanner recovery. The default write window covers four application sectors.
 use crate::{BASE, BLOCK, Bus, Error, PAGE, address, backup, inspect, program, region};
 pub use dygma_protocol::{Recovery, Side};
 use sha2::{Digest, Sha256};

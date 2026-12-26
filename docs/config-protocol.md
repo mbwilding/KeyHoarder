@@ -36,7 +36,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Maintenance(RestartHalves)` | Acknowledge and pulse both scanner reset lines. The controller stays on USB. |
 | `Maintenance(RightRecovery(step))` | Arm, press the top left key, check status and confirm to open the right scanner service. A loader confirmation cannot be reused. |
 | `Maintenance(LeftRecovery(step))` | Arm, press the top right key, check status and confirm to open the left scanner service. The confirmation works with the left scanner offline. |
-| `Maintenance(UpdateHalves(step))` | Arm, tap the top left key, check status and confirm to open an [update of both halves](defy.md#update-keyhoarder). If the left half is not connected, the top right key confirms. The session updates the scanners only. |
+| `Maintenance(UpdateHalves(step))` | Arm, tap the top left key, check status and confirm to open an [update of both halves](devices/dygma/defy.md#update-keyhoarder). If the left half is not connected, the top right key confirms. The session updates the scanners only. |
 
 Maintenance is appended to the request list. Unsupported builds reject it. A reply acknowledges a request and does not confirm a successful restart. Verify the new HID session or the two wired links afterwards. None of the maintenance requests writes flash.
 
@@ -54,7 +54,7 @@ A change marks the bitmap pending and the next send carries the state at that mo
 
 After `Describe`, the Configurator requests a snapshot of live settings, including unsaved edits. One `ReadRecord` request returns consecutive messages with the same request ID. Each message starts its own frame sequence. The client checks offsets, a constant total and the 8192 byte protocol limit. It checks the length and CRC32 against the snapshot before decoding. A partial or changed record cannot populate the cache.
 
-The Neuron encodes and checksums the record in 64 byte pieces and lets its other tasks run between them. A Defy half leaves its cable after 16 blank retries and goes dark until it rejoins. In the [half simulation](../firmware/dygma/defy/rp2040/src/board/tests.rs) one stall of 2.4 ms was harmless, 2.7 ms sometimes dropped the cable and 5 ms always did. Keep any uninterrupted Neuron work well under 2 ms. On hardware a single pass took about 7 ms including USB, against 2 ms for a small request, and still dropped both cables. In the emulator, scaled by that measurement, the longest piece takes about 0.35 ms.
+The Neuron encodes and checksums the record in 64 byte pieces, servicing other tasks between pieces. A Defy scanner abandons its cable after 16 blank retries. Keep uninterrupted Neuron work well under 2 ms. The [scanner simulation](../firmware/dygma/defy/rp2040/src/board/tests.rs) checks that short repeated delays preserve typing and lighting. A 2.7 ms stall can interrupt the simulated link. Actual timing depends on hardware and load.
 
 The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID and authenticated Bluetooth use the same requests.
 

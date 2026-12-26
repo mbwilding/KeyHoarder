@@ -257,7 +257,7 @@ async fn pair(
         if matches!(mode, Mode::Devices | Mode::Bluetooth) {
             return devices(resources, endpoint, &keypad).await;
         }
-        // The slot menu replaced the temporary pairing test.
+        // Only the device menu and Bluetooth modes support pairing.
         Err((Stage::START, 10, 0))
     };
     match select(split, radio).await {

@@ -23,7 +23,7 @@ extern "C" fn capture(_: usize, packet: Packet) -> u32 {
 
 #[unsafe(naked)]
 extern "C" fn check(seed: u32) {
-    // Seed the flags byte of the released handler's next stack frame.
+    // The stock handler can inherit the continuation bit when lighting is enabled.
     core::arch::naked_asm!(
         "sub sp, #72",
         "strb r0, [sp, #26]",

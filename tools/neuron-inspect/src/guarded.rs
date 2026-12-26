@@ -36,20 +36,19 @@ const INSTALLED: &str = "C0002e000,00017f38,0986121d#";
 const FOURTH_TRIAL: &str = "C0002e000,000183b0,0c985ff7#";
 const PERSISTENCE_SOURCE: &str = "C0002e000,0001a9b8,483f2822#";
 const STOCK: &str = "03472e7b43d94cf45d22b051f8678261b9ec0525885fd058463bf4b8c532e746";
-/// SHA256 of the reviewed persistence application digest text. The digest itself stays private.
+/// SHA256 of the approved persistence image digest, encoded as lowercase hexadecimal text.
 const REVIEW_COMMITMENT: &str = "c64c25f3eb16e603630e61c251cc4d2fc4976c20bd77c5188cd779023ae7d5fe";
 const PERSISTENCE_END: usize = 0x489b8;
 const PERSISTENCE_ERASE_END: usize = 0x49000;
-/// The first HID build, which replaced the persistence build on 20 December 2026.
+/// CRC requests for earlier HID builds accepted by the guarded start check.
 const FIRST_HID: &str = "C0002e000,00017468,20e99ef4#";
-/// The second HID build, which replaced it the same day.
 const SECOND_HID: &str = "C0002e000,00017538,b7fbe253#";
 const THIRD_HID: &str = "C0002e000,00017778,a14167c5#";
 #[cfg(test)]
 pub(super) const INSTALLED_HID_SHA256: &str =
     "67f4e6afab5c4a339520596675653098c7ae0e08a3cdb33a66bfa3deeb251afb";
 const INSTALLED_HID: &str = "C0002e000,00014878,0019b822#";
-/// The HID build that replaces it. Neither holds private data, so both are pinned here.
+/// Expected image digest for HID upgrades and returns from capture or recovery mode.
 const UPGRADE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const CAPTURE: &str = "8404b7c3baf3bfab4c5156e273a8a2bc07a2cfe6d8b2214edd63dec55f6a1dd1";
 const CAPTURE_CRC: &str = "C0002e000,000176d0,48ce1e26#";
@@ -1035,7 +1034,7 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
 mod tests {
     use super::*;
 
-    /// A stand in for the private reviewed digest. The real value never enters Git.
+    /// Synthetic image digest for testing review pin validation.
     const REVIEWED: &str = "6a0f2f3c5b9d4e1a8c7b6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a";
 
     fn words(line: &str) -> Vec<OsString> {

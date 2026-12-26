@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the pinned historical image from tools/trial/loader.sh"]
+    #[ignore = "requires the pinned N2 loader image at TRIAL_DIR/n2.bin"]
     fn capture_historical_request() {
         let dir = std::path::PathBuf::from(std::env::var_os("TRIAL_DIR").unwrap());
         let mut flash = Flash {

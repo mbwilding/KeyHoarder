@@ -1,0 +1,17 @@
+# Device guides
+
+Choose your model and check the hardware revision before installation. A matching USB ID alone cannot identify every supported controller. See the [compatibility matrix](../verification.md) for physical testing and known limits.
+
+| Brand | Model | Hardware | Restore original firmware |
+| --- | --- | --- | --- |
+| Dygma | [Defy](dygma/defy.md) | Wireless Neuron | [Bazecor](dygma/defy.md#return-to-stock) |
+| ZSA | [Moonlander Mark I](zsa/moonlander.md) | Revision A | [Oryx](zsa/moonlander.md#return-to-stock) |
+| ZSA | [Voyager](zsa/voyager.md) | STM32 with Ignition | [Oryx](zsa/voyager.md#return-to-stock) |
+| Foostan | [Corne Mini Choc](foostan/corne-mini.md) | Virtual preview only | No firmware changes |
+
+## Hardware references
+
+* **Defy.** [Stock compatibility](dygma/defy/compatibility.md), [SPI timings and recovery](dygma/defy/wired-protocol.md), [flash and erase limits](dygma/defy/memory.md) and [settings storage](../settings-store.md).
+* **Moonlander and Voyager.** Both use [STM32F303 firmware](../../firmware/stm32f303). Their [Moonlander](zsa/moonlander.md#revision-a-firmware) and [Voyager](zsa/voyager.md#firmware-crate) profiles specify different flash maps and loader entry points.
+
+For development, see the [architecture](../architecture.md), [keyboard manifest guide](../keyboards.md#add-a-keyboard) and [offline tests](../harness.md).

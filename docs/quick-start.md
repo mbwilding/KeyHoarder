@@ -24,13 +24,13 @@ The desktop archives have no publisher signature or notarisation. The Mac app ha
 
 If your keyboard still runs its original firmware, save a backup in Bazecor or keep your Oryx layout. Have another keyboard available. Close any other keyboard tools and connect only the device you want to flash, directly over USB.
 
-Choose **Install firmware** on Home, select your exact model and choose **Get latest firmware**. Check the model guide before starting. A firmware write can erase settings. Leave the app open and the USB cable connected until verification finishes.
+Choose **Install firmware** on Home, select your exact model and choose **Get latest firmware**. Check the [model guide](devices/README.md) before starting. A firmware write can erase settings. Leave the app open and the USB cable connected until verification finishes.
 
 | Model | Before starting | Recovery |
 | --- | --- | --- |
-| [Defy with Wireless Neuron](defy.md) | Custom layout, both halves cabled and battery switches off | [Restore both halves and Neuron](defy.md#return-to-stock) |
-| [Voyager](voyager.md) | STM32 only, left reset button | [Restore with Oryx](voyager.md#return-to-stock) |
-| [Moonlander Mark I](moonlander.md) | Revision A only, left recessed reset button | [Restore with Oryx](moonlander.md#return-to-stock) |
+| [Defy with Wireless Neuron](devices/dygma/defy.md) | Custom layout, both halves cabled and battery switches off | [Restore both halves and Neuron](devices/dygma/defy.md#return-to-stock) |
+| [Voyager](devices/zsa/voyager.md) | STM32 only, left reset button | [Restore with Oryx](devices/zsa/voyager.md#return-to-stock) |
+| [Moonlander Mark I](devices/zsa/moonlander.md) | Revision A only, left recessed reset button | [Restore with Oryx](devices/zsa/moonlander.md#return-to-stock) |
 
 ![Choosing the first installation package for the Defy](images/install-source.png)
 

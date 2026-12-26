@@ -304,7 +304,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "Set KEYHOARDER_BACKUP to a private TOML backup"]
+    #[ignore = "set KEYHOARDER_BACKUP to a KeyHoarder TOML backup"]
     fn private_backup_round_trip() {
         let bytes = std::fs::read(std::env::var_os("KEYHOARDER_BACKUP").unwrap()).unwrap();
         let Ok(file) = toml::from_slice::<Backup>(&bytes) else {

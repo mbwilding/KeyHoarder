@@ -9,9 +9,9 @@ use std::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Profile {
     Stock,
-    /// Earlier Rust builds that kept the stock CDC interface, including the installed one.
+    /// Legacy KeyHoarder builds with a CDC interface.
     Embassy,
-    /// The current Rust application: keyboard and configuration HID, optionally with WebUSB.
+    /// Keyboard and configuration HID interfaces, including builds with a legacy bulk interface.
     Hid,
 }
 

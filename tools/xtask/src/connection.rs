@@ -1,4 +1,4 @@
-//! The release connection replay, formerly `tools/connection/run.sh`.
+//! Compares connection, input and lighting behaviour with the stock firmware in QEMU.
 
 use crate::{
     Result,
@@ -133,7 +133,7 @@ fn icount() -> Vec<String> {
         .to_vec()
 }
 
-/// The firmware RF replay example, formerly `tools/connection/replay.sh`.
+/// Runs the RF replay and optionally measures stack use from the CPU trace.
 pub fn replay(root: &Path, trace: bool) -> Result<()> {
     let out = out_dir(root, "connection")?;
     cargo(
@@ -199,7 +199,7 @@ pub fn replay(root: &Path, trace: bool) -> Result<()> {
     check(&log, &[Expect::Line("replay passed")])
 }
 
-/// The RF sample queue timing example, formerly `tools/connection/samples.sh`.
+/// Checks RF sample queue timing using the QEMU instruction counter.
 pub fn samples(root: &Path) -> Result<()> {
     let out = out_dir(root, "connection")?;
     cargo(

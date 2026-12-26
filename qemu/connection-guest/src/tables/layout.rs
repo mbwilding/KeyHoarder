@@ -151,7 +151,7 @@ fn cold(live: &Configuration, limit: usize, mask: u32, descending: bool) {
     compare(&keyboard);
 }
 
-/// The firmware has no fixed layers, so stock is compared with its own hidden.
+/// Hides the stock fixed layers so both keymaps contain only custom layers.
 fn only_custom() {
     let focus: extern "C" fn(usize, *const u8) -> u32 =
         unsafe { core::mem::transmute(0x48025usize) };

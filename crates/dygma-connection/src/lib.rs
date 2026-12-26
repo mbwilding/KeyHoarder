@@ -1,4 +1,4 @@
-//! Offline replay of the 2.6.0 CommunicationsN2 connection selector.
+//! USB and Bluetooth connection selection for the Defy 2.6.0 protocol.
 
 #![no_std]
 
@@ -257,7 +257,7 @@ impl Selector {
                 }
             }
             Timeout => {
-                // Stock recreates usbConnectionTime as zero on each call.
+                // The USB timeout is measured from boot.
                 self.phase = if (now > USB_TIMEOUT_MS && signals.ble == Ble::Off) || self.force {
                     Connectors
                 } else {

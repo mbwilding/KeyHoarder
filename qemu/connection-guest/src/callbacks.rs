@@ -81,7 +81,7 @@ fn caller() {
         put(STOP, fail_at);
         for failed in 0..=calls.len() {
             for (i, addr) in calls.into_iter().enumerate() {
-                // Replace only the five downstream calls with a boolean result.
+                // Each case isolates one failing call or lets all five succeed.
                 write(addr, 0x2000 | u16::from(i != failed));
                 write(addr + 2, 0xbf00);
             }

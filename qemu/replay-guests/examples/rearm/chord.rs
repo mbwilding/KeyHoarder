@@ -19,8 +19,8 @@ pub(super) struct Case {
 impl Case {
     pub(super) fn new(index: usize) -> Self {
         let variant = index % 7;
-        // Guest instructions from the timer start in `schedule` to `check_arrivals`, measured
-        // with simultaneous arrivals. Five per SysTick tick. Measure again when the scan path changes.
+        // Spans count instructions from timer start in `schedule` to `check_arrivals` with both
+        // sockets ready. Five instructions per SysTick tick. Scan changes require recalibration.
         let (keys, grouped, wide, batch, span) = [
             (2, false, false, 0, 7625u32),
             (8, false, false, 0, 17405),

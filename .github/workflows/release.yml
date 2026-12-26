@@ -2,18 +2,12 @@ name: Release
 
 on:
   push:
-    branches: [main]
-    paths:
-      - apps/configurator/**
-      - crates/**
-      - keyboards/**
-      - firmware/**
-      - tools/xtask/**
-      - fixtures/**
-      - Cargo.toml
-      - Cargo.lock
-      - .cargo/config.toml
-      - .github/workflows/release.yml
+    branches: [main, 'codex/**']
+    paths-ignore:
+      - docs/**
+      - '**/*.md'
+      - .github/workflows/screenshots.yml
+  pull_request:
   workflow_dispatch:
 
 defaults:
@@ -22,58 +16,128 @@ defaults:
 
 permissions:
   contents: read
-  pages: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  build:
-    outputs:
-      version: ${{ steps.firmware.outputs.version }}
-      manifest: ${{ steps.firmware.outputs.manifest }}
+  tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
+          components: rustfmt
+          targets: thumbv7em-none-eabihf
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
+      - run: cargo fmt --all --check
+      - run: python3 -m unittest discover -s packaging
+      - run: cargo xtask links
+      - run: cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
+      - run: cargo test --locked -p dygma-neuron-wireless --features radio-trial
+      - run: cargo test --locked -p defy-half --features dock-budget,mixed-budget
+      - run: cargo test --locked -p configurator --all-targets
+      - name: Check the shared crates without a Defy
+        run: |
+          for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander; do
+            KEYBOARD="$board" cargo check --locked --target thumbv7em-none-eabihf -p keyboard-engine -p usb-composite -p keyboard-bluetooth
+            KEYBOARD="$board" cargo test --locked --lib -p keyboard-engine -p keyboard-settings -p usb-composite -p keyboard-lighting -p hid-reports -p split-matrix
+          done
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - if: runner.os == 'macOS'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev
+      - uses: Swatinem/rust-cache@v2
+      - name: Build portable desktop app
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            cargo build --locked --release -p configurator --target x86_64-apple-darwin --target aarch64-apple-darwin
+          else
+            cargo build --locked --release -p configurator
+          fi
+          python packaging/desktop.py
+      - uses: actions/upload-artifact@v6
+        with:
+          name: desktop-${{ runner.os }}
+          path: target/desktop/KeyHoarder-*
+          if-no-files-found: error
+
+  build:
+    outputs:
+      version: ${{ steps.firmware.outputs.version }}
+      manifest: ${{ steps.firmware.outputs.manifest }}
+      desktop: ${{ steps.firmware.outputs.desktop }}
+      publish: ${{ steps.firmware.outputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
           targets: wasm32-unknown-unknown, thumbv7em-none-eabihf, thumbv6m-none-eabi
           components: rust-src
       - uses: Swatinem/rust-cache@v2
-      - name: Build firmware from the keyboard manifests
+      - name: Build and compare each image at its previous version
         id: firmware
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           cargo fetch --locked
-          previous=$(git ls-remote --refs --tags origin 'v*' |
-            awk '$2 ~ /^refs\/tags\/v[0-9]+\.[0-9]+\.[0-9]+$/ {print $2}' | sort -V | tail -1)
+          previous=$(git tag --sort=version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | tail -1)
           if [[ -n "$previous" ]]; then
-            git fetch --no-tags --depth=1 origin "$previous:$previous"
-            git for-each-ref --format='%(contents)' "$previous" > "$RUNNER_TEMP/previous.json"
+            git for-each-ref --format='%(contents)' "refs/tags/$previous" > "$RUNNER_TEMP/previous.json"
             cargo xtask web-firmware "$RUNNER_TEMP/previous.json"
           else
             cargo xtask web-firmware
           fi
           version=$(jq -er '.version' target/web-firmware/manifest.json)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.${GITHUB_RUN_NUMBER}$ ]]
-          manifest=$(jq -c . target/web-firmware/manifest.json)
+          if [[ "$previous" == "v$version" ]]; then
+            [[ "$(git rev-parse "$previous^{commit}")" == "$GITHUB_SHA" ]]
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "manifest=$(jq -c . target/web-firmware/manifest.json)" >> "$GITHUB_OUTPUT"
           echo "KEYHOARDER_WEB_FIRMWARE=$GITHUB_WORKSPACE/target/web-firmware" >> "$GITHUB_ENV"
-      - name: Verify the firmware packages and install drivers
-        run: cargo test --locked -p firmware-manifest -p firmware-installer -p neuron-loader
-      - name: Build KeyHoarder and verify the published firmware
+          python3 packaging/release.py
+      - name: Verify packages, install drivers and web assets
         run: |
+          cargo test --locked -p firmware-manifest -p firmware-bundle -p firmware-installer -p neuron-loader
           cargo web build
           cd target/web/firmware
           sha256sum --check ../../web-firmware/SHA256SUMS
-      - uses: actions/configure-pages@v6
+      - uses: actions/upload-artifact@v6
+        with:
+          name: firmware-downloads
+          path: target/downloads
+          if-no-files-found: error
       - uses: actions/upload-pages-artifact@v5
         with:
           path: target/web
 
   deploy:
-    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [tests, desktop, build]
     permissions:
       pages: write
       id-token: write
@@ -84,19 +148,20 @@ jobs:
     steps:
       - uses: actions/deploy-pages@v5
 
-  tag:
+  publish:
     needs: [build, deploy]
     permissions:
       contents: write
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
+    env:
+      TAG: v${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-      - name: Tag the deployed commit
+      - name: Record the complete deployed catalogue
         env:
-          VERSION: ${{ needs.build.outputs.version }}
           MANIFEST: ${{ needs.build.outputs.manifest }}
         run: |
-          ref="refs/tags/v$VERSION"
+          ref="refs/tags/$TAG"
           existing=$(git ls-remote --refs origin "$ref")
           if [[ -n "$existing" ]]; then
             git fetch --no-tags --depth=1 origin "$ref:$ref"
@@ -105,5 +170,34 @@ jobs:
             exit 0
           fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            tag -a "v$VERSION" "$GITHUB_SHA" -m "$MANIFEST"
+            tag -a "$TAG" "$GITHUB_SHA" -m "$MANIFEST"
           git push origin "$ref"
+      - uses: actions/download-artifact@v7
+        if: needs.build.outputs.publish == 'true'
+        with:
+          name: firmware-downloads
+          path: downloads
+      - uses: actions/download-artifact@v7
+        if: needs.build.outputs.desktop == 'true'
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: downloads
+      - name: Publish verified downloads and checksums
+        if: needs.build.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP: ${{ needs.build.outputs.desktop }}
+        run: |
+          if [[ "$DESKTOP" == true ]]; then
+            [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 3 ]]
+          fi
+          (cd downloads && sha256sum ./* > SHA256SUMS && sha256sum --check SHA256SUMS)
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            [[ "$draft" == true ]] || exit 0
+          else
+            gh release create "$TAG" --draft --verify-tag --title "KeyHoarder $TAG" --generate-notes \
+              --notes "Open [KeyHoarder](https://keyhoarder.com/) for the full firmware catalogue and guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop archives are unsigned. Unchanged images keep their existing versions."
+          fi
+          gh release upload "$TAG" downloads/* --clobber
+          gh release edit "$TAG" --draft=false

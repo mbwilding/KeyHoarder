@@ -54,7 +54,7 @@ pub fn write(out: &Path) -> Result<()> {
         <g transform="translate(73 120) scale(1.95)">{ICON}</g>
         <g font-family="Libre Franklin">
           <text x="76" y="359" font-weight="700" font-size="94" fill="#f0f2f4">KeyHoarder</text>
-          <text x="80" y="439" font-weight="500" font-size="41" fill="#c4c9d5">Keyboard configurator</text>
+          <text x="80" y="439" font-weight="500" font-size="37" fill="#c4c9d5">Keyboard firmware and editor</text>
         </g>"##
     );
     render("preview.png", 1200, 630, &preview)

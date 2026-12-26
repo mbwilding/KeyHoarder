@@ -32,6 +32,7 @@ fn build() -> Result<PathBuf> {
         .current_dir(&root)
         .args([
             "build",
+            "--locked",
             "--release",
             "--lib",
             "-p",
@@ -164,7 +165,7 @@ fn main() -> Result<()> {
         .as_slice()
     {
         ["build"] => build().map(drop),
-        ["serve"] => serve(&build()?, 8000),
+        [] | ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
         _ => Err(
             "usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features]"

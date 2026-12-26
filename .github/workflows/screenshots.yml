@@ -1,0 +1,39 @@
+name: Documentation screenshots
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+
+jobs:
+  capture:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    env:
+      WGPU_BACKEND: vulkan
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers libxkbcommon-dev
+      - name: Render the virtual Defy
+        env:
+          XDG_RUNTIME_DIR: ${{ runner.temp }}
+        run: |
+          unset GITHUB_RUN_NUMBER
+          cargo test --locked -p configurator --example screenshots
+          cargo xtask screenshots
+          cargo xtask links
+      - name: Commit refreshed and retired images
+        run: |
+          git add -A -- docs/images
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Refresh virtual Defy screenshots"
+            git push origin "HEAD:$GITHUB_REF"
+          fi

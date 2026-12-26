@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="preload" href="./app_bg.wasm" as="fetch" type="application/wasm" crossorigin>
-  <title>KeyHoarder | Keyboard configurator</title>
-  <meta name="description" content="Remap keys, edit layers, create macros and customize lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
+  <title>KeyHoarder | Keyboard firmware and configurator</title>
+  <meta name="description" content="Try a virtual Dygma Defy, or connect your Defy, Voyager or Moonlander. Remap keys, build chords and preview lighting as you edit.">
   <link rel="canonical" href="https://keyhoarder.com/">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -13,8 +13,8 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_AU">
   <meta property="og:site_name" content="KeyHoarder">
-  <meta property="og:title" content="KeyHoarder | Keyboard configurator">
-  <meta property="og:description" content="Remap keys, edit layers, create macros and customize lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
+  <meta property="og:title" content="KeyHoarder | Keyboard firmware and configurator">
+  <meta property="og:description" content="Try a virtual Dygma Defy, or connect your Defy, Voyager or Moonlander. Remap keys, build chords and preview lighting as you edit.">
   <meta property="og:url" content="https://keyhoarder.com/">
   <meta property="og:image" content="https://keyhoarder.com/preview.png">
   <meta property="og:image:type" content="image/png">
@@ -22,8 +22,8 @@
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="KeyHoarder keyboard configurator beside a grid of blue and violet keycaps">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="KeyHoarder | Keyboard configurator">
-  <meta name="twitter:description" content="Remap keys, edit layers, create macros and customize lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware.">
+  <meta name="twitter:title" content="KeyHoarder | Keyboard firmware and configurator">
+  <meta name="twitter:description" content="Try a virtual Dygma Defy, or connect your Defy, Voyager or Moonlander. Remap keys, build chords and preview lighting as you edit.">
   <meta name="twitter:image" content="https://keyhoarder.com/preview.png">
   <meta name="twitter:image:alt" content="KeyHoarder keyboard configurator beside a grid of blue and violet keycaps">
   <script type="application/ld+json">
@@ -36,8 +36,8 @@
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Any",
     "isAccessibleForFree": true,
-    "browserRequirements": "JavaScript, WebAssembly and WebGPU. Configuring a keyboard over USB requires WebHID.",
-    "description": "Remap keys, edit layers, create macros and customize lighting in your browser. Try a virtual keyboard or connect one running KeyHoarder firmware."
+    "browserRequirements": "JavaScript, WebAssembly and Canvas 2D. Configuring a keyboard over USB requires WebHID.",
+    "description": "Try a virtual Dygma Defy, or connect your Defy, Voyager or Moonlander. Remap keys, build chords and preview lighting as you edit."
   }
   </script>
   <script>
@@ -73,20 +73,29 @@
   <main id="loading">
     <noscript>
       <h1>KeyHoarder keyboard configurator</h1>
-      <p>Enable JavaScript to remap keys, edit layers, create macros and customize lighting.</p>
+      <p>Enable JavaScript to remap keys, edit layers, create macros and customise lighting.</p>
     </noscript>
     <div role="status" aria-label="Loading KeyHoarder"></div>
+    <a id="help" hidden href="https://github.com/mbwilding/KeyHoarder/blob/main/docs/quick-start.md">Quick start and troubleshooting</a>
   </main>
   <script type="module">
     const title = document.title;
+    function showError(message) {
+      const status = document.querySelector("#loading [role=status]");
+      if (!status) return;
+      document.getElementById("help").hidden = false;
+      status.removeAttribute("aria-label");
+      status.textContent = message;
+    }
     try {
       const { default: init } = await import("./app.js");
       await init({ module_or_path: "./app_bg.wasm" });
       document.title = title;
+      if (document.getElementById("loading")) {
+        setTimeout(() => showError("KeyHoarder is taking longer than expected. Reload the page or try desktop Chrome or Edge."), 30000);
+      }
     } catch {
-      const status = document.querySelector("#loading [role=status]");
-      status.removeAttribute("aria-label");
-      status.textContent = "KeyHoarder could not start. Reload the page or try a browser with WebAssembly and WebGPU support.";
+      showError("KeyHoarder could not start. Reload the page or try a browser with WebAssembly and Canvas 2D support.");
     }
   </script>
 </body>

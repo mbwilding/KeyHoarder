@@ -287,6 +287,17 @@ const SCENES: &[Scene] = scenes!(
             total: 100,
         };
     }),
+    ("firmware-halves", |s| {
+        use firmware_installer::dygma::halves::{Side, Step};
+        demo_firmware(s);
+        s.flash = app::Flash::Halves {
+            side: Side::Right,
+            step: Step::Writing {
+                done: 72,
+                total: 100,
+            },
+        };
+    }),
     ("firmware-done", |s| {
         demo_firmware(s);
         s.flash = app::Flash::Done;

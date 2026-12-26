@@ -222,8 +222,7 @@ impl State {
                     ),
                 )
             } else if target.profile.scanner_artifact.is_some() {
-                let image = Package::check_neuron(target, &bytes)?;
-                neuron_loader::stock_script(&image).map_err(|e| e.text())?;
+                Package::check_neuron(target, &bytes)?;
                 self.install.controller = Some(bytes);
                 self.install.source = Some(name);
                 self.install.stage = Stage::Source(None);

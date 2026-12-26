@@ -1372,7 +1372,7 @@ The owner's list on 20 December 2026. The Voyager comes first.
 - [ ] Owner: typing trial of tap-hold keys on the installed build and an unplugged power cycle.
 - [ ] Owner at the keyboard: held keys and Follow in the keyboard view, an edit from the new view, color edits and a swap.
 - [ ] Next install: carries the auto shift default and the renames; decide then whether to rename the remaining stored setting names.
-- [ ] Install a different image from the browser.
+- [ ] Install a different image from the browser. The [site now carries the full Neuron and scanner images](docs/hosted-firmware.md#updating-a-keyhoarder-defy). Done means the Neuron and both halves update from the browser with settings unchanged and typing, wireless and docked use working.
 - [ ] Review the stock parity items in [IMPROVEMENTS.md](IMPROVEMENTS.md) that the engine merge made obsolete.
 - [x] Remove the `convert-record` example once no old record is needed.
 - [ ] RF through the vendor's radio binary, then the connection selector, then Bluetooth (below).

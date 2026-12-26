@@ -80,17 +80,6 @@ def monitored(work, feature):
         and (work / "hal/src/trial_clock.rs").is_file(),
         "expected scratch build",
     )
-    layout = work / "firmware/dygma/defy/rp2040/layout"
-    source = (layout / "main.rs").read_text()
-    start = source.index('unsafe extern "C" fn run(')
-    end = source.index("\n}", start) + 2
-    entry = Path(__file__).with_name("monitor.rs").read_text()
-    source = (
-        source[:start]
-        + entry[entry.index('unsafe extern "C" fn run(') :]
-        + source[end:]
-    )
-    (layout / "main.rs").write_text(source)
     target = "thumbv6m-none-eabi"
     subprocess.run(
         [

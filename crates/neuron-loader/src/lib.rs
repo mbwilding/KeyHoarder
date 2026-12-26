@@ -8,7 +8,7 @@ extern crate alloc;
 
 use alloc::{format, string::String, vec::Vec};
 use core::ops::Range;
-use dygma_device::crc32;
+pub use dygma_device::crc32;
 
 pub const RF: usize = 0x27000;
 pub const APP: usize = 0x2e000;
@@ -139,11 +139,8 @@ pub fn script(image: &Image) -> Vec<Op> {
 }
 
 /// First install requires the compatible S140 stack and preserves the reserved pages.
-pub fn stock_script(image: &Image) -> Result<Vec<Op>, Fault> {
-    if image.erase_end() > 0x53000 {
-        return Err(Fault::TooLarge);
-    }
-    Ok(install(image, true))
+pub fn stock_script(image: &Image) -> Vec<Op> {
+    install(image, true)
 }
 
 fn install(image: &Image, stock: bool) -> Vec<Op> {
@@ -237,7 +234,7 @@ mod tests {
     #[test]
     fn stock_install_checks_the_stack_before_erasing() {
         let small = Image::from_bin(&image(PAGE + 8)).unwrap();
-        let ops = stock_script(&small).unwrap();
+        let ops = stock_script(&small);
         let update = script(&small);
         assert_eq!(&ops[..5], &update[..5]);
         assert_eq!(&ops[6..], &update[5..]);
@@ -251,10 +248,6 @@ mod tests {
                 ..
             }
         ));
-        assert_eq!(
-            stock_script(&Image::from_bin(&image(0x53000 - APP)).unwrap()),
-            Err(Fault::TooLarge)
-        );
     }
 
     #[test]

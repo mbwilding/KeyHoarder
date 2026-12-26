@@ -31,6 +31,10 @@ impl BootKey {
         self.phase.set(Phase::Idle);
     }
 
+    pub fn connected(&self) -> bool {
+        self.port.get().is_some()
+    }
+
     fn phase(&self, now: u64) -> Phase {
         match self.phase.get() {
             Phase::Waiting(start) | Phase::Confirmed(start)

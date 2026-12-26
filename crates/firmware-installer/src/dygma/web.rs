@@ -53,6 +53,11 @@ impl Link {
             .map_err(|_| "write failed or timed out")
     }
 
+    pub(super) async fn chunk(&mut self, seconds: u8) -> Result<Vec<u8>, String> {
+        let timeout = sleep(i32::from(seconds) * 1000);
+        self.read(&timeout).await.map_err(Into::into)
+    }
+
     async fn read(&self, timeout: &Promise) -> Result<Vec<u8>, &'static str> {
         let race = Promise::race(&js_sys::Array::of2(&self.reader.read(), timeout));
         let chunk = JsFuture::from(race)

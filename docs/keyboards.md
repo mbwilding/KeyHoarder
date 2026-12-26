@@ -49,7 +49,7 @@ features = ["device"]
 driver = "focus-n2"
 hardware = "Defy-wireless"
 loader_usb = [0x35ef, 0x0013]
-description = "Wireless Neuron and both halves. Wired use only."
+description = "Wireless Neuron and both halves. Works by cable, wirelessly and docked."
 
 [layout]
 keys = [

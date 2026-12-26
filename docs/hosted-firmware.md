@@ -21,7 +21,7 @@ Keep the installer open until verification finishes. On desktop, temporary resto
 
 ## Defy first install preview
 
-**Experimental wired use only.** Switch both batteries off and cable both halves. Wireless operation and charging are unverified. Locate the [Neuron recovery button](neuron-flash.md#return-to-stock-with-bazecor) and keep desktop Bazecor available.
+**Experimental.** This installs the full firmware for cabled, wireless and docked use. It works on one Defy. A first install of this build from stock is untested on hardware, as are long wireless sessions and battery life. Switch both batteries off and cable both halves for the installation. Locate the [Neuron recovery button](neuron-flash.md#return-to-stock-with-bazecor) and keep desktop Bazecor available.
 
 1. Close Bazecor. The keyboard must have a custom layout. Leave the app or browser tab open throughout installation because [stock loader entry](neuron-flash.md#software-bootloader-entry) can erase settings.
 2. Select **Dygma Defy**, choose the firmware and select **Start installation**. Grant serial access if prompted. KeyHoarder reads and verifies your settings directly from the keyboard. When prompted, tap the top left key on the left half once.
@@ -43,7 +43,17 @@ Both scanner programs must validate before the first write. The driver checks th
 
 The [N2 script](../crates/neuron-loader/src/lib.rs) checks the loader, MBR pointer, RF host, S140 stack and erase boundary before erasing the controller application. This is after scanner installation and possible settings erasure. The application CRC must pass before start. A controller refusal leaves the updated scanners in place. Stop on a write failure and use [desktop recovery](neuron-flash.md#return-to-stock-with-bazecor). Bazecor can [skip a damaged half](defy-halves.md#restoring-stock-with-bazecor) if only its seal survived. The Neuron button alone cannot repair a scanner.
 
-For a Defy already running KeyHoarder, **Firmware Update** offers a hosted or local Neuron image. This update only writes the Neuron. The [coordinated Linux updater](neuron-flash.md#coordinated-defy-update) checks all three components.
+### Updating a KeyHoarder Defy
+
+**Not yet tested on hardware.** Open **Firmware Update** with both halves cabled.
+
+1. **Get latest firmware** downloads the Neuron and scanner images. The Neuron installs first through its loader, restarts and has its settings compared.
+2. The page then offers the update for both halves. Confirm with the top left key again. The browser may ask for the keyboard's serial port. The right half updates before the left, and a half that already matches is skipped.
+3. The keyboard restarts and the settings are compared once more.
+
+**Update halves only** skips the Neuron. A local scanner `.bin` does the same. A Neuron from before this service, including `a1f14c33`, drops the request without writing, so update the Neuron first. If a half fails, keep it cabled, reconnect the keyboard and select **Update halves only**. When the left half does not connect, the top right key confirms instead.
+
+The [update service](../crates/defy-half-loader/src/update.rs) accepts any sealed scanner image, not a fixed list. The host checks the whole image. The Neuron checks the half's loader, the seal and the start address before the first erase, never writes outside the image's own pages, reads back every byte against the SHA256 and writes the seal last. An interrupted half therefore stays in its loader and can be updated again.
 
 ### Return to stock
 

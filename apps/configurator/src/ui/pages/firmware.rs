@@ -3,11 +3,14 @@
 use crate::app::{FirmwareStatus, Flash, State};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
+use firmware_installer::dygma::halves;
 use neuron_loader::Stage;
 use rune::{El, col, row, text};
 
 const LATEST: &str = "Get latest firmware";
 const FILE: &str = "Choose a file";
+const HALVES: &str = "Update halves only";
+const RIGHT_KEY: &str = "Tap the top right key on the right half.";
 const CONNECT_HINT: &str =
     "Select your Neuron in the browser to continue. Keep only this keyboard connected.";
 
@@ -20,6 +23,22 @@ fn stage(stage: Stage) -> &'static str {
         Stage::Verify => "Checking the installation",
         Stage::Start => "Restarting your keyboard",
     }
+}
+
+fn half(side: halves::Side, step: halves::Step) -> (String, usize, usize) {
+    use halves::{Side, Step};
+    let name = if side == Side::Left { "left" } else { "right" };
+    let (words, done, total) = match step {
+        Step::Checking => ("Checking", 0, 1),
+        Step::Writing { done, total } => ("Updating", done, total),
+        Step::Verifying => ("Verifying", 1, 1),
+        Step::Current | Step::Updated => ("Finished", 1, 1),
+    };
+    let percent = match step {
+        Step::Writing { done, total } => format!(" · {}%", done * 100 / total.max(1)),
+        _ => String::new(),
+    };
+    (format!("{words} the {name} half{percent}"), done, total)
 }
 
 fn bar(p: &Palette, done: usize, total: usize) -> El {
@@ -55,10 +74,13 @@ fn update(s: &State, p: &Palette) -> El {
                 State::open_dfu,
             )));
     }
-    let instructions = s
-        .ready()
-        .and_then(|kb| kb.layout)
-        .map(|board| board.flash_instructions);
+    let instructions = s.ready().and_then(|kb| kb.layout).map(|board| {
+        if s.confirm_on_right() {
+            RIGHT_KEY
+        } else {
+            board.flash_instructions
+        }
+    });
     if !s.supports_flash() && !s.flash.busy() {
         return match instructions {
             None => match &s.flash {
@@ -105,9 +127,16 @@ fn update(s: &State, p: &Palette) -> El {
                     true,
                     State::hosted_update,
                 ));
+                actions = actions.child(controls::outline(
+                    p,
+                    "firmware-halves",
+                    HALVES,
+                    true,
+                    State::hosted_halves,
+                ));
             }
             card.child(note(
-                "Only the Neuron will be updated. Your saved layout stays on the keyboard.",
+                "The Neuron updates first, then both halves. Your saved layout stays on the keyboard.",
             ))
             .child(
                 note("You’ll confirm on the keyboard before installation starts.")
@@ -132,7 +161,9 @@ fn update(s: &State, p: &Palette) -> El {
                         .w_full(),
                 );
             }
-            card = card.child(note(if clean {
+            card = card.child(note(if clean && s.updating_halves() {
+                "Keep both halves cabled. Typing will pause for about a minute."
+            } else if clean {
                 "Keep your keyboard connected. Typing will pause while the Neuron updates."
             } else {
                 "Save or discard your changes before updating."
@@ -209,6 +240,19 @@ fn update(s: &State, p: &Palette) -> El {
             )
             .child(bar(p, *done, *total))
             .child(note("Keep USB connected until the update finishes."))
+        }
+        Flash::Halves { side, step } => {
+            let (label, done, total) = half(*side, *step);
+            card.child(
+                text(label)
+                    .key("flash-stage")
+                    .font(theme::STRONG)
+                    .color(p.text)
+                    .wrap()
+                    .w_full(),
+            )
+            .child(bar(p, done, total))
+            .child(note("Keep both halves cabled until the update finishes."))
         }
         Flash::Restarting => card.child(note("Your keyboard is restarting. Keep USB connected.")),
     }

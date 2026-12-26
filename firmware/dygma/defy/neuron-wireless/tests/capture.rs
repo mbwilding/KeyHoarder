@@ -43,10 +43,17 @@ impl Write for Cdc<'_> {
 impl Read for Cdc<'_> {
     fn read(&mut self, data: &mut [u8]) -> io::Result<usize> {
         if self.pending.is_empty() {
-            if (self.pump)() {
-                return Ok(0);
+            // Reading a scanner takes one poll per block.
+            for _ in 0..200 {
+                if (self.pump)() {
+                    return Ok(0);
+                }
+                if let Some(packet) = self.io.recv(0x82) {
+                    self.pending = packet;
+                    break;
+                }
             }
-            self.pending = self.io.recv(0x82).expect("missing capture packet");
+            assert!(!self.pending.is_empty(), "missing capture packet");
         }
         let n = self.pending.len().min(data.len()).min(17);
         data[..n].copy_from_slice(&self.pending[..n]);

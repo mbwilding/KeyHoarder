@@ -32,7 +32,7 @@ cargo flash-neuron --enter-bootloader [--device <hidraw> --confirm-request-page]
 cargo flash-neuron --restart-neuron [--device <hidraw> --confirm-restart]
 cargo flash-neuron --restart-halves [--device <hidraw> --confirm-restart]
 cargo flash-neuron --left-recovery [--device <hidraw> --confirm-recovery]
-cargo flash-neuron --update-defy <stock.bin> <scanner.bin> [--controller <release.hex> <radio.hex> <neuron.elf>] [--device <hidraw> --backup <new.record> --write <scanner-sha256> [<controller-sha256>]]
+cargo flash-neuron --update-defy <scanner.bin> [--device <hidraw> --backup <new-file> --write <sha256>]
 cargo flash-neuron --right-recovery [--device <hidraw> --confirm-recovery]
 HID modes list matching devices without --device. Restore writes live settings without saving.";
 

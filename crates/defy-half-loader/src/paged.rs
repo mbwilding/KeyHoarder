@@ -16,11 +16,7 @@ pub fn product(side: Side) -> &'static str {
     }
 }
 
-pub fn page_tag(side: Side, index: u8) -> [u8; 8] {
-    let mut command = crate::rescue::tag(side, *b"PAGE-0-R");
-    command[5] = index;
-    command
-}
+pub use crate::update::page_tag;
 
 #[cfg(target_os = "none")]
 const MAX_SPAN: usize = 10 * PAGE;

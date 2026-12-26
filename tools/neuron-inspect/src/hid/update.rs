@@ -1,51 +1,28 @@
 use super::*;
-use crate::{enumeration::Watch, guarded};
-use defy_half_loader::rescue::{UPDATE_PRODUCT, client::Update};
+use crate::enumeration::Watch;
+use defy_half_loader::update::{
+    PRODUCT,
+    client::{self, Blocking},
+};
 use neuron_inspect::sha256_hex;
 
-fn controller(files: &[&str]) -> Vec<OsString> {
-    std::iter::once("--guarded-radio-trial")
-        .chain(files.iter().copied())
-        .map(OsString::from)
-        .collect()
-}
-
 pub(super) fn run(args: &[&str]) -> Result<()> {
-    let [stock, scanner, rest @ ..] = args else {
+    let [scanner, rest @ ..] = args else {
         return Err(USAGE.into());
     };
-    let stock = fs::read(stock)?;
     let scanner = fs::read(scanner)?;
-    let update = Update::new(&stock, &scanner)?;
+    defy_half_loader::Image::parse(&scanner).map_err(|_| "Invalid scanner image")?;
     let digest = sha256_hex(&scanner);
-    println!("Verify right, then left. Skip matching scanners. Scanner SHA256 {digest}.");
-    let (mut install, rest) = match rest {
-        ["--controller", release, radio, elf, tail @ ..] => {
-            let files = controller(&[release, radio, elf]);
-            guarded::run(&files)?;
-            (files, tail)
+    println!("Update right, then left. Skip matching scanners. Scanner SHA256 {digest}.");
+    let ["--device", device, "--backup", backup, "--write", confirmed] = rest else {
+        if rest.is_empty() {
+            println!("Offline preview. No USB access.");
+            return Ok(());
         }
-        _ => (Vec::new(), rest),
-    };
-    if rest.is_empty() {
-        println!("Offline preview. No USB access.");
-        return Ok(());
-    }
-    let [
-        "--device",
-        device,
-        "--backup",
-        backup,
-        "--write",
-        hashes @ ..,
-    ] = rest
-    else {
         return Err(USAGE.into());
     };
-    let controller = !install.is_empty();
-    let application = guarded::Mode::RadioTrial.digest();
-    if !confirmed(hashes, &digest, controller.then_some(application)) {
-        return Err("Expected the exact digest of each selected image".into());
+    if *confirmed != digest {
+        return Err("Expected the exact digest of the scanner image".into());
     }
 
     let watch = Watch::hid(Path::new(device))?;
@@ -64,58 +41,34 @@ pub(super) fn run(args: &[&str]) -> Result<()> {
     enter(&mut client, Entry::Update)?;
     let started = Instant::now();
     drop(client);
-    let path = watch.wait_for_serial(Some(UPDATE_PRODUCT))?;
+    let path = watch.wait_for_serial(Some(PRODUCT))?;
     let mut port = serialport::new(&path, 115200)
-        .timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(90))
         .open()?;
-    if watch.wait_for_serial(Some(UPDATE_PRODUCT))? != path {
+    if watch.wait_for_serial(Some(PRODUCT))? != path {
         return Err("Defy update port changed".into());
     }
-    let scanners = Instant::now();
-    update.run(&mut port, controller)?;
-    println!(
-        "Right and left scanner contents verified in {:.2?}.",
-        scanners.elapsed()
-    );
-    if controller {
-        let neuron = Instant::now();
-        let path = watch.wait_for_serial(None)?;
-        let loader = Watch::guarded(&path)?;
-        install.extend(["--write", &path, application].map(OsString::from));
-        guarded::run_on(&install, Some(&loader))?;
-        println!(
-            "Neuron loader entry through start took {:.2?}.",
-            neuron.elapsed()
-        );
-    }
+    embassy_futures::block_on(client::run(
+        &mut Blocking(port.as_mut()),
+        &scanner,
+        |side, step| println!("{side:?} {step:?}"),
+    ))
+    .map_err(|e| match e.incomplete {
+        Some(side) => format!("{} Update the {side:?} half again.", e.reason),
+        None => e.reason,
+    })?;
+    println!("Both halves verified in {:.2?}.", started.elapsed());
     drop(port);
     let path = watch.wait_for_hid(30)?;
-    let reconnected = started.elapsed();
     let mut client = open(path.to_str().ok_or(USAGE)?)?;
     require_defy(&mut client)?;
     if client.save_status()? != SaveState::Loaded || record(&read_model(&mut client)?)? != before {
         return Err("Defy settings differ from the backup after restart".into());
     }
     println!(
-        "Defy returned in {reconnected:.2?} with {} matching settings bytes.",
+        "Defy returned in {:.2?} with {} matching settings bytes.",
+        started.elapsed(),
         before.len()
     );
     Ok(())
-}
-
-fn confirmed(hashes: &[&str], scanner: &str, controller: Option<&str>) -> bool {
-    match controller {
-        Some(app) => hashes == [scanner, app],
-        None => hashes == [scanner],
-    }
-}
-
-#[test]
-fn update_requires_the_exact_images_in_order() {
-    assert!(confirmed(&["a"], "a", None));
-    assert!(confirmed(&["a", "b"], "a", Some("b")));
-    assert!(!confirmed(&["a", "b"], "a", None));
-    assert!(!confirmed(&["b", "a"], "a", Some("b")));
-    assert!(!confirmed(&["a"], "a", Some("b")));
-    assert!(!confirmed(&[], "a", None));
 }

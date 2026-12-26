@@ -237,11 +237,12 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
         .envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())))
         .env("KEYBOARD", id)
         .env("RUSTFLAGS", "-Zemit-stack-sizes")
+        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z")
         .args([
             "-p",
             "defy-half",
             "--features",
-            "layout",
+            "layout,dock-budget,mixed-budget",
             "--bin",
             "half-layout",
             "--target",

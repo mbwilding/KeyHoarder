@@ -109,64 +109,62 @@ fn exercise_catalogue(
     let mut after = before.clone();
     after[..data.len()].copy_from_slice(data);
     after[data.len()..approval.span()].fill(255);
-    let (result, pulses, install) =
-        simulate(loader, Recovery::Half(side), Some(catalogue), |port| {
-            port.write_all(&hello(side)).ok()?;
-            let request = match fault {
-                Some(Fault::WiderRequest(i)) => catalogue[i].request(side),
-                _ => approval.request(side),
-            };
-            port.write_all(&request).ok()?;
-            let mut selected = [0; 40];
-            port.read_exact(&mut selected).ok()?;
-            assert_eq!(selected, request);
-            let mut readback = vec![0; SIZE];
-            port.read_exact(&mut readback).ok()?;
-            assert_eq!(readback, before);
-            expect(port, tag(side, BEFORE))?;
-            port.read_exact(&mut selected).ok()?;
-            assert_eq!(selected, approval.request(side));
-            if let Some(Fault::WrongPackage(i)) = fault {
-                port.write_all(&catalogue[i].confirm(side)).ok()?;
-                expect(port, page_tag(side, 0))?;
-                panic!("accepted a different package");
+    let (result, pulses) = simulate(loader, Recovery::Half(side), Some(catalogue), |port| {
+        port.write_all(&hello(side)).ok()?;
+        let request = match fault {
+            Some(Fault::WiderRequest(i)) => catalogue[i].request(side),
+            _ => approval.request(side),
+        };
+        port.write_all(&request).ok()?;
+        let mut selected = [0; 40];
+        port.read_exact(&mut selected).ok()?;
+        assert_eq!(selected, request);
+        let mut readback = vec![0; SIZE];
+        port.read_exact(&mut readback).ok()?;
+        assert_eq!(readback, before);
+        expect(port, tag(side, BEFORE))?;
+        port.read_exact(&mut selected).ok()?;
+        assert_eq!(selected, approval.request(side));
+        if let Some(Fault::WrongPackage(i)) = fault {
+            port.write_all(&catalogue[i].confirm(side)).ok()?;
+            expect(port, page_tag(side, 0))?;
+            panic!("accepted a different package");
+        }
+        if fault == Some(Fault::WrongSide) {
+            assert_eq!(side, Side::Right);
+            port.write_all(&approval.confirm(Side::Left)).ok()?;
+            expect(port, page_tag(side, 0))?;
+            panic!("accepted a crossed confirmation");
+        }
+        port.write_all(&approval.confirm(side)).ok()?;
+        for (index, page) in data.chunks(PAGE_SIZE).enumerate() {
+            let id = page_tag(side, index as u8);
+            expect(port, id)?;
+            if fault == Some(Fault::Timeout(index)) {
+                return None;
             }
-            if fault == Some(Fault::WrongSide) {
-                assert_eq!(side, Side::Right);
-                port.write_all(&approval.confirm(Side::Left)).ok()?;
-                expect(port, page_tag(side, 0))?;
-                panic!("accepted a crossed confirmation");
+            if fault == Some(Fault::Replay) && index == 1 {
+                port.write_all(&page_tag(side, 0)).ok()?;
+            } else {
+                port.write_all(&id).ok()?;
             }
-            port.write_all(&approval.confirm(side)).ok()?;
-            for (index, page) in data.chunks(PAGE_SIZE).enumerate() {
-                let id = page_tag(side, index as u8);
-                expect(port, id)?;
-                if fault == Some(Fault::Timeout(index)) {
-                    return None;
-                }
-                if fault == Some(Fault::Replay) && index == 1 {
-                    port.write_all(&page_tag(side, 0)).ok()?;
-                } else {
-                    port.write_all(&id).ok()?;
-                }
-                if fault == Some(Fault::ShortPage) && index == 0 {
-                    port.write_all(&page[..41]).ok()?;
-                    return None;
-                }
-                for packet in page.chunks(41) {
-                    port.write_all(packet).ok()?;
-                }
+            if fault == Some(Fault::ShortPage) && index == 0 {
+                port.write_all(&page[..41]).ok()?;
+                return None;
             }
-            port.read_exact(&mut readback).ok()?;
-            expect(port, tag(side, AFTER))?;
-            assert_eq!(readback, after);
-            port.write_all(&tag(side, *b"ACCEPT-R")).ok()?;
-            expect(port, tag(side, DONE))?;
-            port.write_all(&tag(side, STOP)).ok()?;
-            Some(())
-        });
+            for packet in page.chunks(41) {
+                port.write_all(packet).ok()?;
+            }
+        }
+        port.read_exact(&mut readback).ok()?;
+        expect(port, tag(side, AFTER))?;
+        assert_eq!(readback, after);
+        port.write_all(&tag(side, *b"ACCEPT-R")).ok()?;
+        expect(port, tag(side, DONE))?;
+        port.write_all(&tag(side, STOP)).ok()?;
+        Some(())
+    });
     assert_eq!(pulses, 2);
-    assert!(!install);
     assert_eq!(loader.finished, result.is_some());
     result.is_some()
 }
@@ -355,7 +353,7 @@ fn unknown_or_ambiguous_requests_never_reset_a_half() {
     let catalogue = [a, duplicate];
     for request in requests {
         let mut loader = Loader::default();
-        let (outcome, pulses, _) = simulate(
+        let (outcome, pulses) = simulate(
             &mut loader,
             Recovery::Half(side),
             Some(&catalogue),
@@ -567,10 +565,9 @@ fn desktop_checks_target_and_follows_the_selected_return_size() {
                 bytes,
                 ..Default::default()
             };
-            let (result, _, _) =
-                simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
-                    transfer(port, side, &plans, plans[index].request(side), target).ok()
-                });
+            let (result, _) = simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
+                transfer(port, side, &plans, plans[index].request(side), target).ok()
+            });
             (result, loader)
         };
         for (source, op, dest) in [(&wired, 2, &original), (&original, 0, &wired)] {
@@ -645,7 +642,7 @@ fn desktop_handles_split_commands_and_refuses_corrupt_usb_reads() {
             bytes: vec![0; SIZE],
             ..Default::default()
         };
-        let (result, _, _) = simulate(
+        let (result, _) = simulate(
             &mut loader,
             Recovery::Half(side),
             Some(&catalogue),
@@ -691,7 +688,7 @@ fn wired_comparison_never_confirms_an_erase() {
                 ..Default::default()
             };
             loader.bytes[SIZE - 1] = u8::from(damaged);
-            let (matches, _, _) = simulate(
+            let (matches, _) = simulate(
                 &mut loader,
                 Recovery::Half(side),
                 Some(&catalogue),
@@ -767,7 +764,7 @@ fn initial_timeout_leaves_both_scanners_running() {
         request.extend_from_slice(&plan.request(side));
         for len in 0..request.len() {
             let mut loader = Loader::default();
-            let (_, pulses, _) = simulate::<()>(
+            let (_, pulses) = simulate::<()>(
                 &mut loader,
                 Recovery::Half(side),
                 Some(core::slice::from_ref(&plan)),
@@ -831,10 +828,9 @@ fn stock_dock_round_trip_over_usb() {
             if let Some(at) = damage {
                 loader.bytes[at] ^= 1;
             }
-            let (matched, _, _) =
-                simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
-                    check_source(port, side, &plans[0], &original).ok()
-                });
+            let (matched, _) = simulate(&mut loader, Recovery::Half(side), Some(&plans), |port| {
+                check_source(port, side, &plans[0], &original).ok()
+            });
             assert_eq!(matched.is_some(), damage.is_none());
             assert_eq!((loader.erase, loader.writes), (0, 0));
         }

@@ -553,12 +553,13 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         }
     }
     use dygma_protocol::Side;
-    for action in [
-        RestartController,
-        RestartHalves,
-        RightRecovery(Confirm),
-        LeftRecovery(Confirm),
-        UpdateDefy(Confirm),
+    for (action, left_missing) in [
+        (RestartController, false),
+        (RestartHalves, false),
+        (RightRecovery(Confirm), false),
+        (LeftRecovery(Confirm), false),
+        (UpdateDefy(Confirm), false),
+        (UpdateDefy(Confirm), true),
     ] {
         let driver = MockDriver::default();
         let io = driver.io();
@@ -634,7 +635,17 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
             sample(1, 102);
             assert!(!ask(Request::Loader(Confirm)));
         }
-        if action == UpdateDefy(Confirm) {
+        if left_missing {
+            let sample = |mut row: u16, time| {
+                let key = &events.maintenance.right_key;
+                key.sample_mask(Some(Port::Two), &mut row, 1 << 15, || time);
+            };
+            sample(0, 100);
+            assert!(!ask(Request::Maintenance(UpdateDefy(Arm))));
+            sample(0x8000, 101);
+            assert!(!ask(Request::Maintenance(LeftRecovery(Confirm))));
+            assert!(!ask(Request::Loader(Confirm)));
+        } else if action == UpdateDefy(Confirm) {
             let sample =
                 |mut row: u16, time| events.boot_key.sample(Some(Port::One), &mut row, || time);
             sample(0, 100);

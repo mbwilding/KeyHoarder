@@ -329,15 +329,6 @@ async fn main(_spawner: Spawner) {
                 p.P0_05,
                 (p.P0_28, p.P0_29),
                 target,
-                async move {
-                    #[cfg(feature = "n2-reboot")]
-                    {
-                        use dygma_neuron_wireless::{Neuron, Platform};
-                        let mut controller = Neuron::default();
-                        controller.enable_n2_reboot(embassy_nrf::nvmc::Nvmc::new(p.NVMC));
-                        controller.enter_loader().await;
-                    }
-                },
             )
             .await;
             Timer::after_millis(250).await;

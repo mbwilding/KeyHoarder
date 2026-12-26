@@ -73,7 +73,7 @@ pub fn frame(bytes: &[u8], multiline: bool) -> Result<Option<&str>, String> {
 }
 
 pub fn validate(scanner: &[u8]) -> Result<(), String> {
-    if scanner.len().next_multiple_of(4096) > 16384
+    if scanner.len() > defy_half_loader::backup::SIZE
         || defy_half_loader::Image::parse(scanner).is_err()
     {
         return Err("Invalid scanner package.".into());

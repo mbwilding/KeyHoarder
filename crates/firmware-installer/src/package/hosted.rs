@@ -47,11 +47,13 @@ impl Package {
         }
     }
 
-    pub async fn controller_bytes(target: Target) -> Result<Vec<u8>, String> {
-        Catalogue::load()
-            .await?
-            .read(target.firmware.artifact)
-            .await
+    /// The firmware for both halves.
+    pub async fn scanner_bytes(target: Target) -> Result<Vec<u8>, String> {
+        let id = target
+            .profile
+            .scanner_artifact
+            .ok_or("This keyboard has no separate firmware for its halves.")?;
+        Catalogue::load().await?.read(id).await
     }
 
     pub async fn download(target: Target) -> Result<Self, String> {

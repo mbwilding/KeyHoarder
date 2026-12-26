@@ -10,10 +10,10 @@ const BATTERY_TRACE: &str = "684564fd67b9ef0c5f0279f885ba1cdc492d8dbb6b6bbbcdea1
 const BATTERY_TRACE_CRC: &str = "C0002e000,0002be58,bb441766#";
 const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
-const SLOT_DOCK: &str = "a1a624af4bd11d03df057749d555dbff8d4cab3f804533738a811748facca873";
-const SLOT_DOCK_CRC: &str = "C0002e000,0002bb78,2abcff4c#";
-const LIVE_DOCK: &str = "955df5d883598c1b6b6de91cec31b5bb23a9d56b611e97c1b6a5570f482f2b34";
-const LIVE_DOCK_CRC: &str = "C0002e000,0002aba8,a1f14c33#";
+const SLOT_DOCK: &str = "955df5d883598c1b6b6de91cec31b5bb23a9d56b611e97c1b6a5570f482f2b34";
+const SLOT_DOCK_CRC: &str = "C0002e000,0002aba8,a1f14c33#";
+const LIVE_DOCK: &str = "a99025eabb5ef246b009fa102e300d613479d177fbf4cc027ad71ad5f45f7f3c";
+const LIVE_DOCK_CRC: &str = "C0002e000,0002b790,6e2e86e3#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]

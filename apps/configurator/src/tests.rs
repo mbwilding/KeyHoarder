@@ -2214,6 +2214,48 @@ fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
     assert!(rt.find("firmware-choose").is_some());
 }
 
+fn scanner_image() -> Vec<u8> {
+    use neuron_loader::crc32;
+    let mut program = vec![0x22; 0xc000 - 300];
+    program[0x100..0x104].copy_from_slice(&0x2004_0000u32.to_le_bytes());
+    program[0x104..0x108].copy_from_slice(&0x1000_6201u32.to_le_bytes());
+    let len = program.len() as u32;
+    let mut words = [1, 28, 0, 0x6000, len, crc32(&program), 0x10000];
+    let bytes = |words: [u32; 7]| words.map(u32::to_le_bytes).concat();
+    words[2] = crc32(&bytes(words));
+    let mut image = bytes(words);
+    image.resize(4096, 0);
+    image.extend(program);
+    image.resize(image.len().next_multiple_of(256), 0);
+    image
+}
+
+#[test]
+fn a_neuron_update_offers_both_halves_and_a_halves_file_updates_them_alone() {
+    use crate::app::Flash;
+    let mut rt = runtime(connected());
+    click(&mut rt, "nav/Firmware");
+    change(&mut rt, |s| {
+        s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)));
+        s.next_halves = Some(std::sync::Arc::new(scanner_image()));
+    });
+    assert!(!rt.state.updating_halves());
+    click(&mut rt, "firmware-confirm");
+    assert_eq!(rt.state.flash, Flash::Confirm);
+    assert!(rt.state.updating_halves() && rt.state.next_halves.is_none());
+    click(&mut rt, "firmware-confirm");
+    assert_eq!(rt.state.flash, Flash::Done);
+
+    click(&mut rt, "flash-back");
+    change(&mut rt, |s| {
+        s.go(Page::Firmware);
+        s.take_firmware("halves.bin".into(), Ok(scanner_image()));
+    });
+    assert!(rt.state.updating_halves());
+    click(&mut rt, "firmware-confirm");
+    assert_eq!(rt.state.flash, Flash::Done);
+}
+
 #[test]
 fn losing_a_defy_during_confirmation_releases_the_firmware_dialog() {
     use crate::app::Flash;

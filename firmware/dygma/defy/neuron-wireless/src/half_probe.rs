@@ -139,7 +139,6 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
     scl: Peri<'a, P0_05>,
     pins: (Peri<'a, P0_28>, Peri<'a, P0_29>),
     #[cfg(feature = "half-recovery")] target: dygma_protocol::Recovery,
-    #[cfg(feature = "half-recovery")] enter_loader: impl Future<Output = ()>,
 ) {
     let (one, two) = pins;
     let mut lines = Lines([Flex::new(one), Flex::new(two)]);
@@ -168,8 +167,6 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
         #[cfg(feature = "half-recovery")]
         target,
         async |ms| Timer::after_millis(ms).await,
-        #[cfg(feature = "half-recovery")]
-        enter_loader,
     )
     .await;
 }
@@ -180,14 +177,8 @@ impl dygma_neuron_wireless::recovery::ScannerBus for Wire<'_> {
         self.boundary = defy_half_loader::rescue::Boundary::new(side);
     }
 
-    #[cfg(feature = "paged-recovery")]
-    fn authorise(
-        &mut self,
-        side: dygma_protocol::Side,
-        plan: &defy_half_loader::paged::Approval,
-    ) -> Result<(), defy_half_loader::Error> {
-        self.boundary = defy_half_loader::rescue::Boundary::rehearsal(side, plan);
-        Ok(())
+    fn authorise(&mut self, side: dygma_protocol::Side, span: usize) {
+        self.boundary = defy_half_loader::rescue::Boundary::span(side, span);
     }
 }
 

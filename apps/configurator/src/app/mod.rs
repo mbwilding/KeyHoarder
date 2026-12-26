@@ -4,7 +4,7 @@
 mod backup;
 pub(crate) mod colour;
 mod edit;
-mod flash;
+pub(crate) mod flash;
 pub(crate) mod install;
 mod keyboard;
 pub(crate) mod manager;
@@ -212,6 +212,9 @@ pub struct State {
     pub(crate) install: install::Install,
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
+    pub flash_target: Option<firmware_installer::Target>,
+    /// Firmware for both halves, offered once the Neuron is updated.
+    pub next_halves: Option<std::sync::Arc<Vec<u8>>>,
     pub manager: manager::Manager,
     pub id: usize,
     pub device: Option<crate::device::Found>,
@@ -246,6 +249,8 @@ impl State {
             flash: Flash::Idle,
             install: install::Install::default(),
             flash_before: None,
+            flash_target: None,
+            next_halves: None,
             manager: manager::Manager::default(),
             id: manager::next_id(),
             device: None,

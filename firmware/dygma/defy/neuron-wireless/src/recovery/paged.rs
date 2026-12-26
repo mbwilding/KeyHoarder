@@ -28,22 +28,6 @@ async fn audit<'d>(
 
 pub use defy_half_loader::paged::page_tag;
 
-async fn receive_exact<'d>(
-    port: &mut CdcAcmClass<'d, impl Driver<'d>>,
-    mut out: &mut [u8],
-) -> Result<(), ()> {
-    let mut packet = [0; 64];
-    while !out.is_empty() {
-        let n = port.read_packet(&mut packet).await.map_err(|_| ())?;
-        if n == 0 || n > out.len() {
-            return Err(());
-        }
-        out[..n].copy_from_slice(&packet[..n]);
-        out = &mut out[n..];
-    }
-    Ok(())
-}
-
 async fn expect<'d>(port: &mut CdcAcmClass<'d, impl Driver<'d>>, tag: [u8; 8]) -> Result<(), ()> {
     let mut buf = [0; 8];
     receive_exact(port, &mut buf).await?;
@@ -92,7 +76,7 @@ async fn session<'d>(
         if !lines.both_high() {
             return Err(());
         }
-        bus.authorise(side, approval).map_err(|_| ())?;
+        bus.authorise(side, approval.span());
         let mut tx = approval.begin(bus, side).map_err(|_| ())?;
         let mut page = [0; PAGE_SIZE + 8];
         for offset in (0..approval.length()).step_by(PAGE_SIZE) {

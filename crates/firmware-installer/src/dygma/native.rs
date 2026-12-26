@@ -68,6 +68,19 @@ impl Link {
             }
         }
     }
+    pub(super) async fn chunk(&mut self, seconds: u8) -> Result<Vec<u8>, String> {
+        self.serial
+            .set_timeout(Duration::from_secs(seconds.into()))
+            .map_err(|e| e.to_string())?;
+        let mut data = vec![0; 1024];
+        match self.serial.read(&mut data) {
+            Ok(n) if n > 0 => {
+                data.truncate(n);
+                Ok(data)
+            }
+            _ => Err("The keyboard stopped responding.".into()),
+        }
+    }
     pub(super) fn milliseconds(&self) -> f64 {
         self.start.elapsed().as_secs_f64() * 1000.
     }
@@ -97,6 +110,10 @@ pub(super) async fn open(usb: (u16, u16), mode: Port) -> Result<Link, String> {
         Duration::ZERO
     };
     let path = wait_for_port(usb, timeout)?;
+    if !timeout.is_zero() {
+        // Permissions follow shortly after the port appears.
+        std::thread::sleep(Duration::from_millis(500));
+    }
     let mut serial = open_serial(&path)?;
     if matches!(mode, Port::Focus) {
         serial

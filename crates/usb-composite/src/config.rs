@@ -549,10 +549,18 @@ fn loader<'s>(
             if step != LoaderStep::Arm && events.maintenance.recovery_armed.get() != _recovery {
                 return (Response::Loader(LoaderState::KeyRequired), After::Nothing);
             }
-            let (key, other) = if _recovery == Some(Recovery::Half(Side::Left)) {
-                (&events.maintenance.right_key, &events.boot_key)
+            let (left, right) = (&events.boot_key, &events.maintenance.right_key);
+            let use_right = match _recovery {
+                Some(Recovery::Half(Side::Left)) => true,
+                // Either half can confirm, so one that stopped working can still be updated.
+                Some(Recovery::Update) if step == LoaderStep::Arm => !left.connected(),
+                Some(Recovery::Update) => right.status(now) != KeyStatus::KeyRequired,
+                _ => false,
+            };
+            let (key, other) = if use_right {
+                (right, left)
             } else {
-                (&events.boot_key, &events.maintenance.right_key)
+                (left, right)
             };
             if step == LoaderStep::Arm {
                 other.cancel();

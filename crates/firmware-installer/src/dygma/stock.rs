@@ -112,7 +112,7 @@ pub async fn controller(
         .filter(|_| pending.phase == Phase::Loader && pending.matches(package))
         .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
     let (image, _) = package.focus(target).map_err(Failure::Recovery)?;
-    let ops = neuron_loader::stock_script(image).map_err(|e| Failure::Recovery(e.text().into()))?;
+    let ops = neuron_loader::stock_script(image);
     #[cfg(target_arch = "wasm32")]
     let mut link = super::web::loader(target.loader(), automatic).await?;
     #[cfg(not(target_arch = "wasm32"))]

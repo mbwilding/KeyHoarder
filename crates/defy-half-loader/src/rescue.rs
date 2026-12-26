@@ -6,9 +6,6 @@ use sha2::{Digest, Sha256};
 #[cfg(all(feature = "host", not(target_os = "none")))]
 pub mod client;
 
-pub const UPDATE_PRODUCT: &str = "Defy update";
-pub const INSTALL: [u8; 8] = *b"ENTER-N2";
-
 pub const WINDOW: usize = 4 * PAGE;
 pub const KEYS_LEN: usize = 15_104;
 pub fn product(side: Side) -> &'static str {
@@ -39,8 +36,6 @@ pub fn tag(side: Side, mut value: [u8; 8]) -> [u8; 8] {
     value
 }
 
-pub const WINDOW_CHECK: [u8; 8] = *b"WINDOW-R";
-pub const SKIP: [u8; 8] = *b"SKIP---R";
 pub const BEFORE: [u8; 8] = *b"BEFORE-R";
 pub const AFTER: [u8; 8] = *b"AFTER--R";
 pub const DONE: [u8; 8] = *b"DONE---R";
@@ -49,7 +44,6 @@ pub const STOP: [u8; 8] = *b"STOP---R";
 pub struct Boundary {
     addr: u8,
     pending: u8,
-    #[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
     limit: usize,
 }
 
@@ -58,15 +52,14 @@ impl Boundary {
         Self {
             addr: address(side),
             pending: 0,
-            #[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
             limit: WINDOW,
         }
     }
 
-    #[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
-    pub fn rehearsal(side: Side, approval: &crate::paged::Approval) -> Self {
+    /// Allows changes to the pages of one checked image.
+    pub fn span(side: Side, span: usize) -> Self {
         Self {
-            limit: approval.span(),
+            limit: span.min(backup::SIZE),
             ..Self::new(side)
         }
     }
@@ -82,10 +75,7 @@ impl Boundary {
         if addr != self.addr {
             return Err(Error::Layout);
         }
-        #[cfg(any(not(target_os = "none"), feature = "paged-recovery"))]
         let limit = self.limit;
-        #[cfg(all(target_os = "none", not(feature = "paged-recovery")))]
-        let limit = WINDOW;
         let pending = core::mem::take(&mut self.pending);
         match (pending, bytes) {
             (0, [b'B' | b'I' | b'V' | b'F']) => Ok(()),
@@ -458,17 +448,6 @@ impl<'a, B: Bus> Scanner<'a, B> {
 
     fn intact_suffix(&self) -> bool {
         self.offset == backup::SIZE && self.hash.clone().finalize()[..] == SUFFIX
-    }
-
-    pub fn matches_update(&self) -> bool {
-        self.offset == WINDOW && self.prefix == BRIGHT
-    }
-
-    pub fn finish_unchanged(self) -> Result<(), Error> {
-        if !self.matches_update() {
-            return Err(Error::Readback);
-        }
-        self.bus.write(address(self.side), b"F")
     }
 
     pub fn rewrite(self, mode: Mode, data: &[u8; WINDOW]) -> Result<Self, Error> {

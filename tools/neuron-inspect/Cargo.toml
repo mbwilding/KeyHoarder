@@ -29,7 +29,7 @@ required-features = ["half-recovery"]
 half-recovery = ["half-capture", "defy-half-loader/rescue"]
 half-capture = ["dep:keyboards", "defy-half-loader/host", "dep:serialport"]
 recovery = ["dep:serde_json"]
-flash = ["defy-half-loader/host", "defy-half-loader/rescue", "dep:keyboards", "config-protocol/half-probe", "config-protocol/radio-trial", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
+flash = ["dep:embassy-futures", "defy-half-loader/host", "defy-half-loader/rescue", "dep:keyboards", "config-protocol/half-probe", "config-protocol/radio-trial", "dep:defy-half-loader", "dep:serialport", "dep:config-client", "dep:keyboard-settings"]
 
 [dependencies]
 dygma-rf-gateway.workspace = true
@@ -44,6 +44,7 @@ object = { version = "0.41", default-features = false, features = ["read_core", 
 sha2.workspace = true
 serialport = { version = "4.10.1", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
+embassy-futures = { workspace = true, optional = true }
 
 [dev-dependencies]
 config-protocol.workspace = true

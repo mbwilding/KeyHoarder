@@ -531,22 +531,18 @@ Neither scanner was written. The backups cover the scanner application erase spa
 
 ## Coordinated Defy update
 
-The Wireless Neuron needs the coordinated update service first. Older KeyHoarder builds, including `f5c2d72f`, need a [controller update](#neuron-radio-trial) before the first combined session. A stock controller speaks a different protocol. Keep the Neuron and both halves cabled, battery switches off and USB powered. Close other configurators and save or discard edits first.
+The Neuron needs the [halves update service](hosted-firmware.md#updating-a-keyhoarder-defy) first. Older builds, including `a1f14c33`, speak an earlier protocol and refuse without writing. Update the Neuron on its own, then keep both halves cabled and USB powered. Close other configurators and save or discard edits first.
 
-The Linux [updater](../tools/neuron-inspect/src/hid/update.rs) accepts the verified original 221,184 byte scanner capture and the pinned wired brightness build. Both scanner captures must be kept for recovery. The current left and right stock images are identical. Use the release, radio and trial variables from the [Neuron build](#neuron-radio-trial). Preview without a device first.
+The Linux [updater](../tools/neuron-inspect/src/hid/update.rs) takes any sealed scanner image. Preview without a device first.
 
 ```sh
-scanner=target/half/defy-bright-lab.bin
-elf="target/trial-candidate/$trial/neuron-wireless.elf"
-cargo flash-neuron --update-defy "$stock_capture" "$scanner" --controller "$release" "$radio" "$elf"
+scanner=target/web-firmware/dygma-defy-neuron-wireless-keyscanner.bin
+cargo flash-neuron --update-defy "$scanner"
 ```
 
-For the full update, append `--device "$hid" --backup "$new_record" --write "$scanner_sha256" "$trial"` with a new private backup path and the reviewed digests. To update only the scanners, omit `--controller` with its three paths and omit the final controller digest. The updater checks the live settings and writes and verifies a fresh backup before asking for a single tap of the top left key on the left half.
+To install, append `--device "$hid" --backup "$new_record" --write "$scanner_sha256"` with a new private backup path. The updater verifies a fresh settings backup before asking for the key, uses the same client as the Configurator, then compares all live settings after USB returns.
 
-1. The `UpdateDefy` request has its own confirmation. A normal loader or recovery confirmation cannot start it. USB returns on the same physical port as `Defy update`.
-2. The host and Neuron check the right scanner, then the left. A `WINDOW` response enables a 16,384 byte check, including the seal, application and padding. The Neuron checks the pinned digest and the host compares every byte. Only a match on both ends permits a side specific `SKIP` reply. This skips the unused tail. An older Neuron such as `18ffed63` sends the full capture instead. A changed scanner must pass the full 221,184 byte check before any erase and the full readback after programming. Individual recovery always reads the full capture. Only one address is active at a time. Both reset lines pulse together.
-3. After verifying the left half the host sends either stop or the controller loader request. The Neuron probes N2 and checks power while USB is still active. Failure or expiry before this point ends the session without entering N2. The host checks the loader, pointer, RF prefix and S140 before comparing the target application CRC. A matching application starts without a write. Otherwise the normal guarded update requires the pinned source and checks the upload before start.
-4. The host waits for the original HID identity and compares all live settings with the backup. It times the scanner transfers, Neuron checks, application CRC and USB return separately. It never restores automatically. An interrupted update can leave different versions installed. Check both halves before retrying and retain the [individual recovery paths](#guarded-scanner-recovery).
+**The results below used the earlier service**, which only accepted listed scanner images and could continue into the Neuron loader. The new service is untested on hardware.
 
 **Hardware result, 23 December 2026.** With `f5c2d72f`, one tap updated both scanners to `aa30b203…2e9b` and verified 221,184 bytes on each side. The Neuron returned directly to HID. All 2,256 settings bytes matched. That build disabled the USB peripheral before the loader power check, which requires USB regulator readiness. The revision calls the guarded loader path while USB is still active. The simulator checks this ordering and rejects a controller handoff after a failed scanner check.
 

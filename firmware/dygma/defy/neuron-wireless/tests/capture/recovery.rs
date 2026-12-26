@@ -4,10 +4,7 @@ use super::{Cdc, Lines};
 use defy_half_loader::{
     Bus, Error, Image,
     backup::SIZE,
-    rescue::{
-        Boundary, KEYS_LEN, Mode, Recovery, Side, WINDOW,
-        client::{Plan, Update},
-    },
+    rescue::{Boundary, KEYS_LEN, Mode, Recovery, Side, WINDOW, client::Plan},
 };
 use dygma_neuron_wireless::recovery;
 use embassy_usb::driver::Event;
@@ -23,7 +20,6 @@ use usb_sim::MockDriver;
 struct Loader {
     gate: Option<Boundary>,
     rehearsal: Option<usize>,
-    transfer_len: Option<usize>,
     bytes: Vec<u8>,
     command: u8,
     at: usize,
@@ -62,20 +58,13 @@ impl Loader {
 impl recovery::ScannerBus for Loader {
     fn select_side(&mut self, side: Side) {
         self.rehearsal = None;
-        self.transfer_len = None;
         self.gate = Some(Boundary::new(side));
     }
 
-    fn authorise(
-        &mut self,
-        side: Side,
-        approval: &defy_half_loader::paged::Approval,
-    ) -> Result<(), Error> {
-        assert_eq!((self.erase, self.writes), (0, 0));
-        self.rehearsal = Some(approval.span());
-        self.transfer_len = Some(approval.length());
-        self.gate = Some(Boundary::rehearsal(side, approval));
-        Ok(())
+    fn authorise(&mut self, side: Side, span: usize) {
+        (self.erase, self.writes) = (0, 0);
+        self.rehearsal = Some(span);
+        self.gate = Some(Boundary::span(side, span));
     }
 }
 
@@ -144,10 +133,8 @@ impl Bus for Loader {
             b'V' => {
                 let program = u32::from_le_bytes(self.bytes[16..20].try_into().unwrap()) as usize;
                 let len = (4096 + program).next_multiple_of(256);
-                assert_eq!(
-                    self.writes * 256,
-                    self.transfer_len.unwrap_or(len.min(WINDOW))
-                );
+                let span = self.rehearsal.unwrap_or(WINDOW);
+                assert!([0, len.min(span), span].contains(&(self.writes * 256)));
                 Image::parse(&self.bytes[..len]).unwrap();
                 self.validated = true;
                 if self.corrupt_after {
@@ -169,9 +156,7 @@ fn run(loader: &mut Loader, plan: &Plan<'_>) -> Option<Mode> {
 }
 
 fn run_on(loader: &mut Loader, plan: &Plan<'_>, side: Side) -> Option<Mode> {
-    let (outcome, pulses, install) =
-        transact(loader, Recovery::Half(side), |port| plan.run(port).ok());
-    assert!(!install);
+    let (outcome, pulses) = transact(loader, Recovery::Half(side), |port| plan.run(port).ok());
     assert_eq!(pulses, if side == plan.side() { 2 } else { 0 });
     outcome
 }
@@ -180,7 +165,7 @@ fn transact<T>(
     loader: &mut impl recovery::ScannerBus,
     target: Recovery,
     client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
-) -> (Option<T>, usize, bool) {
+) -> (Option<T>, usize) {
     simulate(loader, target, None, client)
 }
 
@@ -189,7 +174,7 @@ fn simulate<T>(
     target: Recovery,
     catalogue: Option<&[defy_half_loader::paged::Approval]>,
     client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
-) -> (Option<T>, usize, bool) {
+) -> (Option<T>, usize) {
     let mut lines = Lines {
         pulses: 0,
         high: true,
@@ -211,7 +196,6 @@ fn simulate<T>(
     let driver = MockDriver::default();
     let io = driver.io();
     let outcome;
-    let mut install = false;
     {
         let mut buffers = Default::default();
         let mut task = pin!(async {
@@ -230,19 +214,7 @@ fn simulate<T>(
                 )
                 .await;
             } else {
-                recovery::run(
-                    &mut buffers,
-                    driver,
-                    &mut lines,
-                    loader,
-                    target,
-                    sleep,
-                    async {
-                        assert!(io.pullup());
-                        install = true;
-                    },
-                )
-                .await;
+                recovery::run(&mut buffers, driver, &mut lines, loader, target, sleep).await;
             }
         });
         let mut pump = || {
@@ -281,7 +253,7 @@ fn simulate<T>(
         assert!(!io.pullup());
     }
     assert!(lines.high);
-    (outcome, lines.pulses, install)
+    (outcome, lines.pulses)
 }
 
 fn install_fixture(bytes: &mut [u8], package: &[u8]) {
@@ -717,102 +689,206 @@ impl Bus for Halves {
 
 impl recovery::ScannerBus for Halves {
     fn select_side(&mut self, side: Side) {
-        match side {
-            Side::Right => assert_eq!(self.active, None),
-            Side::Left => {
-                assert_eq!(self.active, Some(Side::Right));
-                assert!(self.right.finished);
-            }
-        }
         self.active = Some(side);
         self.selected().select_side(side);
+        self.selected().writes = 0;
+    }
+
+    fn authorise(&mut self, side: Side, span: usize) {
+        assert_eq!(self.active, Some(side));
+        self.selected().authorise(side, span);
+    }
+}
+
+fn sealed(pages: usize, fill: u8) -> Vec<u8> {
+    let mut program = vec![fill; (pages - 1) * 4096 - 300];
+    program[0x100..0x104].copy_from_slice(&0x2004_0000u32.to_le_bytes());
+    program[0x104..0x108].copy_from_slice(&0x1000_6201u32.to_le_bytes());
+    let mut words = [
+        1,
+        28,
+        0,
+        0x6000,
+        program.len() as u32,
+        settings_store::crc32(&program),
+        0x10000,
+    ];
+    let bytes = |words: [u32; 7]| words.map(u32::to_le_bytes).concat();
+    words[2] = settings_store::crc32(&bytes(words));
+    let mut image = bytes(words);
+    image.resize(4096, 0);
+    image.extend(program);
+    image.resize(image.len().next_multiple_of(256), 0);
+    Image::parse(&image).unwrap();
+    image
+}
+
+fn holding(image: &[u8]) -> Loader {
+    let mut bytes = vec![0x33; SIZE];
+    bytes[..image.len()].copy_from_slice(image);
+    let end = image.len().next_multiple_of(4096);
+    bytes[image.len()..end].fill(255);
+    Loader {
+        bytes,
+        ..Default::default()
+    }
+}
+
+fn update(pair: &mut Halves, image: &[u8]) -> Result<Vec<(Side, client::Step)>, client::Failure> {
+    let mut steps = Vec::new();
+    let mut result = Ok(());
+    transact(pair, Recovery::Update, |port| {
+        result = embassy_futures::block_on(client::run(
+            &mut client::Blocking(port),
+            image,
+            |side, step| steps.push((side, step)),
+        ));
+        result.is_ok().then_some(())
+    });
+    result.map(|()| steps)
+}
+
+use defy_half_loader::update::client;
+
+#[test]
+fn one_update_installs_any_sealed_image_on_both_halves_and_skips_matches() {
+    let old = sealed(4, 0x11);
+    let new = sealed(13, 0x22);
+    for (current, next) in [(&old, &new), (&new, &old)] {
+        for same in 0..4 {
+            let start = |bit: u8| holding(if same & bit == 0 { current } else { next });
+            let mut pair = Halves {
+                right: start(1),
+                left: start(2),
+                active: None,
+            };
+            let before = [pair.right.bytes.clone(), pair.left.bytes.clone()];
+            let steps = update(&mut pair, next).unwrap();
+            let span = next.len().next_multiple_of(4096);
+            for (half, before, side, bit) in [
+                (&pair.right, &before[0], Side::Right, 1),
+                (&pair.left, &before[1], Side::Left, 2),
+            ] {
+                assert!(half.finished);
+                assert_eq!(&half.bytes[..next.len()], next.as_slice());
+                assert!(half.bytes[next.len()..span].iter().all(|&b| b == 255));
+                assert_eq!(half.bytes[span..], before[span..]);
+                let matched = same & bit != 0;
+                assert_eq!(half.erase, if matched { 0 } else { span / 4096 });
+                assert!(steps.contains(&(
+                    side,
+                    if matched {
+                        client::Step::Current
+                    } else {
+                        client::Step::Updated
+                    }
+                )));
+            }
+        }
     }
 }
 
 #[test]
-#[ignore = "requires the verified scanner packages"]
-fn one_update_verifies_both_halves_before_the_controller() {
-    let (stock, _) = packages();
-    let read = |version: &str| {
-        std::fs::read(format!("../../../../target/half/defy-bright-{version}.bin")).unwrap()
-    };
-    let image = read("lab");
-    let prior = read("fade");
-    let scanner = |package: &[u8]| {
-        let mut bytes = stock.clone();
-        install_fixture(&mut bytes, package);
-        Loader {
-            bytes,
-            ..Default::default()
-        }
-    };
-    for current in 0..4 {
-        for next in [false, true] {
-            let mut pair = Halves {
-                right: scanner(if current & 1 == 0 { &prior } else { &image }),
-                left: scanner(if current & 2 == 0 { &prior } else { &image }),
-                active: None,
-            };
-            let plan = Update::new(&stock, &image).unwrap();
-            let result = transact(&mut pair, Recovery::Update, |port| {
-                plan.run(port, next).ok()
-            });
-            assert_eq!(result, (Some(()), 4, next));
-            for (half, bit) in [(&pair.right, 1), (&pair.left, 2)] {
-                assert!(half.finished);
-                if current & bit == 0 {
-                    assert_eq!((half.before, half.after, half.erase), (SIZE, SIZE, 4));
-                } else {
-                    assert_eq!(
-                        (half.before, half.after, half.erase, half.writes),
-                        (WINDOW, 0, 0, 0)
-                    );
+fn an_interrupted_half_never_keeps_a_seal_and_a_second_update_repairs_it() {
+    let old = sealed(4, 0x11);
+    let new = sealed(13, 0x22);
+    let changes = new.len() / 256 + 13;
+    for side in [Side::Right, Side::Left] {
+        for cut in (1..=changes).step_by(7).chain([changes]) {
+            for partial in [false, true] {
+                let mut pair = Halves {
+                    right: holding(&old),
+                    left: holding(&old),
+                    active: None,
+                };
+                pair.active = Some(side);
+                pair.selected().cut = Some((cut, partial));
+                // The cut hits the retry too, as a half that stays broken would.
+                let result = update(&mut pair, &new);
+                if cut == changes && !partial {
+                    // Everything was written before the error, so the retry finds a match.
+                    result.unwrap();
+                    continue;
                 }
-                assert_eq!(&half.bytes[..image.len()], &image);
-                assert_eq!(half.bytes[WINDOW..], stock[WINDOW..]);
+                assert_eq!(result.unwrap_err().incomplete, Some(side));
+                pair.active = Some(side);
+                let broken = pair.selected();
+                let sealed = Image::parse(&broken.bytes[..new.len()]).is_ok();
+                assert!(!sealed, "{cut} {partial}");
+                if side == Side::Right {
+                    assert_eq!(pair.left.erase, 0);
+                }
+                pair.active = Some(side);
+                pair.selected().cut = None;
+                update(&mut pair, &new).unwrap();
+                for half in [&pair.right, &pair.left] {
+                    assert_eq!(&half.bytes[..new.len()], new.as_slice());
+                }
             }
         }
     }
-    for side in [Side::Right, Side::Left] {
-        for fault in 0..6 {
-            let mut pair = Halves {
-                right: scanner(&prior),
-                left: scanner(&prior),
-                active: None,
-            };
-            let half = if side == Side::Right {
-                &mut pair.right
-            } else {
-                &mut pair.left
-            };
-            match fault {
-                0 => half.wrong_id = true,
-                1 => half.bytes[WINDOW] ^= 1,
-                2 => half.cut = Some((4, true)),
-                3 => half.fail = b'V',
-                4 => half.corrupt_after = true,
-                _ => {
-                    install_fixture(&mut half.bytes, &image);
-                    half.bytes[WINDOW - 1] ^= 1;
-                }
-            }
-            let plan = Update::new(&stock, &image).unwrap();
-            let (result, _, install) = transact(&mut pair, Recovery::Update, |port| {
-                plan.run(port, true).ok()
-            });
-            assert_eq!(result, None);
-            assert!(!install);
-            assert_eq!(pair.active, Some(side));
-            let failed = pair.selected();
-            if fault == 4 {
-                assert_eq!(failed.after, SIZE);
-            }
-            if fault == 1 || fault == 5 {
-                assert_eq!((failed.before, failed.erase), (SIZE, 0));
-            }
-            if side == Side::Right {
-                assert_eq!(pair.left.erase, 0);
-            }
+}
+
+#[test]
+fn a_wrong_loader_or_failed_check_stops_the_update() {
+    let old = sealed(4, 0x11);
+    let new = sealed(13, 0x22);
+    for fault in 0..3 {
+        let mut pair = Halves {
+            right: holding(&old),
+            left: holding(&old),
+            active: None,
+        };
+        match fault {
+            0 => pair.right.wrong_id = true,
+            1 => pair.right.fail = b'V',
+            _ => pair.right.fail = b'E',
+        }
+        let failure = update(&mut pair, &new).unwrap_err();
+        assert_eq!(
+            failure.incomplete,
+            (fault != 0).then_some(Side::Right),
+            "{fault}"
+        );
+        assert_eq!(pair.left.erase, 0);
+        if fault == 0 {
+            assert_eq!(pair.right.erase, 0);
+            assert_eq!(&pair.right.bytes[..old.len()], old.as_slice());
+        }
+    }
+    let mut pair = Halves {
+        right: holding(&old),
+        left: holding(&old),
+        active: None,
+    };
+    let mut bad = new.clone();
+    bad[5000] ^= 1;
+    let (result, pulses) = transact(&mut pair, Recovery::Update, |port| {
+        embassy_futures::block_on(client::run(&mut client::Blocking(port), &bad, |_, _| {})).ok()
+    });
+    assert_eq!((result, pulses), (None, 0));
+}
+
+#[test]
+#[ignore = "requires the published stock package and the website build"]
+fn the_website_scanner_replaces_stock_and_stock_replaces_it() {
+    let root = std::path::Path::new("../../../..");
+    let stock = std::fs::read(
+        root.join("official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin"),
+    )
+    .unwrap();
+    let ours =
+        std::fs::read(root.join("target/web-firmware/dygma-defy-neuron-wireless-keyscanner.bin"))
+            .unwrap();
+    let mut pair = Halves {
+        right: holding(&stock),
+        left: holding(&stock),
+        active: None,
+    };
+    for image in [&ours, &stock, &ours] {
+        update(&mut pair, image).unwrap();
+        for half in [&pair.right, &pair.left] {
+            assert_eq!(&half.bytes[..image.len()], image.as_slice());
         }
     }
 }

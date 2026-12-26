@@ -307,7 +307,8 @@ impl Sim {
                 Response::Save(self.save)
             }
             Request::SaveStatus => Response::Save(self.save),
-            Request::Loader(step) => {
+            Request::Loader(step)
+            | Request::Maintenance(protocol::Maintenance::UpdateDefy(step)) => {
                 use protocol::LoaderStep::{Arm, Confirm, Status};
                 self.loader = match (step, self.loader) {
                     (Arm, _) => LoaderState::Waiting,

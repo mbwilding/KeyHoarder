@@ -1,5 +1,5 @@
 use crate::{Driver, Target, dfu, dygma};
-use neuron_loader::{Image, stock_script};
+use neuron_loader::Image;
 use sha2::{Digest, Sha256};
 
 mod hosted;
@@ -59,7 +59,6 @@ impl Package {
         let payload = match target.profile.driver {
             Driver::FocusN2 => {
                 let controller = Self::check_neuron(target, &bytes)?;
-                stock_script(&controller).map_err(|e| e.text())?;
                 let scanner = scanner.ok_or("Choose the matching file for both halves.")?;
                 dygma::focus::validate(&scanner)?;
                 Payload::Focus {
@@ -203,11 +202,8 @@ fn published_packages_match_their_targets() {
                 pkg.dfu(target).unwrap();
             }
             Driver::FocusN2 => {
-                let bytes = embassy_futures::block_on(Package::controller_bytes(target)).unwrap();
-                assert!(
-                    Package::check_neuron(target, &bytes).unwrap().bytes()
-                        == pkg.focus(target).unwrap().0.bytes()
-                );
+                let bytes = embassy_futures::block_on(Package::scanner_bytes(target)).unwrap();
+                assert!(bytes == pkg.focus(target).unwrap().1);
             }
         }
     }

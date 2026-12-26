@@ -1,9 +1,10 @@
-//! Firmware updates: choose an image, enter the loader with the top left key, install and
-//! verify it, then reconnect and compare the settings.
+//! Firmware updates: choose an image, confirm with a key press, install and verify it, then
+//! reconnect and compare the settings. The Neuron updates first and both halves follow.
 
 use super::{State, Tone};
 use crate::device::{Port, loader};
-use config_protocol::{LoaderState, LoaderStep, Request, Response};
+use config_protocol::{LoaderState, LoaderStep, Maintenance, Request, Response};
+use firmware_installer::{Package, Target, dygma::halves};
 use neuron_loader::{Image, Stage};
 use rune::{FileDialogOptions, FileHandle, Tx};
 use semver::Version;
@@ -15,7 +16,22 @@ const POLLS: u32 = 3000;
 #[derive(Clone)]
 pub struct Firmware {
     pub name: String,
-    pub image: Arc<Image>,
+    pub image: Payload,
+}
+
+#[derive(Clone)]
+pub enum Payload {
+    Neuron(Arc<Image>),
+    Halves(Arc<Vec<u8>>),
+}
+
+impl Payload {
+    fn request(&self, step: LoaderStep) -> Request<'static> {
+        match self {
+            Self::Neuron(_) => Request::Loader(step),
+            Self::Halves(_) => Request::Maintenance(Maintenance::UpdateDefy(step)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
@@ -32,13 +48,15 @@ pub enum Flash {
     /// The browser needs the owner to choose the loader's serial port.
     Port {
         error: Option<String>,
-        usb: (u16, u16),
-        loader: (u16, u16),
     },
     Running {
         stage: Stage,
         done: usize,
         total: usize,
+    },
+    Halves {
+        side: halves::Side,
+        step: halves::Step,
     },
     /// Installed and started; waiting for the keyboard to come back.
     Restarting,
@@ -93,7 +111,6 @@ impl State {
     }
 
     pub fn check_firmware(&mut self) {
-        use firmware_installer::Package;
         if self.simulated() || !Package::hosted() {
             return;
         }
@@ -125,7 +142,16 @@ impl State {
         });
     }
 
+    /// Downloads the Neuron firmware with the matching firmware for both halves.
     pub fn hosted_update(&mut self) {
+        self.download_update(false);
+    }
+
+    pub fn hosted_halves(&mut self) {
+        self.download_update(true);
+    }
+
+    fn download_update(&mut self, only_halves: bool) {
         let (Some(handle), Some(target)) = (self.handle.clone(), self.focus_target()) else {
             return;
         };
@@ -134,9 +160,26 @@ impl State {
         }
         let id = self.id;
         self.firmware = None;
+        self.next_halves = None;
         self.flash = Flash::Downloading;
         super::install::run(move || async move {
-            let result = firmware_installer::Package::controller_bytes(target).await;
+            let result = async {
+                let halves = Arc::new(if only_halves {
+                    Package::scanner_bytes(target).await?
+                } else {
+                    let package = Package::download(target).await?;
+                    let (image, halves) = package.focus(target)?;
+                    return Ok((
+                        Payload::Neuron(Arc::new(image.clone())),
+                        Some(Arc::new(halves.to_vec())),
+                    ));
+                });
+                if !halves::is_image(&halves) {
+                    return Err("Invalid firmware for the halves.".to_string());
+                }
+                Ok((Payload::Halves(halves), None))
+            }
+            .await;
             handle.update(move |s, _| {
                 if s.id != id || s.flash != Flash::Downloading {
                     return;
@@ -146,11 +189,38 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(bytes) => s.take_firmware("Latest KeyHoarder firmware".into(), Ok(bytes)),
+                    Ok((image, next)) => {
+                        s.next_halves = next;
+                        s.offer("Latest KeyHoarder firmware".into(), image);
+                    }
                     Err(why) => s.flash = Flash::Failed(why),
                 }
             });
         });
+    }
+
+    fn offer(&mut self, name: String, image: Payload) {
+        self.firmware = Some(Firmware { name, image });
+        self.flash = Flash::Confirm;
+    }
+
+    pub fn updating_halves(&self) -> bool {
+        matches!(
+            self.firmware,
+            Some(Firmware {
+                image: Payload::Halves(_),
+                ..
+            })
+        )
+    }
+
+    /// Whether the left half is missing, so the right half has to confirm.
+    pub fn confirm_on_right(&self) -> bool {
+        self.updating_halves()
+            && self
+                .ready()
+                .and_then(|kb| kb.sides.as_ref())
+                .is_some_and(|sides| !sides[0].connected && sides[1].connected)
     }
 
     /// Asks for a firmware image to install.
@@ -187,23 +257,18 @@ impl State {
         if self.flash.busy() {
             return;
         }
+        self.next_halves = None;
         let image = match bytes {
+            Ok(bytes) if halves::is_image(&bytes) => Ok(Payload::Halves(Arc::new(bytes))),
             Ok(bytes) => match self.focus_target() {
-                Some(target) if !self.simulated() => {
-                    firmware_installer::Package::check_neuron(target, &bytes)
-                }
+                Some(target) if !self.simulated() => Package::check_neuron(target, &bytes),
                 _ => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
-            },
+            }
+            .map(|image| Payload::Neuron(Arc::new(image))),
             Err(e) => Err(format!("The image was not read: {e}")),
         };
         match image {
-            Ok(image) => {
-                self.firmware = Some(Firmware {
-                    name,
-                    image: Arc::new(image),
-                });
-                self.flash = Flash::Confirm;
-            }
+            Ok(image) => self.offer(name, image),
             Err(why) => {
                 self.firmware = None;
                 self.flash = Flash::Failed(why);
@@ -211,7 +276,7 @@ impl State {
         }
     }
 
-    pub fn focus_target(&self) -> Option<firmware_installer::Target> {
+    pub fn focus_target(&self) -> Option<Target> {
         let kb = self.ready()?;
         firmware_installer::targets().find(|t| {
             t.profile.driver == firmware_installer::Driver::FocusN2
@@ -237,6 +302,7 @@ impl State {
     pub fn cancel_flash(&mut self) {
         if matches!(self.flash, Flash::Confirm | Flash::Done) {
             self.firmware = None;
+            self.next_halves = None;
             self.flash = Flash::Idle;
         }
     }
@@ -271,10 +337,20 @@ impl State {
         self.arm_flash();
     }
 
+    fn send_step(
+        &mut self,
+        step: LoaderStep,
+        then: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
+    ) {
+        if let Some(request) = self.firmware.as_ref().map(|f| f.image.request(step)) {
+            self.send(&request, then);
+        }
+    }
+
     fn arm_flash(&mut self) {
         self.flash_before = self.baseline.clone();
         self.flash = Flash::Key;
-        self.send(&Request::Loader(LoaderStep::Arm), |s, r| match r {
+        self.send_step(LoaderStep::Arm, |s, r| match r {
             Response::Loader(LoaderState::Waiting) => s.poll_key(POLLS),
             Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
             _ => s.fail_flash("This keyboard couldn’t start the update."),
@@ -288,7 +364,7 @@ impl State {
         if left == 0 {
             return self.fail_flash("Confirmation timed out. Nothing changed.");
         }
-        self.send(&Request::Loader(LoaderStep::Status), move |s, r| match r {
+        self.send_step(LoaderStep::Status, move |s, r| match r {
             Response::Loader(LoaderState::Waiting) => s.poll_key(left - 1),
             Response::Loader(LoaderState::Confirmed) => s.enter_loader(),
             _ => s.fail_flash("Confirmation timed out. Nothing changed."),
@@ -296,7 +372,7 @@ impl State {
     }
 
     fn enter_loader(&mut self) {
-        self.send(&Request::Loader(LoaderStep::Confirm), |s, r| match r {
+        self.send_step(LoaderStep::Confirm, |s, r| match r {
             Response::Loader(LoaderState::Entering) => s.entered_loader(),
             _ => s.fail_flash("The keyboard didn’t restart. Nothing changed."),
         });
@@ -318,31 +394,45 @@ impl State {
         self.link = super::Link::Idle;
         self.page = super::Page::Firmware;
         if simulated {
-            let result = loader::simulate(&firmware.image, |_, _, _| {});
+            let result = match &firmware.image {
+                Payload::Neuron(image) => loader::simulate(image, |_, _, _| {}),
+                Payload::Halves(_) => Ok(()),
+            };
             return self.flashed(result, true);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(handle) = self.handle.clone() {
+        self.flash_target = Some(target);
+        self.run_loader(true);
+    }
+
+    fn run_loader(&mut self, automatic: bool) {
+        if let (Some(firmware), Some(handle), Some(target)) = (
+            self.firmware.clone(),
+            self.handle.clone(),
+            self.flash_target,
+        ) {
+            self.flash = Flash::Entering;
+            #[cfg(not(target_arch = "wasm32"))]
             loader::native::install(firmware.image, handle, target);
-        }
-        #[cfg(target_arch = "wasm32")]
-        if let Some(handle) = self.handle.clone() {
-            loader::web::install(firmware.image, handle, target.usb(), target.loader(), true);
+            #[cfg(target_arch = "wasm32")]
+            loader::web::install(firmware.image, handle, target, automatic);
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = automatic;
         }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn choose_loader_port(&mut self) {
-        if let (Flash::Port { usb, loader, .. }, Some(firmware), Some(handle)) =
-            (&self.flash, self.firmware.clone(), self.handle.clone())
-        {
-            loader::web::install(firmware.image, handle, *usb, *loader, false);
-            self.flash = Flash::Entering;
+        if matches!(self.flash, Flash::Port { .. }) {
+            self.run_loader(false);
         }
     }
 
     pub fn flash_progress(&mut self, stage: Stage, done: usize, total: usize) {
         self.flash = Flash::Running { stage, done, total };
+    }
+
+    pub fn halves_progress(&mut self, side: halves::Side, step: halves::Step) {
+        self.flash = Flash::Halves { side, step };
     }
 
     /// The install ended. On success the keyboard restarts and is connected again.
@@ -362,6 +452,7 @@ impl State {
     pub fn fail_flash(&mut self, why: &str) {
         self.flash = Flash::Failed(why.to_owned());
         self.flash_before = None;
+        self.next_halves = None;
         self.notify(Tone::Bad, why);
     }
 
@@ -373,7 +464,13 @@ impl State {
         self.flash = Flash::Done;
         self.page = super::Page::Firmware;
         let same = self.flash_before.take() == self.record().ok();
-        if same {
+        let next = self.next_halves.take();
+        if same && let Some(halves) = next {
+            self.offer(
+                "Neuron updated. Next, both halves.".into(),
+                Payload::Halves(halves),
+            );
+        } else if same {
             self.notify(Tone::Good, "Firmware updated. Settings are unchanged.");
         } else {
             self.notify(

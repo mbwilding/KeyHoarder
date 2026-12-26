@@ -328,7 +328,7 @@ fn update_port_must_be_new_and_have_the_right_product_and_one_tty() -> Result<()
     ] {
         fs::write(iface.join(name), value)?;
     }
-    let name = defy_half_loader::rescue::UPDATE_PRODUCT;
+    let name = defy_half_loader::update::PRODUCT;
     fs::write(port.join("idProduct"), "0012")?;
     fs::write(port.join("product"), name)?;
     let get = || watch.serial_path(Some(name));

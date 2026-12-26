@@ -15,7 +15,7 @@ config-protocol.workspace = true
 keyboard-settings.workspace = true
 keyboards.workspace = true
 neuron-loader.workspace = true
-defy-half-loader.workspace = true
+defy-half-loader = { workspace = true, features = ["host", "rescue"] }
 dygma-device.workspace = true
 serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true

@@ -103,15 +103,10 @@ impl ScannerBus for Loader {
         self.boundary = Boundary::new(side);
     }
 
-    fn authorise(
-        &mut self,
-        side: Side,
-        plan: &defy_half_loader::paged::Approval,
-    ) -> Result<(), Error> {
-        assert_eq!(self.span, plan.span());
+    fn authorise(&mut self, side: Side, span: usize) {
+        assert_eq!(self.span, span);
         assert_eq!(self.erases, 0);
-        self.boundary = Boundary::rehearsal(side, plan);
-        Ok(())
+        self.boundary = Boundary::span(side, span);
     }
 }
 

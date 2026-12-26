@@ -33,7 +33,10 @@ unsafe extern "C" fn inspect_layout() -> ! {
     );
 }
 
-#[cfg(target_os = "none")]
+#[cfg(feature = "shared-spi")]
+include!("monitor.rs");
+
+#[cfg(all(target_os = "none", not(feature = "shared-spi")))]
 unsafe extern "C" fn run(current: u8, limit: u8) -> ! {
     let error =
         unsafe { defy_half::Board::run_wired(current, (limit != 0).then_some(limit)) }.unwrap_err();

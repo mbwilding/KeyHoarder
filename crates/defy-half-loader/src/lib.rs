@@ -12,6 +12,8 @@ pub mod receiver;
 #[cfg(feature = "rescue")]
 pub mod rescue;
 pub mod survey;
+#[cfg(feature = "rescue")]
+pub mod update;
 
 use dygma_protocol::Side;
 use settings_store::crc32;
@@ -39,36 +41,47 @@ fn word(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
 }
 
+/// The program length in a valid seal.
+fn sealed_length(bytes: &[u8]) -> Option<usize> {
+    let mut seal: [u8; SEAL] = bytes.get(..SEAL)?.try_into().unwrap();
+    let expected = word(&seal, 8);
+    seal[8..12].fill(0);
+    let len = word(&seal, 16) as usize;
+    (word(&seal, 0) == 1
+        && word(&seal, 4) == SEAL as u32
+        && crc32(&seal) == expected
+        && word(&seal, 12) == PROGRAM
+        && len >= 0x108)
+        .then_some(len)
+}
+
+/// Whether the program's stack and reset vectors are usable.
+fn starts_in(program: &[u8], len: usize) -> bool {
+    if program.len() < 0x108 {
+        return false;
+    }
+    let sp = word(program, 0x100);
+    let reset = word(program, 0x104);
+    let start = 0x1000_0000 + PROGRAM;
+    sp.is_multiple_of(8)
+        && (0x2000_0008..=0x2004_2000).contains(&sp)
+        && reset & 1 == 1
+        && reset >= start + 0x108
+        && ((reset - start) as usize) < len
+}
+
 impl<'a> Image<'a> {
     pub fn parse(bytes: &'a [u8]) -> Result<Self, Error> {
-        let mut seal: [u8; SEAL] = bytes.get(..SEAL).ok_or(Error::Image)?.try_into().unwrap();
-        let expected = word(&seal, 8);
-        seal[8..12].fill(0);
-        let len = word(&seal, 16) as usize;
-        if word(&seal, 0) != 1
-            || word(&seal, 4) != SEAL as u32
-            || crc32(&seal) != expected
-            || word(&seal, 12) != PROGRAM
-            || len < 0x108
-            || len > bytes.len().saturating_sub(PAGE)
+        let len = sealed_length(bytes).ok_or(Error::Image)?;
+        if len > bytes.len().saturating_sub(PAGE)
             || !bytes.len().is_multiple_of(BLOCK)
             || bytes.len() - PAGE - len >= BLOCK
             || bytes[SEAL..PAGE]
                 .iter()
                 .chain(&bytes[PAGE + len..])
                 .any(|&x| x != 0)
-            || crc32(&bytes[PAGE..PAGE + len]) != word(&seal, 20)
-        {
-            return Err(Error::Image);
-        }
-        let sp = word(bytes, PAGE + 0x100);
-        let reset = word(bytes, PAGE + 0x104);
-        let start = 0x1000_0000 + PROGRAM;
-        if !sp.is_multiple_of(8)
-            || !(0x2000_0008..=0x2004_2000).contains(&sp)
-            || reset & 1 == 0
-            || reset < start + 0x108
-            || (reset - start) as usize >= len
+            || crc32(&bytes[PAGE..PAGE + len]) != word(bytes, 20)
+            || !starts_in(&bytes[PAGE..], len)
         {
             return Err(Error::Image);
         }

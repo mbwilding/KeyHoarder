@@ -12,6 +12,7 @@ pub struct PairingLights {
     pub paired: u8,
     pub entering_code: bool,
     pub selected: Option<u8>,
+    pub connected: Option<u8>,
 }
 
 #[cfg(feature = "rf-replay")]
@@ -30,7 +31,7 @@ pub(crate) fn advertising_slot(
         0,
         20,
         lights.paired & 31,
-        5,
+        lights.connected.map_or(5, |slot| slot.min(5)),
         channel,
         u8::from(lights.entering_code),
         0,

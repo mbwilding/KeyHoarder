@@ -157,16 +157,15 @@ impl Keypad {
     }
 
     #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
-    pub(crate) fn selector(&self) -> dygma_split_link::dock::Selector {
-        use dygma_split_link::dock::Selector;
+    pub(crate) fn selector(&self) -> Option<PairingLights> {
         let state = self.state.borrow();
-        if !self.docked || !matches!(state.phase, Phase::Locked) {
-            Selector::Hidden
-        } else if state.menu.is_some() || state.slot.is_none() {
-            Selector::Choosing
-        } else {
-            Selector::Connecting
-        }
+        let choosing = state.menu.is_some();
+        (self.docked && matches!(state.phase, Phase::Locked)).then_some(PairingLights {
+            paired: state.paired,
+            entering_code: false,
+            selected: if choosing { None } else { state.slot },
+            connected: if choosing { state.slot } else { None },
+        })
     }
 
     pub(crate) fn advertising(&self) -> Option<PairingLights> {
@@ -181,6 +180,7 @@ impl Keypad {
                 Phase::Start | Phase::Collect | Phase::Submitted
             ),
             selected: state.slot,
+            connected: None,
         })
     }
 

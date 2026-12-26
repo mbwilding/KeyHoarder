@@ -1,6 +1,7 @@
 //! One physical SPI link with independent left and right Bluetooth relay peers.
 use crate::{
     delivery::Display,
+    half_lighting::{PairingLights, advertising_slot},
     wired::{Port, Wired},
 };
 use dygma_protocol::{Error, Packet, ROWS, SLOT_SIZE, Side, spi::Link};
@@ -10,19 +11,11 @@ const NEURON: u8 = 8;
 const LEFT: u8 = 9;
 const RIGHT: u8 = 10;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum Selector {
-    #[default]
-    Hidden,
-    Choosing,
-    Connecting,
-}
-
 #[derive(Default)]
 pub struct Dock {
     link: Link,
     peers: Wired,
-    selector: Selector,
+    selector: Option<PairingLights>,
     next: usize,
     probe: Option<u32>,
     menu_refresh: [Option<u32>; 2],
@@ -124,14 +117,14 @@ impl Dock {
         self.peers.reported_columns()
     }
 
-    pub fn set_selector(&mut self, visible: Selector) {
+    pub fn set_selector(&mut self, visible: Option<PairingLights>) {
         if self.selector != visible {
             self.selector = visible;
             self.peers.refresh_modes();
         }
     }
 
-    pub fn advertise(&mut self, now: u32, lights: Option<crate::half_lighting::PairingLights>) {
+    pub fn advertise(&mut self, now: u32, lights: Option<PairingLights>) {
         let changed = self.peers.advertise_bluetooth(lights);
         for port in PORTS {
             let retry = &mut self.menu_refresh[port.index()];
@@ -197,24 +190,17 @@ impl Dock {
             let slot = if let Some(packet) = self.peers.pop(port) {
                 packet.to_spi_slot().ok()?
             } else {
-                const SOLID_BLUE: u8 = 6;
-                const SOLID_GREEN: u8 = 5;
-                let mode = display.state.mode;
-                if display.state.active() {
-                    display.state.mode = match self.selector {
-                        Selector::Hidden => mode,
-                        Selector::Choosing => SOLID_BLUE,
-                        Selector::Connecting => SOLID_GREEN,
-                    };
+                let slot = self.peers.lighting_slot(port, &display.state, false)?;
+                let packet = Packet::from_spi_slot(&slot).ok()?;
+                match self.selector {
+                    Some(lights) if packet.command == 21 => advertising_slot(lights, packet.more)?,
+                    _ => slot,
                 }
-                let slot = self.peers.lighting_slot(port, &display.state, false);
-                display.state.mode = mode;
-                slot?
             };
             let mut packet = Packet::from_spi_slot(&slot).ok()?;
             let counters = &mut self.counters[index];
             if packet.command == 21 {
-                if self.peers.showing_menu() || self.selector != Selector::Hidden {
+                if self.peers.showing_menu() || self.selector.is_some() {
                     count(&mut counters.menu);
                 } else {
                     count(&mut counters.normal);

@@ -1259,22 +1259,24 @@ fn scheduled_shortcut(drop_at: Option<(u32, CableFault)>, left: u16, select_slot
                     .unwrap();
             }
             if select_slot {
+                // The key for slot one is second from the outer edge.
+                let key = |side| if side == Side::Left { 1 } else { 5 };
                 if let Some(lights) = scanner.repaint() {
-                    local_light = Some((lights.rgbw(0), lights.layer()));
+                    local_light = Some((lights.rgbw(key(local)), lights.layer()));
                 }
                 if matches!(now, 150 | 200 | 245) {
                     let other_light = remote.half.lights();
                     for (colour, layer) in [
                         local_light.unwrap(),
-                        (other_light.rgbw(0), other_light.layer()),
+                        (other_light.rgbw(key(other)), other_light.layer()),
                     ] {
                         match now {
                             150 => assert!(
-                                colour[2] > 0 && colour[0] == 0 && colour[1] == 0,
+                                colour[3] > 0 && colour[..3] == [0; 3],
                                 "{local:?} {now} {colour:?}"
                             ),
                             200 => assert!(
-                                colour[1] > 0 && colour[0] == 0 && colour[2] == 0,
+                                colour[2] > 0 && colour[..2] == [0; 2] && colour[3] == 0,
                                 "{local:?} {now} {colour:?}"
                             ),
                             _ => assert_eq!(layer, Some(0)),
@@ -1859,7 +1861,7 @@ fn connected_menu_returns_to_typing_even_if_the_second_tap_is_lost() {
             assert_eq!(hand.len(), 2, "{close:?} {hand:?}");
             assert_eq!(
                 hand[0],
-                [0x46, 0x5e, 0x24, 0x8c, 0, 0, 0, 100, 0, 0, 255, 0]
+                [0xd4, 0x8e, 0x80, 0x1f, 0, 0, 0, 20, 3, 0, 6, 0, 0]
             );
             assert_eq!(hand[1][..4], 0x244792f5u32.to_le_bytes());
         }
@@ -1998,8 +2000,11 @@ fn powered_dock_selects_a_saved_host_without_refreshing_the_link() {
     }
     for hand in modes {
         assert_eq!(hand.len(), 3, "{hand:?}");
-        assert_eq!(hand[0][8..], [0, 0, 255, 0]);
-        assert_eq!(hand[1][8..], [0, 255, 0, 0]);
+        for menu in &hand[..2] {
+            assert_eq!(menu[..4], 0x1f808ed4u32.to_le_bytes());
+        }
+        assert_eq!(hand[0][8..], [31, 5, 6, 0, 0]);
+        assert_eq!(hand[1][8..], [31, 5, 0, 0, 0]);
         assert_eq!(hand[2][..4], 0x244792f5u32.to_le_bytes());
     }
 }

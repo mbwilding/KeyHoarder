@@ -171,11 +171,24 @@ fn a_busy_neuron_never_loses_the_layer_colors() {
                 state.wireless = [255; 2];
             }
             if let Some(dock) = &mut regs.dock {
-                use dygma_split_link::dock::Selector::*;
-                dock.set_selector(if now < 2500 { Choosing } else { Hidden });
+                dock.set_selector((now < 2500).then_some(
+                    dygma_split_link::half_lighting::PairingLights {
+                        paired: 1,
+                        entering_code: false,
+                        selected: None,
+                        connected: None,
+                    },
+                ));
                 if regs.selected.is_none() {
                     regs.floating = (start..start + span).contains(&now);
                 }
+            }
+            if now == 2400 {
+                // The slot menu lights keys only.
+                assert_eq!(regs.strips.last().unwrap().1, [0; 53]);
+                let keys = regs.frames.iter().rev().find(|f| f.len() > 100).unwrap();
+                let lit = keys[2..].iter().filter(|&&v| v != 0).count();
+                assert!((5..=20).contains(&lit), "{lit}");
             }
             if now >= 2600 && now % 100 == 0 {
                 let state = &mut regs.peer.borrow_mut().display;

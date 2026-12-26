@@ -351,7 +351,7 @@ fn client_backup_and_restore_round_trip_the_whole_model() {
 #[test]
 fn half_loader_diagnostic_only_returns_cached_data() {
     use crate::{Events, MockDriver, Usb, configure, drain};
-    use defy_half_loader::survey::SIZE;
+    use dygma_half_loader::survey::SIZE;
     let request = Request::Diagnostics(protocol::Diagnostic::HalfLoaders);
     session(|io, _, poll| {
         let bytes = Link::new(io).ask(poll, &request);

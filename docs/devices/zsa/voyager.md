@@ -4,6 +4,8 @@ KeyHoarder supports the **STM32 Voyager with the Ignition loader**. The GD32 Voy
 
 ## First installation
 
+The browser uses WebUSB to access the Ignition loader. On Windows the loader needs a compatible [WinUSB driver](https://docs.rs/nusb/latest/nusb/). Leave the keyboard's normal HID driver in place.
+
 1. Keep your [Oryx layout](https://configure.zsa.io/) so you can [return to stock](#return-to-stock). KeyHoarder starts with its factory layout and does not back up your original firmware.
 2. Close other keyboard apps. Connect only the Voyager over USB. On [KeyHoarder](https://keyhoarder.com/) Home, choose **Install firmware → ZSA Voyager → Get latest firmware**.
 3. Press the reset button on top of the left half once. Choose **Check keyboard** and grant access to the USB loader if prompted. Stop if the model, revision or memory check fails.

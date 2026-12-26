@@ -3,8 +3,8 @@
 use crate::{
     Result,
     harness::{
-        Guest, Load, RELEASE, TARGET, cargo, copy_tree, edit, out_dir, pinned, registry_crate,
-        section, sed_lines, stock,
+        Guest, Load, TARGET, cargo, copy_tree, edit, out_dir, registry_crate, section, sed_lines,
+        stock,
     },
 };
 use object::{Object, ObjectSymbol};
@@ -15,8 +15,6 @@ use std::{
     process::Command,
     time::Duration,
 };
-
-const KEYSCANNER_SHA256: &str = "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d";
 
 #[derive(Default)]
 pub struct Options {
@@ -233,7 +231,7 @@ impl<'a> WithCase<'a> for Guest<'a> {
 
 pub fn run(root: &Path, o: &Options) -> Result<()> {
     let out = out_dir(root, "rearm")?;
-    let mut image = stock(root)?;
+    let mut image = stock()?;
     image[0x3c05c - 0x27000] = 0x20;
     image[0x3c074 - 0x27000..0x3c078 - 0x27000].copy_from_slice(&[0x00, 0x30, 0x00, 0x20]);
     fs::write(out.join("stock.bin"), &image)?;
@@ -280,8 +278,8 @@ pub fn run(root: &Path, o: &Options) -> Result<()> {
             cases.extend((1665..=2493).step_by(4));
             cases.push(2497);
         }
-        let half = root.join(RELEASE).with_file_name("keyscanner.bin");
-        pinned(&half, KEYSCANNER_SHA256)?;
+        let half = out.join("keyscanner.bin");
+        fs::write(&half, defy_tools::scanner()?)?;
         rearm.build(&features, false)?;
         for case in cases {
             let mut guest = rearm.guest(0x4000 + case, Vec::new(), 8, true);

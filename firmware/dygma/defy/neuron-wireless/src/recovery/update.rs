@@ -1,6 +1,6 @@
 use super::{ScannerBus, receive_exact};
 use crate::capture::{bounded, reset};
-use defy_half_loader::{rescue::Side, survey::ResetLines, update::*};
+use dygma_half_loader::{rescue::Side, survey::ResetLines, update::*};
 use embassy_futures::yield_now;
 use embassy_usb::{class::cdc_acm::CdcAcmClass, driver::Driver};
 

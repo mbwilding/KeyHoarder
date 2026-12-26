@@ -195,6 +195,7 @@ pub struct State {
     pub kb: Option<Keyboard>,
     /// Requests sent and not yet answered.
     pub pending: usize,
+    pub(crate) legacy_links: session::LegacyLinks,
     pub loading: bool,
     pub read_progress: (usize, usize),
     pub saving: bool,
@@ -235,6 +236,7 @@ impl State {
             port: Port::Closed,
             kb: None,
             pending: 0,
+            legacy_links: session::LegacyLinks::Off,
             loading: false,
             read_progress: (0, 0),
             saving: false,

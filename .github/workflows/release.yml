@@ -49,7 +49,6 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
       - run: cargo fmt --all --check
-      - run: python3 -m unittest discover -s packaging
       - run: cargo xtask links
       - run: cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
       - run: cargo test --locked -p dygma-neuron-wireless --features radio-trial
@@ -66,16 +65,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-15-intel]
+        os: [ubuntu-22.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.13"
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - if: runner.os == 'Linux'
@@ -93,7 +89,7 @@ jobs:
           else
             cargo build --locked --release -p configurator
           fi
-          python packaging/desktop.py
+          cargo xtask package-desktop
       - uses: actions/upload-artifact@v6
         with:
           name: desktop-${{ runner.os }}
@@ -137,10 +133,10 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "manifest=$(jq -c . target/web-firmware/manifest.json)" >> "$GITHUB_OUTPUT"
           echo "KEYHOARDER_WEB_FIRMWARE=$GITHUB_WORKSPACE/target/web-firmware" >> "$GITHUB_ENV"
-          python3 packaging/release.py
+          cargo xtask release
       - name: Verify packages, install drivers and web assets
         run: |
-          cargo test --locked -p firmware-manifest -p firmware-bundle -p firmware-installer -p neuron-loader
+          cargo test --locked -p firmware-manifest -p firmware-bundle -p firmware-installer -p dygma-neuron-loader
           cargo web build
           cd target/web/firmware
           sha256sum --check ../../web-firmware/SHA256SUMS

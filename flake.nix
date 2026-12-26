@@ -46,14 +46,16 @@
             ]
             ++ (with pkgs; [
               actionlint
+              cmake
+              clang
+              unzip
+              zip
               dfu-util
               llvm
               nodejs
-              python3
               qemu
-              ruff
-              uv
             ]);
+            LIBCLANG_PATH = "${pkgs.llvmPackages.libclang.lib}/lib";
             LD_LIBRARY_PATH = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
               pkgs.lib.makeLibraryPath (
                 with pkgs;

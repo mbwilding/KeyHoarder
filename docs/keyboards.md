@@ -218,7 +218,8 @@ cargo xtask firmware dygma/defy/neuron-wireless
 2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
 3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](architecture.md#firmware-and-installers), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. A Focus scanner inherits the controller name with a `-keyscanner` suffix. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
 4. Add a guide under `docs/devices/<vendor>/<model>.md` and link it from the [device index](devices/README.md). Document supported revisions, installation and recovery, or state that the layout is virtual only.
-5. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
+5. If you need a device specific utility, put it in `tools/<vendor>/<model>/` and expose it through [xtask](../tools/xtask/src/main.rs). Reuse the [shared firmware checks](../tools/firmware) where possible.
+6. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
 Rebuild KeyHoarder to refresh **Home → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 

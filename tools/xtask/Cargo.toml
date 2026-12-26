@@ -5,9 +5,14 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+defy-tools.workspace = true
+serde_json.workspace = true
+dygma-half-loader.workspace = true
 dygma-device.workspace = true
 firmware-manifest.workspace = true
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 sha2.workspace = true
-neuron-inspect = { path = "../neuron-inspect" }
+firmware-tools.workspace = true
+moonlander-tools.workspace = true
+neuron-inspect.workspace = true
 keyboards.workspace = true

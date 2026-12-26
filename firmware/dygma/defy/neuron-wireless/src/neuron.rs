@@ -6,7 +6,7 @@ pub struct Neuron<'d> {
     #[cfg(not(all(feature = "n2-reboot", target_arch = "arm")))]
     lifetime: core::marker::PhantomData<&'d ()>,
     #[cfg(feature = "half-probe")]
-    pub half_report: Option<[u8; defy_half_loader::survey::SIZE]>,
+    pub half_report: Option<[u8; dygma_half_loader::survey::SIZE]>,
     #[cfg(all(feature = "n2-reboot", target_arch = "arm"))]
     pub(crate) loader: Option<crate::n2::N2<embassy_nrf::nvmc::Nvmc<'d>>>,
     #[cfg(feature = "settings-diagnostics")]

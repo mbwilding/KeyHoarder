@@ -60,7 +60,9 @@ The Configurator keeps up to four records in memory. A matching device descripti
 
 ### Battery and link events
 
-A battery capable keyboard receives `WatchTelemetry` and an initial `Telemetry` request. Subsequent changes to link, level and status arrive as events. Pending changes coalesce into the latest snapshot. For older firmware the Configurator falls back to `WatchBattery`. Subscription does not increase the physical sampling rate. Reconnect to establish a new subscription.
+A battery capable keyboard receives `WatchTelemetry` and an initial `Telemetry` request. Subsequent changes to link, level and status arrive as events. Pending changes coalesce into the latest snapshot. Subscription does not increase the physical sampling rate. Reconnect to establish a new subscription.
+
+Older firmware can reject `WatchTelemetry`. The Configurator then uses `WatchBattery`, which omits the link type. It requests a fresh `Telemetry` snapshot after a battery event, on opening Home or the Battery tab, or when the user chooses **Refresh status**. If another event arrives during a read, the Configurator drops the outdated reply and requests one more snapshot. A link change alone can go unnoticed until the next read.
 
 A split board reports left and right independently. A single battery uses the first slot. The client treats missing percentages as unknown. Boards without battery support omit the battery controls.
 

@@ -4,8 +4,8 @@
 use super::{State, Tone};
 use crate::device::{Port, loader};
 use config_protocol::{LoaderState, LoaderStep, Maintenance, Request, Response};
+use dygma_neuron_loader::{Image, Stage};
 use firmware_installer::{Package, Target, dygma::halves};
-use neuron_loader::{Image, Stage};
 use rune::{FileDialogOptions, FileHandle, Tx};
 use semver::Version;
 use std::sync::Arc;

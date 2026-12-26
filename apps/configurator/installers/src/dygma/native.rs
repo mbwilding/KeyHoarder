@@ -1,7 +1,7 @@
 //! Desktop install: a thread finds the loader's serial port and runs the script on it.
 
 use super::{focus, refused};
-use neuron_loader::{Image, Op, Stage, reply, script};
+use dygma_neuron_loader::{Image, Op, Stage, reply, script};
 use std::io::Write;
 use std::time::{Duration, Instant};
 

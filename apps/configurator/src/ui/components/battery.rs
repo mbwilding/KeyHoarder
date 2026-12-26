@@ -1,4 +1,7 @@
-use crate::ui::theme::{self, Palette};
+use crate::ui::{
+    components::controls,
+    theme::{self, Palette},
+};
 use config_protocol::{Link, Side};
 use rune::{Color, El, col, el, row, text};
 
@@ -23,13 +26,13 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
     } else {
         &["Left half", "Right half"]
     };
-    row()
+    let cards = row()
         .gap(10.)
         .w_full()
         .children(names.iter().zip(sides).map(|(name, side)| {
             let battery = Gauge::new(p, side);
             let link = status(side, session.simulated());
-            let charging = side.connected && side.status == Some(1);
+            let charging = battery.level.is_some() && side.status == Some(1);
             let label = if charging {
                 format!("{} · Charging", battery.label())
             } else {
@@ -66,7 +69,23 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
                         .child(battery.icon())
                         .child(text(label).font(theme::SMALL).color(p.soft).shrink().wrap()),
                 )
-        }))
+        }));
+    if !session.needs_link_refresh() {
+        return cards;
+    }
+    let id = session.id;
+    col().gap(6.).w_full().child(cards).child(
+        controls::outline(
+            p,
+            format!("refresh-links/{id}"),
+            "Refresh status",
+            !session.flash.busy(),
+            move |s| {
+                s.route(id, |session| session.refresh_links());
+            },
+        )
+        .help("This firmware only sends battery changes. Refresh after changing cables."),
+    )
 }
 
 pub struct Gauge {
@@ -79,13 +98,14 @@ pub struct Gauge {
 impl Gauge {
     pub fn new(p: &Palette, side: &Side) -> Self {
         let switch_off = side.battery_switch_off();
-        let full = side.connected && side.status == Some(2) && !switch_off;
+        let measured = side.level.filter(|&n| side.connected && n <= 100);
+        let full = measured.is_some() && side.status == Some(2) && !switch_off;
         let level = if switch_off {
             None
         } else if full {
             Some(100)
         } else {
-            side.level.filter(|&n| side.connected && n <= 100)
+            measured
         };
         let ink = match level {
             Some(n @ 0..=50) => p.bad.mix(p.warn, f32::from(n) / 50.),
@@ -188,6 +208,9 @@ fn full_charge_takes_priority_over_a_stale_level() {
     side.connected = false;
     assert_eq!(Gauge::new(&p, &side).level, None);
     side.connected = true;
+    side.level = None;
+    assert_eq!(Gauge::new(&p, &side).label(), "No battery reading");
+    side.level = Some(20);
     side.status = Some(0);
     assert_eq!(Gauge::new(&p, &side).label(), "20%");
 }

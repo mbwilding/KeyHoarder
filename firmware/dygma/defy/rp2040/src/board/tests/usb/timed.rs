@@ -213,8 +213,8 @@ fn replay_session<const TIMED: bool>(
         Some(Side::Right) => (0, 320, (1, 0)),
         _ => (1, 295, (0, 8)),
     };
-    let mut child = Command::new("uv")
-        .args(["run", "layout/rf_peer.py"])
+    let mut child = Command::new(env::var_os("DEFY_REPLAY").unwrap())
+        .arg("rf-peer")
         .arg(env::var_os("DEFY_SCANNER_WORK").unwrap())
         .args(["0", mode, "240", "3000", "2970"])
         .args(
@@ -232,7 +232,6 @@ fn replay_session<const TIMED: bool>(
             Start::Bounce(_, Contact::Released) => Some("released"),
             _ => None,
         })
-        .env("PYTHONDONTWRITEBYTECODE", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

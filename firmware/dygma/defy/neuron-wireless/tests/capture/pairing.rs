@@ -1,5 +1,5 @@
 use super::*;
-use defy_half_loader::backup::pairing::Pairing;
+use dygma_half_loader::backup::pairing::Pairing;
 
 #[derive(Clone, Copy)]
 enum Failure {

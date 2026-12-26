@@ -409,3 +409,80 @@ fn imported_battery_shortcuts_keep_their_code_and_explain_the_inactive_action() 
     assert!(kc::action_label(code).contains("inactive"));
     assert!(kc::name(code).contains("Home"));
 }
+#[test]
+fn legacy_link_reads_follow_events_and_discard_superseded_replies() {
+    use protocol::{Battery, Event, Reason, Side};
+    let (worker, queue) = crate::device::native::Worker::queued();
+    let mut sim = crate::device::sim::Sim::default();
+    let mut state = State::new();
+    state.opened(Port::Native(worker), "Legacy keyboard".into());
+    let encode = |r| protocol::encode(&r, &mut [0; 128]).unwrap().to_vec();
+    while let Ok(job) = queue.try_recv() {
+        let reply = if matches!(
+            protocol::decode(&job.message),
+            Some(Request::WatchTelemetry { on: true })
+        ) {
+            Ok(encode(Response::Rejected(Reason::Unsupported)))
+        } else {
+            sim.exchange(&job.message)
+        };
+        (job.then)(&mut state, reply);
+    }
+    let next = || {
+        let job = queue.try_recv().unwrap();
+        assert_eq!(protocol::decode(&job.message), Some(Request::Telemetry));
+        assert!(queue.try_recv().is_err());
+        job
+    };
+    let connected = Battery {
+        connected: true,
+        level: Some(62),
+        status: Some(0),
+    };
+    let offline = Battery {
+        connected: false,
+        level: None,
+        status: None,
+    };
+    state.go_home();
+    let session = &mut state.manager.others[0];
+    let initial = next();
+    session.device_event(Event::Battery([offline, connected]));
+    session.device_event(Event::Battery([connected, connected]));
+    assert!(queue.try_recv().is_err());
+    (initial.then)(
+        session,
+        Ok(encode(Response::Telemetry([Side::default(); 2]))),
+    );
+    let sides = || {
+        [1, 4].map(|device| Side {
+            device,
+            connected: true,
+            level: Some(62),
+            status: Some(0),
+            version: None,
+        })
+    };
+    assert!(session.ready().unwrap().sides.unwrap()[0].connected);
+    (next().then)(session, Ok(encode(Response::Telemetry(sides()))));
+    assert_eq!(session.ready().unwrap().sides, Some(sides()));
+    session.device_event(Event::Battery([offline, connected]));
+    (next().then)(session, Err("Interrupted".into()));
+    assert_eq!(session.ready().unwrap().sides.unwrap()[0], Side::default());
+    session.device_event(Event::Battery([connected, connected]));
+    let mut swapped = sides();
+    swapped[0].device = 3;
+    swapped[1].device = 2;
+    (next().then)(session, Ok(encode(Response::Telemetry(swapped))));
+    assert_eq!(session.ready().unwrap().sides, Some(swapped));
+    assert_eq!(session.pending, 0);
+    assert!(!session.ready().unwrap().dirty);
+    assert!(queue.try_recv().is_err());
+    let id = session.id;
+    let mut rt = runtime(state);
+    click(&mut rt, &format!("refresh-links/{id}"));
+    let session = &mut rt.state.manager.others[0];
+    (next().then)(session, Ok(encode(Response::Telemetry(sides()))));
+    assert_eq!(session.ready().unwrap().sides, Some(sides()));
+    assert!(queue.try_recv().is_err());
+}

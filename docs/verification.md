@@ -1,6 +1,8 @@
 # Compatibility and release checks
 
-The tables distinguish physical keyboard tests from automated checks. They describe what has been verified with [build 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869) and identify where results come from earlier firmware. Check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
+The [0.1.42 release](https://github.com/mbwilding/KeyHoarder/releases/tag/v0.1.42) passed the [automated checks](https://github.com/mbwilding/KeyHoarder/actions/runs/51995140772). The three desktop archives, four firmware images and manifest matched the published checksums. The website served the same firmware as the release.
+
+The physical browser and Linux checks below used [build 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869). Check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
 
 ## Configurator
 
@@ -34,10 +36,10 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 
 Download the desktop and Pages archives from the same workflow run. The desktop app's **Get latest firmware** button downloads the public release. To test an unpublished build, select the local files for the exact model from the Pages archive's `firmware/` directory. The Defy needs both the Neuron and keyscanner files.
 
-To test the website, extract the Pages archive into a separate directory and run this command in the directory containing `index.html`.
+To test the published files without rebuilding the site, extract the Pages archive into a separate directory. From the repository root, pass the directory containing `index.html` to the preview server.
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1
+cargo web preview /path/to/extracted/site
 ```
 
 Open [the local site](http://127.0.0.1:8000/) in desktop Chrome. This build reads firmware from its own `firmware/` directory. Make a backup before starting any installation. Keep a second keyboard handy and confirm that you can reach the recovery button. Use the [offline harness](harness.md) to test interrupted writes. Never interrupt an update on a keyboard you rely on.

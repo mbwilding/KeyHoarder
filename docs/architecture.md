@@ -1,8 +1,26 @@
 # Architecture
 
-A keyboard is a manifest plus its hardware adapters. The firmware, Configurator and install catalogue use the same identifiers. Shared crates have no dependency on the Defy, its radio firmware or its bootloader. [Dependency checks](../packaging/release.py) follow normal and build dependencies across the workspace.
+A keyboard is a manifest plus its hardware adapters. The firmware, Configurator and install catalogue use the same identifiers. Shared crates have no dependency on the Defy, its radio firmware or its bootloader. [Dependency checks](../tools/xtask/src/release.rs) follow normal and build dependencies across the workspace.
 
 ## From switch to host
+
+The [event handler](../crates/usb-composite/src/lib.rs) compares each matrix sample with the previous one. A change wakes key subscribers. While the host is online, a changed matrix or a pending rescan also runs the keyboard engine. A timer can request a rescan even when the keys stay still, for example when a hold action becomes due.
+
+```mermaid
+flowchart TD
+    Scan["Debounced switches"] --> Rows["Compare logical rows"]
+    Tick["Timer"] -->|Rescan due| Engine["Resolve key actions"]
+    Rows -->|Changed| Engine
+    Engine --> Reports["Queue HID reports"]
+    Reports --> Host["Host input"]
+    Engine -->|Layer changed| Display["Update layer"]
+    Display --> Lights["Render lighting"]
+    Display -->|Layer event| Watch["Configurator"]
+    Rows -->|Key event| Watch
+    Power["Battery or link change"] -->|Telemetry| Watch
+```
+
+The host receives normal typing reports whether or not the Configurator is open. Subscriptions deliver a separate stream of configuration events.
 
 | Responsibility | Shared component | Hardware supplies |
 | --- | --- | --- |
@@ -14,9 +32,78 @@ A keyboard is a manifest plus its hardware adapters. The firmware, Configurator 
 | Configuration | [config-protocol](../crates/config-protocol), [config-client](../crates/config-client) and [usb-composite](../crates/usb-composite) | HID reports and authenticated Bluetooth transport where available |
 | Persistence | [keyboard-settings](../crates/keyboard-settings) and [settings-store](../crates/settings-store) | Flash layout, erase and write operations |
 
-The [Defy controller](../firmware/dygma/defy/neuron-wireless) composes these components with the N2 loader, Dygma packet format, scanner sockets, RF gateway and S140 Bluetooth implementation. The [RP2040 scanner](../firmware/dygma/defy/rp2040) owns the physical matrix, LEDs, radio bridge and coprocessor. The [STM32F303 controller](../firmware/stm32f303) uses the same engine for the Moonlander and Voyager with local scanning, an I²C expander and board specific loader entry.
-
 The [wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) exercises a single matrix without radio, LEDs or battery. The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) exercises a split Bluetooth layout without the Defy RF path. Actual Corne firmware would still require its own scanner, controller and Bluetooth adapter.
+
+## Wired example · ZSA Voyager
+
+One STM32F303 in the left half runs the engine for both sides. The right half has an I²C expander. The [scanner](../firmware/stm32f303/src/scan.rs) maps both sets of switches into one logical matrix and debounces it for 5 ms.
+
+```mermaid
+flowchart TD
+    Left["Left switches"] -->|GPIO| Scan
+    Right["Right switches"] --> Expander["MCP23018 expander"]
+    Expander -->|I²C| Scan
+    subgraph MCU["STM32F303"]
+        Scan["Scan both halves"] --> Matrix["Map and debounce rows"]
+        Matrix --> Engine["Keyboard engine"]
+        Engine --> USB["USB HID interfaces"]
+        USB -->|Live edits| Engine
+        Engine --> Renderer["Lighting renderer"]
+    end
+    USB <-->|USB cable| Host["Computer"]
+    Renderer -->|I²C| LEDs["Left and right RGB drivers"]
+```
+
+The [controller](../firmware/stm32f303/src/main.rs) runs the USB task, a 1 ms timer and the scan loop concurrently. The loop yields between scan steps and waits 500 µs after each pass. Each I²C transfer can block for up to 5 ms. If the right half stops responding, its keys are released through debounce and the firmware retries the expander every 100 ms.
+
+## Dygma Defy
+
+Each half has an [RP2040 scanner](../firmware/dygma/defy/rp2040) and a radio coprocessor. The scanner reads switches, drives the LEDs and requests battery readings from the coprocessor. The nRF52833 in the [Wireless Neuron](../firmware/dygma/defy/neuron-wireless) runs the keyboard engine and maintains the host connection.
+
+The [Dygma adapters](../crates/dygma) use the `dygma-` package prefix. The [half loader](../crates/dygma/half-loader) updates the scanners and the [Neuron loader](../crates/dygma/neuron-loader) updates the controller. Both currently use Defy flash layouts. Check the loader protocol, memory map and image validation for each new model before enabling installation.
+
+### USB host with wired or RF halves
+
+Each half can use its own cable or radio link. Key rows and battery readings travel towards the Neuron. Lighting and control messages travel back to the halves.
+
+```mermaid
+flowchart TD
+    L["Left RP2040"] <-->|SPI| LR["Left radio"]
+    R["Right RP2040"] <-->|SPI| RR["Right radio"]
+    L <-->|Cable| Sockets
+    R <-->|Cable| Sockets
+    LR <-->|RF| Gateway
+    RR <-->|RF| Gateway
+    subgraph Controller["Neuron"]
+        Sockets["Two SPI sockets"] <--> Bridge["Select each half's active link"]
+        Gateway["RF gateway"] <--> Bridge
+        Bridge <--> Engine["Keyboard engine and configuration"]
+    end
+    Engine <-->|USB HID| Host["Computer"]
+```
+
+The [bridge](../firmware/dygma/defy/neuron-wireless/src/bridge.rs) handles socket transfers alongside USB. A 1 ms timer services deadlines and connection state. The [RF task](../firmware/dygma/defy/neuron-wireless/src/rf_session.rs) exchanges packets with the gateway on a timer. On each half the [scanner loop](../firmware/dygma/defy/rp2040/src/board/idle.rs) polls active transfers and can sleep until a timer, switch or radio signal wakes it.
+
+### Bluetooth host with cables or the dock
+
+The Neuron switches from its RF gateway to the S140 Bluetooth stack. With both halves cabled, the computer can keep powering the Neuron while typing and configuration move to a Bluetooth host. With the Neuron docked in the left half, the left scanner relays the right half’s traffic.
+
+```mermaid
+flowchart TD
+    subgraph Cabled["Both halves cabled"]
+        CL["Left scanner"] <-->|Cable| CN["Wireless Neuron"]
+        CR["Right scanner"] <-->|Cable| CN
+        PC["USB computer"] -->|Power only| CN
+    end
+    subgraph Docked["Neuron in the left half"]
+        DR["Right scanner and radio"] <-->|RF| DL["Left radio and scanner"]
+        DL <-->|Dock contacts| DN["Wireless Neuron"]
+    end
+    CN <-->|Bluetooth HID| Host["Selected Bluetooth host"]
+    DN <-->|Bluetooth HID| Host
+```
+
+These are alternative connections. In the [dock path](../firmware/dygma/defy/rp2040/src/board/dock.rs), the wireless link between halves uses their coprocessors, leaving the Neuron’s radio available for Bluetooth. See [Defy Bluetooth controls](devices/dygma/defy.md#bluetooth) for pairing and switching back to USB.
 
 ## Live changes
 

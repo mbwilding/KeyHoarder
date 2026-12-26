@@ -19,16 +19,16 @@ use std::{
     time::Duration,
 };
 
+mod catalogue;
 mod scanner;
 mod stack;
 
-const RADIO: &str =
-    "official/NeuronWireless_defy/libraries/rf_host_device/rf_host_device/bin/rf_host_device.hex";
-const HISTORY: &str = "official/boot-audit/releases/Bootloader_v0.0.11_s140.hex";
+const RADIO: &str = "rf_host_device.hex";
+const HISTORY: &str = "Bootloader_v0.0.11_s140.hex";
 const HISTORY_SHA256: &str = "aa8117e2818ca8f5bbcf2972287621440eea54e2bb0dbf9443981a25c2cd76f5";
-const STANDALONE: &str = "official/boot-audit/releases/n2_bootloader_1.0.0.hex";
+const STANDALONE: &str = "n2_bootloader_1.0.0.hex";
 const STANDALONE_SHA256: &str = "3eb6cf6880cd8160e866e967ed353df3675c10d886a69776e726f263d11198a2";
-const SDK: &str = "official/NeuronWireless_defy/libraries/SDK/nRF5_SDK_17.1.0_ddde560/components/softdevice/s140/hex/s140_nrf52_7.2.0_softdevice.hex";
+const SDK: &str = "s140_nrf52_7.2.0_softdevice.hex";
 const SDK_SHA256: &str = "c52b61a6ceeb58438dbef075abfc5f6812718dda78630b39e82a20829f09c125";
 const N2_SHA256: &str = "a7deab65400df52c63804c6ce1b64ebf8c2da602fff8049ab2fbbe3342930496";
 const HAL_LIB_SHA256: &str = "54f010bed52d1d97ac0dcda90d7ef20c0189406b7e2450fd5a177d9fadc67314";
@@ -229,9 +229,9 @@ impl Options {
     }
 }
 
-fn hex(root: &Path, path: &str, digest: &str) -> Result<Vec<u8>> {
-    let text = String::from_utf8(pinned(&root.join(path), digest)?)?;
-    ihex_bytes(&text)
+fn data_arg(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| "DEFY_TEST_DATA must be valid UTF-8 for Cargo arguments".into())
 }
 
 /// Decodes Intel HEX into bytes from the lowest data address, zero filling gaps like objcopy.
@@ -443,26 +443,13 @@ impl Trial {
     }
 
     fn historical(&self) -> Result<()> {
-        let root = &self.root;
-        let history = pinned(&root.join(HISTORY), HISTORY_SHA256)?;
-        pinned(&root.join(SDK), SDK_SHA256)?;
-        cargo(
-            root,
-            &[
-                "run",
-                "--quiet",
-                "-p",
-                "neuron-inspect",
-                "--",
-                "--bootloader",
-                HISTORY,
-            ],
-            &[],
-        )?;
-        if root.join(STANDALONE).is_file() {
-            pinned(&root.join(STANDALONE), STANDALONE_SHA256)?;
+        let history = defy_tools::file(HISTORY)?;
+        let standalone = defy_tools::file(STANDALONE)?;
+        let text = String::from_utf8(pinned(&history, HISTORY_SHA256)?)?;
+        let sdk = String::from_utf8(pinned(&defy_tools::file(SDK)?, SDK_SHA256)?)?;
+        let inspect = |path: &Path| {
             cargo(
-                root,
+                &self.root,
                 &[
                     "run",
                     "--quiet",
@@ -470,18 +457,22 @@ impl Trial {
                     "neuron-inspect",
                     "--",
                     "--bootloader",
-                    STANDALONE,
+                    data_arg(path)?,
                 ],
                 &[],
-            )?;
+            )
+        };
+        inspect(&history)?;
+        if standalone.is_file() {
+            pinned(&standalone, STANDALONE_SHA256)?;
+            inspect(&standalone)?;
         }
-        let text = String::from_utf8(history)?;
         let cut = text
             .find("\n:020000041000")
             .map(|i| i + 1)
             .unwrap_or(text.len());
         let reference = ihex_bytes(&format!("{}:00000001FF\n", &text[..cut]))?;
-        let sdk = hex(root, SDK, SDK_SHA256)?;
+        let sdk = ihex_bytes(&sdk)?;
         if sdk[..0x26634] != reference[..0x26634] {
             return Err("S140 differs from the historical package".into());
         }
@@ -1181,17 +1172,11 @@ impl Trial {
             Ok(out)
         })?;
         if let Some(packages) = &self.o.paged_trial {
-            let status = Command::new("python3")
-                .arg("-B")
-                .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
-                .arg(&work)
-                .arg("--paged-trial")
-                .arg(packages.canonicalize()?)
-                .current_dir(root)
-                .status()?;
-            if !status.success() {
-                return Err("paged trial catalogue rejected".into());
-            }
+            catalogue::prepare(
+                root,
+                &work,
+                catalogue::Source::Rehearsal(&packages.canonicalize()?),
+            )?;
         }
         let elf = self.link_controller(&work, rc, keyboard, self.o.paged_trial.is_some())?;
         if self.o.paged_trial.is_some() {
@@ -1430,16 +1415,8 @@ pub fn dock_scanner(root: &Path) -> Result<()> {
         if !board.success() {
             return Err("dock board build failed".into());
         }
-        let measured = Command::new("python3")
-            .arg("-B")
-            .arg(root.join("firmware/dygma/defy/rp2040/layout/check.py"))
-            .arg("--budget")
-            .arg(out.join(target).join("release/half-budget"))
-            .arg(limit.to_string())
-            .status()?;
-        if !measured.success() {
-            return Err("dock board exceeds scanner budget".into());
-        }
+        let elf = fs::read(out.join(target).join("release/half-budget"))?;
+        defy_tools::scanner::inspect(&elf)?.budget(limit)?;
     }
     println!(
         "Combined measurement exceeds the ten page recovery catalogue. No scanner installer generated."
@@ -1497,17 +1474,12 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
     };
     let before = measure(&trial.p("candidate.elf"))?;
     println!("Standard controller (flash, static RAM): {before:?}");
-    let status = Command::new("python3")
-        .arg("-B")
-        .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
-        .arg(&work)
-        .args((mode == ScannerCheck::Monitor).then_some("--monitor"))
-        .args(dock.then_some("--dock-catalogue"))
-        .current_dir(root)
-        .status()?;
-    if !status.success() {
-        return Err("scanner catalogue generation failed".into());
-    }
+    let source = match mode {
+        ScannerCheck::DockCatalogue => catalogue::Source::Dock,
+        ScannerCheck::Monitor => catalogue::Source::Monitor,
+        ScannerCheck::Size | ScannerCheck::Replay => catalogue::Source::Budget,
+    };
+    catalogue::prepare(root, &work, source)?;
     let elf = trial.link_controller(&work, false, "dygma/defy", true)?;
     let verify_catalogue = |elf: &Path| {
         verify_recovery_catalogue(
@@ -1608,23 +1580,13 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         );
         if trial.o.dock_check {
             dock_scanner(root)?;
-            let work = trial.p("clock-build");
-            let status = Command::new("python3")
-                .arg("-B")
-                .arg(root.join("firmware/dygma/defy/rp2040/layout/controller.py"))
-                .arg(&work)
-                .arg("--dock")
-                .current_dir(root)
-                .status()?;
-            if !status.success() {
-                return Err("sealed dock scanner build failed".into());
-            }
+            catalogue::dock(root, &trial.p("clock-build"))?;
         }
         if trial.o.ble_config || trial.o.dock_check {
             trial.radio_guest()?;
         }
         if trial.o.dock_recovery || (trial.o.ble_config && !trial.o.dock_check) {
-            let image = stock(root)?;
+            let image = stock()?;
             fs::write(trial.p("stock.bin"), &image)?;
             fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
             fs::write(trial.p("application.bin"), app)?;
@@ -1648,7 +1610,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     if o.rc_trial && !o.stock_survey && (!o.candidate || !o.n2_reboot || !o.spi()) {
         return Err("--rc-trial requires --candidate --n2-reboot --spi-diagnostics".into());
     }
-    std::env::var_os("DYGMA_BACKUP").ok_or("Set DYGMA_BACKUP to the local Bazecor export")?;
     if o.first_save
         && ((o.review.is_none() && !o.upgrade) || !o.rc_trial || !o.settings_diagnostics)
     {
@@ -1665,6 +1626,10 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     if o.candidate && !o.historical {
         return Err("--candidate requires --historical".into());
     }
+    let release = defy_tools::file(RELEASE)?;
+    let radio = defy_tools::file(RADIO)?;
+    let (release, radio) = (data_arg(&release)?, data_arg(&radio)?);
+    let image = stock()?;
     let mut o = o;
     if o.candidate {
         o.bounded_clocks = true;
@@ -1705,8 +1670,8 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "neuron-inspect",
             "--",
             "--verify",
-            RELEASE,
-            RADIO,
+            release,
+            radio,
         ])
         .arg(&elf)
         .output()?;
@@ -1717,7 +1682,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         return Err("inspection failed".into());
     }
     fs::write(trial.p("inspection"), &text)?;
-    let image = stock(root)?;
     fs::write(trial.p("stock.bin"), &image)?;
     fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
     let application = crate::image::application_image(&fs::read(&elf)?)?;
@@ -1804,9 +1768,9 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
     );
     let elf_arg = elf.display().to_string();
     for args in [
-        vec![RELEASE, RADIO],
-        vec![RELEASE, RADIO, "--elf", &elf_arg],
-        vec![RELEASE, RADIO, "--elf", &elf_arg, "--combined"],
+        vec![release, radio],
+        vec![release, radio, "--elf", &elf_arg],
+        vec![release, radio, "--elf", &elf_arg, "--combined"],
     ] {
         let mut full = vec![
             "run",
@@ -1840,7 +1804,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             "--test",
             "usb",
             "--",
-            "--ignored",
             "--exact",
             "sockets::trial::volatile_restore_and_wired_typing",
         ])
@@ -1851,7 +1814,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         .lines()
         .any(|l| l.starts_with("test result: ok. 1 passed;"))
     {
-        return Err("private USB replays failed".into());
+        return Err("USB restore and typing replay failed".into());
     }
     if trial.o.candidate {
         let dest = root.join("target/trial-candidate").join(&digest);
@@ -1936,7 +1899,7 @@ pub fn rc(root: &Path, half: Option<HalfDiagnostic>) -> Result<()> {
         o,
     };
     trial.historical()?;
-    let image = stock(root)?;
+    let image = stock()?;
     fs::write(trial.p("rf.bin"), &image[..0x2e000 - 0x27000])?;
     trial.bounded_build(true)?;
     let symbols = trial.p("bounded.rs");

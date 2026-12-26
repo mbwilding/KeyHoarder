@@ -2062,7 +2062,7 @@ fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
 }
 
 fn scanner_image() -> Vec<u8> {
-    use neuron_loader::crc32;
+    use dygma_neuron_loader::crc32;
     let mut program = vec![0x22; 0xc000 - 300];
     program[0x100..0x104].copy_from_slice(&0x2004_0000u32.to_le_bytes());
     program[0x104..0x108].copy_from_slice(&0x1000_6201u32.to_le_bytes());
@@ -2121,7 +2121,7 @@ fn losing_a_defy_during_confirmation_releases_the_firmware_dialog() {
 
 #[test]
 fn the_simulated_loader_reports_progress_through_every_stage() {
-    use neuron_loader::{Image, Stage};
+    use dygma_neuron_loader::{Image, Stage};
     let image = Image::from_bin(&firmware_image(9000)).unwrap();
     let mut seen = Vec::new();
     crate::device::loader::simulate(&image, |stage, done, total| {

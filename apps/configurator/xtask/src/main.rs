@@ -116,10 +116,7 @@ fn respond(dir: &Path, mut stream: TcpStream) -> Result<()> {
         target.trim_start_matches('/')
     };
     let path = dir.join(relative);
-    let inside = path
-        .canonicalize()
-        .ok()
-        .filter(|p| p.starts_with(dir.canonicalize().unwrap_or_default()));
+    let inside = path.canonicalize().ok().filter(|p| p.starts_with(dir));
     match inside.and_then(|p| fs::read(&p).ok().map(|b| (p, b))) {
         Some((path, body)) => {
             write!(
@@ -139,6 +136,10 @@ fn respond(dir: &Path, mut stream: TcpStream) -> Result<()> {
 }
 
 fn serve(dir: &Path, port: u16) -> Result<()> {
+    let dir = dir.canonicalize()?;
+    if !dir.join("index.html").is_file() {
+        return Err("Select the directory containing index.html".into());
+    }
     let listener = TcpListener::bind(("127.0.0.1", port))?;
     println!(
         "Serving http://localhost:{port}/ from {}. Open it in Chrome or Edge.",
@@ -167,8 +168,10 @@ fn main() -> Result<()> {
         ["build"] => build().map(drop),
         [] | ["serve"] => serve(&build()?, 8000),
         ["serve", port] => serve(&build()?, port.parse()?),
+        ["preview", dir] => serve(Path::new(dir), 8000),
+        ["preview", dir, port] => serve(Path::new(dir), port.parse()?),
         _ => Err(
-            "usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features]"
+            "usage: cargo web build | cargo web serve [port] [--offline] [--no-default-features] | cargo web preview DIR [port]"
                 .into(),
         ),
     }

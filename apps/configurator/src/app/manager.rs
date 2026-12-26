@@ -74,6 +74,9 @@ impl State {
             let current = std::mem::replace(self, home);
             self.manager.others.insert(0, current);
         }
+        for session in &mut self.manager.others {
+            session.refresh_links();
+        }
     }
 
     pub fn edit_session(&mut self, id: usize) {

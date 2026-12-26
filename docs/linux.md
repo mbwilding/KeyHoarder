@@ -1,6 +1,6 @@
 # Linux keyboard access
 
-Install the [KeyHoarder udev rules](../packaging/linux/70-keyhoarder.rules) once on a desktop using systemd and logind. The active local user gets access when a matching device appears, including after a Bluetooth reconnect or a change into loader mode. Keep the filename starting with `70` so the rules run before `73-seat-late.rules`. Bazecor and Oryx are optional.
+Install the [KeyHoarder udev rules](../packaging/linux/70-keyhoarder.rules) once on a desktop using systemd and logind. The active local user gets access when a matching device appears, including after a Bluetooth reconnect or a change into loader mode. Keep the filename starting with `70` so the rules run before `73-seat-late.rules`.
 
 ## Install
 

@@ -23,6 +23,15 @@ enum Recovery {
     None,
     RetryDescribe,
     LegacyBattery,
+    RefreshLinks,
+}
+
+#[derive(PartialEq)]
+pub(crate) enum LegacyLinks {
+    Off,
+    Idle,
+    Pending,
+    Changed,
 }
 
 impl State {
@@ -111,11 +120,27 @@ impl State {
         then: impl FnOnce(&mut State, Response<'_>) + Send + 'static,
     ) {
         self.pending = self.pending.saturating_sub(1);
+        if matches!(recovery, Recovery::RefreshLinks) {
+            let last = std::mem::replace(&mut self.legacy_links, LegacyLinks::Idle);
+            match last {
+                LegacyLinks::Changed => self.refresh_links(),
+                LegacyLinks::Pending => {
+                    if let Ok(bytes) = reply
+                        && let Some(Response::Telemetry(sides)) = protocol::decode(&bytes)
+                    {
+                        self.device_event(Event::Telemetry(sides));
+                    }
+                }
+                other => self.legacy_links = other,
+            }
+            return;
+        }
         let failure = match &reply {
             Ok(bytes) => match protocol::decode::<Response<'_>>(bytes) {
                 Some(Response::Rejected(Reason::Malformed | Reason::Unsupported))
                     if matches!(recovery, Recovery::LegacyBattery) =>
                 {
+                    self.legacy_links = LegacyLinks::Idle;
                     return self.send(&Request::WatchBattery { on: true }, then);
                 }
                 Some(Response::Rejected(reason)) => {
@@ -166,6 +191,7 @@ impl State {
         self.device = None;
         self.id = super::manager::next_id();
         self.pending = 0;
+        self.legacy_links = LegacyLinks::Off;
         self.port = Port::Closed;
         self.kb = None;
         self.baseline = None;
@@ -281,6 +307,29 @@ impl State {
         }
     }
 
+    pub fn needs_link_refresh(&self) -> bool {
+        self.legacy_links != LegacyLinks::Off
+    }
+
+    pub fn refresh_links(&mut self) {
+        if self.loading || self.flash.busy() || !self.port.is_open() {
+            return;
+        }
+        match self.legacy_links {
+            LegacyLinks::Off => (),
+            LegacyLinks::Idle => {
+                self.legacy_links = LegacyLinks::Pending;
+                self.queue(
+                    &Request::Telemetry,
+                    TIMEOUT_MS,
+                    Recovery::RefreshLinks,
+                    |_, _| {},
+                );
+            }
+            _ => self.legacy_links = LegacyLinks::Changed,
+        }
+    }
+
     pub fn device_event(&mut self, event: Event) {
         match event {
             Event::Layer(layer) => {
@@ -317,6 +366,7 @@ impl State {
                         side.level = reading.level;
                         side.status = reading.status;
                     }
+                    self.refresh_links();
                 }
             }
             Event::Keys(held) => {
@@ -344,6 +394,7 @@ impl State {
 
     /// `unsaved` carries over live edits the keyboard cannot report itself.
     fn load(&mut self, name: String, unsaved: bool) {
+        self.legacy_links = LegacyLinks::Off;
         self.read_progress = (0, 0);
         self.loading = true;
         self.kb = None;

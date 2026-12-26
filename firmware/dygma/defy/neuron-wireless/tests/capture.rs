@@ -4,7 +4,7 @@ mod pairing;
 #[cfg(feature = "half-recovery")]
 #[path = "capture/recovery.rs"]
 mod recovery;
-use defy_half_loader::{
+use dygma_half_loader::{
     backup::{self, CHUNK, Request, SIZE, protocol::*},
     receiver::{self, Transfer},
     survey::{self, Fault, Operation, ResetLines},
@@ -350,14 +350,16 @@ fn abort_invalid_frames_and_timeouts_release_the_loaders() {
     }
 }
 
-#[test]
-#[ignore = "requires the stock 2.6.0 package"]
-fn both_stock_applications_over_cdc() {
-    let mut data = std::fs::read(
-        "../../../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin",
-    )
-    .unwrap();
+fn stock() -> Vec<u8> {
+    let mut data = defy_tools::scanner().unwrap();
     data.resize(SIZE, 255);
+    data
+}
+
+#[test]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin"]
+fn both_stock_applications_over_cdc() {
+    let data = stock();
     for trial in [
         Trial::Success,
         Trial::BadRightSeal,

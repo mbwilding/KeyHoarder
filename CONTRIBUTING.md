@@ -4,7 +4,7 @@ Use the repository root. The Rust workspace contains the firmware, protocol, set
 
 ## Tools
 
-`nix develop` provides the pinned compiler, targets, Rust sources, Python, QEMU and Linux graphics libraries. With rustup, use Rust 1.100.1, the compiler pinned in the [release workflow](.github/workflows/release.yml). Install Python 3.11 or newer for packaging.
+`nix develop` provides the pinned compiler, targets, Rust sources, native build tools, QEMU and Linux graphics libraries. With rustup, use Rust 1.100.1, the compiler pinned in the [release workflow](.github/workflows/release.yml). On Linux the packaging tests use `tar`, `zip` and `unzip`.
 
 ```sh
 rustup toolchain install 1.100.1 --component rust-src,rustfmt,clippy
@@ -15,6 +15,22 @@ cargo fetch --locked
 
 Use a desktop with graphics support for the GUI. For live Linux access, see [udev rules](docs/linux.md).
 
+## Repository layout
+
+| Directory | Contents |
+| --- | --- |
+| [apps](apps) | The Configurator, installers and website builder |
+| [crates](crates) | Shared keyboard, configuration and firmware libraries |
+| [crates/dygma](crates/dygma) | Dygma device definitions, protocols, connections and firmware loaders |
+| [keyboards](keyboards) | Keyboard manifests, layouts and hardware profiles |
+| [firmware](firmware) | Firmware for each controller and scanner |
+| [fixtures](fixtures) | USB descriptors and command names used by the Defy adapter, plus a minimal keyboard for tests |
+| [packaging](packaging) | Linux device permissions distributed with the desktop app |
+| [qemu](qemu) | Guest programs for controller tests in the emulator |
+| [tools](tools) | Cargo tasks, packaging, release selection and hardware utilities |
+
+Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths under `keyboards/` and `docs/devices/`. The [Defy tools](tools/dygma/defy) contain scanner packaging, hardware simulations and Neuron utilities. The [Moonlander tools](tools/zsa/moonlander) check revision A images. The [firmware tools](tools/firmware) share stack checks and file hashing across devices. Register commands in [xtask](tools/xtask/src/main.rs) so developers can run them from the repository root.
+
 ## Commands
 
 | Command | Result |
@@ -23,15 +39,19 @@ Use a desktop with graphics support for the GUI. For live Linux access, see [ude
 | `cargo web` or `cargo web serve` | Build WebAssembly and serve it on http://localhost:8000 |
 | `cargo web serve 8080` | Use another port |
 | `cargo web build` | Generate the site in `target/web` |
+| `cargo web preview DIR [port]` | Serve a previously built site on localhost |
 | `cargo xtask keyboards` | List registered keyboards and controllers |
 | `cargo xtask firmware zsa/voyager` | Build the selected controller without flashing it |
 | `cargo neuron` | Build the Defy controller target. Use `web-firmware` for the full distribution |
 | `cargo xtask web-firmware` | Build the complete install catalogue under `target/web-firmware` |
+| `cargo xtask package-desktop VERSION` | Package existing release binaries for the current platform in `target/desktop` |
+| `cargo xtask release` | Verify the catalogue and prepare changed firmware downloads in `target/downloads` without publishing |
 | `cargo xtask screenshots` | Replace the generated PNGs in `docs/images` with the selected virtual Defy views |
 | `cargo xtask links` | Check local Markdown links and headings |
 | `cargo xtask all --list` | List [offline hardware replays](docs/harness.md) |
+| `cargo xtask scanner-test` | Run the optional [Defy scanner and radio replays](docs/harness.md#defy-scanner) |
 
-The `inspect-neuron`, `flash-neuron` and `check-recovery` aliases run specialist tools under `tools/neuron-inspect`. Some modes can change devices. For a normal installation use the [model guide](docs/quick-start.md#first-installation).
+The `inspect-neuron`, `flash-neuron` and `check-recovery` aliases run the [Defy Neuron utilities](tools/dygma/defy/neuron-inspect). The `cargo xtask flash-moonlander` tool uses `dfu-util` to verify a full revision A backup and an application image. Its optional install mode writes to hardware. For a normal installation use the [model guide](docs/quick-start.md#first-installation).
 
 ## Tests
 
@@ -44,7 +64,7 @@ cargo test --locked -p defy-half --features dock-budget,mixed-budget
 cargo clippy --locked --all-targets -- -D warnings
 cargo clippy --locked -p configurator --all-targets -- -D warnings
 cargo clippy --locked -p configurator --lib --target wasm32-unknown-unknown -- -D warnings
-python3 -m unittest discover -s packaging
+cargo test --locked -p xtask
 cargo xtask links
 ```
 
@@ -63,14 +83,14 @@ ATTACHED="ZSA Voyager" cargo test --locked -p configurator an_attached -- --igno
 cargo test --locked -p configurator two_attached -- --ignored
 ```
 
-Keep backups, flash dumps and private layouts outside Git. The normal builds need no vendor checkout. Optional QEMU suites require additional inputs described in the [harness](docs/harness.md).
+Keep backups, flash dumps and private layouts outside Git. Normal builds need no vendor checkout. See the [offline firmware tests](docs/harness.md) for optional inputs. To check the Configurator's import and restore with your own Defy export, run `DYGMA_BACKUP=/path/to/backup.json cargo test --locked -p configurator private_bazecor_automatic_restore -- --ignored`. This test uses a virtual device.
 
 ## Reproduce a site build
 
 ```sh
 cargo xtask web-firmware
 export KEYHOARDER_WEB_FIRMWARE="$PWD/target/web-firmware"
-cargo test --locked -p firmware-bundle -p firmware-installer -p firmware-manifest -p neuron-loader
+cargo test --locked -p firmware-bundle -p firmware-installer -p firmware-manifest -p dygma-neuron-loader
 cargo web build
 (cd target/web/firmware && sha256sum --check ../../web-firmware/SHA256SUMS)
 ```
@@ -94,6 +114,8 @@ The [release workflow](.github/workflows/release.yml) runs on pull requests and 
 
 Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). The website includes every supported firmware image. The first GitHub release includes all images and desktop archives. Later releases include changed firmware, desktop archives when their inputs change, the manifest and SHA256 checksums. A website change alone can deploy without creating a download release.
 
+The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
+
 ### Which firmware gets a new version?
 
 Cargo supplies the major and minor version. The workflow run number supplies the patch version. Each annotated tag stores the complete deployed manifest. The builder first compiles each image with its previous version. If both the size and SHA256 match the previous manifest, that image keeps its version. Otherwise the builder compiles it with the new version.
@@ -102,11 +124,13 @@ For example, changing one Voyager key assignment can update only the Voyager fir
 
 ### Desktop archives
 
-The archives target Linux and Windows x86_64 and both Apple architectures. The macOS bundle has a local ad hoc signature. The archives have no publisher signature or notarisation.
+Build the Configurator with `cargo build --locked --release -p configurator` on Linux or Windows x86_64. On macOS the workflow runs on Apple silicon and builds both `aarch64-apple-darwin` and `x86_64-apple-darwin`. The [packaging task](tools/xtask/src/desktop.rs) uses `lipo` to combine and verify both architectures, applies an ad hoc signature with `codesign` and archives the app with `ditto`. The archives have no publisher signature or notarisation.
 
 The Windows MSVC target links the C runtime statically. Packaging uses LLVM's `llvm-readobj` to check that the executable can run without the Visual C++ Redistributable. Linux archives are built on Ubuntu 22.04 to keep the glibc requirement low. Avoid copying compiled dependencies from a newer distribution into that build.
 
 ## Documentation
+
+Write shared instructions for any keyboard. Describe optional controls by capability. Keep vendor tools, reset buttons, supported revisions and backup formats in the device guides. Screenshots use a virtual Defy as the example.
 
 Keep installation, updates and recovery together in `docs/devices/<vendor>/<model>.md`. Use the same vendor and model names as the keyboard manifest. Put detailed technical references in a sibling directory named after the model, as in the [Defy guide](docs/devices/dygma/defy.md#hardware-reference). Link each guide from the [device index](docs/devices/README.md) and run `cargo xtask links` after moving a page.
 

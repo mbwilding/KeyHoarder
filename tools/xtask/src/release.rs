@@ -1,0 +1,361 @@
+use crate::Result;
+use firmware_manifest::Manifest;
+use serde_json::Value;
+use std::{collections::BTreeMap, env, fs, io::Write, path::Path, process::Command};
+
+const SHARED: &[&str] = &[
+    "keyboards",
+    "keyboard-manifest",
+    "keyboard-links",
+    "keyboard-bluetooth",
+    "keyboard-settings",
+    "keyboard-engine",
+    "keyboard-lighting",
+    "usb-composite",
+    "hid-reports",
+    "split-matrix",
+    "settings-store",
+    "config-protocol",
+    "config-client",
+    "firmware-bundle",
+    "firmware-manifest",
+    "firmware-tools",
+    "stm32f303",
+];
+
+fn command(root: &Path, program: &str, args: &[&str]) -> Result<String> {
+    let output = Command::new(program)
+        .current_dir(root)
+        .args(args)
+        .output()?;
+    if !output.status.success() {
+        return Err(format!("{program}: {}", String::from_utf8_lossy(&output.stderr)).into());
+    }
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+fn dependencies<'a>(metadata: &'a Value, name: &str) -> Result<BTreeMap<&'a Path, &'a str>> {
+    let mut packages = BTreeMap::new();
+    let mut pending = Vec::new();
+    for package in metadata["packages"]
+        .as_array()
+        .ok_or("missing Cargo packages")?
+    {
+        let manifest = package["manifest_path"]
+            .as_str()
+            .ok_or("missing manifest path")?;
+        let path = Path::new(manifest)
+            .parent()
+            .ok_or("invalid manifest path")?;
+        packages.insert(path, package);
+        if package["name"] == name {
+            pending.push(path);
+        }
+    }
+    if pending.is_empty() {
+        return Err(format!("missing workspace package {name}").into());
+    }
+    let mut paths = BTreeMap::new();
+    while let Some(path) = pending.pop() {
+        let package = packages
+            .get(path)
+            .ok_or_else(|| format!("missing package {}", path.display()))?;
+        let package_name = package["name"].as_str().ok_or("missing package name")?;
+        if paths.insert(path, package_name).is_some() {
+            continue;
+        }
+        for dependency in package["dependencies"]
+            .as_array()
+            .ok_or("missing dependencies")?
+        {
+            if dependency["kind"] != "dev"
+                && let Some(path) = dependency["path"].as_str()
+            {
+                pending.push(Path::new(path));
+            }
+        }
+    }
+    Ok(paths)
+}
+
+fn check_shared(metadata: &Value, workspace: &Path, name: &str) -> Result<()> {
+    let dygma = workspace.join("crates/dygma");
+    for (path, package) in dependencies(metadata, name)? {
+        if path.starts_with(&dygma)
+            || ["defy-", "dygma-", "neuron-", "moonlander-"]
+                .iter()
+                .any(|prefix| package.starts_with(prefix))
+        {
+            return Err(format!("{name} depends on hardware adapter {package}").into());
+        }
+    }
+    Ok(())
+}
+
+fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
+    let metadata: Value = serde_json::from_str(&command(
+        root,
+        env!("CARGO"),
+        &["metadata", "--no-deps", "--locked", "--format-version=1"],
+    )?)?;
+    let workspace = metadata["workspace_root"]
+        .as_str()
+        .ok_or("missing workspace root")?;
+    for name in SHARED {
+        check_shared(&metadata, Path::new(workspace), name)?;
+    }
+    dependencies(&metadata, "configurator")?
+        .keys()
+        .map(|path| {
+            let path = path
+                .strip_prefix(workspace)?
+                .to_str()
+                .ok_or("invalid workspace path")?;
+            Ok(format!("{}/", path.replace('\\', "/")))
+        })
+        .collect()
+}
+
+fn desktop_changed(file: &str, roots: &[String]) -> bool {
+    if matches!(
+        file,
+        "Cargo.lock"
+            | "Cargo.toml"
+            | ".cargo/config.toml"
+            | "COPYING"
+            | "docs/linux.md"
+            | "apps/configurator/assets/icons/README.md"
+            | "tools/xtask/src/desktop.rs"
+    ) {
+        return true;
+    }
+    if file.ends_with(".md")
+        || [
+            "apps/configurator/assets/web/",
+            "apps/configurator/xtask/",
+            "apps/configurator/examples/",
+            "apps/configurator/src/tests",
+            "apps/configurator/tests/",
+            "tools/xtask/src/desktop/tests",
+        ]
+        .iter()
+        .any(|p| file.starts_with(p))
+    {
+        return false;
+    }
+    [
+        "packaging/linux/",
+        "keyboards/",
+        "fixtures/",
+        "tools/xtask/src/desktop/",
+    ]
+    .iter()
+    .any(|p| file.starts_with(p))
+        || roots.iter().any(|p| file.starts_with(p))
+}
+
+fn downloads<'a>(manifest: &'a Manifest, previous: Option<&Manifest>) -> Vec<&'a str> {
+    manifest
+        .images
+        .iter()
+        .filter(|image| {
+            !previous.is_some_and(|old| {
+                old.images
+                    .iter()
+                    .any(|i| i.name == image.name && i.sha256 == image.sha256)
+            })
+        })
+        .map(|image| image.name.as_str())
+        .collect()
+}
+
+pub fn prepare(root: &Path) -> Result<()> {
+    let roots = desktop_inputs(root)?;
+    let target = root.join(env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
+    let source = target.join("web-firmware");
+    let manifest = Manifest::verify_directory(&source)?;
+    let tag = format!("v{}", manifest.version);
+    let listings: Vec<Value> = serde_json::from_str(&command(
+        root,
+        "gh",
+        &[
+            "release",
+            "list",
+            "--exclude-drafts",
+            "--limit",
+            "2",
+            "--json",
+            "tagName",
+        ],
+    )?)?;
+    let previous = listings
+        .iter()
+        .filter_map(|item| item["tagName"].as_str())
+        .find(|&name| name != tag);
+    let (published, desktop) = if let Some(name) = previous {
+        let contents = command(
+            root,
+            "git",
+            &[
+                "for-each-ref",
+                "--format=%(contents)",
+                &format!("refs/tags/{name}"),
+            ],
+        )?;
+        let published = Manifest::parse(contents.as_bytes())?;
+        if format!("v{}", published.version) != name {
+            return Err("The previous release and its tagged catalogue disagree".into());
+        }
+        let changes = command(
+            root,
+            "git",
+            &[
+                "diff",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                name,
+                "HEAD",
+                "--",
+            ],
+        )?;
+        (
+            Some(published),
+            changes
+                .split_terminator('\0')
+                .any(|path| desktop_changed(path, &roots)),
+        )
+    } else {
+        (None, true)
+    };
+    let images = downloads(&manifest, published.as_ref());
+    let output = target.join("downloads");
+    if output.try_exists()? {
+        fs::remove_dir_all(&output)?;
+    }
+    fs::create_dir(&output)?;
+    for file in std::iter::once("manifest.json").chain(images.iter().copied()) {
+        fs::copy(source.join(file), output.join(file))?;
+    }
+    let publish = desktop || !images.is_empty();
+    println!("Desktop {desktop}, firmware downloads {images:?}");
+    if let Some(path) = env::var_os("GITHUB_OUTPUT") {
+        let mut outputs = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)?;
+        writeln!(outputs, "desktop={desktop}\npublish={publish}")?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn follows_transitive_build_dependencies_and_excludes_dev_tools() {
+        let package = |name: &str, deps: Value| json!({"name":name,"manifest_path":format!("{name}/Cargo.toml"),"dependencies":deps});
+        let metadata = json!({"packages":[
+            package("app",json!([{"kind":null,"path":"client"},{"kind":"dev","path":"tests"}])),
+            package("client",json!([{"kind":"build","path":"protocol"}])),
+            package("protocol",json!([]))
+        ]});
+        assert_eq!(
+            dependencies(&metadata, "app").unwrap(),
+            BTreeMap::from(["app", "client", "protocol"].map(|name| (Path::new(name), name)))
+        );
+        assert!(dependencies(&metadata, "missing").is_err());
+    }
+
+    #[test]
+    fn detects_model_specific_packages_even_when_the_folder_name_differs() {
+        let metadata = json!({"packages":[
+            {"name":"shared","manifest_path":"lib/Cargo.toml","dependencies":[{"path":"tools/dygma/defy"}]},
+            {"name":"defy-tools","manifest_path":"tools/dygma/defy/Cargo.toml","dependencies":[]}
+        ]});
+        assert!(
+            check_shared(&metadata, Path::new(""), "shared")
+                .unwrap_err()
+                .to_string()
+                .contains("defy-tools")
+        );
+    }
+
+    #[test]
+    fn shared_packages_cannot_use_an_unprefixed_dygma_adapter() {
+        let metadata = json!({"packages":[
+            {"name":"shared","manifest_path":"lib/Cargo.toml","dependencies":[{"path":"crates/dygma/example"}]},
+            {"name":"example","manifest_path":"crates/dygma/example/Cargo.toml","dependencies":[]}
+        ]});
+        assert!(
+            check_shared(&metadata, Path::new(""), "shared")
+                .unwrap_err()
+                .to_string()
+                .contains("adapter example")
+        );
+    }
+
+    #[test]
+    fn desktop_changes_exclude_web_and_firmware() {
+        let roots = ["apps/configurator/".into(), "crates/config-client/".into()];
+        for path in [
+            "apps/configurator/assets/web/index.html",
+            "firmware/stm32f303/src/main.rs",
+            "docs/images/defy.png",
+            "apps/configurator/tests/web.cjs",
+            "tools/xtask/src/desktop/tests.rs",
+            "tools/xtask/src/release.rs",
+        ] {
+            assert!(!desktop_changed(path, &roots), "{path}");
+        }
+        for path in [
+            "apps/configurator/src/lib.rs",
+            "crates/config-client/src/lib.rs",
+            "keyboards/zsa/voyager/keyboard.toml",
+            "tools/xtask/src/desktop.rs",
+            "packaging/linux/70-keyhoarder.rules",
+            "docs/linux.md",
+        ] {
+            assert!(desktop_changed(path, &roots), "{path}");
+        }
+    }
+
+    #[test]
+    fn shared_code_is_independent_of_hardware_adapters() {
+        assert!(
+            desktop_inputs(&crate::root())
+                .unwrap()
+                .contains(&"apps/configurator/".to_owned())
+        );
+    }
+
+    #[test]
+    fn only_the_changed_controller_is_reissued() {
+        fn catalogue(version: &str, controller: &str) -> Manifest {
+            let mut m = Manifest::current();
+            m.version = version.parse().unwrap();
+            for (id, bytes) in [
+                ("neuron", controller),
+                ("halves", "scanner"),
+                ("voyager", "board"),
+            ] {
+                m.images.push(firmware_manifest::Image {
+                    name: format!("{id}.bin"),
+                    version: m.version.clone(),
+                    size: bytes.len(),
+                    sha256: firmware_manifest::digest(bytes.as_bytes()),
+                });
+            }
+            m
+        }
+        let published = catalogue("0.1.38", "before");
+        let current = catalogue("0.1.40", "after");
+        let next = catalogue("0.1.41", "after");
+        assert_eq!(downloads(&current, None).len(), 3);
+        assert_eq!(downloads(&current, Some(&published)), ["neuron.bin"]);
+        assert_eq!(downloads(&next, Some(&published)), ["neuron.bin"]);
+        assert!(downloads(&next, Some(&current)).is_empty());
+    }
+}

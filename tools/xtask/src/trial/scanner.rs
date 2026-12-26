@@ -1,40 +1,15 @@
 use super::*;
 
-fn historical_loader(root: &Path, name: &str, destination: &Path) -> Result<()> {
-    let source = Command::new("git")
-        .current_dir(root)
-        .args(["--git-dir=official/boot-audit/firmware-history.git", "show"])
-        .arg(format!(
-            "acab66fdeed2367979a9b135a3bbebcca73bcc74:Defy/{name}"
-        ))
-        .output()?;
-    if !source.status.success() {
-        return Err(format!("missing published loader {name}").into());
-    }
-    fs::write(destination, source.stdout)?;
-    Ok(())
-}
-
 pub(super) fn startup(root: &Path, work: &Path) -> Result<()> {
-    let loader = work.join("scanner.uf2");
-    let radio = work.join("radio.hex");
-    historical_loader(root, "ks_bootloader_1.0.0.uf2", &loader)?;
-    historical_loader(root, "rf_bootloader_1.0.0.hex", &radio)?;
-    let scanner = root.join(RELEASE).with_file_name("keyscanner.bin");
-    for (script, first, second) in [
-        ("rf_boot.py", radio.as_path(), &scanner),
-        ("monitor.py", work, &loader),
-    ] {
-        let status = Command::new("uv")
+    let replay = crate::scanner::emulator(root)?;
+    for suite in ["rf-boot", "monitor"] {
+        let status = Command::new(&replay)
             .current_dir(root)
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .arg("run")
-            .arg(root.join("firmware/dygma/defy/rp2040/layout").join(script))
-            .arg(first)
-            .arg(second)
+            .arg(suite)
+            .args((suite == "monitor").then_some(work))
             .status()?;
         if !status.success() {
-            return Err(format!("{script} startup replay failed").into());
+            return Err(format!("{suite} startup replay failed").into());
         }
     }
     for (test, flags) in [
@@ -63,6 +38,7 @@ pub(super) fn startup(root: &Path, work: &Path) -> Result<()> {
         let peer = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
             .current_dir(root)
             .env("DEFY_SCANNER_WORK", work.canonicalize()?)
+            .env("DEFY_REPLAY", &replay)
             .args(["test", "--locked", "-p", "defy-half", "--lib"])
             .args(flags)
             .args([test, "--", "--exact", "--ignored", "--nocapture"])
@@ -82,12 +58,7 @@ pub(super) fn run(
     monitor: bool,
     dock: bool,
 ) -> Result<()> {
-    let mut wired = pinned(
-        &trial.root.join("target/half/defy-bright-lab.bin"),
-        "30d1996b1e08a466879da9b14e609022a31ea8ac29d4eb3fe5f042a8bff89c66",
-    )?;
-    wired.resize(16384, 255);
-    fs::write(work.join("scanner.wired"), wired)?;
+    fs::write(work.join("scanner.wired"), catalogue::wired_reference()?)?;
     copy_tree(&trial.root.join("qemu/scanner"), &work.join("qemu/scanner"))?;
     fs::OpenOptions::new()
         .append(true)
@@ -191,7 +162,7 @@ pub(super) fn run(
                 "--locked",
                 "--release",
                 "-p",
-                "defy-half-loader",
+                "dygma-half-loader",
                 "--features",
                 "host,rescue",
                 "--test",

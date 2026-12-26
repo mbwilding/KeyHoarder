@@ -41,7 +41,7 @@ The Neuron assigns each side during registration. A half can use either socket. 
 | RF | 3 | 4 | 6 |
 | Bluetooth relay | 9 | 10 | 8 |
 
-A [packet](../../../../crates/dygma-protocol/src/lib.rs) contains a command, device ID, length, CRC and up to 28 payload bytes. Bit 7 of the length indicates more data. CRC8 uses polynomial `0x07`, initial value zero and the most significant bit first. Include the header with the CRC field zeroed and the declared payload. Exclude slot padding. The RF gateway adds `44 50` before the packet and omits padding.
+A [packet](../../../../crates/dygma/protocol/src/lib.rs) contains a command, device ID, length, CRC and up to 28 payload bytes. Bit 7 of the length indicates more data. CRC8 uses polynomial `0x07`, initial value zero and the most significant bit first. Include the header with the CRC field zeroed and the declared payload. Exclude slot padding. The RF gateway adds `44 50` before the packet and omits padding.
 
 The 2.6.0 `HAS_KEYS` message (10) carries five row bytes. Bit `i` maps to column `i` on the left and `15 − i` on the right. The first matrix after registration includes keys already held.
 

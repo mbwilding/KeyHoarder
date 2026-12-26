@@ -271,7 +271,7 @@ const SCENES: &[Scene] = scenes!(
     ("firmware-progress", |s| {
         demo_firmware(s);
         s.flash = app::Flash::Running {
-            stage: neuron_loader::Stage::Write,
+            stage: dygma_neuron_loader::Stage::Write,
             done: 72,
             total: 100,
         };

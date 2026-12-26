@@ -1,4 +1,4 @@
-use defy_half_loader::{
+use dygma_half_loader::{
     backup::{CHUNK, SIZE, StockReader, Transport, protocol::*},
     survey::ResetLines,
 };
@@ -64,10 +64,10 @@ async fn session<'d>(
             .await
             .map_err(|_| ())?;
         #[cfg(not(feature = "keyhoarder-survey"))]
-        let report = defy_half_loader::backup::pairing::Report::encode(pair);
+        let report = dygma_half_loader::backup::pairing::Report::encode(pair);
         #[cfg(feature = "keyhoarder-survey")]
         let report =
-            defy_half_loader::backup::pairing::Report::with_gateway(pair, device_addr).ok_or(())?;
+            dygma_half_loader::backup::pairing::Report::with_gateway(pair, device_addr).ok_or(())?;
         return bounded(delay, 2000, async {
             port.write_packet(&report).await.map_err(|_| ())?;
             expect(port, STOP).await
@@ -183,8 +183,8 @@ pub async fn inspect_pairing(
     lines: &mut impl ResetLines,
     transport: &mut impl Transport,
     delay: &impl AsyncFn(u64),
-) -> Result<[defy_half_loader::backup::pairing::Pairing; 2], defy_half_loader::survey::Fault> {
-    use defy_half_loader::{backup::pairing, survey::Fault};
+) -> Result<[dygma_half_loader::backup::pairing::Pairing; 2], dygma_half_loader::survey::Fault> {
+    use dygma_half_loader::{backup::pairing, survey::Fault};
     let mut inspect = async |side| {
         if !lines.both_high() {
             return Err(Fault::ResetLow);

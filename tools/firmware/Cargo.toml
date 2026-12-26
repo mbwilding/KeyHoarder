@@ -1,0 +1,8 @@
+[package]
+name = "firmware-tools"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2.workspace = true

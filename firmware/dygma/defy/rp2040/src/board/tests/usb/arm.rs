@@ -101,11 +101,10 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
             let mixed = mask != 0;
             session(delay, fragment, sleep::idle, |io, rig, poll| {
                 let low = usize::from(!loss);
-                let mut child = Command::new("uv")
-                    .args(["run", "layout/rf_peer.py"])
+                let mut child = Command::new(env::var_os("DEFY_REPLAY").unwrap())
+                    .arg("rf-peer")
                     .arg(&work)
                     .args([["0", "1"][low], mode])
-                    .env("PYTHONDONTWRITEBYTECODE", "1")
                     .arg(std::format!("{first}"))
                     .args(ends.map(|end| std::format!("{end}")))
                     .stdin(Stdio::piped())

@@ -11,7 +11,7 @@ use crate::{
 use super::native::{Link, Port, open, program};
 #[cfg(target_arch = "wasm32")]
 use super::web::{Link, Port, open, program};
-use neuron_loader::Stage;
+use dygma_neuron_loader::Stage;
 
 struct Focus<'a> {
     link: &'a mut Link,
@@ -112,7 +112,7 @@ pub async fn controller(
         .filter(|_| pending.phase == Phase::Loader && pending.matches(package))
         .ok_or_else(|| Failure::Recovery("The original firmware package is unavailable.".into()))?;
     let (image, _) = super::images(package, target).map_err(Failure::Recovery)?;
-    let ops = neuron_loader::stock_script(image);
+    let ops = dygma_neuron_loader::stock_script(image);
     #[cfg(target_arch = "wasm32")]
     let mut link = super::web::loader(target.loader(), automatic).await?;
     #[cfg(not(target_arch = "wasm32"))]

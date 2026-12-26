@@ -17,60 +17,72 @@ struct Suite {
     args: &'static [&'static str],
     /// Estimated runtime in seconds. Longer suites start first.
     weight: u32,
-    backup: bool,
-    /// Log text that identifies a known failure for separate reporting.
-    known: Option<&'static str>,
+    inputs: Inputs,
 }
 
-const fn suite(name: &'static str, args: &'static [&'static str], weight: u32) -> Suite {
+#[derive(Clone, Copy)]
+enum Inputs {
+    BuiltIn,
+    Firmware,
+}
+
+const fn suite(
+    name: &'static str,
+    args: &'static [&'static str],
+    weight: u32,
+    inputs: Inputs,
+) -> Suite {
     Suite {
         name,
         args,
         weight,
-        backup: false,
-        known: None,
+        inputs,
     }
 }
 
-const fn with_backup(mut s: Suite) -> Suite {
-    s.backup = true;
-    s
-}
+use Inputs::{BuiltIn, Firmware};
 
 const SUITES: &[Suite] = &[
-    suite("connection", &["connection"], 4),
-    suite("samples", &["connection", "--samples"], 1),
+    suite("connection", &["connection"], 4, Firmware),
+    suite("samples", &["connection", "--samples"], 1, BuiltIn),
     suite(
         "replay-trace",
         &["connection", "--replay", "plain", "--trace-stack"],
         9,
+        BuiltIn,
     ),
-    suite("rearm", &["rearm"], 49),
-    suite("rearm-registration", &["rearm", "--registration"], 29),
+    suite("rearm", &["rearm"], 49, Firmware),
+    suite(
+        "rearm-registration",
+        &["rearm", "--registration"],
+        29,
+        Firmware,
+    ),
     suite(
         "rearm-registration-spi",
         &["rearm", "--registration", "--spi-diagnostics"],
         41,
+        Firmware,
     ),
-    with_backup(suite("trial", &["trial"], 14)),
-    with_backup(suite("trial-historical", &["trial", "--historical"], 30)),
-    with_backup(suite(
+    suite("trial", &["trial"], 14, Firmware),
+    suite("trial-historical", &["trial", "--historical"], 30, Firmware),
+    suite(
         "trial-candidate",
         &["trial", "--historical", "--candidate"],
         48,
-    )),
-    suite("rc", &["rc"], 32),
-    suite("alarm", &["alarm"], 6),
-    suite("alarm-first-save", &["alarm", "--first-save"], 6),
-    suite("alarm-legacy", &["alarm", "--entry", "legacy"], 4),
-    suite("alarm-key", &["alarm", "--entry", "key"], 6),
+        Firmware,
+    ),
+    suite("rc", &["rc"], 32, Firmware),
+    suite("alarm", &["alarm"], 6, BuiltIn),
+    suite("alarm-first-save", &["alarm", "--first-save"], 6, Firmware),
+    suite("alarm-legacy", &["alarm", "--entry", "legacy"], 4, Firmware),
+    suite("alarm-key", &["alarm", "--entry", "key"], 6, Firmware),
 ];
 
 pub const USAGE: &str = "cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]";
 
 enum Outcome {
     Passed,
-    Known,
     Failed,
     Skipped,
 }
@@ -116,7 +128,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     let logs = root.join("target/xtask/jobs");
     fs::create_dir_all(&logs)?;
     let exe = std::env::current_exe()?;
-    let backup = std::env::var_os("DYGMA_BACKUP").is_some();
+    let firmware = std::env::var_os("DEFY_TEST_DATA").is_some();
     let scale = std::env::var("XTASK_TIMEOUT_SCALE").unwrap_or_else(|_| "4".into());
     println!(
         "Running {total} suites with {jobs} jobs on {cores} cores. Logs in target/xtask/jobs."
@@ -135,7 +147,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
                     };
                     let log = logs.join(format!("{}.log", suite.name));
                     let begun = Instant::now();
-                    let outcome = if suite.backup && !backup {
+                    let outcome = if !firmware && matches!(suite.inputs, Inputs::Firmware) {
                         Outcome::Skipped
                     } else {
                         execute(root, exe, suite, &log, scale)
@@ -151,16 +163,19 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     for (done, (suite, outcome, elapsed)) in rx.iter().enumerate() {
         let label = match outcome {
             Outcome::Passed => "pass",
-            Outcome::Known => "known",
             Outcome::Failed => {
                 failed.push(suite.name);
                 "FAIL"
             }
             Outcome::Skipped => "skip",
         };
+        let reason = match outcome {
+            Outcome::Skipped => " (set DEFY_TEST_DATA)",
+            _ => "",
+        };
         let secs = elapsed.as_secs();
         println!(
-            "[{:>2}/{total}] {label:5} {:24} {secs:>4}s",
+            "[{:>2}/{total}] {label:5} {:24} {secs:>4}s{reason}",
             done + 1,
             suite.name
         );
@@ -172,9 +187,6 @@ pub fn run(root: &Path, args: &[&str]) -> Result<()> {
     }
     fs::write(logs.join("status.tsv"), status)?;
     println!("Finished in {}s.", start.elapsed().as_secs());
-    if !backup {
-        println!("Set DYGMA_BACKUP to run the trial suites.");
-    }
     if failed.is_empty() {
         Ok(())
     } else {
@@ -204,12 +216,21 @@ fn execute(root: &Path, exe: &Path, suite: &Suite, log: &Path, scale: &str) -> O
         .status();
     match status {
         Ok(s) if s.success() => Outcome::Passed,
-        _ => {
-            let text = fs::read_to_string(log).unwrap_or_default();
-            match suite.known {
-                Some(marker) if text.contains(marker) => Outcome::Known,
-                _ => Outcome::Failed,
-            }
-        }
+        _ => Outcome::Failed,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn available_suites_follow_the_supplied_inputs() {
+        let independent: Vec<_> = SUITES
+            .iter()
+            .filter(|s| matches!(s.inputs, Inputs::BuiltIn))
+            .map(|s| s.name)
+            .collect();
+        assert_eq!(independent, ["samples", "replay-trace", "alarm"]);
     }
 }

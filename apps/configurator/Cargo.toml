@@ -32,7 +32,7 @@ config-client = { workspace = true, features = ["model"] }
 keyboard-settings = { path = "../../crates/keyboard-settings" }
 keyboards.workspace = true
 config-protocol = { path = "../../crates/config-protocol" }
-neuron-loader = { path = "../../crates/neuron-loader" }
+dygma-neuron-loader = { path = "../../crates/dygma/neuron-loader" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", default-features = false, features = ["extra-widgets"] }
 
 [dev-dependencies]

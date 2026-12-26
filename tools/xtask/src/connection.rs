@@ -87,7 +87,7 @@ fn build(root: &Path, features: &str, out: &Path) -> Result<()> {
 
 pub fn run(root: &Path) -> Result<()> {
     let out = out_dir(root, "connection")?;
-    let image = stock(root)?;
+    let image = stock()?;
     fs::write(out.join("stock.bin"), &image)?;
     let guest = out.join("guest.elf");
     build(root, "", &guest)?;

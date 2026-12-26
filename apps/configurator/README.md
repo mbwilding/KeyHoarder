@@ -4,11 +4,13 @@
 
 ## Home
 
-The logo takes you Home. The keyboard menu switches between open layouts. Each keyboard keeps its own pending edits. Use **Details** to check its identity and connection before editing or updating it. A virtual keyboard has a **Virtual** label.
+The logo takes you Home. The keyboard menu switches between open layouts. Each keyboard keeps its own pending edits. Use **Details** to check its identity and connection before editing or updating it. The screenshots show a virtual Dygma Defy. The controls you see depend on your keyboard.
 
 ![Home showing a virtual Defy with a battery reading for each half](../../docs/images/home.png)
 
-The host connection and the links to each half can differ. For example, a Defy Neuron can be plugged into USB while one half uses RF and the other is cabled. Missing battery data means the device has no current reading. The editor updates when the firmware reports a change.
+**Host** shows how the Configurator reaches the keyboard. On a split keyboard, each half can have a different link to its controller. Both halves can use RF while the controller stays on USB. **Connected** means the half is online but its link type is unknown. **No battery reading** means there is no current percentage.
+
+The editor updates when the keyboard reports a change. Older firmware can report battery changes without reporting a change of connection. If you see **Refresh status**, use it after moving a cable to check the latest readings.
 
 ## Edit a key
 
@@ -27,11 +29,15 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 
 In **Colors**, select a palette entry and edit the channels or choose **HSL**. Palette edits affect every layer using that entry. **Paint** assigns the chosen entry to keys and LEDs on the current layer.
 
-Voyager and Moonlander use `#RRGGBB`. Defy uses `#RRGGBBWW`. A six digit value leaves the white channel alone. Use `#000000ff` for white alone. Under **Settings → Lighting**, choose brightness and idle limits for the current hardware. Defy has separate wired and wireless levels. [Bluetooth and battery controls](../../docs/devices/dygma/defy.md#bluetooth) are specific to supported hardware.
+Enter `#RRGGBB` for red, green and blue. If the keyboard has a white channel, use `#RRGGBBWW` to set it too. Six digits leave the white channel unchanged. Use `#000000ff` for white alone.
+
+Under **Settings → Lighting**, choose brightness and idle limits. Some keyboards offer separate wired and wireless settings.
 
 ## Save a backup
 
-Use **Settings → Backups → Save a backup** to export a TOML file, including unsaved edits. Keep it somewhere private. Macros can contain sensitive text. Use **Restore a backup** on the matching keyboard, test the result, then save the changes. A Defy can also import a compatible Bazecor JSON backup. Keep the original file for returning to Bazecor.
+Use **Settings → Backups → Save a backup** to export a TOML file, including unsaved edits. Keep it somewhere private. Macros can contain sensitive text. Use **Restore a backup** on the matching keyboard, test the result, then save the changes.
+
+Keep the backup you made before installing KeyHoarder in case you want to restore your original firmware. See your [device guide](../../docs/devices/README.md) for supported imports and recovery steps.
 
 ![Saving and restoring layouts from Settings](../../docs/images/settings-backups.png)
 
@@ -39,4 +45,4 @@ Use **Settings → Backups → Save a backup** to export a TOML file, including 
 
 Choose **Add virtual** on Home, then search or choose a brand. A virtual keyboard uses the same manifest and editor as the physical layout. No hardware is contacted when editing the preview.
 
-Try **Foostan → Corne Mini Choc** for a 36 key example. The [Corne Mini guide](../../docs/devices/foostan/corne-mini.md) explains the thumb keys, layers and preview limits.
+Some layouts are available only as previews. Check the [device list](../../docs/devices/README.md) before buying or flashing a keyboard.

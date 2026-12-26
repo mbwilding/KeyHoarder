@@ -1,6 +1,6 @@
 //! Updates both halves through a KeyHoarder Neuron.
-pub use defy_half_loader::rescue::Side;
-pub use defy_half_loader::update::client::Step;
+pub use dygma_half_loader::rescue::Side;
+pub use dygma_half_loader::update::client::Step;
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::native::{Link, Port, open};
@@ -8,7 +8,7 @@ use super::stock::Failure;
 #[cfg(target_arch = "wasm32")]
 use super::web::Link;
 use crate::Target;
-use defy_half_loader::update::client::{self, Channel};
+use dygma_half_loader::update::client::{self, Channel};
 
 struct Wire<'a> {
     link: &'a mut Link,

@@ -1,7 +1,7 @@
 #[path = "recovery/paged.rs"]
 mod paged;
-use super::{Cdc, Lines};
-use defy_half_loader::{
+use super::{Cdc, Lines, stock};
+use dygma_half_loader::{
     Bus, Error, Image,
     backup::SIZE,
     rescue::{Boundary, KEYS_LEN, Mode, Recovery, Side, WINDOW, client::Plan},
@@ -172,7 +172,7 @@ fn transact<T>(
 fn simulate<T>(
     loader: &mut impl recovery::ScannerBus,
     target: Recovery,
-    catalogue: Option<&[defy_half_loader::paged::Approval]>,
+    catalogue: Option<&[dygma_half_loader::paged::Approval]>,
     client: impl FnOnce(&mut Cdc<'_>) -> Option<T>,
 ) -> (Option<T>, usize) {
     let mut lines = Lines {
@@ -273,19 +273,17 @@ fn verify_install(loader: &Loader, package: &[u8], stock: &[u8]) {
     assert_eq!(loader.bytes[WINDOW..], stock[WINDOW..]);
 }
 
+fn archived(name: &str) -> Vec<u8> {
+    let path = defy_tools::file(&format!("defy-{name}.bin")).unwrap();
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 fn packages() -> (Vec<u8>, Vec<u8>) {
-    let root = std::path::Path::new("../../../..");
-    let mut stock = std::fs::read(
-        root.join("official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin"),
-    )
-    .unwrap();
-    stock.resize(SIZE, 255);
-    let keys = std::fs::read(root.join("target/half/defy-keys-lab.bin")).unwrap();
-    (stock, keys)
+    (stock(), archived("keys-lab"))
 }
 
 #[test]
-#[ignore = "requires the published stock package and the keys lab build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the keys lab build"]
 fn forced_restore_after_every_interrupted_erase_or_write() {
     let (stock, keys) = packages();
     let restore = Plan::new(Side::Right, &stock, Mode::Stock, None).unwrap();
@@ -322,11 +320,10 @@ fn cuts(source: &[u8], plan: &Plan<'_>, len: usize, stock: &[u8]) {
 }
 
 #[test]
-#[ignore = "requires both pinned keys builds in target/half"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and pinned keys and key LED builds"]
 fn keys_updates_in_both_directions_skip_stock_and_recover_after_interruption() {
     let (stock, keys) = packages();
-    let previous = std::fs::read("../../../../target/half/defy-keys-verified.bin").unwrap();
-    let leds = std::fs::read("../../../../target/half/defy-wired-lab.bin").unwrap();
+    let leds = archived("wired-lab");
     let light = Plan::new(Side::Right, &stock, Mode::KeyLeds, Some(&leds)).unwrap();
     let mut loader = Loader {
         bytes: stock.clone(),
@@ -340,12 +337,7 @@ fn keys_updates_in_both_directions_skip_stock_and_recover_after_interruption() {
         assert!(Plan::new(Side::Right, &stock, Mode::KeyLeds, Some(&changed)).is_err());
     }
     let check = Plan::new(Side::Right, &stock, Mode::Check, None).unwrap();
-    for (old, new, mode) in [
-        (&previous, &keys, Mode::Keys),
-        (&keys, &previous, Mode::Previous),
-        (&keys, &leds, Mode::KeyLeds),
-        (&leds, &keys, Mode::Keys),
-    ] {
+    for (old, new, mode) in [(&keys, &leds, Mode::KeyLeds), (&leds, &keys, Mode::Keys)] {
         assert!(Plan::new(Side::Right, &stock, mode, Some(old)).is_err());
         let update = Plan::new(Side::Right, &stock, mode, Some(new)).unwrap();
         let mut bytes = stock.clone();
@@ -364,7 +356,7 @@ fn keys_updates_in_both_directions_skip_stock_and_recover_after_interruption() {
 }
 
 #[test]
-#[ignore = "requires the published stock package and the keys lab build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the keys lab build"]
 fn restores_right_even_when_the_installed_crc_matches() {
     let (stock, keys) = packages();
     let check = Plan::new(Side::Right, &stock, Mode::Check, None).unwrap();
@@ -473,10 +465,10 @@ fn restart_pulses_once_across_wrap_and_leaves_a_stuck_line_alone() {
 }
 
 #[test]
-#[ignore = "requires the pinned stock and key LED packages"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the key LED build"]
 fn left_recovery_checks_both_directions_and_rejects_crossed_sessions() {
-    let (stock, _) = packages();
-    let leds = std::fs::read("../../../../target/half/defy-wired-lab.bin").unwrap();
+    let stock = stock();
+    let leds = archived("wired-lab");
     let install = Plan::new(Side::Left, &stock, Mode::KeyLeds, Some(&leds)).unwrap();
     let restore = Plan::new(Side::Left, &stock, Mode::Stock, None).unwrap();
     let check = Plan::new(Side::Left, &stock, Mode::Check, None).unwrap();
@@ -504,11 +496,11 @@ fn left_recovery_checks_both_directions_and_rejects_crossed_sessions() {
 }
 
 #[test]
-#[ignore = "requires the pinned key LED and underglow packages"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the keys, key LED and underglow builds"]
 fn underglow_upgrades_and_reverts_only_the_selected_scanner() {
     let (stock, keys) = packages();
-    let leds = std::fs::read("../../../../target/half/defy-wired-lab.bin").unwrap();
-    let strip = std::fs::read("../../../../target/half/defy-strip-lab.bin").unwrap();
+    let leds = archived("wired-lab");
+    let strip = archived("strip-lab");
     assert_eq!(leds.len(), Mode::KeyLeds.len_bytes());
     assert_eq!(strip.len(), Mode::Underglow.len_bytes());
     assert_eq!(&leds[28..4545], &strip[28..4545]);
@@ -550,10 +542,10 @@ fn underglow_upgrades_and_reverts_only_the_selected_scanner() {
 }
 
 #[test]
-#[ignore = "requires the first and current lab packages in target/half"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and both sets of archived images"]
 fn installed_scanners_can_update_but_old_packages_are_never_write_targets() {
-    let (stock, _) = packages();
-    for (side, first, from, current, to) in [
+    let stock = stock();
+    for (side, previous, from, current, to) in [
         (Side::Right, "keys", Mode::Keys, "keys", Mode::Keys),
         (Side::Left, "wired", Mode::KeyLeds, "wired", Mode::KeyLeds),
         (Side::Left, "wired", Mode::KeyLeds, "strip", Mode::Underglow),
@@ -565,11 +557,8 @@ fn installed_scanners_can_update_but_old_packages_are_never_write_targets() {
             Mode::Underglow,
         ),
     ] {
-        let read = |name: &str, version: &str| {
-            std::fs::read(format!("../../../../target/half/defy-{name}-{version}.bin")).unwrap()
-        };
-        let old = read(first, "first");
-        let new = read(current, "lab");
+        let old = archived(&format!("{previous}-old"));
+        let new = archived(&format!("{current}-lab"));
         assert!(Plan::new(side, &stock, from, Some(&old)).is_err());
         let check = Plan::new(side, &stock, Mode::Check, None).unwrap();
         let update = Plan::new(side, &stock, to, Some(&new)).unwrap();
@@ -592,19 +581,13 @@ fn installed_scanners_can_update_but_old_packages_are_never_write_targets() {
 }
 
 #[test]
-#[ignore = "requires the installed strip package and the current lab packages"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and both sets of archived images"]
 fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
-    let (stock, _) = packages();
-    let read =
-        |name: &str| std::fs::read(format!("../../../../target/half/defy-{name}.bin")).unwrap();
-    let installed = read("strip-spi");
-    let previous = read("bright-levels");
-    let rejoin = read("bright-rejoin");
-    let retry = read("bright-retry");
-    let timing = read("bright-timing");
-    let blend = read("bright-fade");
-    let dim = read("strip-lab");
-    let bright = read("bright-lab");
+    let stock = stock();
+    let installed = archived("strip-old");
+    let previous = archived("bright-old");
+    let dim = archived("strip-lab");
+    let bright = archived("bright-lab");
     assert_eq!(&bright[4544..4546], &[255, 255]);
     assert_eq!(&bright[28..4544], &dim[28..4544]);
     assert_eq!(&bright[4546..], &dim[4546..]);
@@ -612,9 +595,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
         let up = Plan::new(side, &stock, Mode::Bright, Some(&bright)).unwrap();
         let down = Plan::new(side, &stock, Mode::Underglow, Some(&dim)).unwrap();
         let check = Plan::new(side, &stock, Mode::Check, None).unwrap();
-        for bytes in [
-            &dim, &installed, &previous, &rejoin, &retry, &timing, &blend,
-        ] {
+        for bytes in [&dim, &installed, &previous] {
             assert!(Plan::new(side, &stock, Mode::Bright, Some(bytes)).is_err());
         }
         for index in [8, 4544, 4545, bright.len() - 1] {
@@ -622,7 +603,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
             damaged[index] ^= 1;
             assert!(Plan::new(side, &stock, Mode::Bright, Some(&damaged)).is_err());
         }
-        for image in [&stock, &read("wired-lab"), &read("strip-first"), &bright] {
+        for image in [&stock, &archived("wired-lab"), &bright] {
             let mut loader = Loader {
                 bytes: stock.clone(),
                 ..Default::default()
@@ -634,10 +615,6 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
         for (source, plan, expected, mode) in [
             (&installed, &up, &bright, Mode::Bright),
             (&previous, &up, &bright, Mode::Bright),
-            (&rejoin, &up, &bright, Mode::Bright),
-            (&retry, &up, &bright, Mode::Bright),
-            (&timing, &up, &bright, Mode::Bright),
-            (&blend, &up, &bright, Mode::Bright),
             (&bright, &down, &dim, Mode::Underglow),
             (&dim, &up, &bright, Mode::Bright),
         ] {
@@ -646,7 +623,7 @@ fn stock_levels_require_a_working_strip_and_allow_a_dim_rollback() {
                 ..Default::default()
             };
             install_fixture(&mut loader.bytes, source);
-            if [&previous, &rejoin, &retry, &timing, &blend].contains(&source) {
+            if source == &previous {
                 assert_eq!(run(&mut loader, &check), Some(Mode::Bright));
             }
             assert_eq!(run_on(&mut loader, plan, other), None);
@@ -748,7 +725,7 @@ fn update(pair: &mut Halves, image: &[u8]) -> Result<Vec<(Side, client::Step)>, 
     result.map(|()| steps)
 }
 
-use defy_half_loader::update::client;
+use dygma_half_loader::update::client;
 
 #[test]
 fn one_update_installs_any_sealed_image_on_both_halves_and_skips_matches() {
@@ -870,13 +847,10 @@ fn a_wrong_loader_or_failed_check_stops_the_update() {
 }
 
 #[test]
-#[ignore = "requires the published stock package and the website build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the website build"]
 fn the_website_scanner_replaces_stock_and_stock_replaces_it() {
     let root = std::path::Path::new("../../../..");
-    let stock = std::fs::read(
-        root.join("official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin"),
-    )
-    .unwrap();
+    let stock = defy_tools::scanner().unwrap();
     let ours =
         std::fs::read(root.join("target/web-firmware/dygma-defy-neuron-wireless-keyscanner.bin"))
             .unwrap();

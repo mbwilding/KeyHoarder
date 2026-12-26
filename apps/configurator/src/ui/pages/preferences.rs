@@ -386,7 +386,12 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 .h(40.)
                 .gap(10.)
         };
-        tabs = tabs.child(button.on_press(move |s: &mut State| s.ui.prefs = tab));
+        tabs = tabs.child(button.on_press(move |s: &mut State| {
+            s.ui.prefs = tab;
+            if tab == PrefsTab::Battery {
+                s.refresh_links();
+            }
+        }));
     }
     tabs = if narrow {
         let width = (crate::ui::room() - 56.).max(1.);

@@ -4,6 +4,8 @@ KeyHoarder supports the **Moonlander Mark I revision A**. Revision B uses a diff
 
 ## First installation
 
+The browser uses WebUSB to access the STM32 loader. On Windows the loader needs a compatible [WinUSB driver](https://docs.rs/nusb/latest/nusb/). Leave the keyboard's normal HID driver in place.
+
 1. Keep your [Oryx layout](https://configure.zsa.io/) so you can [return to stock](#return-to-stock). KeyHoarder starts with its factory layout and does not back up your original firmware.
 2. Close other keyboard apps. Connect only the Moonlander over USB. On [KeyHoarder](https://keyhoarder.com/) Home, choose **Install firmware → ZSA Moonlander → Get latest firmware**.
 3. Press the recessed reset button on the left half. Choose **Check keyboard** and grant access to the USB loader if prompted. Stop if the model, revision or memory check fails.

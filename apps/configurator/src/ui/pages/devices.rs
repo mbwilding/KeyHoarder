@@ -77,9 +77,13 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                         })
                 }))
                 .child(
-                    text(session.connection_label())
-                        .font(theme::SMALL)
-                        .color(if virtual_board { p.accent_soft } else { p.good }),
+                    text(if virtual_board {
+                        session.connection_label().to_owned()
+                    } else {
+                        format!("Host · {}", session.connection_label())
+                    })
+                    .font(theme::SMALL)
+                    .color(if virtual_board { p.accent_soft } else { p.good }),
                 ),
         );
     if let Some(layout) = kb.layout {
@@ -496,7 +500,7 @@ fn details(s: &State, p: &Palette, split: bool) -> El {
             "Identity",
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
-        .child(fact(p, "Connection", s.connection_label()))
+        .child(fact(p, "Host link", s.connection_label()))
         .child(fact(p, "Firmware", d.version.clone()))
         .child(fact(p, "Protocol", d.protocol.to_string()));
     let second = col()

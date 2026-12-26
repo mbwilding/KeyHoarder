@@ -3,8 +3,8 @@
 use crate::app::{FirmwareStatus, Flash, State};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
+use dygma_neuron_loader::Stage;
 use firmware_installer::dygma::halves;
-use neuron_loader::Stage;
 use rune::{El, col, row, text};
 
 const LATEST: &str = "Get latest firmware";

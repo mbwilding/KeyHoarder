@@ -137,6 +137,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bindgen"
+version = "0.71.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5f58bf3d7db68cfbac37cfc485a8d711e87e064c3d0fe0435b92f7a407f9d6b3"
+dependencies = [
+ "bitflags 2.13.2",
+ "cexpr",
+ "clang-sys",
+ "itertools",
+ "log",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "regex",
+ "rustc-hash",
+ "shlex 1.3.0",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "bit_field"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -229,7 +249,16 @@ dependencies = [
  "find-msvc-tools",
  "jobserver",
  "libc",
- "shlex",
+ "shlex 2.0.1",
+]
+
+[[package]]
+name = "cexpr"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6fac387a98bb7c37292057cffc56d62ecb629900026402633ae9160df93a8766"
+dependencies = [
+ "nom",
 ]
 
 [[package]]
@@ -255,6 +284,17 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "clang-sys"
+version = "1.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "157a8ba7b480713b56f4c09fd13fc3e0a22a5dfab8097ba61cbc5feef950788a"
+dependencies = [
+ "glob",
+ "libc",
+ "libloading",
 ]
 
 [[package]]
@@ -302,6 +342,7 @@ dependencies = [
  "chrono",
  "config-client",
  "config-protocol",
+ "dygma-neuron-loader",
  "embassy-futures",
  "embassy-sync",
  "embed-resource",
@@ -313,7 +354,6 @@ dependencies = [
  "keyboard-settings",
  "keyboards",
  "keycap-geometry",
- "neuron-loader",
  "png",
  "pollster",
  "rune",
@@ -565,6 +605,7 @@ name = "defy-half"
 version = "0.1.0"
 dependencies = [
  "critical-section",
+ "defy-tools",
  "dygma-connection",
  "dygma-device",
  "dygma-neuron-wireless",
@@ -582,13 +623,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "defy-half-loader"
+name = "defy-tools"
 version = "0.1.0"
 dependencies = [
- "dygma-protocol",
- "embassy-futures",
+ "firmware-tools",
+ "object",
  "settings-store",
- "sha2",
+ "unicorn-engine",
 ]
 
 [[package]]
@@ -670,6 +711,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "dygma-half-loader"
+version = "0.1.0"
+dependencies = [
+ "defy-tools",
+ "dygma-protocol",
+ "embassy-futures",
+ "settings-store",
+ "sha2",
+]
+
+[[package]]
+name = "dygma-neuron-loader"
+version = "0.1.0"
+dependencies = [
+ "dygma-device",
+]
+
+[[package]]
 name = "dygma-neuron-wireless"
 version = "0.1.0"
 dependencies = [
@@ -679,9 +738,10 @@ dependencies = [
  "cortex-m-rt",
  "critical-section",
  "defy-half",
- "defy-half-loader",
+ "defy-tools",
  "dygma-connection",
  "dygma-device",
+ "dygma-half-loader",
  "dygma-protocol",
  "dygma-rf-gateway",
  "dygma-split-link",
@@ -700,7 +760,6 @@ dependencies = [
  "keyboard-settings",
  "keyboards",
  "p256",
- "serde_json",
  "settings-store",
  "sha2",
  "usb-composite",
@@ -1200,14 +1259,14 @@ version = "0.1.0"
 dependencies = [
  "config-client",
  "config-protocol",
- "defy-half-loader",
  "dygma-device",
+ "dygma-half-loader",
+ "dygma-neuron-loader",
  "embassy-futures",
  "firmware-bundle",
  "js-sys",
  "keyboard-settings",
  "keyboards",
- "neuron-loader",
  "nusb",
  "serde",
  "serde_json",
@@ -1226,6 +1285,13 @@ dependencies = [
  "semver 1.0.28",
  "serde",
  "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "firmware-tools"
+version = "0.1.0"
+dependencies = [
  "sha2",
 ]
 
@@ -1367,6 +1433,12 @@ dependencies = [
  "indexmap",
  "stable_deref_trait",
 ]
+
+[[package]]
+name = "glob"
+version = "0.3.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "group"
@@ -1567,6 +1639,15 @@ checksum = "06d3a048d09fbb6597dbf7c69f40d14df4a49487db1487191618c893fc3b1c26"
 dependencies = [
  "core-foundation-sys",
  "mach2 0.5.0",
+]
+
+[[package]]
+name = "itertools"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
+dependencies = [
+ "either",
 ]
 
 [[package]]
@@ -1782,6 +1863,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "minimal-lexical"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68354c5c6bd36d73ff3feceb05efa59b6acb7626617f4962be322a825e61f79a"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1799,6 +1886,13 @@ checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
 dependencies = [
  "adler2",
  "simd-adler32",
+]
+
+[[package]]
+name = "moonlander-tools"
+version = "0.1.0"
+dependencies = [
+ "firmware-tools",
 ]
 
 [[package]]
@@ -1822,27 +1916,21 @@ version = "0.1.0"
 dependencies = [
  "config-client",
  "config-protocol",
- "defy-half-loader",
+ "defy-tools",
  "dygma-device",
+ "dygma-half-loader",
+ "dygma-neuron-loader",
  "dygma-rf-gateway",
  "embassy-futures",
  "embedded-storage-async",
  "ihex",
  "keyboard-settings",
  "keyboards",
- "neuron-loader",
  "object",
  "serde_json",
  "serialport",
  "settings-store",
  "sha2",
-]
-
-[[package]]
-name = "neuron-loader"
-version = "0.1.0"
-dependencies = [
- "dygma-device",
 ]
 
 [[package]]
@@ -1867,6 +1955,16 @@ dependencies = [
  "cfg_aliases",
  "libc",
  "memoffset",
+]
+
+[[package]]
+name = "nom"
+version = "7.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d273983c5a657a70a3e8f2a01329822f3b8c8172b73826411a55751e404a0a4a"
+dependencies = [
+ "memchr",
+ "minimal-lexical",
 ]
 
 [[package]]
@@ -2043,6 +2141,16 @@ checksum = "5431b3dcfdf6d1985c87d11f267a171c0dec0a8cd544c6727b747d36365f1fca"
 dependencies = [
  "cobs",
  "serde",
+]
+
+[[package]]
+name = "prettyplease"
+version = "0.2.37"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "479ca8adacdd7ce8f1fb39ce9ecccbfe93a3f1344b3d0d97f20bc0196208f62b"
+dependencies = [
+ "proc-macro2",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -2997,6 +3105,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustc_version"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3222,6 +3336,12 @@ checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
 ]
+
+[[package]]
+name = "shlex"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
 name = "shlex"
@@ -3574,6 +3694,32 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicorn-engine"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c16b5d5186d9400cd3bf9f892ed826cb724f69b906bbe66811527df73eaf7a33"
+dependencies = [
+ "bindgen",
+ "cc",
+ "cmake",
+ "pkg-config",
+ "unicorn-engine-sys",
+]
+
+[[package]]
+name = "unicorn-engine-sys"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "685282714d35a6fbfed0ae14d81bb11c91838bc7a165cac778321679a7bb91d8"
+dependencies = [
+ "bindgen",
+ "cc",
+ "cmake",
+ "heck",
+ "pkg-config",
+]
 
 [[package]]
 name = "untrusted"
@@ -4106,11 +4252,16 @@ dependencies = [
 name = "xtask"
 version = "0.1.0"
 dependencies = [
+ "defy-tools",
  "dygma-device",
+ "dygma-half-loader",
  "firmware-manifest",
+ "firmware-tools",
  "keyboards",
+ "moonlander-tools",
  "neuron-inspect",
  "object",
+ "serde_json",
  "sha2",
 ]
 

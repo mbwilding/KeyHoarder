@@ -3,6 +3,7 @@
 mod alarm;
 mod all;
 mod connection;
+mod desktop;
 mod firmware;
 mod functions;
 mod guests;
@@ -11,6 +12,8 @@ mod image;
 mod links;
 mod lint;
 mod rearm;
+mod release;
+mod scanner;
 mod trial;
 
 use std::{
@@ -23,7 +26,11 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const USAGE: &str = "cargo xtask keyboards
 cargo xtask screenshots
+cargo xtask package-desktop [version]
+cargo xtask release
+cargo xtask flash-moonlander <backup> [--image FILE] [--install SHA256]
 cargo xtask web-firmware [previous-manifest.json]
+cargo xtask scanner-test [--budget | --cold-cable DIR | --service-loader ZIP IMAGE...]
 cargo xtask scanner-budget [--replay | --monitor | --dock | --dock-catalogue]
 cargo xtask firmware [<vendor>[/<model>[/<board>]]]
 cargo xtask all [--jobs <n>] [--only <name>[,<name>...]] [--list]
@@ -83,6 +90,11 @@ fn run(args: &[String]) -> Result<()> {
     let root = root();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
+        ["scanner-test", rest @ ..] => scanner::test(&root, rest),
+        ["release"] => release::prepare(&root),
+        ["package-desktop"] => desktop::package(&root, None),
+        ["package-desktop", version] => desktop::package(&root, Some(version)),
+        ["flash-moonlander", rest @ ..] => moonlander_tools::run(rest),
         ["links"] => links::check(&root),
         ["links", "--rewrite", moves] => links::rewrite(&root, &root.join(moves)),
         ["image", "bin", elf, output] => {

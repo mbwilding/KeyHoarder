@@ -15,17 +15,17 @@ ble-config = ["ble-replay", "usb-composite/ble-config"]
 dock-replay = ["radio-trial", "dygma-split-link/dock-replay"]
 powered-dock = ["dock-runtime", "ble-config"]
 dock-runtime = ["dock-replay", "rf-controller"]
-paged-recovery = ["half-recovery", "defy-half-loader/paged-recovery"]
+paged-recovery = ["half-recovery", "dygma-half-loader/paged-recovery"]
 radio-guest = ["dock-replay"]
 radio-trial = ["half-recovery", "rf-replay", "ble-replay", "usb-composite/radio-trial", "dep:p256"]
 rf-runtime = ["rf-controller"]
 compact-rf = ["rf-replay"]
 rf-controller = ["radio-trial","compact-rf", "first-save"]
 ble-replay = ["dep:keyboard-bluetooth","usb-composite/ble-replay", "dep:settings-store", "dep:embedded-storage-async", "dep:zeroize"]
-keyhoarder-survey = ["half-capture", "defy-half-loader/keyhoarder-survey"]
-half-capture = ["dep:defy-half-loader", "embassy-nrf/time"]
-half-recovery = ["half-capture", "defy-half-loader/rescue", "usb-composite/maintenance"]
-half-probe = ["dep:defy-half-loader", "usb-composite/half-probe", "embassy-nrf/time"]
+keyhoarder-survey = ["half-capture", "dygma-half-loader/keyhoarder-survey"]
+half-capture = ["dep:dygma-half-loader", "embassy-nrf/time"]
+half-recovery = ["half-capture", "dygma-half-loader/rescue", "usb-composite/maintenance"]
+half-probe = ["dep:dygma-half-loader", "usb-composite/half-probe", "embassy-nrf/time"]
 device = []
 rf-replay = ["dep:dygma-rf-gateway", "keyboard-settings/rf-replay", "dep:dygma-connection", "dygma-connection/rf-replay", "usb-composite/rf-replay"]
 registration-replay = ["device", "usb-composite/registration-replay"]
@@ -52,7 +52,7 @@ keyboard-bluetooth = { workspace = true, optional = true }
 p256 = { version = "0.13.2", default-features = false, features = ["ecdh"], optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
 dygma-rf-gateway = { workspace = true, optional = true }
-defy-half-loader = { workspace = true, optional = true }
+dygma-half-loader = { workspace = true, optional = true }
 embedded-storage-async = { workspace = true, optional = true }
 settings-store = { workspace = true, optional = true }
 embedded-storage = { workspace = true, optional = true }
@@ -72,6 +72,7 @@ usb-composite.workspace = true
 embassy-futures.workspace = true
 
 [dev-dependencies]
+defy-tools.workspace = true
 settings-store.workspace = true
 config-client = { workspace = true, features = ["model"] }
 config-protocol.workspace = true
@@ -87,9 +88,8 @@ usb-composite = { workspace = true, features = ["host-model"] }
 [target.'cfg(not(target_os = "none"))'.dev-dependencies]
 dygma-split-link = { workspace = true, features = ["spi-diagnostics"] }
 defy-half = { path = "../rp2040" }
-defy-half-loader = { workspace = true, features = ["host"] }
+dygma-half-loader = { workspace = true, features = ["host"] }
 usb-sim.workspace = true
-serde_json.workspace = true
 critical-section = { version = "1.2", features = ["std"] }
 
 [[bin]]

@@ -1,6 +1,6 @@
 use super::{interrupt, payload};
 use core::{cell::Cell, future::pending, hint::black_box};
-use defy_half_loader::{
+use dygma_half_loader::{
     paged::{BUDGET, PAGE_SIZE},
     rescue::{STOP, Side, hello, tag},
 };

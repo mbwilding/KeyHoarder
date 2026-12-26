@@ -1,6 +1,6 @@
 //! The caller supplies the fixed catalogue for this recovery session.
 use super::*;
-use defy_half_loader::paged::{Approval, PAGE_SIZE, launch};
+use dygma_half_loader::paged::{Approval, PAGE_SIZE, launch};
 
 async fn audit<'d>(
     port: &mut CdcAcmClass<'d, impl Driver<'d>>,
@@ -26,7 +26,7 @@ async fn audit<'d>(
     Ok(changed)
 }
 
-pub use defy_half_loader::paged::page_tag;
+pub use dygma_half_loader::paged::page_tag;
 
 async fn expect<'d>(port: &mut CdcAcmClass<'d, impl Driver<'d>>, tag: [u8; 8]) -> Result<(), ()> {
     let mut buf = [0; 8];
@@ -117,7 +117,8 @@ pub async fn run<'d, D: Driver<'d>>(
     catalogue: &[Approval],
     delay: impl AsyncFn(u64),
 ) {
-    let (mut device, mut port) = interface(buffers, driver, defy_half_loader::paged::product(side));
+    let (mut device, mut port) =
+        interface(buffers, driver, dygma_half_loader::paged::product(side));
     select(
         device.run(),
         session(&mut port, lines, bus, side, catalogue, &delay),

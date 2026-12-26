@@ -1,5 +1,5 @@
 use super::*;
-use defy_half_loader::{
+use dygma_half_loader::{
     paged::{Approval, PAGE_SIZE},
     rescue::{AFTER, BEFORE, DONE, STOP, hello, tag},
 };
@@ -58,15 +58,6 @@ fn synthetic_package(len: usize) -> Vec<u8> {
     let crc = settings_store::crc32(&bytes[..28]);
     bytes[8..12].copy_from_slice(&crc.to_le_bytes());
     bytes
-}
-
-fn stock() -> Vec<u8> {
-    let mut data = std::fs::read(
-        "../../../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin",
-    )
-    .unwrap();
-    data.resize(SIZE, 255);
-    data
 }
 
 fn expect(port: &mut Cdc<'_>, expected: [u8; 8]) -> Option<()> {
@@ -211,7 +202,7 @@ fn unrecognised_scanner_never_erases() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin"]
 fn larger_images_and_recovery_over_usb() {
     let original = stock();
     for size in [23808, 40960] {
@@ -245,11 +236,11 @@ fn larger_images_and_recovery_over_usb() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the wired brightness build"]
 fn from_wired_after_timeouts_corruption_and_mid_page_power_loss() {
     let original = stock();
     let mut wired = original.clone();
-    let bright = std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap();
+    let bright = archived("bright-lab");
     install_fixture(&mut wired, &bright);
     assert!(Mode::Bright.accepts(wired[..WINDOW].try_into().unwrap()));
     for size in [23808, 40960] {
@@ -368,14 +359,11 @@ fn unknown_or_ambiguous_requests_never_reset_a_half() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the wired brightness build"]
 fn catalogue_restores_only_the_smallest_sufficient_prefix() {
     let original = stock();
     let mut wired = original.clone();
-    install_fixture(
-        &mut wired,
-        &std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap(),
-    );
+    install_fixture(&mut wired, &archived("bright-lab"));
     let (battery, small) = fixture(23808, WIRED);
     let (rf, large) = fixture(40960, WIRED);
     let plans = [
@@ -442,14 +430,11 @@ fn catalogue_restores_only_the_smallest_sufficient_prefix() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the wired brightness build"]
 fn wired_return_requires_its_own_confirmation_and_preserves_the_suffix() {
     let original = stock();
     let mut wired = original.clone();
-    install_fixture(
-        &mut wired,
-        &std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap(),
-    );
+    install_fixture(&mut wired, &archived("bright-lab"));
     let (_, small) = fixture(23808, WIRED);
     let (rf, large) = fixture(40960, WIRED);
     let plans = [
@@ -540,15 +525,12 @@ fn wired_return_requires_its_own_confirmation_and_preserves_the_suffix() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin and the wired brightness build"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin and the wired brightness build"]
 fn desktop_checks_target_and_follows_the_selected_return_size() {
-    use defy_half_loader::paged::client::transfer;
+    use dygma_half_loader::paged::client::transfer;
     let original = stock();
     let mut wired = original.clone();
-    install_fixture(
-        &mut wired,
-        &std::fs::read("../../../../target/half/defy-bright-lab.bin").unwrap(),
-    );
+    install_fixture(&mut wired, &archived("bright-lab"));
     let (battery, small) = fixture(23808, WIRED);
     let (rf, large) = fixture(40960, WIRED);
     let plans = [
@@ -599,7 +581,7 @@ fn desktop_checks_target_and_follows_the_selected_return_size() {
 
 #[test]
 fn desktop_handles_split_commands_and_refuses_corrupt_usb_reads() {
-    use defy_half_loader::paged::client::transfer;
+    use dygma_half_loader::paged::client::transfer;
     use std::io;
     struct Link<'a, 'b> {
         port: &'a mut Cdc<'b>,
@@ -677,7 +659,7 @@ fn desktop_handles_split_commands_and_refuses_corrupt_usb_reads() {
 
 #[test]
 fn wired_comparison_never_confirms_an_erase() {
-    use defy_half_loader::paged::client::check_source;
+    use dygma_half_loader::paged::client::check_source;
     let (_, plan) = fixture(40960, EMPTY);
     let catalogue = [plan];
     let expected = vec![0; SIZE];
@@ -702,7 +684,7 @@ fn wired_comparison_never_confirms_an_erase() {
 
 #[test]
 fn interrupted_comparison_reports_stage_without_confirming_erase() {
-    use defy_half_loader::paged::client::check_source;
+    use dygma_half_loader::paged::client::check_source;
     use std::io;
 
     struct Cut<'a> {
@@ -779,9 +761,9 @@ fn initial_timeout_leaves_both_scanners_running() {
 }
 
 #[test]
-#[ignore = "requires stock 2.6.0 keyscanner.bin"]
+#[ignore = "requires DEFY_TEST_DATA/keyscanner.bin"]
 fn stock_dock_round_trip_over_usb() {
-    use defy_half_loader::paged::client::{preview_from_stock, transfer};
+    use dygma_half_loader::paged::client::{preview_from_stock, transfer};
     use sha2::{Digest, Sha256};
 
     let original = stock();
@@ -820,7 +802,7 @@ fn stock_dock_round_trip_over_usb() {
             bytes: original.clone(),
             ..Default::default()
         };
-        use defy_half_loader::paged::client::{check_source, matches_source};
+        use dygma_half_loader::paged::client::{check_source, matches_source};
         assert!(!matches_source(&wired, &original));
         assert!(matches_source(&plans[0], &original));
         for damage in [None, Some(0), Some(span), Some(SIZE - 1)] {

@@ -384,6 +384,7 @@ fn home_tracks_the_host_and_each_half_without_polling() {
     assert_eq!(state.connection_label(), "Bluetooth");
     state.go_home();
     let mut rt = runtime(state);
+    assert!(rt.find(&format!("refresh-links/{id}")).is_none());
     let reading = |device, level, status| Side {
         connected: true,
         device,
@@ -392,6 +393,18 @@ fn home_tracks_the_host_and_each_half_without_polling() {
         version: None,
     };
     for (sides, labels) in [
+        (
+            [1, 4].map(|device| Side {
+                connected: true,
+                device,
+                status: Some(1),
+                ..Side::default()
+            }),
+            [
+                "Left half · Cable · No battery reading",
+                "Right half · RF · No battery reading",
+            ],
+        ),
         (
             [reading(1, 47, 1), reading(4, 98, 0)],
             [

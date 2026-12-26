@@ -1,5 +1,5 @@
-use defy_half_loader::backup;
-use defy_half_loader::survey::{self, Fault, Operation, ResetLines, Transport};
+use dygma_half_loader::backup;
+use dygma_half_loader::survey::{self, Fault, Operation, ResetLines, Transport};
 use embassy_nrf::{
     Peri, bind_interrupts,
     gpio::{Flex, OutputDrive, Pull},
@@ -18,7 +18,7 @@ struct Wire<'a> {
     bus: Twim<'a>,
     rx: [u8; survey::INFO],
     #[cfg(feature = "half-recovery")]
-    boundary: defy_half_loader::rescue::Boundary,
+    boundary: dygma_half_loader::rescue::Boundary,
 }
 
 impl Wire<'_> {
@@ -123,7 +123,7 @@ pub async fn run<'a>(
                 bus: Twim::new(twi, Irqs, sda, scl, config, &mut tx),
                 rx: [0; survey::INFO],
                 #[cfg(feature = "half-recovery")]
-                boundary: defy_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
+                boundary: dygma_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
             };
             survey::pair(&mut wire)
         },
@@ -151,7 +151,7 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
         bus: Twim::new(twi, Irqs, sda, scl, config, &mut tx),
         rx: [0; survey::INFO],
         #[cfg(feature = "half-recovery")]
-        boundary: defy_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
+        boundary: dygma_half_loader::rescue::Boundary::new(dygma_protocol::Side::Right),
     };
     #[cfg(not(feature = "half-recovery"))]
     use dygma_neuron_wireless::capture as service;
@@ -174,26 +174,26 @@ pub async fn capture<'a, V: embassy_nrf::usb::vbus_detect::VbusDetect + 'a>(
 #[cfg(feature = "half-recovery")]
 impl dygma_neuron_wireless::recovery::ScannerBus for Wire<'_> {
     fn select_side(&mut self, side: dygma_protocol::Side) {
-        self.boundary = defy_half_loader::rescue::Boundary::new(side);
+        self.boundary = dygma_half_loader::rescue::Boundary::new(side);
     }
 
     fn authorise(&mut self, side: dygma_protocol::Side, span: usize) {
-        self.boundary = defy_half_loader::rescue::Boundary::span(side, span);
+        self.boundary = dygma_half_loader::rescue::Boundary::span(side, span);
     }
 }
 
 #[cfg(feature = "half-recovery")]
-impl defy_half_loader::Bus for Wire<'_> {
-    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), defy_half_loader::Error> {
-        use defy_half_loader::Error;
+impl dygma_half_loader::Bus for Wire<'_> {
+    fn write(&mut self, addr: u8, bytes: &[u8]) -> Result<(), dygma_half_loader::Error> {
+        use dygma_half_loader::Error;
         self.boundary.check(addr, bytes)?;
         self.bus
             .blocking_write_timeout(addr, bytes, Duration::from_millis(300))
             .map_err(|_| Error::Transfer)
     }
 
-    fn read_exact(&mut self, addr: u8, out: &mut [u8]) -> Result<(), defy_half_loader::Error> {
-        use defy_half_loader::Error;
+    fn read_exact(&mut self, addr: u8, out: &mut [u8]) -> Result<(), dygma_half_loader::Error> {
+        use dygma_half_loader::Error;
         self.boundary.check_read(addr, out.len())?;
         self.bus
             .blocking_read_timeout(addr, out, Duration::from_millis(300))

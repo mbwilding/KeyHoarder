@@ -20,7 +20,7 @@ The [Rust linker](../../../../firmware/dygma/defy/neuron-wireless/memory.x) allo
 
 ### Bluetooth and settings pages
 
-The [shared addresses](../../../../crates/dygma-device/src/defy/memory.rs) apply to our firmware with the verified N2 layout. The [CLI](../../../../tools/neuron-inspect/src/elf.rs) and [Configurator loader](../../../../crates/neuron-loader/src/lib.rs) check the padded image against the same ceiling. An image ending exactly on the ceiling fails because the final pad word would fall outside the range.
+The [shared addresses](../../../../crates/dygma/device/src/defy/memory.rs) apply to our firmware with the verified N2 layout. The [CLI](../../../../tools/dygma/defy/neuron-inspect/src/elf.rs) and [Configurator loader](../../../../crates/dygma/neuron-loader/src/lib.rs) check the padded image against the same ceiling. An image ending exactly on the ceiling fails because the final pad word would fall outside the range.
 
 | Flash range | Use |
 | --- | --- |
@@ -51,4 +51,4 @@ The [stock map](compatibility.md#memory-and-startup) is version dependent. Check
 
 ## Image padding
 
-The supported N2 loader programs one extra word after a page aligned application. The [image check](../../../../tools/neuron-inspect/src/elf.rs) includes one erased word in that case so the requested erase covers the entire write. Count this padding when checking the [distribution limit](#distribution-limits).
+The supported N2 loader programs one extra word after a page aligned application. The [image check](../../../../tools/dygma/defy/neuron-inspect/src/elf.rs) includes one erased word in that case so the requested erase covers the entire write. Count this padding when checking the [distribution limit](#distribution-limits).

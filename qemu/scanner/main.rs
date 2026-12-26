@@ -12,7 +12,7 @@ use core::{
     ptr,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
-use defy_half_loader::{
+use dygma_half_loader::{
     Bus, Error,
     backup::SIZE,
     paged::{BUDGET, PAGE_SIZE},
@@ -159,14 +159,14 @@ impl Bus for Loader {
             b'V' => {
                 if self.index >= 4 {
                     let len = u32::from_le_bytes(self.memory[16..20].try_into().unwrap()) as usize;
-                    defy_half_loader::Image::parse(
+                    dygma_half_loader::Image::parse(
                         &self.memory[..(PAGE_SIZE + len).next_multiple_of(256)],
                     )?;
                     assert!(self.memory[..self.span] == *payload(self.index));
                 } else if self.index % 2 == 1 {
-                    defy_half_loader::backup::verify(self.memory, fixture(STOCK, SIZE - 256))?;
+                    dygma_half_loader::backup::verify(self.memory, fixture(STOCK, SIZE - 256))?;
                 } else if self.monitor {
-                    defy_half_loader::Image::parse(&self.memory[..BUDGET[self.index].length()])?;
+                    dygma_half_loader::Image::parse(&self.memory[..BUDGET[self.index].length()])?;
                 }
                 self.validated = true;
                 out[0] = 1;

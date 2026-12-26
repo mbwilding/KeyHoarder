@@ -1,8 +1,8 @@
 //! Shared steps for the QEMU suites: offline Cargo builds, pinned inputs, guest runs and expected output.
 
 use crate::Result;
+pub use firmware_tools::sha256;
 use object::{Object, ObjectSection, ObjectSymbol};
-use sha2::{Digest, Sha256};
 use std::{
     ffi::OsStr,
     fs,
@@ -13,18 +13,8 @@ use std::{
 };
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
-pub const RELEASE: &str =
-    "official/Firmware-release/Defy/Wireless Neuron/2.6.0/Wireless_neuron.hex";
+pub const RELEASE: &str = "Wireless_neuron.hex";
 pub const RELEASE_SHA256: &str = "786e733734d1680d2929b780a0007c140bf91345a5ca5a790627b90125c19678";
-
-pub fn sha256(data: &[u8]) -> String {
-    use std::fmt::Write;
-    let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(data) {
-        write!(hex, "{byte:02x}").unwrap();
-    }
-    hex
-}
 
 pub fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -35,8 +25,8 @@ pub fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>> {
 }
 
 /// The stock release decoded from `0x27000`, as `objcopy -I ihex -O binary` produced it.
-pub fn stock(root: &Path) -> Result<Vec<u8>> {
-    let text = String::from_utf8(pinned(&root.join(RELEASE), RELEASE_SHA256)?)?;
+pub fn stock() -> Result<Vec<u8>> {
+    let text = String::from_utf8(pinned(&defy_tools::file(RELEASE)?, RELEASE_SHA256)?)?;
     neuron_inspect::decode(&text, 0x8_0000)
 }
 
@@ -324,9 +314,7 @@ pub fn copy_workspace(root: &Path, out: &Path) -> Result<()> {
         "crates",
         "fixtures",
         "qemu",
-        "tools/neuron-inspect",
-        "tools/xtask",
-        "tools/qemu-trace",
+        "tools",
     ] {
         copy_tree(&root.join(dir), &out.join(dir))?;
     }

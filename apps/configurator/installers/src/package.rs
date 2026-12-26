@@ -1,5 +1,5 @@
 use crate::{Driver, Target, dfu, dygma};
-use neuron_loader::Image;
+use dygma_neuron_loader::Image;
 
 pub type Package = firmware_bundle::Bundle<Payload>;
 

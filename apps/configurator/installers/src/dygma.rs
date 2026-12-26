@@ -9,10 +9,10 @@ pub mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-use neuron_loader::{Image, Op, Stage, reply, script};
+use dygma_neuron_loader::{Image, Op, Stage, reply, script};
 
-fn refused(stage: neuron_loader::Stage, why: &str) -> String {
-    format!("{} ({why})", neuron_loader::failure(stage))
+fn refused(stage: dygma_neuron_loader::Stage, why: &str) -> String {
+    format!("{} ({why})", dygma_neuron_loader::failure(stage))
 }
 
 /// Runs the script against a loader that behaves, for the simulated keyboard and tests.

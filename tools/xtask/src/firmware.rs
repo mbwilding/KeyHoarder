@@ -144,25 +144,13 @@ fn check_stack(binary: &Path) -> Result<()> {
     let available = address("_stack_start")?
         .checked_sub(address("__euninit")?)
         .ok_or("invalid RAM layout")?;
-    let mut data = elf
+    let data = elf
         .section_by_name(".stack_sizes")
         .ok_or("missing stack sizes")?
         .data()?;
     let mut largest = [0u64; 2];
-    while !data.is_empty() {
-        data = data.get(4..).ok_or("missing stack address")?;
-        let mut size = 0u64;
-        for shift in (0..35).step_by(7) {
-            let (&byte, rest) = data.split_first().ok_or("truncated stack size")?;
-            data = rest;
-            size |= u64::from(byte & 127) << shift;
-            if byte < 128 {
-                break;
-            }
-            if shift == 28 {
-                return Err("invalid stack size".into());
-            }
-        }
+    for size in firmware_tools::stack_sizes(data)? {
+        let size = u64::from(size);
         if size > largest[0] {
             largest[0] = size;
             largest.sort_unstable();
@@ -256,16 +244,10 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
         return Err("Scanner build failed".into());
     }
     let elf = target.join("thumbv6m-none-eabi/release/half-layout");
-    let bin = elf.with_extension("bin");
-    let status = Command::new("python3")
-        .arg(root.join("firmware/dygma/defy/rp2040/layout/package.py"))
-        .arg(elf)
-        .arg(&bin)
-        .status()?;
-    if !status.success() {
-        return Err("Scanner packaging failed".into());
-    }
-    Ok(fs::read(bin)?)
+    let image = defy_tools::scanner::inspect(&fs::read(&elf)?)?.build(255, 255)?;
+    dygma_half_loader::Image::parse(&image).map_err(|e| format!("Invalid scanner image: {e:?}"))?;
+    fs::write(elf.with_extension("bin"), &image)?;
+    Ok(image)
 }
 
 #[cfg(test)]

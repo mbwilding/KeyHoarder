@@ -1,5 +1,5 @@
 use crate::capture::{Buffers, bounded, expect, interface, reset};
-use defy_half_loader::{
+use dygma_half_loader::{
     Bus,
     backup::{CHUNK, SIZE},
     rescue::*,
@@ -131,7 +131,7 @@ pub async fn run<'d, D: Driver<'d>>(
 ) {
     let name = match target {
         Recovery::Half(side) => product(side),
-        Recovery::Update => defy_half_loader::update::PRODUCT,
+        Recovery::Update => dygma_half_loader::update::PRODUCT,
     };
     let (mut device, mut port) = interface(buffers, driver, name);
     let _ = select(device.run(), async {

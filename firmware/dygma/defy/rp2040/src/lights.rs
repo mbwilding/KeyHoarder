@@ -465,12 +465,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires the published Defy 2.6.0 keyscanner.bin"]
+    #[ignore = "requires DEFY_TEST_DATA/keyscanner.bin"]
     fn key_slots_match_the_release() {
-        let bytes = std::fs::read(
-            "../../../../official/Firmware-release/Defy/Wireless Neuron/2.6.0/keyscanner.bin",
-        )
-        .unwrap();
+        let bytes = defy_tools::scanner().unwrap();
         for key in 0..35 {
             assert_eq!(key_slot(key), bytes[0x203d4 + key] as usize);
         }

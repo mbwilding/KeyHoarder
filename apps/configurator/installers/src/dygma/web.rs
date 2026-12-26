@@ -1,8 +1,8 @@
 use super::focus;
 use super::refused;
 use crate::web::{deadline, sleep};
+use dygma_neuron_loader::{Image, Op, Stage, reply, script};
 use js_sys::{Promise, Reflect, Uint8Array};
-use neuron_loader::{Image, Op, Stage, reply, script};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{

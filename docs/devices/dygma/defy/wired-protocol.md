@@ -1,6 +1,6 @@
 # Defy 2.6.0 wired protocol
 
-Each half clocks its own SPI connection to the Wireless Neuron. Use mode 1, eight bits per word and the most significant bit first. The nominal clock is 2 MHz. See the [socket pinout and packet format](compatibility.md#half-connections) and the [KeyHoarder SPI implementation](../../../../crates/dygma-protocol/src/spi.rs).
+Each half clocks its own SPI connection to the Wireless Neuron. Use mode 1, eight bits per word and the most significant bit first. The nominal clock is 2 MHz. See the [socket pinout and packet format](compatibility.md#half-connections) and the [KeyHoarder SPI implementation](../../../../crates/dygma/protocol/src/spi.rs).
 
 ## Transactions
 
@@ -22,7 +22,7 @@ The length includes the header and up to four 32 byte slots. Reject partial slot
 
 ## Deadlines and handshake
 
-The following timings apply to [Dygma 2.6.0 halves](https://github.com/Dygmalab/Firmware-release/releases/tag/Defy_v2.6.0). KeyHoarder scanners also support a faster [wired mode](../../../../crates/dygma-protocol/src/lib.rs). Keep uninterrupted Neuron work well under 2 ms to preserve scanner service during [configuration reads](../../../config-protocol.md#loading-a-keyboard).
+The following timings apply to [Dygma 2.6.0 halves](https://github.com/Dygmalab/Firmware-release/releases/tag/Defy_v2.6.0). KeyHoarder scanners also support a faster [wired mode](../../../../crates/dygma/protocol/src/lib.rs). Keep uninterrupted Neuron work well under 2 ms to preserve scanner service during [configuration reads](../../../config-protocol.md#loading-a-keyboard).
 
 | Interval | Purpose |
 | --- | --- |
@@ -46,4 +46,4 @@ If the Neuron restarts after a send request but before granting it, a half can w
 
 ## Tests
 
-Run `cargo test --locked --test replay --test spi --test usb` from the repository root. The [protocol tests](../../../../crates/dygma-protocol/tests/spi.rs), [controller tests](../../../../crates/dygma-split-link/tests/replay.rs) and [socket tests](../../../../firmware/dygma/defy/neuron-wireless/tests/usb/sockets/lifecycle.rs) cover stale replies, lost grants and held keys across reconnects. Use hardware measurements to establish timing margins.
+Run `cargo test --locked --test replay --test spi --test usb` from the repository root. The [protocol tests](../../../../crates/dygma/protocol/tests/spi.rs), [controller tests](../../../../crates/dygma/split-link/tests/replay.rs) and [socket tests](../../../../firmware/dygma/defy/neuron-wireless/tests/usb/sockets/lifecycle.rs) cover stale replies, lost grants and held keys across reconnects. Use hardware measurements to establish timing margins.

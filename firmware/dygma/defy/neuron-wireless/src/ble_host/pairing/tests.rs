@@ -452,7 +452,9 @@ fn sixth_release_submits_without_enter_and_held_keys_do_not_leak() {
             poll_once(pad.answer()),
             Poll::Ready(Ok(Zeroizing::new(*b"011679")))
         );
+        assert!(!pad.connected());
         assert!(pad.unlock());
+        assert!(pad.connected());
         sample(0, enter);
         sample(0, 0);
         assert_eq!(pad.filter([0, 1, 0, 0, 0], u16::MAX, 0), [0, 1, 0, 0, 0]);

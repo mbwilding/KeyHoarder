@@ -857,6 +857,29 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
 
 #[cfg(test)]
 #[test]
+fn only_a_half_on_its_battery_reads_low() {
+    let events = Events::new();
+    let mut t = dygma_split_link::wired::Telemetry::new();
+    t.right.connected = true;
+    for (level, status, low) in [
+        (Some(20), Some(0), true),
+        (Some(21), Some(0), false),
+        (Some(5), Some(1), false),
+        (Some(5), None, false),
+        (None, Some(0), false),
+    ] {
+        (t.right.level, t.right.status) = (level, status);
+        events.set_telemetry(t);
+        assert_eq!(events.battery_low(), low);
+    }
+    (t.right.level, t.right.status) = (Some(5), Some(0));
+    t.right.connected = false;
+    events.set_telemetry(t);
+    assert!(!events.battery_low());
+}
+
+#[cfg(test)]
+#[test]
 fn battery_subscription_matches_the_compiled_manifest() {
     let events = Events::new();
     let mut config = Configuration::new();

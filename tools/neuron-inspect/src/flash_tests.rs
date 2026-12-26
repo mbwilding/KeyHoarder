@@ -1018,10 +1018,10 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
         (Mode::BatteryTrace, "C0002e000,0002bc58,f947bfad#"),
         (Mode::BatteryReturn, "C0002e000,0002be58,bb441766#"),
-        (Mode::Dock, "C0002e000,0002b6c8,99d656ef#"),
-        (Mode::DockReturn, "C0002e000,0002baa8,3a2a8b39#"),
-        (Mode::PagedDock, "C0002e000,0002baa8,3a2a8b39#"),
-        (Mode::PagedDockReturn, "C0002e000,0001c068,818faa13#"),
+        (Mode::Dock, "C0002e000,0002baa8,3a2a8b39#"),
+        (Mode::DockReturn, "C0002e000,0002bb78,2abcff4c#"),
+        (Mode::PagedDock, "C0002e000,0002bb78,2abcff4c#"),
+        (Mode::PagedDockReturn, "C0002e000,0001c210,8c6baa2d#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();

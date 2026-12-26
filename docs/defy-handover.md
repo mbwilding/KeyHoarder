@@ -121,13 +121,17 @@ On 26 December the owner docked on Neuron `ba1899e0`, saw the slot menu on the l
 
 The stock radio application returns `0107` at file offset `22dc2` for writes to the other half when that link is down or its send queue lacks space. It returns before queuing any bytes. The stock scanner handles this code separately at `136ec`. While its retry count is nonzero it arms a timer with 20 and keeps the bytes. Otherwise it drops them. It does not restart the radio there. Ours treated the code as a fault and restarted the radio, which closes the link to the right half.
 
-Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. It was installed on the left half at 12:35 AWST and has not been tested docked. The same code on an undocked half still ends the session.
+Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. It was installed on the left half at 12:35 AWST.
+
+The owner docked it at 19:01 AWST and reported that everything worked and the right half connected fast. The first 12 digits of the left record read `5e10000f 0000`: one docked session, no faults and the right half online. The log ended before the last four digits, which hold the session length. The previous scanner recorded at least 15 faults. The same code on an undocked half still ends the session.
 
 The sealed package is 52,736 bytes in 13 pages. The dock only measurement build grew to eight pages, so its limit rose from seven. That build is never installed.
 
 ### Slot menu while docked
 
 Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green for connecting. That was added while both halves ran stock. Neuron `ba1899e0` sends the slot display from the cabled menu instead. Saved slots are white and empty slots blue, with red below a saved slot. The chosen slot pulses and the edge chases while it connects. Reopening the menu shows the connected slot in green. The colors and layout follow Dygma's `LedModeSerializable_BluetoothPairing`. The change is on the Neuron only and sends no extra host or brightness commands. New pairings still need USB power.
+
+The owner could not delete slot 1 to pair a PC. If that was in the dock, it is expected. `radio_trial.rs` and `Menu::docked` ignore both removal and new pairings there, yet the menu still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
 
 ### SPI faults found from the record
 

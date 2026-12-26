@@ -1,17 +1,19 @@
 # Verification and release checks
 
-This is the hardware and software acceptance record for release preparation on 27 December 2026. A build or a virtual keyboard test alone does not establish device support.
+These checks cover [candidate 0.1.40](https://github.com/mbwilding/KeyHoarder/actions/runs/51983704320) on 27 December 2026. The browser and Linux hardware checks used the downloaded apps with a Defy running 0.1.38 and a Voyager and Moonlander running 0.1.37. They left keyboard settings and firmware unchanged.
 
 ## Physical checks
 
 | Environment | Evidence | Still to verify before sharing |
 | --- | --- | --- |
-| Browser | A Defy update through the site on 0.1.34 retained all 2,324 settings bytes. Hardware reports confirmed RF brightness on 0.1.35 and steady lights when reloading 0.1.38. | Run the new web build with real WebHID, including overlapping sessions and a save. |
-| Linux | Read the installed Defy, Voyager and Moonlander individually and together. | Check edits, discard, save, restart and reconnect on the packaged build. |
+| Browser | Chrome on Linux connected to each keyboard through its WebHID chooser. Reloading with one authorised device opened its editor. With three authorised, Home showed one card per device and both Defy batteries. | Test live edits, discard, save and reconnect after a power cycle. |
+| Linux | The packaged app discovered all three keyboards. Disconnecting and reconnecting the Defy in the app opened its editor while both ZSA sessions stayed available. | Check edits, discard, save, restart and physical unplug and reconnect. |
 | Windows | A Windows x64 executable linked in a cross build. | Test physical discovery, permissions, HID, edits, reconnect and installation on Windows. |
 | macOS | Both executables linked in a cross build. The combined binary contains both architectures. | Test the packaged app, permissions, HID, edits, reconnect and installation on macOS. |
 | Defy | Cable, RF and Bluetooth typing and a return to stock have worked on earlier builds. | Start with a stock custom layout, complete first install, verify settings and both scanners, restore both stages in Bazecor, then check the layout. |
 | Voyager and Moonlander | Both supported revisions have run KeyHoarder. Oryx restored both to stock on 23 December. | Repeat guided install, update and rollback on the release candidate. |
+
+An earlier Defy update through the site on 0.1.34 retained all 2,324 settings bytes. Hardware reports confirmed RF brightness on 0.1.35 and steady lights when reloading 0.1.38.
 
 The next hardware test is the Defy first install and stock recovery with a verified Bazecor backup, another keyboard available and the recovery button accessible. Do not interrupt a write to test recovery on a daily use keyboard.
 
@@ -26,12 +28,26 @@ The candidate was built with Rust 1.100.1. Counts are per suite. Some suites exe
 | Configurator | 199 passed, 5 opt-in cases skipped. Both screenshot tests passed |
 | Hosted catalogue and installer | 25 passed against all four binaries |
 | Chrome with simulated WebHID | Virtual edit and discard, Home, missing WebHID, rejection of unrelated devices, USB and Bluetooth framing, Canvas fallback and startup failure handling passed |
-| Chrome with a read only Linux HID test adapter | Loaded all three attached keyboards on Home and each individually in the editor. The adapter supplied reports in place of Chrome's device chooser |
+| Chrome with physical keyboards | An initial Linux HID test adapter exercised each board alone and together. A separate run in an isolated Chrome session used the native chooser and WebHID with a guard allowing only reads and event subscriptions |
 | QEMU | 11 suites passed. Three additional trials require a private backup and were skipped |
 | Dock recovery | 8,136 simulated interruption states per erase limit. 288 startup cases |
 | Release selection | A clean export changing one Voyager assignment produced a new Voyager image only. Rebuilding identical sources retained all four binary hashes and versions |
+| Firmware integrity | The four binaries and manifest in the website and download artefacts matched the local build byte for byte |
+| Browser installation dialogue | Chrome fetched the correct files for all three models. Changing one byte in each download in turn blocked all four attempts before installation |
 
 The local candidate's Neuron was 179,288 bytes with 936 bytes remaining inside the rollback limit. The scanner was 51,456 bytes. A change to formatting, toolchain or features can affect image size. Measure the actual distribution files before flashing.
+
+## Test a candidate before publishing
+
+Download the desktop and Pages archives from the same workflow run. The desktop app's **Get latest firmware** button downloads the public release. To test an unpublished build, select the local files for the exact model from the Pages archive's `firmware/` directory. The Defy needs both the Neuron and keyscanner files.
+
+To test the website, extract the Pages archive into a separate directory and serve the directory containing `index.html` on loopback.
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1
+```
+
+Open [the local site](http://127.0.0.1:8000/) in desktop Chrome. This build reads the firmware from its own `firmware/` directory. Check the [model guide](quick-start.md#first-installation) and make a backup before starting any installation.
 
 ## Acceptance checklist
 

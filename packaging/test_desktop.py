@@ -47,10 +47,16 @@ class Desktop(unittest.TestCase):
                 rule.encode(), package.extractfile("KeyHoarder/docs/linux.md").read()
             )
 
-    def test_windows_includes_executable_and_licences(self):
+    @patch("desktop.subprocess.check_output")
+    def test_windows_includes_executable_and_licences(self, output):
+        output.return_value = "  Name: KERNEL32.dll\n  Name: HID.DLL\n"
         (self.build / "configurator.exe").write_bytes(b"windows binary")
         with patch.object(desktop.sys, "platform", "win32"):
             archive = desktop.package("2.3.4")
+        output.assert_called_once_with(
+            ["llvm-readobj", "--coff-imports", self.build / "configurator.exe"],
+            text=True,
+        )
         self.assertEqual(archive.name, "KeyHoarder-2.3.4-windows-x86_64.zip")
         with zipfile.ZipFile(archive) as package:
             self.assertEqual(
@@ -58,3 +64,19 @@ class Desktop(unittest.TestCase):
             )
             for name in ("COPYING", "OFL.txt", "icons.md"):
                 self.assertTrue(package.read("KeyHoarder/" + name))
+
+    @patch("desktop.subprocess.check_output")
+    def test_windows_rejects_dynamic_runtime_or_unrecognised_imports(self, output):
+        for name in (
+            "VCRUNTIME140.dll",
+            "VCRUNTIME140_1.dll",
+            "msvcp140.dll",
+            "api-ms-win-crt-string-l1-1-0.dll",
+            "ucrtbase.dll",
+        ):
+            output.return_value = f"  Name: kernel32.dll\n  Name: {name}\n"
+            with self.assertRaisesRegex(ValueError, "static Visual C"):
+                desktop.check_windows_runtime("app.exe")
+        output.return_value = ""
+        with self.assertRaisesRegex(ValueError, "verify Windows"):
+            desktop.check_windows_runtime("app.exe")

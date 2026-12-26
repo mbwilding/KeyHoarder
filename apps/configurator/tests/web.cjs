@@ -1,10 +1,50 @@
 // Run after cargo web build with playwright-core and Chrome installed.
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright-core');
 
 const root = path.resolve(__dirname, '../../../target/web');
 const origin = 'http://localhost';
+
+async function catalogue(browser, name, images, corrupt) {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  page.setDefaultTimeout(20000);
+  const requests = [];
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const file = path.join(root, url.pathname === '/' ? '/index.html' : url.pathname);
+    if (url.pathname.endsWith('.bin')) {
+      const image = path.basename(file);
+      requests.push(image);
+      if (image === corrupt) {
+        const body = fs.readFileSync(file);
+        body[1200] ^= 1;
+        return route.fulfill({ body });
+      }
+    }
+    return route.fulfill({ path: file });
+  });
+  const button = label => page.getByRole('button', { name: label, exact: true });
+  await page.goto(origin);
+  for (const label of ['Install firmware', 'Select ' + name, 'Get latest firmware']) {
+    await button(label).click({ force: true });
+  }
+  const start = button(name === 'Dygma Defy' ? 'Start installation' : 'Check keyboard');
+  if (corrupt) {
+    await page.getByText(/failed verification/).first().waitFor();
+    assert.equal(await start.count(), 0);
+  } else {
+    await start.waitFor();
+    assert.ok(await start.isEnabled());
+  }
+  assert.deepEqual(requests, corrupt ? images.slice(0, images.indexOf(corrupt) + 1) : images);
+  assert.deepEqual(errors, []);
+  await page.close();
+}
 
 async function test(browser, hid) {
   const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
@@ -111,6 +151,18 @@ async function test(browser, hid) {
     for (const hid of [true, false]) {
       await test(browser, hid);
       console.log('Virtual Defy passed', hid ? 'with WebHID' : 'without WebHID');
+    }
+    if (process.env.KEYHOARDER_WEB_FIRMWARE) {
+      const boards = {
+        'Dygma Defy': ['dygma-defy-neuron-wireless.bin', 'dygma-defy-neuron-wireless-keyscanner.bin'],
+        'ZSA Moonlander': ['zsa-moonlander.bin'],
+        'ZSA Voyager': ['zsa-voyager.bin'],
+      };
+      for (const [name, images] of Object.entries(boards)) {
+        await catalogue(browser, name, images);
+        for (const image of images) await catalogue(browser, name, images, image);
+        console.log('Checked matching and damaged firmware for', name);
+      }
     }
   } finally {
     await browser.close();

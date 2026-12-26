@@ -86,12 +86,14 @@ npm install --prefix target/browser-tests --no-save --ignore-scripts playwright-
 NODE_PATH="$PWD/target/browser-tests/node_modules" node apps/configurator/tests/web.cjs
 ```
 
-Set `CHROME_BIN` to the browser executable if Chrome is outside its usual installation directory.
+Set `CHROME_BIN` to the browser executable if Chrome is outside its usual installation directory. Keep `KEYHOARDER_WEB_FIRMWARE` set after building the packaged website to test the installer downloads and rejection of damaged images in Chrome.
 
 ## Releases
 
 The [release workflow](.github/workflows/release.yml) checks the web app, tests and desktop builds before deployment from `main`. The major and minor versions come from Cargo. The workflow run number is the patch version. Each firmware image is rebuilt with its previous stamp first. Matching size and SHA256 keep that image's original version. A changed build gets the new version. The Defy scanners share one binary, versioned separately from the Neuron.
 
 The site always has a complete catalogue. Each annotated release tag stores the full manifest. The first GitHub download includes every image. Subsequent downloads contain changed firmware, matching desktop archives when their inputs change, the manifest and SHA256 checksums. A web only change can deploy without creating downloads. The desktop archives target Linux and Windows x86_64 and both Apple architectures. The macOS bundle has a local ad hoc signature. The archives have no publisher signature or notarisation.
+
+The Windows MSVC target links the C runtime statically. Packaging uses LLVM's `llvm-readobj` to check that the executable can run without the Visual C++ Redistributable. Linux archives are built on Ubuntu 22.04 to keep the glibc requirement low. Avoid copying compiled dependencies from a newer distribution into that build.
 
 Run [Documentation screenshots](.github/workflows/screenshots.yml) manually to refresh committed screenshots. It captures the [selected scenes](apps/configurator/examples/screenshots.rs) with no hardware, checks links and commits only changed images to the selected branch. Keep every image referenced in a guide or the README.

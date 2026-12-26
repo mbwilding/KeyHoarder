@@ -37,6 +37,18 @@ def licences(folder):
     shutil.copyfile(ASSETS / "icons/README.md", folder / "icons.md")
 
 
+def check_windows_runtime(executable):
+    imports = subprocess.check_output(
+        ["llvm-readobj", "--coff-imports", executable], text=True
+    )
+    libraries = re.findall(r"^\s*name: (\S+\.dll)\s*$", imports.lower(), re.MULTILINE)
+    if "kernel32.dll" not in libraries:
+        raise ValueError("Could not verify Windows DLL imports")
+    for name in libraries:
+        if name.startswith(("vcruntime", "msvcp1", "ucrtbase", "api-ms-win-crt-")):
+            raise ValueError(f"Expected the static Visual C++ runtime, found {name}")
+
+
 def macos(work, output, version):
     app = work / f"{NAME}.app"
     contents = app / "Contents"
@@ -100,6 +112,7 @@ def package(version):
         licences(folder)
         if sys.platform == "win32":
             platform_name, kind, suffix = "windows", "zip", ".exe"
+            check_windows_runtime(TARGET / "release/configurator.exe")
         elif sys.platform == "linux":
             platform_name, kind, suffix = "linux", "gztar", ""
             rule = Path("packaging/linux/70-keyhoarder.rules")

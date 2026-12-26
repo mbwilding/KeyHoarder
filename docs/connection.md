@@ -480,7 +480,7 @@ The previous combined trial `0867b770` enabled `dock-trace`. It waits for one st
 
 Start a Bluetooth LE scan before docking. No observed broadcast is inconclusive. A missing power supply, an early startup failure, failed radio preflight or host filtering can all prevent observation.
 
-Pair hosts with USB power first. On battery, the docked controller reads the saved hosts after checking the loader and page boundaries. Choosing an empty slot or requesting removal returns to the menu. Reconnecting does not update the stored slot or subscription data. The authenticated Configurator can read settings and make temporary edits. Save reports disabled. Flash operations retain the USB power checks.
+The docked controller reads the saved hosts after checking the loader and page boundaries. Up to `ba1899e0`, choosing an empty slot or requesting removal returns to the menu, so pair hosts on USB first. Neuron `99d656ef` [allows both in the dock](defy-handover.md#slot-menu-while-docked). Reconnecting does not update the stored slot or subscription data. The authenticated Configurator can read settings and make temporary edits. Save reports disabled. Flash operations retain the USB power checks.
 
 The 24 December controller `aa6a018b` uses 179,552 application bytes. The measured main frame and nested settings load use 26,016 of 39,108 available stack bytes. This static check excludes interrupt usage and is not a physical stack measurement. Returning to a shorter image needs an erase through `0x5a000` exclusive. The earlier dock recovery rehearsal did not cover those last two pages.
 

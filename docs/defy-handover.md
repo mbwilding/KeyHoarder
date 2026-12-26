@@ -129,9 +129,17 @@ The sealed package is 52,736 bytes in 13 pages. The dock only measurement build 
 
 ### Slot menu while docked
 
-Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green for connecting. That was added while both halves ran stock. Neuron `ba1899e0` sends the slot display from the cabled menu instead. Saved slots are white and empty slots blue, with red below a saved slot. The chosen slot pulses and the edge chases while it connects. Reopening the menu shows the connected slot in green. The colors and layout follow Dygma's `LedModeSerializable_BluetoothPairing`. The change is on the Neuron only and sends no extra host or brightness commands. New pairings still need USB power.
+Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green for connecting. That was added while both halves ran stock. Neuron `ba1899e0` sends the slot display from the cabled menu instead. Saved slots are white and empty slots blue, with red below a saved slot. The chosen slot pulses and the edge chases while it connects. Reopening the menu shows the connected slot in green. The colors and layout follow Dygma's `LedModeSerializable_BluetoothPairing`. The change is on the Neuron only and sends no extra host or brightness commands.
 
-The owner could not delete slot 1 to pair a PC. If that was in the dock, it is expected. `radio_trial.rs` and `Menu::docked` ignore both removal and new pairings there, yet the menu still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
+The owner could not delete slot 1 to pair a PC. On `ba1899e0` that is expected in the dock. It ignores removal and new pairings there, yet still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
+
+Neuron `99d656ef` allows both in the dock. **It is not installed.** The keys match the cabled menu.
+
+* Hold the red key below a slot for three seconds to delete it. Deleting from the menu of a connected session ends that session first. The Neuron then reconnects the previous host, or shows the menu again if that host was the one deleted.
+* Press a blue slot to pair. Code entry needs both halves connected. The new host types straight away. About two seconds after the Neuron sees it subscribe to input, the Neuron disconnects, stops S140, saves the pairing and reconnects that slot. Expect one short dropout.
+* Undocking, or the host leaving, before that save loses the pairing. The host then needs to forget the keyboard and pair again.
+
+The dock supplies USB power, so the existing power checks for bond writes still apply. A simulated S140 case covers docked pairing, the save and the reconnect. The deletion hold and menu return have host tests only. The dock build no longer contains the temporary `--test-pair` trial, which the slot menu replaced. That took the application from 64 bytes over its limit to 177,864 bytes, with 2,360 spare.
 
 The owner had already removed the keyboard from the PC and said slot 1 then looked connected. The PC has no Defy pairing and logged no Bluetooth keyboard during the test. In the code a saved slot only counts as connected after the host encrypts with the stored key. Until then it advertises to that host alone for up to 61 seconds while the slot pulses and the edge chases. A host that forgot the keyboard never answers. The lights the owner saw were probably that wait. This is inferred from the source and not reproduced.
 

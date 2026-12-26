@@ -24,7 +24,7 @@ The app owns a separate queue and state for each connected keyboard. It reads a 
 
 The system mixes events with timed work. Embassy tasks respond to transfers and signals. Layer, key and battery changes can reach the host without repeatedly requesting the whole state. Scanning a switch matrix, clocking SPI, maintaining a radio link, sampling batteries and waiting on host HID reads still involve timers or polling. No comparative latency, battery accuracy or energy measurements are implied.
 
-See the [wire protocol](config-protocol.md), [settings records](settings-store.md) and [hardware limits](hardware.md).
+See the [wire protocol](config-protocol.md), [settings records](settings-store.md) and [device guides](devices/README.md).
 
 ## Firmware and installers
 

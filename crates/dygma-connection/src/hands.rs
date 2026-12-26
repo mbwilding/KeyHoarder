@@ -1,4 +1,4 @@
-//! Offline KeyboardHands callbacks, after the transport has accepted a packet.
+//! Track the active link and pressed keys for each half across transport changes.
 use dygma_protocol::{Error, Packet, ROWS, Side};
 
 #[derive(Default)]

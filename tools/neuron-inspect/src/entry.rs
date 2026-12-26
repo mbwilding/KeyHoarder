@@ -1,6 +1,5 @@
-//! Loader entry over the CDC text protocol, from stock 2.6.0 or from the installed Rust persistence
-//! build that predates HID configuration. Current Rust firmware enters the loader over HID instead
-//! (`--enter-bootloader` without a target).
+//! Stock 2.6.0 and the legacy persistence build use CDC commands to enter the loader.
+//! KeyHoarder firmware with HID configuration accepts `--enter-bootloader` without a target.
 
 use super::{
     Link, Result, USAGE,
@@ -14,7 +13,7 @@ use std::{
 
 const POLLS: usize = 100;
 const END: &[u8] = b"\r\n.\r\n";
-/// The version the installed persistence build reports.
+/// Version required for the legacy persistence entry sequence.
 const PERSISTENCE: &str = "v0.1.0-rust-prototype";
 
 fn send(port: &mut (impl Link + ?Sized), line: &[u8]) -> Result<()> {

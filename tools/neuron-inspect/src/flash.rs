@@ -66,7 +66,7 @@ cargo flash-neuron --guarded-dock-stock <release.hex> <radio.hex> [--write <boot
 cargo flash-neuron --guarded-ble-stock <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-rollback <release.hex> <radio.hex> [--write <bootloader-port> <stock-sha256>]
 cargo flash-neuron --guarded-start <release.hex> <radio.hex> [--port <bootloader-port>]
-Guarded modes preview offline by default. The persistence pin must hold the privately reviewed application SHA256.
+Guarded modes preview offline by default. The persistence pin must contain the approved application SHA256 digest in lowercase.
 cargo flash-neuron --enter-bootloader stock [--port <application-port> --confirm-settings-erase]
 Entry previews offline. Stock resets both halves, can erase settings and can change flash.
 The Rust firmware enters the loader with --enter-bootloader and no target.

@@ -149,9 +149,9 @@ Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyH
 
 Save edits before pressing Flash. The USB runtime accepts a fresh wired press and keeps its origin while a gesture resolves. A held key cannot repeat entry. USB session changes clear pending requests. The key requests the controller loader only. It does not install an image or select a half for recovery.
 
-* Defy builds with `n2-reboot` use the existing [N2 checks and request page](memory.md). The host installer still uses its own confirmation sequence.
-* The [Voyager](voyager.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
-* The [Moonlander](moonlander.md) revision A enters the STM32 ROM loader on reset after a Flash key press.
+* Defy builds with `n2-reboot` use the existing [N2 checks and request page](devices/dygma/defy/memory.md). The host installer still uses its own confirmation sequence.
+* The [Voyager](devices/zsa/voyager.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
+* The [Moonlander](devices/zsa/moonlander.md) revision A enters the STM32 ROM loader on reset after a Flash key press.
 
 For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to `Events::wired_sample` before each scan and implement `Platform::enter_loader_from_key` if entry differs from the existing loader service. Virtual keyboards store the assignment without rebooting.
 
@@ -210,14 +210,15 @@ cargo xtask firmware dygma/defy
 cargo xtask firmware dygma/defy/neuron-wireless
 ```
 
-`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](voyager.md#firmware-crate). See the [build and flash guide](../README.md) for both keyboards.
+`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](devices/zsa/voyager.md#firmware-crate). See the [device guides](devices/README.md) for installation and recovery.
 
 ## Add a keyboard
 
 1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
 2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
 3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](architecture.md#firmware-and-installers), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. A Focus scanner inherits the controller name with a `-keyscanner` suffix. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
-4. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
+4. Add a guide under `docs/devices/<vendor>/<model>.md` and link it from the [device index](devices/README.md). Document supported revisions, installation and recovery, or state that the layout is virtual only.
+5. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
 Rebuild KeyHoarder to refresh **Home → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 

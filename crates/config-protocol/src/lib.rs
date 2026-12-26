@@ -174,7 +174,7 @@ pub enum Maintenance {
     RestartHalves,
     RightRecovery(LoaderStep),
     LeftRecovery(LoaderStep),
-    // Removed tests. Keyboards already in use number UpdateHalves after them.
+    // Reserve wire tags 4 to 8 so UpdateHalves stays at tag 9.
     Removed4,
     Removed5,
     Removed6,

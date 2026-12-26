@@ -1,26 +1,39 @@
-# Offline QEMU harness
+# Offline QEMU tests
 
-Use the pinned shell from the repository root. These replays require local vendor binaries under `official/` and cached Cargo sources. The harness checks their SHA256 values before running `qemu-system-arm` from PATH or `QEMU_SYSTEM_ARM`. Use `cargo xtask all --list` to see available suites.
+Use these tests for Defy controller changes that affect startup, timing, storage or recovery. They run in an emulator without connecting to a keyboard. For ordinary development, start with the [host tests](../CONTRIBUTING.md#tests).
 
-| Command | Former script | Guest |
-| --- | --- | --- |
-| `cargo xtask connection` | `tools/connection/run.sh` | [`qemu/connection-guest`](../qemu/connection-guest/src/main.rs) |
-| `cargo xtask connection --replay plain [--trace-stack]` | `tools/connection/replay.sh` with `TRACE_STACK` | `replay-guests` `rf-replay` example, traced by [`rf-trace`](../tools/neuron-inspect/examples/rf-trace.rs) |
-| `cargo xtask connection --samples` | `tools/connection/samples.sh` | firmware `rf-samples` example |
-| `cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]` | `tools/rearm/run.sh` | firmware `rearm` example with [`qemu/rearm/memory.x`](../qemu/rearm/memory.x) and [`rearm-count`](../tools/qemu-trace/src/bin/rearm-count.rs) |
-| `cargo xtask trial [--historical] [--candidate] [--bounded-clocks] [--rc-trial] [--n2-reboot] [--spi-diagnostics] [--settings-diagnostics] [--first-save [--half-probe] --review-sha256 <hex>]` | `tools/trial/run.sh`, `loader.sh`, `historical.sh`, `bounded/{build,run,rc_cases}.sh` | [`qemu/trial-guest`](../qemu/trial-guest/src/bin/startup/main.rs) |
-| `cargo xtask rc [--half-probe]` | `tools/trial/bounded/rc.sh` | `qemu/trial-guest` with `rc-replay` |
-| `cargo xtask alarm [--first-save \| --entry legacy\|key]` | `tools/trial/alarm.sh` with `FIRST_SAVE`, `ENTRY` | firmware `rearm` example with [the alarm guest](../qemu/alarm/alarm.rs) and its [HID mock](../qemu/alarm/hid.rs) spliced in |
-| `cargo xtask check-guests` | none | Clippy for the guest packages in every feature set |
+## Set up
+
+1. Enter `nix develop` from the repository root and run `cargo fetch --locked` to populate the Cargo cache. Guest builds run offline.
+2. Use `qemu-system-arm` from the shell or set `QEMU_SYSTEM_ARM` to the executable path.
+3. Check the local inputs for the suites you need. The [harness](../tools/xtask/src/harness.rs) and [startup checks](../tools/xtask/src/trial.rs) define the required paths and SHA256 values for vendor images under the ignored `official/` directory. Keep vendor images and personal backups out of Git. A missing or mismatched input stops the affected test.
+
+Only the three `trial` suites in the parallel runner need `DYGMA_BACKUP`. Set it to the path of a local Bazecor export to include those tests. Without it, the runner reports them as skipped. The [settings tests](settings-store.md#save-tests) use synthetic data.
+
+## Choose a test
+
+| Command | What it checks |
+| --- | --- |
+| `cargo xtask all --list` | List suites and their commands without running them |
+| `cargo xtask connection` | [Radio connections and callbacks](../qemu/connection-guest/src/main.rs) |
+| `cargo xtask connection --samples` | RF sample handling |
+| `cargo xtask connection --replay plain --trace-stack` | RF replay and stack usage |
+| `cargo xtask rearm` | Timing of SPI replies |
+| `cargo xtask rearm --registration --spi-diagnostics` | Scanner registration and SPI diagnostics |
+| `cargo xtask trial` | [Controller startup](../qemu/trial-guest/src/bin/startup/main.rs) and USB behaviour |
+| `cargo xtask rc` | Startup with the internal oscillator |
+| `cargo xtask alarm --first-save` | Interrupted settings writes and recovery |
+| `cargo xtask trial --dock-recovery-check` | Dock firmware size, startup and rollback constraints |
+| `cargo xtask check-guests` | Clippy for the guest packages and their feature combinations |
 
 ## Parallel runs
 
-`cargo xtask all` runs all 14 suite invocations as parallel jobs. It uses half the logical cores by default; set `--jobs <n>` to change that, or pass `--only <name>,...` to run a subset. `--list` prints the names and commands. Each job is the ordinary `cargo xtask` command with `XTASK_JOB` set. Its Thumb builds go to `target/xtask/jobs/<job>/build` and its scratch and output directories sit under the same job directory. Host builds share `target/` because their tests read inputs at run time. Guest timeouts are multiplied by `XTASK_TIMEOUT_SCALE`, four by default. Logs and `status.tsv` go to `target/xtask/jobs/`. Without `DYGMA_BACKUP` the trial suites are skipped.
+Run `cargo xtask all` for the full set or choose suites by name. For example, this runs the connection and save tests with up to two jobs.
 
-One emulated Cortex-M core runs in one host thread, so a single guest cannot use more cores. The timing suites also need `-icount` for deterministic instruction counts. Parallel jobs leave those counts unchanged. The first run builds each job's Thumb tree, about 230 MB each; later runs are incremental.
+```sh
+cargo xtask all --jobs 2 --only connection,alarm-first-save
+```
 
-**Private inputs.** `cargo xtask trial` reads `DYGMA_BACKUP` for the board's private USB replay. `cargo xtask alarm --first-save` builds a synthetic profile with the `settings-pin` example of `neuron-inspect` and writes its fixture to the alarm scratch directory. The trial `--first-save` rehearsal fills the occupied stock settings pages with a synthetic pattern, since any content must survive install and rollback. Candidates are archived under `target/trial-candidate/<digest>/` with a manifest, as before.
+The default job count is half the logical cores. Each job has a separate Thumb build, scratch directory and output under `target/xtask/jobs/<job>/`. Check `target/xtask/jobs/status.tsv` and the per job logs for failures and skips. If the host is under load, increase `XTASK_TIMEOUT_SCALE` from its default of four.
 
-**Scratch builds.** The trial and alarm commands copy the workspace and the pinned registry copies of `embassy-nrf 0.11.0` and `nrf-pac 0.4.0` into `target/scratch/<name>/`. Patches to registry code are applied only after the pre image hashes match. Line number edits are used only behind those hashes. Patches to our own sources are anchored text replacements that fail if the anchor is missing.
-
-**Example switches.** The replay examples live in the `qemu/replay-guests` package. Its features mirror the board features and their implications. The examples still read `DEFY_*` build variables through `option_env!`, set by the xtask exactly as the scripts did.
+The timing suites use deterministic instruction counts. Check bus timing, reconnects and power loss behaviour separately on suitable hardware. See the [compatibility matrix](verification.md) for outstanding checks.

@@ -15,10 +15,10 @@ use std::{
 struct Suite {
     name: &'static str,
     args: &'static [&'static str],
-    /// Seconds from the last sequential run, used to start the longest suites first.
+    /// Estimated runtime in seconds. Longer suites start first.
     weight: u32,
     backup: bool,
-    /// A failure that predates the refactor, recognised by this text in the log.
+    /// Log text that identifies a known failure for separate reporting.
     known: Option<&'static str>,
 }
 

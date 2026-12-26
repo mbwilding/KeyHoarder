@@ -107,7 +107,7 @@ fn prepare() {
     ] {
         hook(at, before, target);
     }
-    // Stub help, HID, reset pins, side validation, live traffic, storage busy and logging.
+    // The guest simulates help, HID, reset pins, side checks, traffic, storage and logging.
     for (at, original, result) in [
         (0x486d8, 0xff78f7ff, 0),
         (0x413c6, 0xffc7f7f0, 0),
@@ -125,7 +125,7 @@ fn prepare() {
         replace(at, original, 0xbf002000 | result);
     }
     replace(0x3f45a, 0x5380f04f, 0x1300f44f);
-    // Return 3 at the reset boundary.
+    // Result 3 tells the test that the loader request reached the reset boundary.
     patch(0x41742, 0xf7fd, 0x2003);
     patch(0x41744, 0xfaf9, 0xe770);
 }

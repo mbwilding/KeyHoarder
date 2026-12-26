@@ -403,7 +403,7 @@ fn redirect(address: usize, target: *const ()) {
         unsafe { write_volatile(address as *mut u16, 0xbf00) };
     }
     let address = (address + 3) & !3;
-    // Branch through a literal without disturbing the packet arguments in r0..r3.
+    // The guest hook must preserve the packet arguments in r0..r3.
     word(address, 0xf000f8df);
     word(address + 4, target as u32);
 }

@@ -32,7 +32,7 @@ pub fn prepare() {
     }
     write(0x200081e4, CLASS as u32);
     write(read(CLASS) as usize, 0);
-    // Return after assembling the header, before accessing USBD.
+    // The test checks the assembled header without a USB peripheral.
     assert_eq!(read(0x7ae74), 0xfcb8f7fd);
     write(0x7ae74, 0xe8bdb007);
     write(0x7ae78, 0xbf008ff0);

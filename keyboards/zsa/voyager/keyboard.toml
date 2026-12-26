@@ -1,8 +1,7 @@
 # ZSA Voyager. Read by the firmware tooling and the Configurator.
 # The matrix is logical: four rows of twelve finger keys, then a row whose columns 4 to 7
 # are the thumb keys. The STM32F303 driver maps the wiring to these positions. `led` follows the
-# vendor's key order. Positions were measured from the vendor configurator's drawing, see
-# docs/voyager.md.
+# vendor's key order. Geometry follows ZSA's layout in docs/devices/zsa/voyager.md.
 
 schema = 1
 

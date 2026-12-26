@@ -27,7 +27,7 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 
 In **Colors**, select a palette entry and edit the channels or choose **HSL**. Palette edits affect every layer using that entry. **Paint** assigns the chosen entry to keys and LEDs on the current layer.
 
-Voyager and Moonlander use `#RRGGBB`. Defy uses `#RRGGBBWW`. A six digit value leaves the white channel alone. Use `#000000ff` for white alone. Under **Settings → Lighting**, choose brightness and idle limits for the current hardware. Defy has separate wired and wireless levels. [Bluetooth and battery controls](../../docs/defy.md#bluetooth) are specific to supported hardware.
+Voyager and Moonlander use `#RRGGBB`. Defy uses `#RRGGBBWW`. A six digit value leaves the white channel alone. Use `#000000ff` for white alone. Under **Settings → Lighting**, choose brightness and idle limits for the current hardware. Defy has separate wired and wireless levels. [Bluetooth and battery controls](../../docs/devices/dygma/defy.md#bluetooth) are specific to supported hardware.
 
 ## Save a backup
 
@@ -39,4 +39,4 @@ Use **Settings → Backups → Save a backup** to export a TOML file, including 
 
 Choose **Add virtual** on Home, then search or choose a brand. A virtual keyboard uses the same manifest and editor as the physical layout. No hardware is contacted when editing the preview.
 
-Try **Foostan → Corne Mini Choc** for a 36 key example based on the [Mini ZMK keymap](https://github.com/KeyboardHoarders/zmk-config-cornemini2). Hold the middle left thumb for NavNum, the middle right for Symbols or both for System. Bluetooth profile labels are previews. KeyHoarder has no Corne firmware or installer.
+Try **Foostan → Corne Mini Choc** for a 36 key example. The [Corne Mini guide](../../docs/devices/foostan/corne-mini.md) explains the thumb keys, layers and preview limits.

@@ -1,6 +1,6 @@
 # Dygma Defy
 
-Use this guide for a **Defy with a Wireless Neuron**. A wired only Neuron, Raise and Raise 2 are outside this installer's scope. [Check the verification record](verification.md) before flashing. An update from KeyHoarder has succeeded on hardware. The current first installation from stock still needs a full hardware test.
+Use this guide for a **Defy with a Wireless Neuron**. The installer does not support a wired only Neuron, Raise or Raise 2. [Check device compatibility](../../verification.md) before flashing. An update from KeyHoarder has succeeded on hardware. First installation from stock still needs a full hardware test with the current firmware.
 
 ## First installation
 
@@ -10,11 +10,11 @@ Use this guide for a **Defy with a Wireless Neuron**. A wired only Neuron, Raise
 4. Keep the app open and USB connected. The installer writes and checks the right scanner, then the left, then the Neuron. If prompted, choose **Connect Neuron** and select the same Neuron. Stop if the expected loader is missing or another keyboard appears.
 5. Choose **Connect and restore** when prompted. The app checks the keyboard's identity, restores the converted settings, saves them and reads them back. After verification, reconnect power and test both halves, lighting and layers.
 
-Stock loader entry can erase settings. The browser keeps temporary restore data in the current tab. The desktop app keeps it in memory. Neither is a permanent backup. The importer supports layers, colours, macros, chords, Superkeys and compatible preferences. Pairings, desktop labels, layer fade and some timing options do not transfer. [Stock 2.6.0](defy-2.6.0.md) is the reference for the import format.
+Stock loader entry can erase settings. The browser keeps temporary restore data in the current tab. The desktop app keeps it in memory. Neither is a permanent backup. The importer supports layers, colours, macros, chords, Superkeys and compatible preferences. Pairings, desktop labels, layer fade and some timing options do not transfer. [Stock 2.6.0](defy/compatibility.md) is the reference for the import format.
 
 ## Update KeyHoarder
 
-Save changes and export a [KeyHoarder backup](../apps/configurator/README.md#save-a-backup). Cable both halves and the Neuron. Open **Firmware Update → Get latest firmware**. Confirm only when asked.
+Save changes and export a [KeyHoarder backup](../../../apps/configurator/README.md#save-a-backup). Cable both halves and the Neuron. Open **Firmware Update → Get latest firmware**. Confirm only when asked.
 
 The version shown is for the Neuron. The halves do not report their installed version. A full update starts with the Neuron, then offers to update both halves. Wait for verification after each restart. A matching scanner is skipped. Use **Update halves only** to check both scanners even if the Neuron is current, or to retry an interrupted scanner update on compatible firmware. Keep both halves cabled. Tap the top left key to confirm, or the top right if the left half is unavailable. Recovery after interruption has only been simulated.
 
@@ -22,7 +22,7 @@ The version shown is for the Neuron. The halves do not report their installed ve
 
 To switch to a phone or another computer while the Neuron stays plugged into your PC, cable **both** halves to the Neuron. Assign **Wireless → Bluetooth** to a key and **Save changes**. The PC supplies power while typing and configuration move away from USB. Unsaved edits can block the switch. Save first.
 
-![Choosing the Bluetooth action for a Defy key](images/wireless.png)
+![Choosing the Bluetooth action for a Defy key](../../images/wireless.png)
 
 1. Tap the Bluetooth key and release all keys. Wait for the slot lights. You can also switch on both batteries and dock the Neuron in the left half to open the menu without a USB cable.
 2. Choose one of the five lit slots on the top row of either half. **Blue** is empty, **white** is saved and **green** marks the connected slot.
@@ -55,3 +55,11 @@ Recovery involves **two updates in desktop [Bazecor](https://dygma.com/bazecor)*
 6. Test typing on both halves. In Bazecor, use **Preferences → Backups → Load Backup** to restore your original JSON.
 
 If a half still fails to start, stop and check [Dygma support](https://support.dygma.com/). A Neuron reset alone cannot repair a failed scanner write.
+
+## Hardware reference
+
+The [Wireless Neuron](../../../firmware/dygma/defy/neuron-wireless) handles the USB host connection and RF gateway. In Bluetooth mode the Neuron uses S140. When docked, it reaches the other half through the left scanner. The [battery monitor](../../../firmware/dygma/defy/rp2040/src/power.rs) reads the coprocessor. Hardware controls charging. The [shared battery filter](../../../crates/keyboard-links/src/battery.rs) handles repeated samples and unavailable readings.
+
+The [scanner updater](../../../crates/defy-half-loader/src/update.rs) verifies the loader, start address and image contents before writing the seal last. Stock migration uses block checks and program validation. Test recovery for each path separately.
+
+[Stock compatibility](defy/compatibility.md) · [Wired protocol](defy/wired-protocol.md) · [Memory and erase limits](defy/memory.md)

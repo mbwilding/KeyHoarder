@@ -119,7 +119,7 @@ fn restore_detects_corruption_before_and_after_save() {
 }
 
 #[test]
-#[ignore = "requires a private stock export"]
+#[ignore = "set DYGMA_BACKUP to a Bazecor JSON export"]
 fn private_bazecor_automatic_restore() {
     let file = std::fs::read(std::env::var_os("DYGMA_BACKUP").unwrap()).unwrap();
     let backup = Backup::parse(target(), &file).unwrap();

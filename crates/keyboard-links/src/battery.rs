@@ -92,7 +92,7 @@ impl Battery {
         self.level = 100;
         self.filter = Filter::default();
         self.disconnect = Some(now);
-        // Stock resets the timestamp without clearing the pending request.
+        // Keep a pending status request eligible for refresh after disconnect.
         if self.requested.is_some() {
             self.requested = Some(0);
         }

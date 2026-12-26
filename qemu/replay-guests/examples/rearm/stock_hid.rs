@@ -27,7 +27,7 @@ extern "C" fn usb(_: usize, id: u32, data: *const u8, len: usize) -> u32 {
 }
 
 pub(super) fn run() -> ! {
-    // Replace only the mode queries and USB submission in this QEMU guest.
+    // The guest controls the mode and USB acknowledgements while the stock queue runs.
     for (entry, value) in [(0x3db52, 1), (0x3db56, 0), (0x3234c, 0), (0x32358, 0)] {
         unsafe {
             write_volatile(entry as *mut u16, 0x2000 | value);

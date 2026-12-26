@@ -136,7 +136,7 @@ pub fn exercise() -> ! {
     }
     replace(0x781dc, 0x4080f100, 0x1000f500);
     replace(0x7b980, 0x5280f04f, 0x1280f44f);
-    // Advance the RTC at each idle wait and sample the preceding reload.
+    // Each idle wait advances the simulated RTC and records the preceding watchdog reload.
     replace(0x77808, 0x4d0fb570, 0xf000f8df);
     write(0x7780c, tick as *const () as u32);
     write(0xff8, 0x77000);

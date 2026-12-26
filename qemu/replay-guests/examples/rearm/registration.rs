@@ -34,7 +34,7 @@ fn init_half() {
         patch(HALF + addr, 0x2000 + ret);
         patch(HALF + addr + 2, 0x4770);
     }
-    // Mock read: copy the supplied SPI header to the half's buffer.
+    // The mock SPI read supplies the frame header to the half.
     for (i, op) in [0x8008, 0x2000, 0x4770].into_iter().enumerate() {
         patch(HALF + 0x32ec + i * 2, op);
     }
@@ -81,7 +81,7 @@ fn stock_rtc() {
     put(instance, 0x20004000);
     put(instance + 4, get(initial + 4));
     put(0x20004508, 45);
-    // Stub the queue setup and return after the driver writes PRESCALER.
+    // The timer test checks PRESCALER independently of queue setup.
     patch(0x390ea, 0x2000);
     patch(0x390ec, 0x4770);
     patch(0x3b214, 0x2000);

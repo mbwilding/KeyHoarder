@@ -39,13 +39,13 @@ pub enum Flash {
     #[default]
     Idle,
     Downloading,
-    /// The owner is asked to confirm before anything is sent.
+    /// Awaiting confirmation before sending the image.
     Confirm,
     /// Armed and waiting for the top left key.
     Key,
     /// The keyboard is restarting into its loader.
     Entering,
-    /// The browser needs the owner to choose the loader's serial port.
+    /// Waiting for the browser's serial port chooser.
     Port {
         error: Option<String>,
     },

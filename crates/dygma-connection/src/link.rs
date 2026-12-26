@@ -1,4 +1,4 @@
-//! One stock ComSide turn followed by its ComN2Side transport decision.
+//! Each step processes the half's handshake before selecting its transport.
 pub const IS_ALIVE: u8 = 1;
 pub const CONNECTED: u8 = 2;
 pub const DISCONNECTED: u8 = 3;

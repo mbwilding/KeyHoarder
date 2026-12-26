@@ -1,5 +1,5 @@
-//! Test helper: the short command lines the tests were written with, sent as HID configuration
-//! requests. Replies use the same number format so assertions stay readable.
+//! Translate test commands into HID configuration requests.
+//! Format numeric replies as text for assertions.
 
 use crate::support::Io;
 use config_client::{Client, Transport};

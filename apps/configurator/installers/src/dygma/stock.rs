@@ -133,7 +133,7 @@ pub async fn controller(
 
 #[cfg(all(test, target_os = "linux"))]
 #[test]
-#[ignore = "requires the stock Defy and its private Bazecor backup"]
+#[ignore = "requires a Defy running stock firmware, DYGMA_BACKUP and KEYHOARDER_WEB_FIRMWARE"]
 fn attached_stock_read_only() {
     let target = crate::targets()
         .find(|t| t.keyboard.model == "defy")

@@ -53,7 +53,7 @@ pub(super) fn replace(at: usize, old: u32, new: u32) {
 }
 
 pub(super) fn redirect_reset() {
-    // Redirect UICR, NVMC, FICR, watchdog, interrupts and RTC into RAM.
+    // Guest RAM models UICR, NVMC, FICR, watchdog, interrupt and RTC registers.
     replace(0x41c, 0x2610f04f, 0x1600f44f);
     patch(0x11a, 0xf04f, 0xf44f);
     patch(0x11c, 0x2210, 0x1200);
@@ -68,7 +68,7 @@ pub(super) fn redirect_reset() {
     replace(0x7b888, 0x40010000, 0x210000);
     replace(0x7b88c, 0xe000e100, 0x241000);
     replace(0x78774, 0x40011000, 0x220000);
-    // Replace both instructions that construct the RTC1 base.
+    // The RTC1 base address spans two instructions.
     replace(0x7b690, 0x4180f101, 0x1108f44f);
     replace(0x7b694, 0x216ff5a1, 0xbf00bf00);
 }
@@ -82,7 +82,7 @@ fn reset_paths() {
     for at in (PARAMS..PAGE + 4096).step_by(4) {
         write(at, EMPTY);
     }
-    // Stop at the unsupported command loop or the first stalled mirror comparison.
+    // Unsupported commands and stalled mirror comparisons would otherwise block the replay.
     patch(0x49c, 0xb130, 0xb170);
     replace(0x4bc, 0x4628e7fe, 0xf000f8df);
     write(0x4c0, resume as *const () as u32);

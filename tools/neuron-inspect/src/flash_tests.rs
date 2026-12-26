@@ -232,7 +232,7 @@ fn rejects_unaligned_empty_and_reserved_writes() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires the offline trial images"]
+#[ignore = "requires offline trial images in TRIAL_DIR"]
 fn capture_application_streams() -> Result<()> {
     let dir = std::path::PathBuf::from(env::var_os("TRIAL_DIR").ok_or("missing trial directory")?);
     let mut probe = Mock::default();

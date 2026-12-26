@@ -1,6 +1,6 @@
 # Building KeyHoarder
 
-Use the repository root. The Rust workspace contains the firmware, protocol, settings model, Configurator and tooling. Start with the [architecture](docs/architecture.md) or [add a keyboard](docs/keyboards.md#add-a-keyboard). A real keyboard is optional for development.
+Use the repository root. The Rust workspace contains the firmware, protocol, settings model, Configurator and tooling. Start with the [architecture](docs/architecture.md), [device guides](docs/devices/README.md) or [add a keyboard](docs/keyboards.md#add-a-keyboard). A real keyboard is optional for development.
 
 ## Tools
 
@@ -90,10 +90,24 @@ Set `CHROME_BIN` to the browser executable if Chrome is outside its usual instal
 
 ## Releases
 
-The [release workflow](.github/workflows/release.yml) checks the web app, tests and desktop builds before deployment from `main`. The major and minor versions come from Cargo. The workflow run number is the patch version. Each firmware image is rebuilt with its previous stamp first. Matching size and SHA256 keep that image's original version. A changed build gets the new version. The Defy scanners share one binary, versioned separately from the Neuron.
+The [release workflow](.github/workflows/release.yml) runs on pull requests and pushes that touch the listed paths. Most Markdown edits are excluded. Only a successful run on `main` deploys the website and publishes downloads. The workflow can also be run manually from **Actions → Release → Run workflow**. Select `main` to publish.
 
-The site always has a complete catalogue. Each annotated release tag stores the full manifest. The first GitHub download includes every image. Subsequent downloads contain changed firmware, matching desktop archives when their inputs change, the manifest and SHA256 checksums. A web only change can deploy without creating downloads. The desktop archives target Linux and Windows x86_64 and both Apple architectures. The macOS bundle has a local ad hoc signature. The archives have no publisher signature or notarisation.
+Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). The website includes every supported firmware image. The first GitHub release includes all images and desktop archives. Later releases include changed firmware, desktop archives when their inputs change, the manifest and SHA256 checksums. A website change alone can deploy without creating a download release.
+
+### Which firmware gets a new version?
+
+Cargo supplies the major and minor version. The workflow run number supplies the patch version. Each annotated tag stores the complete deployed manifest. The builder first compiles each image with its previous version. If both the size and SHA256 match the previous manifest, that image keeps its version. Otherwise the builder compiles it with the new version.
+
+For example, changing one Voyager key assignment can update only the Voyager firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
+
+### Desktop archives
+
+The archives target Linux and Windows x86_64 and both Apple architectures. The macOS bundle has a local ad hoc signature. The archives have no publisher signature or notarisation.
 
 The Windows MSVC target links the C runtime statically. Packaging uses LLVM's `llvm-readobj` to check that the executable can run without the Visual C++ Redistributable. Linux archives are built on Ubuntu 22.04 to keep the glibc requirement low. Avoid copying compiled dependencies from a newer distribution into that build.
+
+## Documentation
+
+Keep installation, updates and recovery together in `docs/devices/<vendor>/<model>.md`. Use the same vendor and model names as the keyboard manifest. Put detailed technical references in a sibling directory named after the model, as in the [Defy guide](docs/devices/dygma/defy.md#hardware-reference). Link each guide from the [device index](docs/devices/README.md) and run `cargo xtask links` after moving a page.
 
 Run [Documentation screenshots](.github/workflows/screenshots.yml) manually to refresh committed screenshots. It captures the [selected scenes](apps/configurator/examples/screenshots.rs) with no hardware, checks links and commits only changed images to the selected branch. Keep every image referenced in a guide or the README.

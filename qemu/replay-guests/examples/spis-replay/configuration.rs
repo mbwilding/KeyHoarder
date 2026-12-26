@@ -17,7 +17,7 @@ fn TWISPI1() {
     ONE.store(true, Ordering::Relaxed);
 }
 
-// IRQ 6 stands in for SPI2 because this emulator did not deliver IRQ 35.
+// The guest routes SPI2 through IRQ 6 in place of IRQ 35.
 #[cortex_m_rt::interrupt]
 fn GPIOTE() {
     TWO.store(true, Ordering::Relaxed);

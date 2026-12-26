@@ -1,15 +1,15 @@
 # Verification and release checks
 
-These checks cover [candidate 0.1.40](https://github.com/mbwilding/KeyHoarder/actions/runs/51983704320) on 27 December 2026. The browser and Linux hardware checks used the downloaded apps with a Defy running 0.1.38 and a Voyager and Moonlander running 0.1.37. They left keyboard settings and firmware unchanged.
+These checks cover [candidate 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869) on 27 December 2026. The browser and Linux hardware checks used the downloaded apps with a Defy running 0.1.38 and a Voyager and Moonlander running 0.1.37. They left keyboard settings and firmware unchanged.
 
 ## Physical checks
 
 | Environment | Evidence | Still to verify before sharing |
 | --- | --- | --- |
 | Browser | Chrome on Linux connected to each keyboard through its WebHID chooser. Reloading with one authorised device opened its editor. With three authorised, Home showed one card per device and both Defy batteries. | Test live edits, discard, save and reconnect after a power cycle. |
-| Linux | The packaged app discovered all three keyboards. Disconnecting and reconnecting the Defy in the app opened its editor while both ZSA sessions stayed available. | Check edits, discard, save, restart and physical unplug and reconnect. |
-| Windows | A Windows x64 executable linked in a cross build. | Test physical discovery, permissions, HID, edits, reconnect and installation on Windows. |
-| macOS | Both executables linked in a cross build. The combined binary contains both architectures. | Test the packaged app, permissions, HID, edits, reconnect and installation on macOS. |
+| Linux | The x86_64 app requires glibc 2.35 or later. It discovered all three keyboards. Disconnecting and reconnecting the Defy in the app opened its editor while both ZSA sessions stayed available. | Check edits, discard, save, restart and physical unplug and reconnect. |
+| Windows | The native HID and installer tests passed on Windows. The packaged x64 executable passed the DLL import check for a statically linked Visual C++ runtime. | Test physical discovery, permissions, HID, edits, reconnect and installation on Windows. |
+| macOS | The HID and installer tests passed on an Intel Mac runner. The app passed signature verification. The downloaded bundle contains Intel and Apple silicon executables targeting macOS 11. | Test the packaged app, permissions, HID, edits, reconnect and installation on macOS hardware. |
 | Defy | Cable, RF and Bluetooth typing and a return to stock have worked on earlier builds. | Start with a stock custom layout, complete first install, verify settings and both scanners, restore both stages in Bazecor, then check the layout. |
 | Voyager and Moonlander | Both supported revisions have run KeyHoarder. Oryx restored both to stock on 23 December. | Repeat guided install, update and rollback on the release candidate. |
 
@@ -34,6 +34,7 @@ The candidate was built with Rust 1.100.1. Counts are per suite. Some suites exe
 | Release selection | A clean export changing one Voyager assignment produced a new Voyager image only. Rebuilding identical sources retained all four binary hashes and versions |
 | Firmware integrity | The four binaries and manifest in the website and download artefacts matched the local build byte for byte |
 | Browser installation dialogue | Chrome fetched the correct files for all three models. Changing one byte in each download in turn blocked all four attempts before installation |
+| Packaging | Seven tests passed. The desktop archives passed file and architecture checks. All three apps, the site archive, four firmware files and the manifest matched the local candidate checksums |
 
 The local candidate's Neuron was 179,288 bytes with 936 bytes remaining inside the rollback limit. The scanner was 51,456 bytes. A change to formatting, toolchain or features can affect image size. Measure the actual distribution files before flashing.
 

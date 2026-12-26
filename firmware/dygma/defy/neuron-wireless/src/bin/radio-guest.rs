@@ -353,6 +353,12 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 #[path = "radio_guest/pairing.rs"]
 mod pairing;
 
+#[cfg(feature = "ble-config")]
+fn bonds_writable(at: u32, len: usize) -> bool {
+    let pages = dygma_device::defy::memory::BONDS;
+    at >= pages.start && at as usize + len <= pages.end as usize
+}
+
 static SETTLE: AtomicU32 = AtomicU32::new(0);
 
 async fn settle() {

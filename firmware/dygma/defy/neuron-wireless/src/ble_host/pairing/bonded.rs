@@ -120,12 +120,16 @@ impl Bonding {
 }
 
 impl Pending {
+    pub fn slot(&self) -> u8 {
+        self.slot
+    }
+
     pub fn is_new(&self) -> bool {
         !self.refresh
     }
 
     pub async fn save(
-        mut self,
+        &mut self,
         store: &mut Bonds,
         flash: &mut impl NorFlash,
         attributes: &[u8],

@@ -28,6 +28,8 @@ mod neuron;
 mod nvmc;
 #[cfg(all(feature = "first-save", feature = "radio-trial", target_arch = "arm"))]
 pub use nvmc::store::BondFlash;
+#[cfg(all(target_arch = "arm", feature = "radio-trial"))]
+pub type PeerPages<'a, 'd> = nvmc::store::Region<'a, 'd, true>;
 #[cfg(all(feature = "rf-replay", target_os = "none"))]
 pub mod rf_host;
 pub mod rf_resources;

@@ -23,6 +23,9 @@ pub enum Choice {
     Exit,
 }
 
+/// Stock asks for three seconds.
+pub const CLEAR_HOLD_MS: u32 = 1000;
+
 #[derive(Default)]
 pub struct Menu {
     gesture: Gesture,
@@ -119,7 +122,7 @@ impl Menu {
             } if held == column => since,
             _ => return None,
         };
-        if now_ms.wrapping_sub(since) >= 3000 {
+        if now_ms.wrapping_sub(since) >= CLEAR_HOLD_MS {
             return Some(Choice::Forget(id));
         }
         self.gesture = Gesture::Clearing { column, since };

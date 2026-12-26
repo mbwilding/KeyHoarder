@@ -1,3 +1,5 @@
+#[cfg(all(feature = "ble-config", feature = "first-save"))]
+use super::super::super::settle;
 use super::*;
 use dygma_device::defy::memory::BONDS;
 use dygma_neuron_wireless::ble_host::{
@@ -6,6 +8,23 @@ use dygma_neuron_wireless::ble_host::{
 };
 use embedded_storage_async::nor_flash::NorFlash;
 use zeroize::Zeroize;
+
+#[cfg(all(feature = "ble-config", feature = "first-save"))]
+type Pages = configuration::Pages<dygma_neuron_wireless::PeerPages<'static, 'static>>;
+
+/// The saved host pages while S140 is off.
+#[cfg_attr(feature = "radio-guest", expect(dead_code))]
+#[cfg(feature = "ble-config")]
+pub(crate) fn direct<'a, 'd>(
+    pages: dygma_neuron_wireless::PeerPages<'a, 'd>,
+) -> impl NorFlash + use<'a, 'd> {
+    configuration::Pages::Direct(pages)
+}
+
+#[cfg(not(feature = "ble-config"))]
+pub(crate) fn direct<F: NorFlash>(pages: F) -> F {
+    pages
+}
 
 // S140 retains these addresses until the authentication event or stack shutdown.
 static mut ENCRYPTION: [u32; 7] = [0; 7];
@@ -127,7 +146,71 @@ async fn rejoin(
     }
 }
 
+fn attributes_of(handle: u16, out: &mut [u8; MAX_ATTRIBUTES]) -> Result<u16, Failure> {
+    let mut len = MAX_ATTRIBUTES as u16;
+    check::<0xb2>(
+        Stage::STOP,
+        [handle.into(), output(out), output(&mut len), 0],
+    )?;
+    if len == 0 || usize::from(len) > MAX_ATTRIBUTES {
+        return Err((Stage::STOP, 6, 0xb2));
+    }
+    Ok(len)
+}
+
+/// Saves a docked pairing while its host stays connected.
+pub(super) struct Live {
+    pub(super) active: Cell<bool>,
+    pub(super) done: Cell<bool>,
+}
+
+impl Live {
+    #[cfg(not(all(feature = "ble-config", feature = "first-save")))]
+    async fn save(&self, _: &Service, _: &Keypad, _: u16, _: &mut Pending, _: &mut Bonds) {
+        core::future::pending().await
+    }
+
+    #[cfg(all(feature = "ble-config", feature = "first-save"))]
+    async fn save(
+        &self,
+        service: &Service,
+        keypad: &Keypad,
+        handle: u16,
+        pending: &mut Pending,
+        store: &mut Bonds,
+    ) {
+        if !self.done.get() {
+            let mut ready = false;
+            loop {
+                settle().await;
+                if ready {
+                    break;
+                }
+                ready = service
+                    .subscriptions()
+                    .any(|(_, cccd)| subscription(handle, cccd) == Ok(true));
+            }
+            let mut attributes = Zeroizing::new([0; MAX_ATTRIBUTES]);
+            if let Ok(len) = attributes_of(handle, &mut attributes) {
+                self.active.set(true);
+                let mut flash = Pages::Live;
+                for _ in 0..3 {
+                    let bytes = &attributes[..usize::from(len)];
+                    if pending.save(store, &mut flash, bytes).await.is_ok() {
+                        keypad.saved(pending.slot());
+                        self.done.set(true);
+                        break;
+                    }
+                }
+                self.active.set(false);
+            }
+        }
+        core::future::pending().await
+    }
+}
+
 pub(crate) struct Completed {
+    unsaved: bool,
     pending: Pending,
     attributes: Zeroizing<[u8; MAX_ATTRIBUTES]>,
     len: u16,
@@ -135,11 +218,11 @@ pub(crate) struct Completed {
 }
 
 impl Completed {
-    pub fn is_new(&self) -> bool {
-        self.pending.is_new()
+    pub fn unsaved(&self) -> bool {
+        self.unsaved
     }
 
-    pub async fn save(self, store: &mut Bonds, flash: &mut impl NorFlash) -> Result<(), Error> {
+    pub async fn save(mut self, store: &mut Bonds, flash: &mut impl NorFlash) -> Result<(), Error> {
         let attributes = &self.attributes[..usize::from(self.len)];
         self.pending.save(store, flash, attributes).await
     }
@@ -148,7 +231,7 @@ impl Completed {
 async fn session(
     endpoint: Endpoint<'_>,
     keypad: &Keypad,
-    store: &Bonds,
+    store: &mut Bonds,
     slot: u8,
 ) -> Result<Completed, Failure> {
     let service = register()?;
@@ -160,7 +243,7 @@ async fn session(
     }
     cable_clock().await?;
     let mut rx = Receiver { ready: false };
-    let (handle, session, pending) = if store.occupied().get(usize::from(slot)) == Some(&true) {
+    let (handle, session, mut pending) = if store.occupied().get(usize::from(slot)) == Some(&true) {
         let peer = Peer::at(store, slot).map_err(|_| (Stage::SECURITY, 5, 0))?;
         restrict_to(&peer)?;
         let (handle, event) = connect(&mut rx, keypad, 2, Some(slot)).await?;
@@ -201,30 +284,27 @@ async fn session(
         let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
         (handle, session, pending)
     };
-    // A docked pairing is saved as soon as the host subscribes. Leaving the dock ends this boot.
-    let settling = docked() && pending.is_new();
-    let detail = type_keys(&mut rx, handle, session, &service, keypad, settling).await?;
+    let new = pending.is_new();
+    let live = Live {
+        active: Cell::new(false),
+        done: Cell::new(!docked() || !new),
+    };
+    let detail = {
+        let save = live.save(&service, keypad, handle, &mut pending, store);
+        type_keys(&mut rx, handle, session, &service, keypad, &live, save).await?
+    };
     if detail & (typing::CORNERS | typing::EXPIRED) != 0 {
         disconnect(&mut rx, handle).await?;
     }
+    let unsaved = !docked() || (new && !live.done.get());
     let mut attributes = Zeroizing::new([0; MAX_ATTRIBUTES]);
-    if docked() && !settling {
-        return Ok(Completed {
-            pending,
-            attributes,
-            len: 0,
-            detail,
-        });
-    }
-    let mut len = MAX_ATTRIBUTES as u16;
-    check::<0xb2>(
-        Stage::STOP,
-        [handle.into(), output(&mut *attributes), output(&mut len), 0],
-    )?;
-    if len == 0 || usize::from(len) > MAX_ATTRIBUTES {
-        return Err((Stage::STOP, 6, 0xb2));
-    }
+    let len = if unsaved {
+        attributes_of(handle, &mut attributes)?
+    } else {
+        0
+    };
     Ok(Completed {
+        unsaved,
         pending,
         attributes,
         len,
@@ -237,7 +317,7 @@ pub(crate) async fn run(
     nvic: &cortex_m::peripheral::NVIC,
     endpoint: Endpoint<'_>,
     keypad: &Keypad,
-    store: &Bonds,
+    store: &mut Bonds,
     slot: u8,
 ) -> Result<(Option<Completed>, Resources), Failure> {
     require_disabled()?;

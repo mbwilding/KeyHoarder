@@ -232,7 +232,13 @@ impl Bonds {
         let start = HEADER + slot * MAX_PEER;
         self.record[start..start + MAX_PEER].fill(0);
         self.record[start..start + data.len()].copy_from_slice(data);
-        self.save(flash).await?;
+        if let Err(error) = self.save(flash).await {
+            // A retry must not take an unsaved peer for a stored one.
+            if retire.is_none() {
+                self.record[at..at + 2].fill(0);
+            }
+            return Err(error);
+        }
         if let Some(old) = retire {
             let page = LAYOUT.base + old.slot as u32 * PAGE;
             flash

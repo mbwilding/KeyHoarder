@@ -59,7 +59,22 @@ impl dygma_neuron_wireless::bridge::Socket for IdleDock {
     }
 }
 
-fn attempt(store: &Bonds) -> Result<Completed, Failure> {
+static WRITTEN: AtomicU32 = AtomicU32::new(0);
+static FLASHED: AtomicU32 = AtomicU32::new(0);
+
+pub(super) fn flash_done() -> bool {
+    WRITTEN.swap(0, Ordering::Relaxed) == 1
+}
+
+fn mapped() -> &'static mut [u8] {
+    let pages = dygma_device::defy::memory::BONDS;
+    unsafe {
+        core::slice::from_raw_parts_mut(pages.start as *mut u8, (pages.end - pages.start) as usize)
+    }
+}
+
+fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
+    let occupied = store.occupied();
     let p = unsafe { Peripherals::steal() };
     let core = unsafe { cortex_m::Peripherals::steal() };
     let mut events = Events::new();
@@ -75,7 +90,7 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
     connect(&bridge, One);
     connect(&bridge, Two);
     use dygma_neuron_wireless::connection::channel::Choice;
-    let mut menu = pin!(keypad.choose(store.occupied()));
+    let mut menu = pin!(keypad.choose(occupied));
     assert!(poll_once(menu.as_mut()).is_pending());
     bridge.tick(0, [true; 2]);
     let slot = (scenario() % 5) as u8;
@@ -114,8 +129,8 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
             panic!()
         };
         assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
-        assert_eq!(store.occupied()[slot as usize], resumed());
-        let mut again = pin!(keypad.choose(store.occupied()));
+        assert_eq!(occupied[slot as usize], resumed());
+        let mut again = pin!(keypad.choose(occupied));
         assert!(poll_once(again.as_mut()).is_pending());
         bridge.tick(2, [true; 2]);
         assert!(poll_once(again.as_mut()).is_pending());
@@ -141,9 +156,9 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
             Poll::Ready(Ok((None, _)))
         ));
         assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
-        assert_eq!(store.occupied()[slot as usize], resumed());
+        assert_eq!(occupied[slot as usize], resumed());
         assert_eq!(
-            poll_once(keypad.choose(store.occupied())),
+            poll_once(keypad.choose(occupied)),
             Poll::Ready(Choice::Exit)
         );
         exit(0);
@@ -173,6 +188,17 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
         assert!(poll_once(task.as_mut()).is_pending());
         assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 1);
         crate::SETTLE.store(1, Ordering::Relaxed);
+        for _ in 0..40 {
+            assert!(poll_once(task.as_mut()).is_pending());
+        }
+        assert_eq!(FLASHED.load(Ordering::Relaxed), 0x1_000c);
+        send(&bridge, One, HAS_KEYS, &[0, 2, 0, 0, 0]);
+        assert!(poll_once(task.as_mut()).is_pending());
+        send(&bridge, One, HAS_KEYS, &[0; 5]);
+        assert!(poll_once(task.as_mut()).is_pending());
+        assert_eq!(SENT.load(Ordering::Relaxed), 5);
+        PHASE.store(10, Ordering::Relaxed);
+        raise();
     } else if !resumed() {
         for now in [10, 510, 1010] {
             for port in [One, Two] {
@@ -201,9 +227,12 @@ pub(crate) fn run() -> ! {
     use dygma_device::defy::trial::typing;
     use embassy_nrf::interrupt::InterruptExt;
     let mut flash = Flash::new();
-    let initial = block_on(Bonds::load(&mut flash)).unwrap();
+    let mut initial = block_on(Bonds::load(&mut flash)).unwrap();
+    if scenario() == 52 {
+        mapped().fill(0xff);
+    }
     s140::DOCKED.store(scenario() == 52, Ordering::Relaxed);
-    let result = attempt(&initial);
+    let result = attempt(&mut initial);
     let failure = match scenario() {
         24 => Some((Stage::STOP, 6, 0xb2)),
         25 => Some((Stage::STOP, 8, 0x76)),
@@ -217,20 +246,31 @@ pub(crate) fn run() -> ! {
         exit(0);
     }
     let complete = result.unwrap();
-    assert_eq!(complete.detail, 3 | typing::CORNERS);
-    assert!(complete.is_new());
+    if scenario() == 52 {
+        assert_eq!(complete.detail, 5);
+        assert!(!complete.unsaved());
+    } else {
+        assert_eq!(complete.detail, 3 | typing::CORNERS);
+        assert!(complete.unsaved());
+    }
     SUBSCRIPTIONS.store(0, Ordering::Relaxed);
     assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
-    persist(complete, initial, &mut flash);
+    if scenario() == 52 {
+        use embedded_storage_async::nor_flash::NorFlash;
+        let base = dygma_device::defy::memory::BONDS.start;
+        block_on(flash.write(base, mapped())).unwrap();
+    } else {
+        persist(complete, initial, &mut flash);
+    }
 
     interrupt::EGU2_SWI2.disable();
     for value in [&STEP, &ITEM, &CLOCK, &PHASE, &PUBLIC, &SENT, &DISABLED] {
         value.store(0, Ordering::Relaxed);
     }
     RESUME.store(1, Ordering::Relaxed);
-    let reloaded = block_on(Bonds::load(&mut flash)).unwrap();
+    let mut reloaded = block_on(Bonds::load(&mut flash)).unwrap();
     assert_eq!(Peer::load(&reloaded).unwrap().attributes(), ATTRIBUTES);
-    let next = attempt(&reloaded);
+    let next = attempt(&mut reloaded);
     let failure = match scenario() {
         19 => Some((Stage::SECURITY, 4, 0x10)),
         20 => Some((Stage::SECURITY, 4, 0x114)),
@@ -248,7 +288,7 @@ pub(crate) fn run() -> ! {
     } else {
         let next = next.unwrap();
         assert_eq!(next.detail, 3);
-        assert!(!next.is_new());
+        assert_eq!(next.unsaved(), scenario() != 52);
         if scenario() != 52 {
             persist(next, reloaded, &mut flash);
         }
@@ -345,7 +385,10 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             raise();
         }
         0xb2 => {
-            assert_eq!(PHASE.load(Ordering::Relaxed), 11);
+            assert_eq!(
+                PHASE.load(Ordering::Relaxed),
+                if scenario() == 52 { 9 } else { 11 }
+            );
             assert_eq!((a, d), (3, 0));
             assert_eq!(u16::from_le_bytes(bytes(c)), MAX_ATTRIBUTES as u16);
             write(
@@ -364,6 +407,28 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
                     9u16
                 },
             );
+        }
+        0x28 => {
+            let at = a * 4096;
+            assert_eq!(
+                (scenario(), at),
+                (52, dygma_device::defy::memory::BONDS.start)
+            );
+            mapped()[..4096].fill(0xff);
+            FLASHED.fetch_add(0x1_0000, Ordering::Relaxed);
+            WRITTEN.store(1, Ordering::Relaxed);
+            raise();
+        }
+        0x29 => {
+            assert_eq!((scenario(), d), (52, 0));
+            let at = (a - dygma_device::defy::memory::BONDS.start) as usize;
+            for (i, to) in mapped()[at..at + 4 * c as usize].iter_mut().enumerate() {
+                assert_eq!(*to, 0xff);
+                *to = bytes::<1>(b + i as u32)[0];
+            }
+            FLASHED.fetch_add(1, Ordering::Relaxed);
+            WRITTEN.store(1, Ordering::Relaxed);
+            raise();
         }
         0x11 => assert_eq!(DISABLED.fetch_add(1, Ordering::Relaxed), 0),
         0x12 => {

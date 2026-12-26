@@ -25,7 +25,7 @@ pub(crate) const LAYOUT: Layout = Layout {
 };
 const _: () = assert!(MAX_RECORD <= LAYOUT.capacity());
 
-struct Region<'a, 'd, const PEERS: bool>(&'a mut Nvmc<'d>);
+pub struct Region<'a, 'd, const PEERS: bool>(&'a mut Nvmc<'d>);
 
 fn bounds<const PEERS: bool>(offset: u32, len: usize) -> Result<(), Error> {
     if !super::contains::<PEERS>(offset, len) {
@@ -216,7 +216,7 @@ impl<'d> BondFlash<'d> {
             .ok_or(dygma_device::defy::trial::storage::LOADER)
     }
 
-    pub fn pages(&mut self) -> impl NorFlash + '_ {
+    pub fn pages(&mut self) -> Region<'_, 'd, true> {
         Region::<true>(self.0.flash())
     }
 }

@@ -114,6 +114,13 @@ fn timeout_report(mode: Mode, detail: u32) {
 }
 
 #[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "ble-config")]
+fn bonds_writable(at: u32, len: usize) -> bool {
+    dygma_neuron_wireless::bluetooth_settings::peers_permitted(at, len)
+}
+
+#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "ble-config")]
 async fn settle() {
     embassy_time::Timer::after_secs(2).await;
 }
@@ -362,7 +369,7 @@ async fn devices(
                     let mut flash =
                         BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
                     store
-                        .clear(&mut flash.pages(), slot)
+                        .clear(&mut s140::peer::saved::direct(flash.pages()), slot)
                         .await
                         .map_err(|_| (Stage::SETTINGS, 5, 0))?;
                     removed = (u32::from(slot) + 1) << 16;
@@ -376,7 +383,7 @@ async fn devices(
             &core.NVIC,
             endpoint.reborrow(),
             keypad,
-            &store,
+            &mut store,
             slot,
         )
         .await?;
@@ -386,16 +393,13 @@ async fn devices(
             continue;
         };
         let detail = complete.detail;
-        if !docked || complete.is_new() {
+        if complete.unsaved() {
             let mut flash =
                 BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
             complete
-                .save(&mut store, &mut flash.pages())
+                .save(&mut store, &mut s140::peer::saved::direct(flash.pages()))
                 .await
                 .map_err(|_| (Stage::SETTINGS, 6, 0))?;
-            if docked {
-                keypad.rejoin();
-            }
         }
         if !keypad.reopen() {
             return Ok(detail);

@@ -73,13 +73,13 @@ fn channel_menu_clears_the_phone_and_preserves_the_desktop_and_laptop() {
         assert_eq!(sample(1 << 2, 0, all, 1), None);
         assert_eq!(sample(0, 0, all, 2), Some(Choice::Reconnect(1)));
         assert_eq!(sample(0, 1 << 2, all, 3), None);
-        assert_eq!(sample(0, 1 << 2, all, 3002), None);
+        assert_eq!(sample(0, 1 << 2, all, 1002), None);
         assert_eq!(sample(0, 0, all, 3003), None);
         assert_eq!(sample(0, 1 << 2, all, 3004), None);
-        assert_eq!(sample(0, 1 << 2, 0xff, 6004), None);
-        assert_eq!(sample(0, 1 << 2, all, 6005), None);
-        assert_eq!(sample(0, 0, all, 6006), None);
-        assert_eq!(sample(0, 1 << 11, all, u32::MAX - 2999), None);
+        assert_eq!(sample(0, 1 << 2, 0xff, 4004), None);
+        assert_eq!(sample(0, 1 << 2, all, 4005), None);
+        assert_eq!(sample(0, 0, all, 4006), None);
+        assert_eq!(sample(0, 1 << 11, all, u32::MAX - 999), None);
         assert_eq!(sample(0, 1 << 11, all, 0), Some(Choice::Forget(1)));
         assert_eq!(sample(0, 1 << 11, all, 3100), None);
         peers = peers.forget(&mut flash, 1).await.unwrap();

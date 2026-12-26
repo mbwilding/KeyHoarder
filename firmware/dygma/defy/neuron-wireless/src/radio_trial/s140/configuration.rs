@@ -75,7 +75,8 @@ impl<'a> Pipe<'a> {
             match core::future::pending::<Infallible>().await {}
         };
         let mut settings = Configuration::new();
-        let Some(mut storage) = Storage::load_for(Flash, &mut settings, docked()).await else {
+        let Some(mut storage) = Storage::load_for(Flash::<false>, &mut settings, docked()).await
+        else {
             match core::future::pending::<Infallible>().await {}
         };
         loop {
@@ -123,11 +124,15 @@ pub(super) async fn finish() {
         }
     }
 }
-fn permitted(at: u32, len: usize) -> bool {
+fn permitted<const PEERS: bool>(at: u32, len: usize) -> bool {
+    if PEERS {
+        return super::super::super::bonds_writable(at, len);
+    }
     !docked() && bluetooth_settings::permitted(at, len)
 }
 
-struct Flash;
+/// Writes through S140 while it is running. `PEERS` selects the saved hosts instead of settings.
+struct Flash<const PEERS: bool>;
 static RESULT: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static mut BUFFER: [u32; 64] = [0; 64];
@@ -147,19 +152,19 @@ async fn operation<const ID: u8>(at: u32, src: u32, count: u32) -> Result<(), Er
     RESULT.wait().await.then_some(()).ok_or(Error::Other)
 }
 
-impl ErrorType for Flash {
+impl<const PEERS: bool> ErrorType for Flash<PEERS> {
     type Error = Error;
 }
-impl ReadNorFlash for Flash {
+impl<const PEERS: bool> ReadNorFlash for Flash<PEERS> {
     const READ_SIZE: usize = 1;
     fn capacity(&self) -> usize {
         512 * 1024
     }
     async fn read(&mut self, at: u32, out: &mut [u8]) -> Result<(), Error> {
-        let readable = if docked() {
+        let readable = if docked() && !PEERS {
             bluetooth_settings::readable
         } else {
-            permitted
+            permitted::<PEERS>
         };
         if !readable(at, out.len()) {
             return Err(Error::OutOfBounds);
@@ -168,16 +173,18 @@ impl ReadNorFlash for Flash {
         Ok(())
     }
 }
-impl NorFlash for Flash {
+impl<const PEERS: bool> NorFlash for Flash<PEERS> {
     const WRITE_SIZE: usize = 4;
     const ERASE_SIZE: usize = 4096;
     async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
-        if from >= to || !(from | to).is_multiple_of(4096) || !permitted(from, (to - from) as usize)
+        if from >= to
+            || !(from | to).is_multiple_of(4096)
+            || !permitted::<PEERS>(from, (to - from) as usize)
         {
             return Err(Error::OutOfBounds);
         }
         for page in from / 4096..to / 4096 {
-            if !permitted(page * 4096, 4096) || ACTIVE.load(Ordering::Acquire) {
+            if !permitted::<PEERS>(page * 4096, 4096) || ACTIVE.load(Ordering::Acquire) {
                 return Err(Error::Other);
             }
             operation::<0x28>(page, 0, 0).await?;
@@ -188,7 +195,7 @@ impl NorFlash for Flash {
         if !at.is_multiple_of(4)
             || !bytes.len().is_multiple_of(4)
             || bytes.len() > 256
-            || !permitted(at, bytes.len())
+            || !permitted::<PEERS>(at, bytes.len())
             || ACTIVE.load(Ordering::Acquire)
         {
             return Err(Error::Other);
@@ -196,5 +203,44 @@ impl NorFlash for Flash {
         let buffer = (&raw mut BUFFER).cast::<u8>();
         unsafe { ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len()) };
         operation::<0x29>(at, buffer as u32, bytes.len() as u32 / 4).await
+    }
+}
+
+/// Keeps one copy of the pairing writer for S140 on and off.
+#[cfg_attr(feature = "radio-guest", expect(dead_code))]
+pub(crate) enum Pages<F> {
+    Direct(F),
+    Live,
+}
+
+impl<F: NorFlash<Error = Error>> ErrorType for Pages<F> {
+    type Error = Error;
+}
+impl<F: NorFlash<Error = Error>> ReadNorFlash for Pages<F> {
+    const READ_SIZE: usize = 1;
+    fn capacity(&self) -> usize {
+        512 * 1024
+    }
+    async fn read(&mut self, at: u32, out: &mut [u8]) -> Result<(), Error> {
+        match self {
+            Self::Direct(flash) => flash.read(at, out).await,
+            Self::Live => Flash::<true>.read(at, out).await,
+        }
+    }
+}
+impl<F: NorFlash<Error = Error>> NorFlash for Pages<F> {
+    const WRITE_SIZE: usize = 4;
+    const ERASE_SIZE: usize = 4096;
+    async fn erase(&mut self, from: u32, to: u32) -> Result<(), Error> {
+        match self {
+            Self::Direct(flash) => flash.erase(from, to).await,
+            Self::Live => Flash::<true>.erase(from, to).await,
+        }
+    }
+    async fn write(&mut self, at: u32, bytes: &[u8]) -> Result<(), Error> {
+        match self {
+            Self::Direct(flash) => flash.write(at, bytes).await,
+            Self::Live => Flash::<true>.write(at, bytes).await,
+        }
     }
 }

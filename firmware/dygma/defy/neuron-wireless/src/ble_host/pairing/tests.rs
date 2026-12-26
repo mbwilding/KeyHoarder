@@ -139,7 +139,7 @@ fn hosts_without_an_irk_need_a_stable_address_and_the_full_bond() {
             assert_eq!(p.receive(&link(), &SECURITY), Step::Ready);
             let mut key = [5; 17];
             key[16] = 0x43;
-            let (_, pending) = p.finish(link(), &key, &[0; 23]).unwrap();
+            let (_, mut pending) = p.finish(link(), &key, &[0; 23]).unwrap();
             pending.save(&mut store, &mut flash, &[7; 9]).await.unwrap();
             store = Bonds::load(&mut flash).await.unwrap();
             let peer = Peer::at(&store, slot).unwrap();
@@ -169,7 +169,7 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             key[16] = 0x43;
             let mut id = [slot + 6; 23];
             id[16] = 0;
-            let (connected, peer) = pairing.finish(link(), &key, &id).unwrap();
+            let (connected, mut peer) = pairing.finish(link(), &key, &id).unwrap();
             assert!(connected.encrypted && connected.secure_only);
             peer.save(&mut store, &mut flash, &[slot; 16])
                 .await
@@ -793,14 +793,14 @@ fn slot_subscriptions_only_refresh_for_the_same_peer() {
             let mut bond = start_bond(&store, slot, &link);
             assert_eq!(bond.receive(&link, &BONDED), Step::Waiting);
             assert_eq!(bond.receive(&link, &SECURITY), Step::Ready);
-            let (_, pending) = bond.finish(link, &key, &identity).unwrap();
+            let (_, mut pending) = bond.finish(link, &key, &identity).unwrap();
             pending
                 .save(&mut store, &mut flash, &[slot; 3])
                 .await
                 .unwrap();
         }
         for invalid in [&[][..], &[1; bonded::MAX_ATTRIBUTES + 1][..]] {
-            let pending = Peer::refresh(&store, 0).unwrap();
+            let mut pending = Peer::refresh(&store, 0).unwrap();
             assert_eq!(
                 pending.save(&mut store, &mut flash, invalid).await,
                 Err(Error::Length)
@@ -819,7 +819,7 @@ fn slot_subscriptions_only_refresh_for_the_same_peer() {
             [8; bonded::MAX_ATTRIBUTES]
         );
         assert_eq!(Peer::at(&store, 3).unwrap().attributes(), [3; 3]);
-        let stale = Peer::refresh(&store, 0).unwrap();
+        let mut stale = Peer::refresh(&store, 0).unwrap();
         store.clear(&mut flash, 0).await.unwrap();
         assert_eq!(
             stale.save(&mut store, &mut flash, &[9]).await,
@@ -841,19 +841,19 @@ fn the_scanner_menu_requires_a_clean_gesture_before_removing_a_device() {
     let down = [0, 1 << 2, 0, 0, 0];
     for (time, rows, columns) in [
         (0, down, u16::MAX),
-        (3100, down, u16::MAX),
+        (900, down, u16::MAX),
         (3200, [0; 5], u16::MAX),
         (3300, down, u16::MAX),
         (3500, down, 0xff),
         (6600, down, u16::MAX),
         (6800, [0; 5], u16::MAX),
         (6900, down, u16::MAX),
-        (9899, down, u16::MAX),
+        (7899, down, u16::MAX),
     ] {
         assert_eq!(keypad.filter(rows, columns, time), [0; 5]);
         assert!(poll_once(menu.as_mut()).is_pending());
     }
-    assert_eq!(keypad.filter(down, u16::MAX, 9900), [0; 5]);
+    assert_eq!(keypad.filter(down, u16::MAX, 7900), [0; 5]);
     assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Forget(1)));
     let mut refreshed = core::pin::pin!(keypad.choose([false, false, false, false, true]));
     assert!(poll_once(refreshed.as_mut()).is_pending());
@@ -935,7 +935,7 @@ fn dock_starts_saved_reconnect_on_press_but_waits_for_the_selecting_hand_to_type
         (0, left, 2, 0),
         (1, left, 0, 0),
         (4, left, 0, 2),
-        (3000, left, 0, 2),
+        (900, left, 0, 2),
         (3101, left, 0, 0),
         (3102, left, 6, 0),
         (3103, right, 0, 0),
@@ -1067,13 +1067,12 @@ fn dropped_host_in_dock_menu_retries_only_the_active_saved_slot() {
 }
 
 #[test]
-fn dock_pairs_an_empty_slot_and_reconnects_it_once_saved() {
+fn dock_pairs_an_empty_slot_and_lists_it_once_saved() {
     use dygma_connection::channel::Choice;
     let pad = Keypad::docked();
     let empty = [0; 5];
-    let mut occupied = [false, true, false, false, false];
     {
-        let mut menu = core::pin::pin!(pad.choose(occupied));
+        let mut menu = core::pin::pin!(pad.choose([false, true, false, false, false]));
         assert!(poll_once(menu.as_mut()).is_pending());
         pad.filter(empty, u16::MAX, 0);
         pad.filter([2, 0, 0, 0, 0], u16::MAX, 1);
@@ -1096,28 +1095,25 @@ fn dock_pairs_an_empty_slot_and_reconnects_it_once_saved() {
     assert!(pad.unlock());
     assert!(pad.selector().is_none());
     pad.filter(empty, u16::MAX, 20);
-    pad.rejoin();
-    occupied[0] = true;
-    assert_eq!(
-        poll_once(pad.choose(occupied)),
-        Poll::Ready(Choice::Reconnect(0))
-    );
+    pad.saved(0);
+    let scan = |rows, ms| pad.filter_mapped(rows, u16::MAX, ms, |p| p == 0);
+    scan([1, 0, 0, 0, 0], 21);
+    scan(empty, 22);
     assert_eq!(pad.selector().unwrap().paired, 3);
-    pad.filter(empty, u16::MAX, 21);
-    assert!(pad.resume());
+    assert_eq!(pad.selector().unwrap().connected, Some(0));
 }
 
 #[test]
-fn dock_removal_needs_a_continuous_three_second_hold_on_a_live_half() {
+fn dock_removal_needs_a_continuous_one_second_hold_on_a_live_half() {
     use dygma_connection::channel::Choice;
     for (keys, mask, slot) in [(2u16, 0xffu16, 0), (1 << 12, 0xff00, 2)] {
-        for (lost, second, removed) in [(None, 0, true), (Some(1500), 0, false), (None, 4, false)] {
+        for (lost, second, removed) in [(None, 0, true), (Some(500), 0, false), (None, 4, false)] {
             let pad = Keypad::docked();
             let mut menu = core::pin::pin!(pad.choose([true, false, true, false, false]));
             assert!(poll_once(menu.as_mut()).is_pending());
-            let start = u32::MAX - 1000;
+            let start = u32::MAX - 300;
             pad.filter([0; 5], u16::MAX, start);
-            for ms in 1..3001 {
+            for ms in 1..1001 {
                 let gone = lost == Some(ms);
                 let row = if gone {
                     0
@@ -1131,7 +1127,7 @@ fn dock_removal_needs_a_continuous_three_second_hold_on_a_live_half() {
             pad.filter(
                 [0, keys | second, 0, 0, 0],
                 u16::MAX,
-                start.wrapping_add(3001),
+                start.wrapping_add(1001),
             );
             assert_eq!(
                 poll_once(menu.as_mut()),
@@ -1168,7 +1164,9 @@ fn removing_from_the_connected_dock_menu_keeps_or_drops_the_right_host() {
         let hold = [0, 2 << removed, 0, 0, 0];
         scan(hold, 5);
         assert!(poll_once(pad.wait_for_usb()).is_pending());
-        scan(hold, 3005);
+        scan(hold, 1004);
+        assert!(poll_once(pad.wait_for_usb()).is_pending());
+        scan(hold, 1005);
         assert!(poll_once(pad.wait_for_usb()).is_ready());
         assert_eq!(
             poll_once(pad.choose(occupied)),

@@ -63,6 +63,11 @@ pub fn permitted(address: u32, len: usize) -> bool {
 }
 
 #[cfg(target_arch = "arm")]
+pub fn peers_permitted(address: u32, len: usize) -> bool {
+    crate::nvmc::contains::<true>(address, len) && crate::nvmc::power_check::<true>().is_ok()
+}
+
+#[cfg(target_arch = "arm")]
 pub fn readable(address: u32, len: usize) -> bool {
     crate::nvmc::contains::<false>(address, len)
 }

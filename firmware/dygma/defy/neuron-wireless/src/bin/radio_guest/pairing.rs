@@ -323,7 +323,12 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!((a, b), (2, 1));
             raise();
         }
-        0x4b => return 5,
+        0x4b => {
+            if !saved::flash_done() {
+                return 5;
+            }
+            write(a, 2u32);
+        }
         0x61 => return packet(a, b),
         0xb1 => assert_eq!((a, b, c, d), (3, 0, 0, 0)),
         0x7e => assert_eq!(bytes::<5>(b), saved::parameters()),
@@ -359,7 +364,7 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!((a, read(b), read(b + 4)), (3, 0x1000a, 0));
             assert_eq!(u16::from_le_bytes(bytes(read(b + 8))), 29);
             let mut expected = [0; 29];
-            if SENT.fetch_add(1, Ordering::Relaxed) == 1 {
+            if matches!(SENT.fetch_add(1, Ordering::Relaxed), 1 | 3) {
                 expected[3] = 8;
             }
             assert_eq!(bytes::<29>(read(b + 12)), expected);

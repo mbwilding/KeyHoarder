@@ -99,9 +99,11 @@ impl Keypad {
         true
     }
 
-    /// Reconnects the slot just paired in the dock, now that it is saved.
-    pub fn rejoin(&self) {
-        self.state.borrow_mut().rejoin();
+    /// Shows a pairing saved while its host stays connected.
+    pub fn saved(&self, slot: u8) {
+        let mut state = self.state.borrow_mut();
+        state.paired |= 1 << slot;
+        state.occupied[usize::from(slot)] = true;
     }
 
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {

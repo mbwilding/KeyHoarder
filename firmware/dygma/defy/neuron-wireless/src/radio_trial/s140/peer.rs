@@ -1,4 +1,4 @@
-use super::super::{settle, timeout_report, with_timeout};
+use super::super::{timeout_report, with_timeout};
 use super::*;
 use core::{cell::Cell, future::poll_fn, task::Poll};
 use dygma_device::defy::trial::typing;
@@ -304,8 +304,11 @@ async fn type_keys(
     session: Session<'_>,
     service: &Service,
     keypad: &Keypad,
-    settling: bool,
+    live: &saved::Live,
+    save: impl Future<Output = ()>,
 ) -> Trial {
+    let mut save = core::pin::pin!(save);
+    let settling = !live.done.get();
     let sent = Cell::new(0u32);
     let failure = Cell::new(None);
     #[cfg(all(feature = "ble-config", feature = "first-save"))]
@@ -349,40 +352,32 @@ async fn type_keys(
             Either::Second(never) => match never {},
         }
     };
-    let settled = async {
-        if !settling {
-            core::future::pending::<()>().await;
-        }
-        let mut ready = false;
+    let end = {
+        let finished = select(save.as_mut(), keypad.wait_for_usb());
+        let mut typing_session = core::pin::pin!(select(task, finished));
         loop {
-            settle().await;
-            if ready {
-                break;
+            if CONTINUOUS.load(Ordering::Acquire) {
+                embassy_nrf::pac::RTC2.tasks_clear().write_value(1);
             }
-            ready = service
-                .subscriptions()
-                .any(|(_, cccd)| saved::subscription(handle, cccd) == Ok(true));
+            match with_timeout(
+                Duration::from_secs(typing::SECONDS.into()),
+                typing_session.as_mut(),
+            )
+            .await
+            {
+                Ok(Either::First(Err(_))) => break u32::MAX,
+                Ok(Either::First(Ok(()))) => break 0,
+                Ok(Either::Second(_)) => break typing::CORNERS,
+                Err(_) if CONTINUOUS.load(Ordering::Acquire) => continue,
+                Err(_) => break typing::EXPIRED,
+            }
         }
     };
-    let finished = select(settled, keypad.wait_for_usb());
-    let mut typing_session = core::pin::pin!(select(task, finished));
-    let end = loop {
-        if CONTINUOUS.load(Ordering::Acquire) {
-            embassy_nrf::pac::RTC2.tasks_clear().write_value(1);
-        }
-        match with_timeout(
-            Duration::from_secs(typing::SECONDS.into()),
-            typing_session.as_mut(),
-        )
-        .await
-        {
-            Ok(Either::First(Err(_))) => break u32::MAX,
-            Ok(Either::First(Ok(()))) => break 0,
-            Ok(Either::Second(_)) => break typing::CORNERS,
-            Err(_) if CONTINUOUS.load(Ordering::Acquire) => continue,
-            Err(_) => break typing::EXPIRED,
-        }
-    };
+    while live.active.get() {
+        let _ = embassy_futures::poll_once(save.as_mut());
+        #[cfg(all(feature = "ble-config", feature = "first-save"))]
+        configuration::finish().await;
+    }
     #[cfg(all(feature = "ble-config", feature = "first-save"))]
     configuration::finish().await;
     if end == u32::MAX {
@@ -486,7 +481,12 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     }
     timeout_report(typing_mode(), 0xae);
     let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
-    let result = type_keys(&mut rx, handle, session, &service, keypad, false).await;
+    let live = saved::Live {
+        active: Cell::new(false),
+        done: Cell::new(true),
+    };
+    let idle = core::future::pending();
+    let result = type_keys(&mut rx, handle, session, &service, keypad, &live, idle).await;
     let _ = disconnect(&mut rx, handle).await;
     result
 }

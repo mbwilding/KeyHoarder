@@ -232,6 +232,30 @@ pub fn record_part<'a>(
     }
 }
 
+/// A Defy half drops its cable after about 2 ms without a reply, so record work yields between
+/// pieces of this size.
+const RECORD_PIECE: usize = 64;
+
+pub async fn finish_snapshot(response: &mut Response<'_>, model: &Model) {
+    let Response::Snapshot { checksum, len, .. } = response else {
+        return;
+    };
+    let layout = model.record_layout();
+    let (mut crc, mut at) = (!0, 0);
+    loop {
+        yield_now().await;
+        let mut piece = [0; RECORD_PIECE];
+        let total = model.encode_laid_out(&layout, at, &mut piece);
+        let n = (total - at).min(RECORD_PIECE);
+        crc = settings_store::crc32_update(crc, &piece[..n]);
+        at += n;
+        if at == total {
+            break;
+        }
+    }
+    (*checksum, *len) = (!crc, at as u16);
+}
+
 pub fn handle<'s>(
     request: Request<'_>,
     config: &mut Configuration,
@@ -260,15 +284,13 @@ pub fn handle<'s>(
             })
         }
         Request::Snapshot => {
-            // One pass. The halves leave their cable after about 16 ms without a reply.
-            let (checksum, len) = config.model().record_checksum();
             let fields = keyboard_settings::SCHEMA.fields();
             for (dst, field) in scratch.iter_mut().zip(fields) {
                 *dst = *field as u8;
             }
             Response::Snapshot {
-                checksum,
-                len: len as u16,
+                checksum: 0,
+                len: 0,
                 fields: &scratch[..fields.len()],
                 top: config.layers().0,
                 save: save_state(config),
@@ -731,6 +753,38 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         }
     }
 
+    async fn stream_record(
+        &mut self,
+        id: u16,
+        model: &Model,
+        scratch: &mut [u8; MAX_CHUNK],
+    ) -> Result<(), EndpointError> {
+        let layout = model.record_layout();
+        let mut offset = 0;
+        loop {
+            let mut total = 0;
+            for (i, piece) in scratch.chunks_mut(RECORD_PIECE).enumerate() {
+                yield_now().await;
+                total = model.encode_laid_out(&layout, offset + i * RECORD_PIECE, piece);
+            }
+            let data = &scratch[..(total - offset).min(MAX_CHUNK)];
+            let end = offset + data.len();
+            self.respond(
+                id,
+                &Response::Record {
+                    offset: offset as u16,
+                    total: total as u16,
+                    data,
+                },
+            )
+            .await?;
+            if end == total {
+                return Ok(());
+            }
+            offset = end;
+        }
+    }
+
     async fn request(
         &mut self,
         frame: &[u8],
@@ -748,10 +802,14 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         }
         config.update_keyboard(&events.keyboard.borrow());
         let mut scratch = [0u8; MAX_CHUNK];
-        let (response, after) = match protocol::decode::<Request<'_>>(&input[..len]) {
+        let (mut response, after) = match protocol::decode::<Request<'_>>(&input[..len]) {
+            Some(Request::ReadRecord) => {
+                return self.stream_record(id, config.model(), &mut scratch).await;
+            }
             Some(request) => handle(request, config, events, platform, &mut scratch),
             None => (Response::Rejected(Reason::Malformed), After::Nothing),
         };
+        finish_snapshot(&mut response, config.model()).await;
         #[cfg(feature = "rf-replay")]
         if let Some(event) = config.take_side_event() {
             events.rf.record(&event, &mut events.inputs.borrow_mut());
@@ -765,12 +823,6 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         apply_settings(config, events, false);
         if !matches!(after, After::Save) {
             self.respond(id, &response).await?;
-            if let Response::Record { total, .. } = response {
-                for offset in (MAX_CHUNK..usize::from(total)).step_by(MAX_CHUNK) {
-                    self.respond(id, &record_part(config.model(), offset, &mut scratch))
-                        .await?;
-                }
-            }
         }
         match after {
             After::Nothing => {}

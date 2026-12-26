@@ -926,7 +926,7 @@ fn missed_exchange(release: bool, target: usize, index: usize, exhausted: bool) 
     }
 }
 
-fn check_neuron_delays(phase: u32, duration_us: u32, delay: impl Fn(u32) -> u32) {
+fn check_neuron_delays(phase: u32, duration_us: u32, delay: impl Fn(u32) -> u32) -> usize {
     let (peer, mut boards) = pair();
     for board in &mut boards {
         board.matrix.0.regs.us.set(ORIGIN.wrapping_sub(1));
@@ -981,7 +981,6 @@ fn check_neuron_delays(phase: u32, duration_us: u32, delay: impl Fn(u32) -> u32)
                 );
             }
         }
-        assert!(regs.misses > 50);
         assert!(b.half.online());
     }
     assert_eq!(errors, 0, "phase {phase}");
@@ -995,13 +994,32 @@ fn check_neuron_delays(phase: u32, duration_us: u32, delay: impl Fn(u32) -> u32)
         );
         assert_eq!(layer, 1 - (i % 2) as u8);
     }
+    boards.iter().map(|b| b.matrix.0.regs.misses).min().unwrap()
 }
 
 #[test]
 fn periodic_neuron_delays_do_not_interrupt_typing_or_lighting() {
     for phase in (0..7500).step_by(250) {
-        check_neuron_delays(phase, 250_000, |tick| {
+        let misses = check_neuron_delays(phase, 250_000, |tick| {
             1800u32.saturating_sub((tick + phase) % 7500)
+        });
+        assert!(misses > 50);
+    }
+}
+
+#[test]
+fn loading_the_configurator_keeps_both_halves_lit_and_typing() {
+    // The longest estimated piece is 350 us. A single stall over about 2.5 ms drops the cable.
+    const PIECE: u32 = 500;
+    for phase in (0..1000).step_by(50) {
+        let start = 100_000 + phase;
+        check_neuron_delays(phase, 200_000, |tick| {
+            let t = tick.wrapping_sub(start);
+            if t < 40 * (PIECE + 10) {
+                PIECE.saturating_sub(t % (PIECE + 10))
+            } else {
+                0
+            }
         });
     }
 }
@@ -1020,7 +1038,7 @@ fn settings_save_keeps_both_halves_lit_and_typing() {
     let write = keyboard_settings::MAX_RECORD.div_ceil(4 * WRITE_WORDS) as u32 * write_period;
     for phase in (0..erase_period).step_by(50) {
         let start = 50_000 + phase;
-        check_neuron_delays(phase, start + erase + write + 70_000, |tick| {
+        let misses = check_neuron_delays(phase, start + erase + write + 70_000, |tick| {
             let t = tick.wrapping_sub(start);
             if t < erase {
                 erase_us.saturating_sub(t % erase_period)
@@ -1030,6 +1048,7 @@ fn settings_save_keeps_both_halves_lit_and_typing() {
                 0
             }
         });
+        assert!(misses > 50);
     }
 }
 

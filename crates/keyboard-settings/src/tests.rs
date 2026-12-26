@@ -450,15 +450,13 @@ fn packed_settings_round_trip_the_minimum_and_maximum_of_each_field() {
             Model::decode_record(&bytes[..len]).unwrap().settings,
             model.settings
         );
-        for (i, chunk) in bytes[..len].chunks(29).enumerate() {
-            let mut part = [0; 29];
-            assert_eq!(model.encode_part(i * 29, &mut part), len);
-            assert_eq!(chunk, &part[..chunk.len()]);
+        for size in [1, 2, 3, 29, 128, 448] {
+            for (i, chunk) in bytes[..len].chunks(size).enumerate() {
+                let mut part = [0; 448];
+                assert_eq!(model.encode_part(i * size, &mut part[..size]), len);
+                assert_eq!(chunk, &part[..chunk.len()]);
+            }
         }
-        assert_eq!(
-            model.record_checksum(),
-            (settings_store::crc32(&bytes[..len]), len)
-        );
     }
 }
 

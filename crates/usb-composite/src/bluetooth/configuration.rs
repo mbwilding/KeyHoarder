@@ -100,8 +100,9 @@ impl<'a> Channel<'a> {
                     settings.sync_display(&events.change_display());
                 }
                 settings.update_keyboard(&events.keyboard.borrow());
-                let (response, after) =
+                let (mut response, after) =
                     config::handle(request, settings, events, platform, &mut scratch);
+                config::finish_snapshot(&mut response, settings.model()).await;
                 #[cfg(feature = "first-save")]
                 if matches!(after, config::After::Save) {
                     settings.save_state = platform.save(settings).await;

@@ -83,19 +83,15 @@ pub const MAX_RECORD: usize = section(true, keyboard_engine::geometry::KEYS * 2)
     + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES);
 
 /// Lays the record out and keeps the part of it that falls in `out`, which starts `skip`
-/// bytes in. Sections go out in order so a checksum needs a single pass.
+/// bytes in. Everything outside that part is skipped without reading it.
 struct Writer<'a> {
     out: &'a mut [u8],
     skip: usize,
     at: usize,
-    crc: Option<u32>,
 }
 
 impl Writer<'_> {
     fn bytes(&mut self, bytes: &[u8]) {
-        if let Some(crc) = &mut self.crc {
-            *crc = settings_store::crc32_update(*crc, bytes);
-        }
         let (at, end) = (self.at, self.skip + self.out.len());
         let (from, to) = (at.max(self.skip), (at + bytes.len()).min(end));
         if from < to {
@@ -104,27 +100,61 @@ impl Writer<'_> {
         self.at += bytes.len();
     }
 
-    fn words(&mut self, words: impl IntoIterator<Item = u16>) {
-        for word in words {
-            self.bytes(&word.to_le_bytes());
+    fn words(&mut self, len: usize, read: impl Fn(usize) -> u16) {
+        let start = self.at;
+        let first = (self.skip.saturating_sub(start) / 2).min(len);
+        let end = self.skip + self.out.len();
+        let last = end.saturating_sub(start).div_ceil(2).min(len);
+        for i in first..last {
+            self.at = start + 2 * i;
+            self.bytes(&read(i).to_le_bytes());
         }
+        self.at = start + 2 * len;
     }
 
     fn section(&mut self, id: u16, len: usize, body: impl FnOnce(&mut Self)) {
-        self.words([id, len as u16]);
-        let start = self.at;
-        body(self);
-        debug_assert_eq!(self.at - start, len);
-        self.bytes(&[0; 3][..len.next_multiple_of(4) - len]);
+        let end = self.at + 4 + len.next_multiple_of(4);
+        if end > self.skip && self.at < self.skip + self.out.len() {
+            self.bytes(&id.to_le_bytes());
+            self.bytes(&(len as u16).to_le_bytes());
+            let start = self.at;
+            body(self);
+            debug_assert_eq!(self.at - start, len);
+            self.bytes(&[0; 3][..end - self.at]);
+        }
+        self.at = end;
     }
 }
 
-fn trim_padding<T: Eq>(values: &[T], padding: T) -> &[T] {
-    let len = values
-        .iter()
-        .rposition(|v| *v != padding)
-        .map_or(0, |i| i + 1);
-    &values[..len]
+/// The length without trailing padding.
+fn trimmed<T: PartialEq>(values: &[T], padding: T) -> usize {
+    let mut len = values.len();
+    while len > 0 && values[len - 1] == padding {
+        len -= 1;
+    }
+    len
+}
+
+/// Compares words because the unused end of a table is long.
+fn trimmed_zeros(bytes: &[u8]) -> usize {
+    let (words, rest) = bytes.as_chunks::<4>();
+    let tail = trimmed(rest, 0);
+    if tail > 0 {
+        return words.len() * 4 + tail;
+    }
+    let mut len = words.len();
+    while len > 0 && u32::from_ne_bytes(words[len - 1]) == 0 {
+        len -= 1;
+    }
+    trimmed(&bytes[..len * 4], 0)
+}
+
+/// Used lengths of the tables that lose their padding. Reuse it to encode a record in parts.
+pub struct RecordLayout {
+    multi: usize,
+    macros: usize,
+    colors: usize,
+    chords: usize,
 }
 
 fn words(data: &[u8]) -> impl Iterator<Item = u16> + '_ {
@@ -145,55 +175,63 @@ impl Model {
     /// Fills `out` with the record from `skip` bytes in and returns the whole record's length,
     /// for a board that cannot hold a record in memory.
     pub fn encode_part(&self, skip: usize, out: &mut [u8]) -> usize {
-        let mut w = Writer {
-            out,
-            skip,
-            at: 0,
-            crc: None,
-        };
-        self.write(&mut w);
-        w.at
+        self.encode_laid_out(&self.record_layout(), skip, out)
     }
 
-    /// The record's checksum and length without encoding it anywhere.
-    pub fn record_checksum(&self) -> (u32, usize) {
-        let mut w = Writer {
-            out: &mut [],
-            skip: 0,
-            at: 0,
-            crc: Some(!0),
-        };
-        self.write(&mut w);
-        (!w.crc.unwrap_or_default(), w.at)
+    pub fn record_layout(&self) -> RecordLayout {
+        let rows = self.tables.chords[1..].as_chunks::<9>().0;
+        RecordLayout {
+            multi: if FEATURES.multi {
+                trimmed(&self.tables.multi_actions, u16::MAX)
+            } else {
+                0
+            },
+            macros: if FEATURES.macros {
+                trimmed_zeros(&self.tables.macros)
+            } else {
+                0
+            },
+            colors: if FEATURES.lighting {
+                trimmed_zeros(self.tables.colors.packed())
+            } else {
+                0
+            },
+            chords: if FEATURES.chords {
+                1 + 9 * trimmed(rows, EMPTY_ROW)
+            } else {
+                0
+            },
+        }
     }
 
-    fn write(&self, w: &mut Writer<'_>) {
+    /// Like `encode_part` for a model that has not changed since `layout` was taken.
+    pub fn encode_laid_out(&self, layout: &RecordLayout, skip: usize, out: &mut [u8]) -> usize {
+        let mut w = Writer { out, skip, at: 0 };
         // Multi-action entries first so keys decode against the aliases they were stored with.
         if FEATURES.multi {
-            let actions = trim_padding(&self.tables.multi_actions, u16::MAX);
+            let actions = &self.tables.multi_actions[..layout.multi];
             w.section(MULTI_ACTIONS, actions.len() * 2, |b| {
-                b.words(actions.iter().copied());
+                b.words(actions.len(), |i| actions[i]);
             });
         }
         w.section(KEYS, self.custom.len() * 2, |b| {
-            b.words(self.custom.iter().map(|&code| self.aliases.read(code)))
+            b.words(self.custom.len(), |i| self.aliases.read(self.custom[i]))
         });
         if FEATURES.macros {
-            let macros = trim_padding(&self.tables.macros, 0);
+            let macros = &self.tables.macros[..layout.macros];
             w.section(MACROS, macros.len(), |b| b.bytes(macros));
         }
         if FEATURES.lighting {
             w.section(PALETTE, self.tables.palette.len(), |b| {
                 b.bytes(&self.tables.palette)
             });
-            let colors = trim_padding(self.tables.colors.packed(), 0);
+            let colors = &self.tables.colors.packed()[..layout.colors];
             w.section(PACKED_COLORS, colors.len(), |b| b.bytes(colors));
         }
         if FEATURES.chords {
-            let rows = self.tables.chords[1..].as_chunks::<9>().0;
-            let chords = &self.tables.chords[..1 + 9 * trim_padding(rows, EMPTY_ROW).len()];
+            let chords = &self.tables.chords[..layout.chords];
             w.section(CHORDS, chords.len() * 2, |b| {
-                b.words(chords.iter().copied())
+                b.words(chords.len(), |i| chords[i])
             });
         }
         if FEATURES.lighting {
@@ -216,13 +254,14 @@ impl Model {
         w.section(LAYOUT, 4, |b| {
             // The first byte once hid two fixed layers and is kept so saved records still match.
             b.bytes(&[1, self.keyscan]);
-            b.words([self.default_layer]);
+            b.words(1, |_| self.default_layer);
         });
         w.section(LAYER_NAMES, LAYER_NAMES_COUNT * LAYER_NAME_BYTES, |b| {
             for name in &self.layer_names {
                 b.bytes(name);
             }
         });
+        w.at
     }
 
     /// Loads a record over the defaults. Unknown sections are skipped, and values that fail

@@ -61,6 +61,9 @@ impl<M: Mapping, const ROWS: usize> Menu<M, ROWS> {
         occupied: [bool; COUNT],
         now_ms: u32,
     ) -> Option<Choice> {
+        const {
+            assert!(ROWS >= 2, "slot selection and clearing need two rows");
+        }
         let previous = core::mem::take(&mut self.gesture);
         if columns != 0 && rows == [0; ROWS] {
             self.gesture = Gesture::Ready;
@@ -136,6 +139,9 @@ impl<M: Mapping, const ROWS: usize> Menu<M, ROWS> {
         occupied: [bool; COUNT],
         now_ms: u32,
     ) -> Option<Choice> {
+        const {
+            assert!(ROWS >= 2, "slot selection and clearing need two rows");
+        }
         if self
             .interrupted
             .is_some_and(|start| now_ms.wrapping_sub(start) >= M::REJOIN_MS)
@@ -216,5 +222,46 @@ mod tests {
         assert_eq!(sample(0, 16, 1010), Some(Choice::Forget(3)));
         assert_eq!(sample(0, 0, 1011), None);
         assert_eq!(sample(1, 0, 1012), Some(Choice::Exit));
+    }
+
+    #[test]
+    fn two_row_menu_expires_a_selection_after_the_configured_rejoin_interval() {
+        for delay in [
+            1,
+            Narrow::REJOIN_MS - 1,
+            Narrow::REJOIN_MS,
+            Narrow::REJOIN_MS + 1,
+        ] {
+            let mut menu = Menu::<Narrow, 2>::after_release();
+            let start = u32::MAX - 8;
+            let columns = Narrow::COLUMNS;
+            let occupied = [true; COUNT];
+            assert_eq!(menu.sample([2, 0], columns, occupied, start - 1), None);
+            assert_eq!(menu.sample([2, 0], columns >> 1, occupied, start), None);
+            let now = start.wrapping_add(delay);
+            assert_eq!(
+                menu.sample([0; 2], columns, occupied, now),
+                (delay < Narrow::REJOIN_MS).then_some(Choice::Reconnect(0))
+            );
+            assert_eq!(menu.sample([0, 2], columns, occupied, now), None);
+            assert_eq!(menu.sample([0, 2], 0, occupied, now.wrapping_add(1)), None);
+            assert_eq!(
+                menu.sample([0, 2], columns, occupied, now.wrapping_add(CLEAR_HOLD_MS)),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn docked_menu_accepts_a_two_row_matrix_and_requires_a_stable_link() {
+        let mut menu = Menu::<Narrow, 2>::after_release();
+        let all = Narrow::COLUMNS;
+        let occupied = [false; COUNT];
+        assert_eq!(menu.docked([2, 0], all, 0, false, occupied, 1), None);
+        assert_eq!(menu.docked([0, 0], all, all, false, occupied, 2), None);
+        assert_eq!(
+            menu.docked([2, 0], all, all, false, occupied, 3),
+            Some(Choice::Pair(0))
+        );
     }
 }

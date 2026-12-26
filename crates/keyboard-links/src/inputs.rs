@@ -195,18 +195,32 @@ mod tests {
     }
 
     #[test]
-    fn an_immediate_battery_sensor_can_have_its_own_refresh_deadline() {
-        let mut b = Battery::default();
-        b.level_sample(75);
-        b.status_sample(POLICY, Some(1));
-        assert_eq!(b.readings(), (Some(75), Some(1)));
-        b.request_status(u32::MAX - 4);
-        assert!(!b.tick(POLICY, 14));
-        assert!(b.tick(POLICY, 15));
-        assert!(!b.tick(POLICY, 16));
-        b.disconnected(17);
-        assert_eq!(b.readings(), (None, Some(1)));
-        assert!(!b.tick(POLICY, 47));
-        assert_eq!(b.readings(), (None, Some(4)));
+    fn a_delayed_disconnect_does_not_drop_the_replacement_links_battery() {
+        struct Detached;
+        impl Wired for Detached {
+            fn telemetry(&self) -> Telemetry {
+                Telemetry::new()
+            }
+            fn connected(&self, _: Port) -> Option<Side> {
+                None
+            }
+            fn take_samples(&mut self) -> (u32, [Option<Sample>; 2]) {
+                (44, [None, Some(Sample::Disconnect)])
+            }
+            fn battery_policy(&self, _: Side) -> Policy {
+                POLICY
+            }
+        }
+        let mut inputs = Inputs::<4, 12>::default();
+        inputs.rf_takeover(1, 42);
+        inputs.radio(&Remote(Some(Link::Bluetooth)), [false, true]);
+        inputs.battery[1].level_sample(41);
+        inputs.wired(&mut Detached, [0; 4]);
+        assert_eq!(inputs.telemetry().right.level, Some(41));
+        assert_eq!(inputs.telemetry().right.link, Link::Bluetooth);
+        inputs.wired(&mut Detached, [0; 4]);
+        assert_eq!(inputs.telemetry().right.level, None);
+        inputs.radio(&Remote(None), [false; 2]);
+        assert!(!inputs.telemetry().right.connected);
     }
 }

@@ -121,3 +121,72 @@ impl Battery {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const POLICY: Policy = Policy {
+        count_first: true,
+        status_samples: 1,
+        refresh: true,
+        grace_ms: 30,
+        request_ms: 20,
+    };
+
+    #[test]
+    fn an_immediate_battery_sensor_can_have_its_own_refresh_deadline() {
+        let mut b = Battery::default();
+        b.level_sample(75);
+        b.status_sample(POLICY, Some(1));
+        assert_eq!(b.readings(), (Some(75), Some(1)));
+        b.request_status(u32::MAX - 4);
+        assert!(!b.tick(POLICY, 14));
+        assert!(b.tick(POLICY, 15));
+        assert!(!b.tick(POLICY, 16));
+        b.disconnected(17);
+        assert_eq!(b.readings(), (None, Some(1)));
+        assert!(!b.tick(POLICY, 47));
+        assert_eq!(b.readings(), (None, Some(DISCONNECTED)));
+    }
+
+    #[test]
+    fn an_unavailable_reading_resets_the_filter_and_preserves_other_measurements() {
+        let mut battery = Battery::default();
+        let policy = Policy {
+            status_samples: 2,
+            ..POLICY
+        };
+        battery.level_sample(58);
+        battery.status_sample(policy, Some(2));
+        battery.status_sample(policy, None);
+        assert_eq!(battery.readings(), (Some(58), None));
+        battery.status_sample(policy, Some(2));
+        assert_eq!(battery.readings(), (Some(58), None));
+        battery.status_sample(policy, Some(2));
+        battery.level_sample(101);
+        assert_eq!(battery.readings(), (None, Some(2)));
+        battery.level_sample(0);
+        assert_eq!(battery.readings(), (Some(0), Some(2)));
+    }
+
+    #[test]
+    fn a_rejoining_sensor_cancels_grace_and_can_disable_refresh() {
+        let mut battery = Battery::default();
+        let policy = Policy {
+            count_first: false,
+            refresh: false,
+            grace_ms: 65_000,
+            ..POLICY
+        };
+        battery.status_sample(policy, Some(1));
+        assert_eq!(battery.readings().1, Some(DISCONNECTED));
+        battery.status_sample(policy, Some(1));
+        battery.disconnected(100);
+        assert!(!battery.tick(policy, 65_099));
+        battery.level_sample(42);
+        battery.request_status(65_100);
+        assert!(!battery.tick(policy, 200_000));
+        assert_eq!(battery.readings(), (Some(42), Some(1)));
+    }
+}

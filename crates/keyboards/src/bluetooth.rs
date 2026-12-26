@@ -49,19 +49,23 @@ impl Keyboard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::DYGMA_DEFY;
+    use crate::BOARD;
 
     #[test]
     fn names_fit_and_keep_slot_numbers() {
+        let board = Keyboard {
+            name: "Test Split",
+            ..BOARD
+        };
         for slot in 0..5 {
-            let packet = DYGMA_DEFY.bluetooth_advertisement(Some(slot), false);
-            assert_eq!(&packet.data[13..24], b"Dygma Defy ");
+            let packet = board.bluetooth_advertisement(Some(slot), false);
+            assert_eq!(&packet.data[13..24], b"Test Split ");
             assert_eq!(packet.data[24], b'1' + slot);
             assert_eq!((packet.len, packet.data[2], packet.data[11]), (25, 4, 13));
         }
         let other = Keyboard {
             name: "Another Board XéLong",
-            ..DYGMA_DEFY
+            ..BOARD
         };
         let packet = other.bluetooth_advertisement(Some(2), true);
         assert_eq!(&packet.data[13..packet.len], b"Another Board X 3");

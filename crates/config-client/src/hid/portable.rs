@@ -1,4 +1,4 @@
-use super::{Endpoint, REPORT, check_write, input, output};
+use super::{Endpoint, REPORT, check_write, configuration_path, input, output};
 use crate::Transport;
 use hidapi::{BusType, DeviceInfo, HidApi, HidDevice};
 use std::{
@@ -11,18 +11,14 @@ use std::{
 static DISCOVERY: Mutex<()> = Mutex::new(());
 
 fn endpoint(device: &DeviceInfo) -> Option<Endpoint> {
-    if device.usage_page() != config_protocol::USAGE_PAGE
-        || device.usage() != config_protocol::USAGE
-    {
-        return None;
-    }
+    let path = configuration_path(device.path(), device.usage_page(), device.usage())?;
     let usb = match device.bus_type() {
         BusType::Usb => Some((device.vendor_id(), device.product_id())),
         BusType::Bluetooth => None,
         _ => return None,
     };
     Some(Endpoint {
-        path: device.path().to_str().ok()?.into(),
+        path,
         usb,
         bluetooth: usb.is_none(),
         name: device

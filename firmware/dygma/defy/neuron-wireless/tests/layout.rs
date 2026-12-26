@@ -129,3 +129,37 @@ fn a_live_edit_keeps_factory_fallthrough_on_navigation() {
     keyboard.scan_rows([0, 0, 0, 0, 4], || {}, |event| events.push(event));
     assert!(matches!(events.as_slice(), [Output::Keyboard(report)] if report[7] == 16));
 }
+
+#[test]
+fn the_defy_is_registered() {
+    use keyboards::{DYGMA_DEFY, find};
+    let defy = find("dygma", "defy").unwrap();
+    assert_eq!(defy.name, "Dygma Defy");
+    assert_eq!((defy.usb_vendor, defy.usb_product), (0x35ef, 0x0012));
+    assert_eq!(defy.usb_product_name(), "Defy");
+    assert_eq!((defy.usb_manufacturer, defy.name), ("Dygma", "Dygma Defy"));
+    assert_eq!((defy.positions(), defy.keys.len()), (80, 70));
+    assert_eq!(defy.index(&defy.keys[69]), 79);
+    assert!(defy.features.battery && defy.features.wireless && defy.features.chords);
+    assert_eq!(defy.firmware[0].board, "neuron-wireless");
+    assert_eq!(defy.firmware[0].features, ["device"]);
+    assert_eq!(
+        (defy.leds, defy.palette.len(), defy.strips.len()),
+        (178, 16, 3)
+    );
+    assert_eq!((defy.keys[0].led, defy.keys[69].led), (Some(0), Some(62)));
+    assert_eq!(defy.layers[1].name, "Navigation");
+    assert_eq!(
+        (defy.factory_code(0), defy.factory_code(76)),
+        (0x29, 0xc00a)
+    );
+    assert_eq!(defy.factory_code(160), 0x35);
+    assert_eq!(
+        (defy.factory_color(70), defy.factory_color(178 + 70)),
+        (4, 3)
+    );
+    assert_eq!(defy.factory_color(2 * 178), 4);
+    assert_eq!(defy.palette[defy.factory_color(3 * 178) as usize], [0; 4]);
+    assert_eq!(*defy, DYGMA_DEFY);
+    assert!(find("dygma", "raise").is_none());
+}

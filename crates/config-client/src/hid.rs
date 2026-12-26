@@ -18,6 +18,14 @@ pub struct Endpoint {
     pub bluetooth: bool,
 }
 
+#[cfg(any(windows, target_os = "macos", test))]
+fn configuration_path(path: &std::ffi::CStr, page: u16, usage: u16) -> Option<PathBuf> {
+    if page != config_protocol::USAGE_PAGE || usage != config_protocol::USAGE || path.is_empty() {
+        return None;
+    }
+    Some(path.to_str().ok()?.into())
+}
+
 pub(crate) fn output<'a>(
     bluetooth: bool,
     frame: &[u8; REPORT],
@@ -54,6 +62,21 @@ pub(crate) fn check_write(expected: usize, written: usize) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_addressable_configuration_collections_can_be_opened() {
+        use config_protocol::{USAGE, USAGE_PAGE};
+        for path in [c"DevSrvsID:4294967809", cr"\\?\hid#vid_3297&pid_1977&mi_02"] {
+            assert_eq!(
+                configuration_path(path, USAGE_PAGE, USAGE),
+                Some(PathBuf::from(path.to_str().unwrap()))
+            );
+            assert_eq!(configuration_path(path, 1, 6), None);
+            assert_eq!(configuration_path(path, USAGE_PAGE, USAGE + 1), None);
+        }
+        assert_eq!(configuration_path(c"", USAGE_PAGE, USAGE), None);
+        assert_eq!(configuration_path(c"\xff", USAGE_PAGE, USAGE), None);
+    }
 
     #[test]
     fn unnumbered_usb_reports_use_a_zero_prefix_only_on_write() {

@@ -122,7 +122,9 @@ pub fn prepare() {
                     && PRIOR.len() == 179_552
                     && TOP == 0x5a000)
                 || (RUST_END == 0x49a20 && PRIOR.len() == 175_016 && TOP == 0x5a000)
-                || (RUST_END == 0x59b30 && PRIOR.len() == 175_016 && TOP == 0x5a000)
+                || (matches!(RUST_END, 0x59b30 | 0x59c50)
+                    && PRIOR.len() == 175_016
+                    && TOP == 0x5a000)
                 || (RUST_END == 0x596c8 && PRIOR.len() == 179_688 && TOP == 0x5a000)
                 || (RUST_END == 0x59de8 && PRIOR.len() == 179_384 && TOP == 0x5a000)
                 || (matches!(RUST_END, 0x59cb8 | 0x59e58)

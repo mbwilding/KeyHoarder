@@ -107,6 +107,14 @@ While docked the remote half reaches the Neuron through the local radio. The sca
 
 Stock sends command `0003` on docking, which restarts the radio. Scanner `a6fcbade` now does the same for docking and for recovery while docked. It waits up to 1.5 seconds for the restart notice, then sets the radio up without it. Digits 9 to 12 of the docked record now hold the refused status.
 
+The owner then docked again and both halves worked.
+
+### Slow right half while docked
+
+The right half took a while to connect in that test. The left record read `5e17f00f 01070155`: one docked session, still joined after about 87 seconds with the right half online, and at least 15 faults. The first was a request refused with status `0107`. The meaning of that status is not traced.
+
+Every such fault restarts the local radio, which costs the 250 ms pause plus the restart, about 300 ms in the simulation. Repeated restarts would explain the delay, but the log cannot show when the faults happened. The scanner may be able to retry the refused request without a restart. The right record `5d800071 00000000` covers only the moment after a restart, so it says nothing about the dock.
+
 ### SPI faults found from the record
 
 Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/trace.rs) failed on `64b39802` sources.
@@ -126,7 +134,7 @@ Next steps:
 6. Done on 26 December. The owner confirmed layer and Shift holds, the first key after two idle minutes and a switch off and on. The RF link held for three and a half minutes until the switch went off and returned about two seconds later on battery alone.
 7. Done on 26 December. Installed `4911a5c7` on the left half directly from stock with approval. All 221,184 bytes verified. With both halves unplugged the owner confirmed typing. Both moved to RF at 100% on battery. The underglow was dark because the saved wireless underglow brightness is 0. Wired is 255.
 8. Done on 26 December. The owner raised the wireless underglow to a very low level in the Configurator and confirmed it works.
-9. Done on 26 December. Scanner `f7a1d229` went on both halves and the left half worked docked. The right did not, so the left half now runs `a6fcbade`. Repeat the dock test with both halves, then cable both and decode the record. The archive is `~/Documents/Dygma/defy-2026-12-26-reset-U1VYbA`.
+9. Done on 26 December. Scanner `f7a1d229` went on both halves and the left half worked docked. The right did not, so the left half now runs `a6fcbade`. Both halves then worked docked. Next, make the [right half connect faster](#slow-right-half-while-docked) and install that scanner on both halves. The archive is `~/Documents/Dygma/defy-2026-12-26-reset-U1VYbA`.
 10. Test a longer session and battery life.
 
 The private archive `~/Documents/Dygma/defy-2026-12-26-right5-7LPtYU` holds the images, tools and fresh backups for `4911a5c7`. `defy-2026-12-25-right4-mYxDme` beside it holds those for `64b39802` and the recorded run in `wireless.log`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.

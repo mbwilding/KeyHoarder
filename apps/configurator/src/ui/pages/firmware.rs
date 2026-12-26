@@ -299,7 +299,11 @@ pub fn view(s: &State, p: &Palette) -> El {
     let running = s.ready().map(|kb| {
         surface::card(
             p,
-            "Installed firmware",
+            if s.focus_target().is_some() {
+                "Installed Neuron firmware"
+            } else {
+                "Installed firmware"
+            },
             col()
                 .gap(6.0)
                 .child(

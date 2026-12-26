@@ -14,7 +14,10 @@ thread_local! {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Device(HidDevice);
+pub(super) struct Device {
+    hid: HidDevice,
+    bluetooth: bool,
+}
 
 pub fn supported() -> bool {
     navigator()
@@ -27,36 +30,52 @@ pub fn supported() -> bool {
 }
 
 impl Device {
-    pub fn bluetooth(&self) -> bool {
-        self.0.collections().iter().any(|c| {
+    fn keyboard(hid: HidDevice) -> Option<Self> {
+        let mut compatible = false;
+        let bluetooth = hid.collections().iter().any(|c| {
             let c: web_sys::HidCollectionInfo = c.unchecked_into();
-            c.get_usage_page() == Some(config_protocol::USAGE_PAGE)
-                && c.get_usage() == Some(config_protocol::USAGE)
-                && [c.get_input_reports(), c.get_output_reports()]
-                    .into_iter()
-                    .all(|rs| {
-                        rs.is_some_and(|rs| {
-                            rs.iter()
-                                .any(|r| r.get_report_id() == Some(config_protocol::BLE_ID))
-                        })
+            if c.get_usage_page() != Some(config_protocol::USAGE_PAGE)
+                || c.get_usage() != Some(config_protocol::USAGE)
+            {
+                return false;
+            }
+            compatible = true;
+            [c.get_input_reports(), c.get_output_reports()]
+                .into_iter()
+                .all(|rs| {
+                    rs.is_some_and(|rs| {
+                        rs.iter()
+                            .any(|r| r.get_report_id() == Some(config_protocol::BLE_ID))
                     })
-        })
+                })
+        });
+        if !compatible
+            || (!bluetooth && keyboards::find_usb((hid.vendor_id(), hid.product_id())).is_none())
+        {
+            return None;
+        }
+        Some(Self { hid, bluetooth })
     }
-    pub fn id(&self) -> (u16, u16) {
-        (self.0.vendor_id(), self.0.product_id())
+
+    pub fn bluetooth(&self) -> bool {
+        self.bluetooth
+    }
+
+    pub fn usb(&self) -> Option<(u16, u16)> {
+        (!self.bluetooth).then(|| (self.hid.vendor_id(), self.hid.product_id()))
     }
 
     pub fn product_name(&self) -> String {
-        self.0.product_name()
+        self.hid.product_name()
     }
 
     pub fn matches(&self, gone: &JsValue) -> bool {
-        JsValue::from(self.0.clone()) == *gone
+        JsValue::from(self.hid.clone()) == *gone
     }
 
     pub async fn listen(&self, receive: impl Fn(&[u8]) + 'static) -> Result<Reports, String> {
         if !self.opened() {
-            JsFuture::from(self.0.open()).await.map_err(message)?;
+            JsFuture::from(self.hid.open()).await.map_err(message)?;
         }
         let bluetooth = self.bluetooth();
         let id = if bluetooth {
@@ -75,18 +94,18 @@ impl Device {
             let bytes: Vec<u8> = (0..data.byte_length()).map(|i| data.get_uint8(i)).collect();
             receive(&bytes);
         });
-        self.0
+        self.hid
             .set_oninputreport(Some(listener.as_ref().unchecked_ref()));
         Ok(listener)
     }
 
     pub fn close(&self) {
-        self.0.set_oninputreport(None);
-        let _ = self.0.close();
+        self.hid.set_oninputreport(None);
+        let _ = self.hid.close();
     }
 
     pub fn opened(&self) -> bool {
-        self.0.opened()
+        self.hid.opened()
     }
 
     pub async fn write(&self, frame: &mut [u8]) -> Result<(), String> {
@@ -96,7 +115,7 @@ impl Device {
             0
         };
         let sent = self
-            .0
+            .hid
             .send_report_with_u8_slice(id, frame)
             .map_err(message)?;
         JsFuture::from(sent).await.map_err(message)?;
@@ -125,7 +144,7 @@ pub(super) async fn choose(usb: Option<(u16, u16)>) -> Result<Device, String> {
         .get(0)
         .dyn_into()
         .map_err(|_| "No keyboard was chosen.".to_string())?;
-    Ok(Device(device))
+    Device::keyboard(device).ok_or_else(|| "Choose a supported keyboard running KeyHoarder.".into())
 }
 
 pub(super) async fn granted() -> Result<Vec<Device>, String> {
@@ -140,17 +159,7 @@ pub(super) async fn granted() -> Result<Vec<Device>, String> {
     Ok(known
         .iter()
         .filter_map(|d| d.dyn_into::<HidDevice>().ok())
-        .filter(|device| {
-            device.collections().iter().any(|c| {
-                let c: web_sys::HidCollectionInfo = c.unchecked_into();
-                (c.get_usage_page(), c.get_usage())
-                    == (
-                        Some(config_protocol::USAGE_PAGE),
-                        Some(config_protocol::USAGE),
-                    )
-            })
-        })
-        .map(Device)
+        .filter_map(Device::keyboard)
         .collect())
 }
 

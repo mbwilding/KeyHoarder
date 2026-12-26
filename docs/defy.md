@@ -16,7 +16,7 @@ Stock loader entry can erase settings. The browser keeps temporary restore data 
 
 Save changes and export a [KeyHoarder backup](../apps/configurator/README.md#save-a-backup). Cable both halves and the Neuron. Open **Firmware Update → Get latest firmware**. Confirm only when asked.
 
-An update starts with the Neuron, then offers to update both halves. Wait for verification after each restart. A matching scanner is skipped. If the Neuron already supports this service, **Update halves only** can retry an interrupted scanner update. Keep both halves cabled. Tap the top left key to confirm, or the top right if the left half is unavailable. Recovery after interruption has only been simulated.
+The version shown is for the Neuron. The halves do not report their installed version. A full update starts with the Neuron, then offers to update both halves. Wait for verification after each restart. A matching scanner is skipped. Use **Update halves only** to check both scanners even if the Neuron is current, or to retry an interrupted scanner update on compatible firmware. Keep both halves cabled. Tap the top left key to confirm, or the top right if the left half is unavailable. Recovery after interruption has only been simulated.
 
 ## Bluetooth
 

@@ -71,7 +71,7 @@ Esc    F1     F2 F3 F4 F5       F6 F7 F8 F9 F10    F11
 
 ## In this repository
 
-[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. The STM32 scanner maps the physical switches to five rows of twelve logical positions with the thumb keys on the last row. KeyHoarder's Keyboard Manager offers a virtual Voyager built from the manifest.
+[`keyboards/zsa/voyager/keyboard.toml`](../keyboards/zsa/voyager/keyboard.toml) holds the layout and the three layers. The STM32 scanner maps the physical switches to five rows of twelve logical positions with the thumb keys on the last row. On Home, choose **Add virtual → ZSA → Voyager** to preview the layout.
 
 All 156 assignments matched the [Oryx defaults at revision B495Jd](https://configure.zsa.io/voyager/layouts/E5AmY/B495Jd/0) in the December 2026 comparison. Tapping the top left key sends `=` and holding it sends Escape. The three presets are `#ff0000`, `#42ff00` and `#000eff`. KeyHoarder starts with layer colours and uses its own [effects](keyboards.md#lighting). The comparison covers assignments and preset values. Physical output still needs checking.
 

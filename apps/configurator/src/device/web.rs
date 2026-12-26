@@ -47,12 +47,14 @@ fn identify(d: &Device) -> Found {
         devices.push(d.clone());
         devices.len() - 1
     });
-    let id = d.id();
-    let name = keyboards::find_usb(id).map_or_else(|| d.product_name(), |b| b.name.into());
+    let id = d.usb();
+    let name = id
+        .and_then(keyboards::find_usb)
+        .map_or_else(|| d.product_name(), |b| b.name.into());
     Found {
         slot,
         bluetooth: d.bluetooth(),
-        id: Some(id),
+        id,
         name,
     }
 }
@@ -94,7 +96,7 @@ pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
 async fn choose(usb: Option<(u16, u16)>) -> Result<Found, String> {
     let device = transport::choose(usb).await?;
     let found = identify(&device);
-    if usb.is_some() && (found.id != usb || found.bluetooth) {
+    if usb.is_some() && found.id != usb {
         return Err("Choose the keyboard used for installation.".into());
     }
     Ok(found)
@@ -135,9 +137,7 @@ pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
     let Ok(known) = granted().await else {
         return false;
     };
-    let mut matching = known
-        .into_iter()
-        .filter(|d| d.id() == usb && !d.bluetooth());
+    let mut matching = known.into_iter().filter(|d| d.usb() == Some(usb));
     let Some(device) = matching.next() else {
         return false;
     };
@@ -160,8 +160,7 @@ pub async fn reopen(handle: AppHandle<State>, usb: (u16, u16)) -> bool {
 }
 
 async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<String, String> {
-    let (vendor, product) = device.id();
-    let name = format!("{} {vendor:04x}:{product:04x}", device.product_name());
+    let name = device.product_name();
     let session = Rc::new(RefCell::new(Session::default()));
     let inbox = Rc::new(Inbox::default());
     let bluetooth = device.bluetooth();
@@ -290,7 +289,7 @@ async fn restore_device(usb: (u16, u16), ask: bool) -> Result<Option<Device>, St
         let mut matching = granted()
             .await?
             .into_iter()
-            .filter(|d| d.id() == usb && !d.bluetooth());
+            .filter(|d| d.usb() == Some(usb));
         if let Some(device) = matching.next() {
             return Ok(matching.next().is_none().then_some(device));
         }

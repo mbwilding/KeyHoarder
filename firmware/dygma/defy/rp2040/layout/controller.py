@@ -175,7 +175,7 @@ def catalogue(work, monitor, packages=None, dock=False):
             package = (packages / f"scanner.{feature}").read_bytes()
             pins = {
                 "shared-spi": "fbb77fd7bea7a5a9599002f52ef4e781db6f1c7d56d16670cc1eccad4d144960",
-                "dock": "a6fcbadea7c0d56c10804050765c27eab131b2d1a0b0b88573f57165afa93a5b",
+                "dock": "fedb4aa8304836c73190ae9cd3742c7b311bdf85dc25aa294b59812c9adc3ae3",
                 "mixed-budget": "d20d0665c16385668fda25c6de1f82ff4b740fbfa737c929040f3490876a97ff",
             }
             check(digest(package).hex() == pins[feature], f"unexpected {feature} package")

@@ -1433,7 +1433,7 @@ pub fn dock_scanner(root: &Path) -> Result<()> {
     let target = "thumbv6m-none-eabi";
     let out = thumb_dir(root);
     for (features, limit) in [
-        ("dock-budget", 7 * 4096),
+        ("dock-budget", 8 * 4096),
         ("dock-budget,mixed-budget", 13 * 4096),
     ] {
         println!("Measuring {features} for offline tests only");

@@ -115,6 +115,16 @@ The right half took a while to connect in that test. The left record read `5e17f
 
 Every such fault restarts the local radio, which costs the 250 ms pause plus the restart, about 300 ms in the simulation. Repeated restarts would explain the delay, but the log cannot show when the faults happened. The scanner may be able to retry the refused request without a restart. The right record `5d800071 00000000` covers only the moment after a restart, so it says nothing about the dock.
 
+### Refused writes to the other half
+
+On 26 December the owner docked on Neuron `ba1899e0`, saw the slot menu on the left half and typed on both halves. The right half again connected late and may have shown the wrong lights. The left record again had `0107` as its first fault.
+
+The stock radio application returns `0107` at file offset `22dc2` for writes to the other half when that link is down or its send queue lacks space. It returns before queuing any bytes. The stock scanner handles this code separately at `136ec`. While its retry count is nonzero it arms a timer with 20 and keeps the bytes. Otherwise it drops them. It does not restart the radio there. Ours treated the code as a fault and restarted the radio, which closes the link to the right half.
+
+Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. **It is not installed.** The same code on an undocked half still ends the session.
+
+The sealed package is 52,736 bytes in 13 pages. The dock only measurement build grew to eight pages, so its limit rose from seven. That build is never installed.
+
 ### Slot menu while docked
 
 Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green for connecting. That was added while both halves ran stock. Neuron `ba1899e0` sends the slot display from the cabled menu instead. Saved slots are white and empty slots blue, with red below a saved slot. The chosen slot pulses and the edge chases while it connects. Reopening the menu shows the connected slot in green. The colors and layout follow Dygma's `LedModeSerializable_BluetoothPairing`. The change is on the Neuron only and sends no extra host or brightness commands. New pairings still need USB power.

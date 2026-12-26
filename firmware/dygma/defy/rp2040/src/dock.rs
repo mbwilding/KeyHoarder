@@ -126,9 +126,17 @@ enum Operation {
     CancelledWrite,
 }
 
+/// The link is down or its send queue is full. Stock sends the same bytes again.
+const NOT_SENT: u16 = 0x107;
+const RESEND_MS: u32 = 20;
+const RESENDS: u8 = 10;
+
 pub struct RelayRadio {
     join: Join,
     release_pending: bool,
+    refused: Option<(u32, Operation)>,
+    resends: u8,
+    outgoing: ([u8; MAX_RF_SIZE], u8),
     pending: Option<(u32, Operation)>,
     timeout_ms: u32,
     quiet_ms: u32,
@@ -169,6 +177,9 @@ impl RelayRadio {
             state: Remote::Offline,
             join: Join::Probe,
             release_pending: false,
+            refused: None,
+            resends: 0,
+            outgoing: ([0; MAX_RF_SIZE], 0),
             setup: Startup::for_radio(now_ms, quiet_ms, timeout_ms, remote, address),
             remote,
         })
@@ -230,10 +241,15 @@ impl RelayRadio {
                     return Err(Error::UnexpectedCommand);
                 }
                 self.pending = None;
-                if status != 0 {
+                if status == NOT_SENT {
+                    if matches!(op, Operation::Probe | Operation::Confirm | Operation::Data) {
+                        self.refuse(now_ms, op);
+                    }
+                } else if status != 0 {
                     self.disconnect();
                     self.fault = Some(StartupState::Rejected(status));
                 } else {
+                    self.resends = 0;
                     match op {
                         Operation::Probe => self.join = Join::Waiting(now_ms),
                         Operation::Confirm => self.join = Join::Online,
@@ -263,7 +279,47 @@ impl RelayRadio {
         Ok(())
     }
 
+    fn refuse(&mut self, now: u32, op: Operation) {
+        if self.resends < RESENDS {
+            self.resends += 1;
+            self.refused = Some((now, op));
+        } else {
+            self.rejoin();
+        }
+    }
+
+    /// Drop the packet and join the other half again on the open pipe.
+    fn rejoin(&mut self) {
+        self.disconnect();
+        self.state = Remote::Connected;
+    }
+
+    pub fn resend(&mut self, now: u32, send: impl FnOnce(Frame<'_>) -> bool) -> bool {
+        let Some((since, op)) = self.refused else {
+            return false;
+        };
+        if self.pending.is_some() || now.wrapping_sub(since) < RESEND_MS {
+            return false;
+        }
+        let (bytes, len) = &self.outgoing;
+        let sent = send(Self::write_frame(self.remote, &bytes[..usize::from(*len)]));
+        if sent {
+            self.refused = None;
+            self.pending = Some((now, op));
+        }
+        sent
+    }
+
+    fn write_frame(remote: Side, payload: &[u8]) -> Frame<'_> {
+        Frame {
+            command: if remote == Side::Left { 0x17 } else { 0x18 },
+            payload,
+        }
+    }
+
     fn disconnect(&mut self) {
+        self.refused = None;
+        self.resends = 0;
         self.release_pending |= matches!(self.join, Join::Online | Join::Confirm);
         self.state = Remote::Offline;
         self.join = Join::Probe;
@@ -288,19 +344,12 @@ impl RelayRadio {
         packet: Packet<'_>,
         enqueue: impl FnOnce(Frame<'_>) -> bool,
     ) -> Result<bool, Error> {
-        if self.pending.is_some() || self.fault.is_some() {
+        if self.pending.is_some() || self.refused.is_some() || self.fault.is_some() {
             return Ok(false);
         }
-        let mut buf = [0; MAX_RF_SIZE];
-        let frame = Frame {
-            command: if self.remote == Side::Left {
-                0x17
-            } else {
-                0x18
-            },
-            payload: packet.write_rf(&mut buf)?,
-        };
-        if !enqueue(frame) {
+        let payload = packet.write_rf(&mut self.outgoing.0)?;
+        self.outgoing.1 = payload.len() as u8;
+        if !enqueue(Self::write_frame(self.remote, payload)) {
             return Ok(false);
         }
         self.pending = Some((now, op));
@@ -313,6 +362,9 @@ impl RelayRadio {
         }
         if matches!(self.state, Remote::Offline) {
             return self.setup.wake_in_ms(now);
+        }
+        if let Some((since, _)) = self.refused {
+            return Some(RESEND_MS.saturating_sub(now.wrapping_sub(since)));
         }
         if self.release_pending {
             return None;
@@ -378,7 +430,7 @@ impl RelayRadio {
             return Ok(Receive::Accepted(0));
         }
         if matches!(
-            self.pending,
+            self.pending.or(self.refused),
             Some((_, Operation::Probe | Operation::Confirm))
         ) {
             return Ok(Receive::Blocked);
@@ -600,10 +652,7 @@ impl Scanner {
         self.radio.pending = None;
         match op {
             Operation::Read => self.radio.state = Remote::Readable,
-            Operation::Data => {
-                self.radio.disconnect();
-                self.radio.state = Remote::Connected;
-            }
+            Operation::Data => self.radio.rejoin(),
             Operation::Probe
             | Operation::Confirm
             | Operation::CancelledRead
@@ -681,14 +730,16 @@ impl Scanner {
             return state;
         }
         let mut blocked = false;
-        let offer = |frame: Frame<'_>| {
+        let mut offer = |frame: Frame<'_>| {
             blocked = !send(frame);
             !blocked
         };
-        if !self.radio.handshake(now, offer) && !blocked {
+        if !self.radio.resend(now, &mut offer) && !self.radio.handshake(now, &mut offer) {
             self.radio.request_read(now, |frame| {
-                blocked = !send(frame);
-                !blocked
+                !blocked && {
+                    blocked = !send(frame);
+                    !blocked
+                }
             });
         }
         if blocked {

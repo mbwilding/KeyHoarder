@@ -22,8 +22,8 @@ const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
 const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
 #[cfg(test)]
 const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
-const PAGED_DOCK: &str = "ed6c5ffa37c73b652575f71ae738e4f87621f701c1cd66dbcea28c9a92df5f08";
-const PAGED_DOCK_CRC: &str = "C0002e000,0001c028,5ca9ad76#";
+const PAGED_DOCK: &str = "bb0716a3940189a05d40c998c5005ad464105f05d8cf373573cb5a930df5bc3d";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001c028,dafb26de#";
 const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
 const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";

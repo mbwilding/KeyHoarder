@@ -233,3 +233,28 @@ fn a_radio_stuck_in_its_old_role_still_opens_the_remote_pipe() {
         }
     }
 }
+
+/// Restarting the radio for each refusal delays the other half.
+#[test]
+fn a_full_remote_queue_never_restarts_the_radio() {
+    for i in 0..2 {
+        let (mut writes, mut opens) = (0, None);
+        dock(i, 6000, |regs, now| {
+            let us = regs.us.get();
+            let bus = regs.bus.as_mut().unwrap();
+            if now > DOCKED && *opens.get_or_insert(bus.opens) < bus.opens {
+                opens = Some(bus.opens);
+                bus.queue(us, &mut regs.irq, 0x4012, &[2 - i as u8]);
+            }
+            bus.refuse_writes = (DOCKED..4000).contains(&now);
+            if now == 4000 {
+                writes = bus.remote_writes;
+                assert!(writes > 50, "{writes}");
+            }
+            if now == 5000 {
+                assert!(bus.remote_writes > writes);
+                assert_eq!(bus.resets, 1);
+            }
+        });
+    }
+}

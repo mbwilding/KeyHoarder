@@ -73,6 +73,9 @@ pub(in crate::board::tests) struct Bus {
     /// Only a reset frees the old role.
     pub(super) stuck: bool,
     pub(super) resets: usize,
+    /// The remote pipe is down or full.
+    pub(super) refuse_writes: bool,
+    pub(super) remote_writes: usize,
     pub(super) lose_restart: bool,
     pub(super) booting: Option<u32>,
     pub(super) probes: usize,
@@ -488,7 +491,11 @@ impl Bus {
                 0x8021,
                 &self.voltage.unwrap_or(3900).to_le_bytes(),
             ),
-            (0x17 | 0x18, _) if self.docked => ack(self, irq),
+            (0x17 | 0x18, _) if self.docked => {
+                self.remote_writes += 1;
+                let low = if self.refuse_writes { 7 } else { 0 };
+                self.queue(now, irq, 0x8002, &[low, u8::from(low != 0)]);
+            }
             (cmd @ (0x17 | 0x18), data) => {
                 assert_eq!(cmd, 0x16 + u16::from(self.pipe));
                 self.upstream.push_back(data.to_vec());

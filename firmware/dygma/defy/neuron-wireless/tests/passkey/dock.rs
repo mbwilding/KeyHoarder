@@ -929,6 +929,67 @@ fn uncertain_writes_cannot_confirm_a_new_remote() {
     assert!(!radio.online());
 }
 
+#[test]
+fn a_refused_write_is_sent_again_without_restarting_the_radio() {
+    let mut radio = configured_radio(Side::Left);
+    radio_event(&mut radio, 0x4012);
+    let send = |scanner: &mut RelayRadio, now, op: fn(&Frame<'_>) -> bool| {
+        scanner.resend(now, |f| f.command == 0x18 && op(&f))
+    };
+    assert!(radio.handshake(110, |_| true));
+    write_ack(&mut radio, 111, 0x107);
+    assert!(radio.configured_pipe().is_some());
+    assert!(!radio.handshake(112, |_| panic!()));
+    assert!(!send(&mut radio, 130, |_| panic!()));
+    assert!(!send(&mut radio, 131, |_| false));
+    assert!(send(&mut radio, 131, |f| f.payload[2] == 1));
+    write_ack(&mut radio, 132, 0);
+
+    let mut radio = configured_radio(Side::Left);
+    join_radio(&mut radio);
+    let command = slot(10, 21, &[7; 24]);
+    assert!(radio.send_remote(200, &command, |_| true).unwrap());
+    let mut now = 200;
+    for _ in 0..10 {
+        write_ack(&mut radio, now, 0x107);
+        assert!(radio.online());
+        assert_eq!(radio.wake_in_ms(now), Some(20));
+        assert!(!radio.send_remote(now, &command, |_| panic!()).unwrap());
+        // Keys from the other half still get through.
+        radio_event(&mut radio, 0x4011);
+        assert!(radio.request_read(now, |_| true));
+        radio
+            .accept(
+                now,
+                Frame {
+                    command: 0x8211,
+                    payload: &[],
+                },
+            )
+            .unwrap();
+        now += 20;
+        assert!(send(&mut radio, now, |f| f.payload[2] == 21
+            && f.payload[6..] == [7; 24]));
+    }
+    write_ack(&mut radio, now, 0x107);
+    assert!(!radio.online());
+    assert!(radio.configured_pipe().is_some());
+    assert!(!send(&mut radio, now + 20, |_| panic!()));
+    assert_eq!(
+        radio.forward(|p| p == slot(10, 3, &[])),
+        Ok(Receive::Accepted(0))
+    );
+    assert!(radio.handshake(now + 20, |f| f.payload[2] == 1));
+
+    let mut radio = configured_radio(Side::Left);
+    join_radio(&mut radio);
+    assert!(radio.send_remote(200, &command, |_| true).unwrap());
+    write_ack(&mut radio, 201, 0x107);
+    radio_event(&mut radio, 0x4013);
+    radio_event(&mut radio, 0x4012);
+    assert!(!send(&mut radio, 300, |_| panic!()));
+}
+
 fn dock_signals(connectors: [bool; 2]) -> dygma_connection::Signals {
     dygma_connection::Signals {
         wireless_board: true,

@@ -7,7 +7,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | Component | Last verified state |
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `ba1899e0`, installed on 26 December. It replaced `0181bdfc`, which replaced `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
-| Left half | KeyHoarder dock scanner `a6fcbade`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
+| Left half | KeyHoarder dock scanner `fedb4aa8`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
 | Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
@@ -121,7 +121,7 @@ On 26 December the owner docked on Neuron `ba1899e0`, saw the slot menu on the l
 
 The stock radio application returns `0107` at file offset `22dc2` for writes to the other half when that link is down or its send queue lacks space. It returns before queuing any bytes. The stock scanner handles this code separately at `136ec`. While its retry count is nonzero it arms a timer with 20 and keeps the bytes. Otherwise it drops them. It does not restart the radio there. Ours treated the code as a fault and restarted the radio, which closes the link to the right half.
 
-Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. **It is not installed.** The same code on an undocked half still ends the session.
+Scanner `fedb4aa8` keeps the refused bytes and sends them again after 20 ms, up to ten times. Reads from the right half continue meanwhile. After that it releases the right half's keys and joins it again on the open pipe. In a [three second refusal](../firmware/dygma/defy/rp2040/src/board/tests/usb/docked.rs) the previous code got five writes out. The new code sent more than 50 with no restart beyond the one on docking. The link to the late connection and wrong lights on hardware is inferred. It was installed on the left half at 12:35 AWST and has not been tested docked. The same code on an undocked half still ends the session.
 
 The sealed package is 52,736 bytes in 13 pages. The dock only measurement build grew to eight pages, so its limit rose from seven. That build is never installed.
 

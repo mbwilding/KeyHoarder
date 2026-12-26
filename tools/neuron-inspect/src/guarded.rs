@@ -10,10 +10,10 @@ const BATTERY_TRACE: &str = "684564fd67b9ef0c5f0279f885ba1cdc492d8dbb6b6bbbcdea1
 const BATTERY_TRACE_CRC: &str = "C0002e000,0002be58,bb441766#";
 const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
-const LIT_DOCK: &str = "1aa4363b67ab22146fe89a1b1b5de6949972614a61a7bb23e84f654636710ab7";
-const LIT_DOCK_CRC: &str = "C0002e000,0002bcb8,0181bdfc#";
 const MENU_DOCK: &str = "a4e7a0d5378027fd8b641f42c4e77bed68ab8891b89e7159b1b602d10620e194";
 const MENU_DOCK_CRC: &str = "C0002e000,0002bde8,ba1899e0#";
+const SLOT_DOCK: &str = "7c9fa177777aa08f11082a4d19d716423f0e720836138d01a7ede5ebdb5301d5";
+const SLOT_DOCK_CRC: &str = "C0002e000,0002b6c8,99d656ef#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]
@@ -130,7 +130,7 @@ impl Mode {
             Self::Trial => TRIAL,
             Self::Survey => SURVEY,
             Self::BatteryTrace => BATTERY_TRACE,
-            Self::Dock => MENU_DOCK,
+            Self::Dock => SLOT_DOCK,
             Self::BatteryReturn => HOT_DOCK,
             #[cfg(test)]
             Self::Integrated => "06eaa03c8c3a21e31592841de3216a41fe05cce7003b1b415e7629353bd14491",
@@ -145,12 +145,12 @@ impl Mode {
             | Self::ContinuousReturn
             | Self::IntegratedReturn
             | Self::RuntimeReturn => RADIO_TRIAL,
-            Self::DockReturn => LIT_DOCK,
+            Self::DockReturn => MENU_DOCK,
             Self::BleConfig | Self::BleUpdate => BLE_CONFIG,
             Self::BleReturn => RADIO_TRIAL,
             Self::PagedDock => PAGED_DOCK,
             Self::Paged => PAGED,
-            Self::PagedDockReturn => MENU_DOCK,
+            Self::PagedDockReturn => SLOT_DOCK,
             Self::PagedReturn => RADIO_TRIAL,
             Self::KhSurvey => KH_SURVEY,
             Self::KhReturn => RADIO_TRIAL,
@@ -400,10 +400,10 @@ impl<'a> Guard<'a> {
             Mode::BatteryReturn => {
                 Some((BATTERY_TRACE_CRC.into(), "battery diagnostic application"))
             }
-            Mode::DockReturn => Some((MENU_DOCK_CRC.into(), "menu dock application")),
+            Mode::DockReturn => Some((SLOT_DOCK_CRC.into(), "slot dock application")),
             Mode::BatteryTrace => Some((HOT_DOCK_CRC.into(), "hot dock application")),
-            Mode::Dock => Some((LIT_DOCK_CRC.into(), "lit dock application")),
-            Mode::PagedDock => Some((MENU_DOCK_CRC.into(), "Dock controller application")),
+            Mode::Dock => Some((MENU_DOCK_CRC.into(), "menu dock application")),
+            Mode::PagedDock => Some((SLOT_DOCK_CRC.into(), "Dock controller application")),
             #[cfg(test)]
             Mode::IntegratedReturn => {
                 Some((INTEGRATED_CRC.into(), "Integrated controller application"))
@@ -464,8 +464,8 @@ impl<'a> Guard<'a> {
             Mode::Upgrade | Mode::Return | Mode::ExitRescue => Some(UPGRADED),
             Mode::Rescue | Mode::UpdateRescue => Some(RESCUE_CRC),
             Mode::RadioReturn => Some(PRIOR_RADIO_CRC),
-            Mode::DockReturn => Some(LIT_DOCK_CRC),
-            Mode::PagedDockReturn => Some(MENU_DOCK_CRC),
+            Mode::DockReturn => Some(MENU_DOCK_CRC),
+            Mode::PagedDockReturn => Some(SLOT_DOCK_CRC),
             #[cfg(test)]
             Mode::Integrated => Some(INTEGRATED_CRC),
             #[cfg(test)]
@@ -481,7 +481,7 @@ impl<'a> Guard<'a> {
             | Mode::RuntimeReturn => Some(RADIO_TRIAL_CRC),
             Mode::BatteryTrace => Some(BATTERY_TRACE_CRC),
             Mode::BatteryReturn => Some(HOT_DOCK_CRC),
-            Mode::Dock => Some(MENU_DOCK_CRC),
+            Mode::Dock => Some(SLOT_DOCK_CRC),
             Mode::BleConfig | Mode::BleUpdate => Some(BLE_CONFIG_CRC),
             Mode::BleReturn => Some(RADIO_TRIAL_CRC),
             Mode::PagedDock => Some(PAGED_DOCK_CRC),
@@ -850,9 +850,9 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
         }
         Mode::BatteryTrace => println!("Require hot dock firmware. Install battery diagnostics."),
         Mode::BatteryReturn => println!("Require battery diagnostics. Restore hot dock firmware."),
-        Mode::Dock => println!("Require lit dock firmware. Install menu dock firmware."),
+        Mode::Dock => println!("Require menu dock firmware. Install slot dock firmware."),
         Mode::DockReturn => {
-            println!("Require menu dock firmware. Restore lit dock firmware.")
+            println!("Require slot dock firmware. Restore menu dock firmware.")
         }
         Mode::DockStock => println!("Restore stock across the combined Neuron trial pages."),
         Mode::BleUpdate => {
@@ -1096,13 +1096,13 @@ mod tests {
         for (prefix, digest, other) in [
             (
                 "--guarded-dock-config release radio candidate",
+                SLOT_DOCK,
                 MENU_DOCK,
-                LIT_DOCK,
             ),
             (
                 "--guarded-dock-return release radio candidate",
-                LIT_DOCK,
                 MENU_DOCK,
+                SLOT_DOCK,
             ),
             (
                 "--guarded-battery-trace release radio candidate",
@@ -1114,7 +1114,7 @@ mod tests {
                 HOT_DOCK,
                 BATTERY_TRACE,
             ),
-            ("--guarded-dock-stock release radio", STOCK, MENU_DOCK),
+            ("--guarded-dock-stock release radio", STOCK, SLOT_DOCK),
             (
                 "--guarded-radio-trial release radio candidate",
                 RADIO_TRIAL,
@@ -1138,11 +1138,11 @@ mod tests {
             (
                 "--guarded-paged-dock release radio candidate",
                 PAGED_DOCK,
-                MENU_DOCK,
+                SLOT_DOCK,
             ),
             (
                 "--guarded-paged-dock-return release radio candidate",
-                MENU_DOCK,
+                SLOT_DOCK,
                 PAGED_DOCK,
             ),
             (

@@ -20,16 +20,16 @@ use embassy_nrf::{
 
 pub(super) static PAIRING: AtomicBool = AtomicBool::new(false);
 pub(super) static CONTINUOUS: AtomicBool = AtomicBool::new(false);
-#[cfg(feature = "dock-runtime")]
+#[cfg(any(feature = "dock-runtime", feature = "radio-guest"))]
 pub(super) static DOCKED: AtomicBool = AtomicBool::new(false);
 pub(super) static DEVICES: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn docked() -> bool {
-    #[cfg(feature = "dock-runtime")]
+    #[cfg(any(feature = "dock-runtime", feature = "radio-guest"))]
     {
         DOCKED.load(Ordering::Acquire)
     }
-    #[cfg(not(feature = "dock-runtime"))]
+    #[cfg(not(any(feature = "dock-runtime", feature = "radio-guest")))]
     false
 }
 

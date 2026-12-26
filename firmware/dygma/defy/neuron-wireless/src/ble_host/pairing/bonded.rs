@@ -120,6 +120,10 @@ impl Bonding {
 }
 
 impl Pending {
+    pub fn is_new(&self) -> bool {
+        !self.refresh
+    }
+
     pub async fn save(
         mut self,
         store: &mut Bonds,

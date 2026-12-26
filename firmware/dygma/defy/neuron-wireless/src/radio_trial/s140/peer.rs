@@ -1,4 +1,4 @@
-use super::super::{timeout_report, with_timeout};
+use super::super::{settle, timeout_report, with_timeout};
 use super::*;
 use core::{cell::Cell, future::poll_fn, task::Poll};
 use dygma_device::defy::trial::typing;
@@ -304,6 +304,7 @@ async fn type_keys(
     session: Session<'_>,
     service: &Service,
     keypad: &Keypad,
+    settling: bool,
 ) -> Trial {
     let sent = Cell::new(0u32);
     let failure = Cell::new(None);
@@ -348,7 +349,23 @@ async fn type_keys(
             Either::Second(never) => match never {},
         }
     };
-    let mut typing_session = core::pin::pin!(select(task, keypad.wait_for_usb()));
+    let settled = async {
+        if !settling {
+            core::future::pending::<()>().await;
+        }
+        let mut ready = false;
+        loop {
+            settle().await;
+            if ready {
+                break;
+            }
+            ready = service
+                .subscriptions()
+                .any(|(_, cccd)| saved::subscription(handle, cccd) == Ok(true));
+        }
+    };
+    let finished = select(settled, keypad.wait_for_usb());
+    let mut typing_session = core::pin::pin!(select(task, finished));
     let end = loop {
         if CONTINUOUS.load(Ordering::Acquire) {
             embassy_nrf::pac::RTC2.tasks_clear().write_value(1);
@@ -361,7 +378,7 @@ async fn type_keys(
         {
             Ok(Either::First(Err(_))) => break u32::MAX,
             Ok(Either::First(Ok(()))) => break 0,
-            Ok(Either::Second(())) => break typing::CORNERS,
+            Ok(Either::Second(_)) => break typing::CORNERS,
             Err(_) if CONTINUOUS.load(Ordering::Acquire) => continue,
             Err(_) => break typing::EXPIRED,
         }
@@ -374,7 +391,7 @@ async fn type_keys(
     if let Some(error) = failure.get() {
         return Err(error);
     }
-    if sent.get() == 0 {
+    if sent.get() == 0 && !settling {
         return Err((Stage::HID, 4, 0));
     }
     let detail = sent.get().min(typing::REPORTS) | end;
@@ -429,6 +446,7 @@ async fn disconnect(rx: &mut Receiver, handle: u16) -> Result<(), Failure> {
     .map_err(|_| (Stage::TIMEOUT, 5, 0x76))?
 }
 
+#[cfg(not(feature = "powered-dock"))]
 pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &Keypad) -> Trial {
     timeout_report(typing_mode(), 0x10);
     let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
@@ -468,7 +486,7 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     }
     timeout_report(typing_mode(), 0xae);
     let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
-    let result = type_keys(&mut rx, handle, session, &service, keypad).await;
+    let result = type_keys(&mut rx, handle, session, &service, keypad, false).await;
     let _ = disconnect(&mut rx, handle).await;
     result
 }

@@ -113,6 +113,11 @@ fn timeout_report(mode: Mode, detail: u32) {
     }));
 }
 
+#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+async fn settle() {
+    embassy_time::Timer::after_secs(2).await;
+}
+
 fn deadline(mode: Mode) {
     timeout_report(mode, 0);
     let timer = pac::RTC2;
@@ -269,10 +274,13 @@ async fn pair(
     let radio = async {
         let resources = s140::resources!(p);
         if matches!(mode, Mode::Devices | Mode::Bluetooth) {
-            devices(resources, endpoint, &keypad).await
-        } else {
-            s140::peer::run(resources, endpoint, &keypad).await
+            return devices(resources, endpoint, &keypad).await;
         }
+        // The slot menu replaces this test. The dock build needs its space.
+        #[cfg(feature = "powered-dock")]
+        return Err((Stage::START, 10, 0));
+        #[cfg(not(feature = "powered-dock"))]
+        s140::peer::run(resources, endpoint, &keypad).await
     };
     match select(split, radio).await {
         Either::First(never) => never,
@@ -349,7 +357,6 @@ async fn devices(
             })?;
             match choice {
                 Choice::Exit => return Ok(removed),
-                Choice::Pair(_) | Choice::Forget(_) if docked => continue,
                 Choice::Forget(slot) => {
                     require_disabled()?;
                     let mut flash =
@@ -359,6 +366,7 @@ async fn devices(
                         .await
                         .map_err(|_| (Stage::SETTINGS, 5, 0))?;
                     removed = (u32::from(slot) + 1) << 16;
+                    pac::RTC2.tasks_clear().write_value(1);
                 }
                 Choice::Pair(slot) | Choice::Reconnect(slot) => break slot,
             };
@@ -378,13 +386,16 @@ async fn devices(
             continue;
         };
         let detail = complete.detail;
-        if !docked {
+        if !docked || complete.is_new() {
             let mut flash =
                 BondFlash::open(Nvmc::new(resources.nvmc.reborrow())).map_err(blocked)?;
             complete
                 .save(&mut store, &mut flash.pages())
                 .await
                 .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+            if docked {
+                keypad.rejoin();
+            }
         }
         if !keypad.reopen() {
             return Ok(detail);

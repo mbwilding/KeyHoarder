@@ -58,7 +58,7 @@ fn main() -> ! {
         exit(0)
     }
     s140::CONTINUOUS.store(scenario() == 31, Ordering::Relaxed);
-    if scenario() >= 42 {
+    if (42..52).contains(&scenario()) {
         use dygma_neuron_wireless::ble_host::startup::Resources;
         require_disabled().unwrap();
         let p = unsafe { Peripherals::steal() };
@@ -166,7 +166,7 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         write(read(c + 4), 0u16);
         return 0;
     }
-    if (7..42).contains(&case) && n >= 27 {
+    if (matches!(case, 7..42 | 52)) && n >= 27 {
         return pairing::dispatch(id, [a, b, c, d]);
     }
     match (n, id) {
@@ -352,6 +352,19 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 
 #[path = "radio_guest/pairing.rs"]
 mod pairing;
+
+static SETTLE: AtomicU32 = AtomicU32::new(0);
+
+async fn settle() {
+    core::future::poll_fn(|_| {
+        if SETTLE.load(Ordering::Relaxed) == 0 {
+            return core::task::Poll::Pending;
+        }
+        SETTLE.fetch_sub(1, Ordering::Relaxed);
+        core::task::Poll::Ready(())
+    })
+    .await
+}
 
 async fn with_timeout<F: Future>(duration: embassy_time::Duration, f: F) -> Result<F::Output, ()> {
     static RENEWALS: AtomicU32 = AtomicU32::new(0);

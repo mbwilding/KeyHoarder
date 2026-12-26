@@ -47,6 +47,7 @@ struct Entry {
     missing_since: [Option<u32>; 2],
     corners_since: Option<u32>,
     reopen: bool,
+    forget: Option<u8>,
     digits: Zeroizing<[u8; 6]>,
     count: usize,
     flags: u32,
@@ -94,22 +95,34 @@ impl Keypad {
         if !self.docked || entry.slot.is_none() || entry.menu.is_none() {
             return false;
         }
-        entry.menu = None;
-        entry.phase = Phase::Returning;
-        entry.reopen = true;
-        entry.ready = false;
-        entry.selection = 0;
+        entry.rejoin();
         true
+    }
+
+    /// Reconnects the slot just paired in the dock, now that it is saved.
+    pub fn rejoin(&self) {
+        self.state.borrow_mut().rejoin();
     }
 
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
         {
             let mut state = self.state.borrow_mut();
+            if let Some(slot) = state.forget.take() {
+                return Choice::Forget(slot);
+            }
+            let paired = occupied
+                .iter()
+                .rev()
+                .fold(0, |mask, &saved| mask << 1 | u8::from(saved));
+            let forgotten = state.paired & !paired;
             if self.docked
                 && state.reopen
                 && matches!(state.phase, Phase::Returning)
                 && let Some(slot) = state.slot
+                && forgotten & (1 << slot) == 0
             {
+                state.paired = paired;
+                state.occupied = occupied;
                 state.reopen = false;
                 state.phase = Phase::Locked;
                 self.usb.reset();
@@ -127,10 +140,7 @@ impl Keypad {
             state.menu_flags = 0;
             state.selection = 0;
             state.slot = None;
-            state.paired = occupied
-                .iter()
-                .rev()
-                .fold(0, |mask, &saved| mask << 1 | u8::from(saved));
+            state.paired = paired;
             state.occupied = occupied;
             state.menu = Some(Menu::default());
         }
@@ -158,29 +168,25 @@ impl Keypad {
 
     #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
     pub(crate) fn selector(&self) -> Option<PairingLights> {
-        let state = self.state.borrow();
-        let choosing = state.menu.is_some();
-        (self.docked && matches!(state.phase, Phase::Locked)).then_some(PairingLights {
-            paired: state.paired,
-            entering_code: false,
-            selected: if choosing { None } else { state.slot },
-            connected: if choosing { state.slot } else { None },
-        })
+        self.docked.then(|| self.lights()).flatten()
     }
 
     pub(crate) fn advertising(&self) -> Option<PairingLights> {
-        if self.docked {
-            return None;
-        }
+        (!self.docked).then(|| self.lights()).flatten()
+    }
+
+    #[inline(never)]
+    fn lights(&self) -> Option<PairingLights> {
         let state = self.state.borrow();
+        let reopened = state.slot.filter(|_| state.menu.is_some());
         self.pairing().then(|| PairingLights {
             paired: state.paired,
             entering_code: matches!(
                 state.phase,
                 Phase::Start | Phase::Collect | Phase::Submitted
             ),
-            selected: state.slot,
-            connected: None,
+            selected: state.slot.xor(reopened),
+            connected: reopened,
         })
     }
 
@@ -366,7 +372,7 @@ impl Keypad {
             && rows.iter().any(|row| row & columns & previous_columns != 0);
         if let Some(menu) = &mut entry.menu {
             let choice = if self.docked {
-                menu.docked(rows, columns, previous_columns, toggle, occupied)
+                menu.docked(rows, columns, previous_columns, toggle, occupied, now_ms)
             } else {
                 menu.sample(rows, columns, occupied, now_ms)
             };
@@ -396,14 +402,18 @@ impl Keypad {
                     entry.selection = rows.iter().fold(0, |mask, row| mask | row);
                     entry.menu = None;
                     entry.phase = Phase::Drain;
-                    if let Choice::Reconnect(slot) = choice
-                        && entry.slot != Some(slot)
-                    {
-                        entry.slot = Some(slot);
-                        entry.phase = Phase::Returning;
-                        entry.reopen = true;
-                        self.usb.signal(());
+                    match choice {
+                        Choice::Forget(slot) => entry.forget = Some(slot),
+                        Choice::Pair(slot) | Choice::Reconnect(slot)
+                            if entry.slot != Some(slot) =>
+                        {
+                            entry.slot = Some(slot);
+                        }
+                        _ => return [0; ROWS],
                     }
+                    entry.phase = Phase::Returning;
+                    entry.reopen = true;
+                    self.usb.signal(());
                 }
                 return [0; ROWS];
             }
@@ -491,6 +501,14 @@ impl Keypad {
 }
 
 impl Entry {
+    fn rejoin(&mut self) {
+        self.menu = None;
+        self.phase = Phase::Returning;
+        self.reopen = true;
+        self.ready = false;
+        self.selection = 0;
+    }
+
     fn press(&mut self, rows: Rows) {
         const KEYS: [&[u8; 16]; ROWS] = [
             b".123456..7890..D",

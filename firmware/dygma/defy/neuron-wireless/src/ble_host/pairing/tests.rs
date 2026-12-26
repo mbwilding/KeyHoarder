@@ -934,10 +934,8 @@ fn dock_starts_saved_reconnect_on_press_but_waits_for_the_selecting_hand_to_type
     for (ms, columns, top, below) in [
         (0, left, 2, 0),
         (1, left, 0, 0),
-        (2, left, 4, 0),
-        (3, left, 0, 0),
         (4, left, 0, 2),
-        (3100, left, 0, 2),
+        (3000, left, 0, 2),
         (3101, left, 0, 0),
         (3102, left, 6, 0),
         (3103, right, 0, 0),
@@ -1010,7 +1008,7 @@ fn dock_menu_keeps_the_host_until_a_different_saved_slot_is_chosen() {
         assert!(pad.advertising().is_none());
         assert_eq!(scan(letter, 5), empty);
         scan(empty, 6);
-        scan([8, 0, 0, 0, 0], 7);
+        scan([0, 8, 0, 0, 0], 7);
         scan(empty, 8);
         assert!(pad.pairing());
         assert!(pad.advertising().is_none());
@@ -1066,4 +1064,130 @@ fn dropped_host_in_dock_menu_retries_only_the_active_saved_slot() {
     assert!(pad.resume());
     pad.filter(empty, 255, 6);
     assert_eq!(pad.filter([0, 0, 8, 0, 0], 255, 7), [0, 0, 8, 0, 0]);
+}
+
+#[test]
+fn dock_pairs_an_empty_slot_and_reconnects_it_once_saved() {
+    use dygma_connection::channel::Choice;
+    let pad = Keypad::docked();
+    let empty = [0; 5];
+    let mut occupied = [false, true, false, false, false];
+    {
+        let mut menu = core::pin::pin!(pad.choose(occupied));
+        assert!(poll_once(menu.as_mut()).is_pending());
+        pad.filter(empty, u16::MAX, 0);
+        pad.filter([2, 0, 0, 0, 0], u16::MAX, 1);
+        assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Pair(0)));
+    }
+    let lights = pad.selector().unwrap();
+    assert_eq!((lights.selected, lights.entering_code), (Some(0), false));
+    pad.filter(empty, u16::MAX, 2);
+    pad.request();
+    assert!(pad.selector().unwrap().entering_code);
+    for (i, digit) in (1..=6).enumerate() {
+        let ms = 3 + 2 * i as u32;
+        pad.filter([1 << digit, 0, 0, 0, 0], u16::MAX, ms);
+        pad.filter(empty, u16::MAX, ms + 1);
+    }
+    assert_eq!(
+        poll_once(pad.answer()),
+        Poll::Ready(Ok(Zeroizing::new(*b"123456")))
+    );
+    assert!(pad.unlock());
+    assert!(pad.selector().is_none());
+    pad.filter(empty, u16::MAX, 20);
+    pad.rejoin();
+    occupied[0] = true;
+    assert_eq!(
+        poll_once(pad.choose(occupied)),
+        Poll::Ready(Choice::Reconnect(0))
+    );
+    assert_eq!(pad.selector().unwrap().paired, 3);
+    pad.filter(empty, u16::MAX, 21);
+    assert!(pad.resume());
+}
+
+#[test]
+fn dock_removal_needs_a_continuous_three_second_hold_on_a_live_half() {
+    use dygma_connection::channel::Choice;
+    for (keys, mask, slot) in [(2u16, 0xffu16, 0), (1 << 12, 0xff00, 2)] {
+        for (lost, second, removed) in [(None, 0, true), (Some(1500), 0, false), (None, 4, false)] {
+            let pad = Keypad::docked();
+            let mut menu = core::pin::pin!(pad.choose([true, false, true, false, false]));
+            assert!(poll_once(menu.as_mut()).is_pending());
+            let start = u32::MAX - 1000;
+            pad.filter([0; 5], u16::MAX, start);
+            for ms in 1..3001 {
+                let gone = lost == Some(ms);
+                let row = if gone {
+                    0
+                } else {
+                    keys | if ms > 10 { second } else { 0 }
+                };
+                let columns = if gone { !mask } else { u16::MAX };
+                pad.filter([0, row, 0, 0, 0], columns, start.wrapping_add(ms));
+            }
+            assert!(poll_once(menu.as_mut()).is_pending());
+            pad.filter(
+                [0, keys | second, 0, 0, 0],
+                u16::MAX,
+                start.wrapping_add(3001),
+            );
+            assert_eq!(
+                poll_once(menu.as_mut()),
+                if removed {
+                    Poll::Ready(Choice::Forget(slot))
+                } else {
+                    Poll::Pending
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn removing_from_the_connected_dock_menu_keeps_or_drops_the_right_host() {
+    use dygma_connection::channel::Choice;
+    let empty = [0; 5];
+    for removed in [0u8, 1] {
+        let pad = Keypad::docked();
+        let mut occupied = [true, true, false, false, false];
+        {
+            let mut menu = core::pin::pin!(pad.choose(occupied));
+            assert!(poll_once(menu.as_mut()).is_pending());
+            pad.filter(empty, u16::MAX, 0);
+            pad.filter([2, 0, 0, 0, 0], u16::MAX, 1);
+            assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+        }
+        assert!(pad.resume());
+        pad.filter(empty, u16::MAX, 2);
+        let scan = |rows, ms| pad.filter_mapped(rows, u16::MAX, ms, |p| p == 0);
+        scan([1, 0, 0, 0, 0], 3);
+        scan(empty, 4);
+        assert_eq!(pad.selector().unwrap().connected, Some(0));
+        let hold = [0, 2 << removed, 0, 0, 0];
+        scan(hold, 5);
+        assert!(poll_once(pad.wait_for_usb()).is_pending());
+        scan(hold, 3005);
+        assert!(poll_once(pad.wait_for_usb()).is_ready());
+        assert_eq!(
+            poll_once(pad.choose(occupied)),
+            Poll::Ready(Choice::Forget(removed))
+        );
+        occupied[usize::from(removed)] = false;
+        let mut next = core::pin::pin!(pad.choose(occupied));
+        if removed == 1 {
+            assert_eq!(poll_once(next.as_mut()), Poll::Ready(Choice::Reconnect(0)));
+            continue;
+        }
+        assert!(poll_once(next.as_mut()).is_pending());
+        let lights = pad.selector().unwrap();
+        assert_eq!((lights.paired, lights.connected), (2, None));
+        scan(hold, 3006);
+        scan(hold, 6100);
+        assert!(poll_once(next.as_mut()).is_pending());
+        scan(empty, 6101);
+        scan([2, 0, 0, 0, 0], 6102);
+        assert_eq!(poll_once(next.as_mut()), Poll::Ready(Choice::Pair(0)));
+    }
 }

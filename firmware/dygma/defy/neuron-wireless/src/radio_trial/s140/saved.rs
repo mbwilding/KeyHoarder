@@ -135,6 +135,10 @@ pub(crate) struct Completed {
 }
 
 impl Completed {
+    pub fn is_new(&self) -> bool {
+        self.pending.is_new()
+    }
+
     pub async fn save(self, store: &mut Bonds, flash: &mut impl NorFlash) -> Result<(), Error> {
         let attributes = &self.attributes[..usize::from(self.len)];
         self.pending.save(store, flash, attributes).await
@@ -197,12 +201,14 @@ async fn session(
         let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
         (handle, session, pending)
     };
-    let detail = type_keys(&mut rx, handle, session, &service, keypad).await?;
+    // A docked pairing is saved as soon as the host subscribes. Leaving the dock ends this boot.
+    let settling = docked() && pending.is_new();
+    let detail = type_keys(&mut rx, handle, session, &service, keypad, settling).await?;
     if detail & (typing::CORNERS | typing::EXPIRED) != 0 {
         disconnect(&mut rx, handle).await?;
     }
     let mut attributes = Zeroizing::new([0; MAX_ATTRIBUTES]);
-    if docked() {
+    if docked() && !settling {
         return Ok(Completed {
             pending,
             attributes,
@@ -246,7 +252,7 @@ pub(crate) async fn run(
     .await
     {
         Either::First(()) => Ok(None),
-        Either::Second(_) if keypad.retry_dock_menu() => Ok(None),
+        Either::Second(Err(_)) if keypad.retry_dock_menu() => Ok(None),
         Either::Second(outcome) => outcome.map(Some),
     };
     let resources = enabled.stop(|_| {

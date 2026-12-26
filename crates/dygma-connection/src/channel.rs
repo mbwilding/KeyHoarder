@@ -60,6 +60,7 @@ impl Menu {
         previous_columns: u16,
         toggle: bool,
         occupied: [bool; 5],
+        now_ms: u32,
     ) -> Option<Choice> {
         let previous = core::mem::take(&mut self.gesture);
         if columns != 0 && rows == [0; 5] {
@@ -68,6 +69,11 @@ impl Menu {
         }
         if toggle && matches!(previous, Gesture::Ready) {
             return Some(Choice::Exit);
+        }
+        if let [0, below, 0, 0, 0] = rows
+            && below & columns & previous_columns != 0
+        {
+            return self.clearing(below, previous, occupied, now_ms);
         }
         let [top, 0, 0, 0, 0] = rows else { return None };
         if !matches!(previous, Gesture::Ready)
@@ -81,7 +87,43 @@ impl Menu {
             return Some(Choice::Exit);
         }
         let id = slot(column)?;
-        occupied[usize::from(id)].then_some(Choice::Reconnect(id))
+        Some(Self::chosen(id, occupied))
+    }
+
+    fn chosen(id: u8, occupied: [bool; 5]) -> Choice {
+        if occupied[usize::from(id)] {
+            Choice::Reconnect(id)
+        } else {
+            Choice::Pair(id)
+        }
+    }
+
+    #[inline(never)]
+    fn clearing(
+        &mut self,
+        row: u16,
+        previous: Gesture,
+        occupied: [bool; 5],
+        now_ms: u32,
+    ) -> Option<Choice> {
+        let column = row.trailing_zeros() as u8;
+        let id = slot(column)?;
+        if !row.is_power_of_two() || !occupied[usize::from(id)] {
+            return None;
+        }
+        let since = match previous {
+            Gesture::Ready => now_ms,
+            Gesture::Clearing {
+                column: held,
+                since,
+            } if held == column => since,
+            _ => return None,
+        };
+        if now_ms.wrapping_sub(since) >= 3000 {
+            return Some(Choice::Forget(id));
+        }
+        self.gesture = Gesture::Clearing { column, since };
+        None
     }
 
     pub fn sample(
@@ -112,11 +154,7 @@ impl Menu {
             self.gesture = Gesture::Ready;
             if let Gesture::Selecting(column) = previous {
                 let id = slot(column)?;
-                return Some(if occupied[usize::from(id)] {
-                    Choice::Reconnect(id)
-                } else {
-                    Choice::Pair(id)
-                });
+                return Some(Self::chosen(id, occupied));
             }
             return None;
         }
@@ -135,22 +173,7 @@ impl Menu {
                 self.gesture = Gesture::Selecting(column);
             }
         } else if rows[1] != 0 {
-            let id = slot(column)?;
-            if !occupied[usize::from(id)] {
-                return None;
-            }
-            let since = match previous {
-                Gesture::Ready => now_ms,
-                Gesture::Clearing {
-                    column: held,
-                    since,
-                } if held == column => since,
-                _ => return None,
-            };
-            if now_ms.wrapping_sub(since) >= 3000 {
-                return Some(Choice::Forget(id));
-            }
-            self.gesture = Gesture::Clearing { column, since };
+            return self.clearing(rows[1], previous, occupied, now_ms);
         }
         None
     }

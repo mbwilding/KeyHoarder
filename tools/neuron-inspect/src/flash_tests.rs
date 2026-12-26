@@ -1018,9 +1018,9 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
         (Mode::BatteryTrace, "C0002e000,0002bc58,f947bfad#"),
         (Mode::BatteryReturn, "C0002e000,0002be58,bb441766#"),
-        (Mode::Dock, "C0002e000,0002bcb8,0181bdfc#"),
-        (Mode::DockReturn, "C0002e000,0002bde8,ba1899e0#"),
-        (Mode::PagedDock, "C0002e000,0002bde8,ba1899e0#"),
+        (Mode::Dock, "C0002e000,0002bde8,ba1899e0#"),
+        (Mode::DockReturn, "C0002e000,0002b6c8,99d656ef#"),
+        (Mode::PagedDock, "C0002e000,0002b6c8,99d656ef#"),
         (Mode::PagedDockReturn, "C0002e000,0001c028,dafb26de#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;

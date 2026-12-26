@@ -168,7 +168,12 @@ fn attempt(store: &Bonds) -> Result<Completed, Failure> {
     send(&bridge, One, HAS_KEYS, &[0; 5]);
     assert!(poll_once(task.as_mut()).is_pending());
     assert_eq!(SENT.load(Ordering::Relaxed), 3);
-    if !resumed() {
+    if scenario() == 52 && !resumed() {
+        crate::SETTLE.store(1, Ordering::Relaxed);
+        assert!(poll_once(task.as_mut()).is_pending());
+        assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 1);
+        crate::SETTLE.store(1, Ordering::Relaxed);
+    } else if !resumed() {
         for now in [10, 510, 1010] {
             for port in [One, Two] {
                 send_at(&bridge, port, HAS_KEYS, &[1, 0, 0, 0, 0], now);
@@ -197,6 +202,7 @@ pub(crate) fn run() -> ! {
     use embassy_nrf::interrupt::InterruptExt;
     let mut flash = Flash::new();
     let initial = block_on(Bonds::load(&mut flash)).unwrap();
+    s140::DOCKED.store(scenario() == 52, Ordering::Relaxed);
     let result = attempt(&initial);
     let failure = match scenario() {
         24 => Some((Stage::STOP, 6, 0xb2)),
@@ -212,6 +218,8 @@ pub(crate) fn run() -> ! {
     }
     let complete = result.unwrap();
     assert_eq!(complete.detail, 3 | typing::CORNERS);
+    assert!(complete.is_new());
+    SUBSCRIPTIONS.store(0, Ordering::Relaxed);
     assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
     persist(complete, initial, &mut flash);
 
@@ -240,7 +248,10 @@ pub(crate) fn run() -> ! {
     } else {
         let next = next.unwrap();
         assert_eq!(next.detail, 3);
-        persist(next, reloaded, &mut flash);
+        assert!(!next.is_new());
+        if scenario() != 52 {
+            persist(next, reloaded, &mut flash);
+        }
     }
     let after = block_on(Bonds::load(&mut flash)).unwrap();
     let peer = Peer::load(&after).unwrap();
@@ -312,8 +323,8 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
             }
         }
         0xad => {
-            assert!(resumed());
-            assert_eq!(PHASE.load(Ordering::Relaxed), 4);
+            assert!(resumed() || scenario() == 52);
+            assert_eq!(PHASE.load(Ordering::Relaxed), if resumed() { 4 } else { 9 });
             let i = SUBSCRIPTIONS.fetch_add(1, Ordering::Relaxed);
             assert_eq!((a, b, read(c), d), (3, 11 + 4 * i, 2, 0));
             write(

@@ -61,6 +61,7 @@ def desktop_changed(changes, roots):
             ".cargo/config.toml",
             "COPYING",
             "docs/linux.md",
+            "apps/configurator/assets/icons/README.md",
         }:
             return True
         if file.endswith(".md") or file.startswith(
@@ -69,6 +70,7 @@ def desktop_changed(changes, roots):
                 "apps/configurator/xtask/",
                 "apps/configurator/examples/",
                 "apps/configurator/src/tests",
+                "apps/configurator/tests/",
             )
         ):
             continue
@@ -85,11 +87,14 @@ def desktop_changed(changes, roots):
     return False
 
 
-def downloads(manifest, first):
+def downloads(manifest, published):
+    previous = (
+        {i["name"]: i["sha256"] for i in published["images"]} if published else {}
+    )
     return [
-        i["name"]
-        for i in manifest["images"]
-        if first or i["version"] == manifest["version"]
+        image["name"]
+        for image in manifest["images"]
+        if previous.get(image["name"]) != image["sha256"]
     ]
 
 
@@ -122,7 +127,15 @@ def main():
         command("git", "diff", "--name-only", previous, "HEAD", "--").splitlines(),
         roots,
     )
-    images = downloads(manifest, first=previous is None)
+    published = None
+    if previous:
+        contents = command(
+            "git", "for-each-ref", "--format=%(contents)", f"refs/tags/{previous}"
+        )
+        published = json.loads(contents)
+        if "v" + published["version"] != previous:
+            raise ValueError("The previous release and its tagged catalogue disagree")
+    images = downloads(manifest, published)
     output = Path("target/downloads")
     if output.exists():
         shutil.rmtree(output)

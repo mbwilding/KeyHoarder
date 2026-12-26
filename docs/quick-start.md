@@ -12,11 +12,11 @@ Virtual keyboards are temporary. Use **Settings → Backups** to keep a copy bef
 
 ## Use a real keyboard
 
-Use desktop Chrome or Edge over HTTPS, or unpack a [desktop archive](https://github.com/mbwilding/KeyHoarder/releases) for your system when available. The desktop app downloads firmware from the same site. See the [verification matrix](verification.md) for the limits of testing.
+Use desktop Chrome or Edge over HTTPS, or unpack a [desktop archive](https://github.com/mbwilding/KeyHoarder/releases) for your system when available. On Windows open `KeyHoarder.exe`, on macOS open `KeyHoarder.app` and on Linux run `./KeyHoarder` from the extracted KeyHoarder folder. The desktop app downloads firmware from the same site. See the [verification matrix](verification.md) for the limits of testing.
 
 * On Linux, [install the device rules](linux.md) and reconnect the keyboard.
 * On Windows, the STM32 loader needs a compatible [WinUSB driver](https://docs.rs/nusb/latest/nusb/). This applies to the loader only. Leave the keyboard HID driver alone.
-* On macOS, allow the app access to the keyboard if prompted. Check **System Settings → Privacy & Security → Input Monitoring** if the device opens but reports no input. The desktop archives are unsigned.
+* On macOS, allow the app access to the keyboard if prompted. Check **System Settings → Privacy & Security → Input Monitoring** if the device opens but reports no input. The desktop archives have no publisher signature or notarisation.
 
 ### First installation
 

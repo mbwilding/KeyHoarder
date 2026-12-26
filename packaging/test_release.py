@@ -1,3 +1,4 @@
+import copy
 import unittest
 
 from release import dependencies, desktop_changed, downloads
@@ -36,6 +37,9 @@ class Release(unittest.TestCase):
             "apps/configurator/assets/web/index.html",
             "firmware/stm32f303/src/main.rs",
             "docs/images/defy.png",
+            "apps/configurator/tests/web.cjs",
+            "packaging/test_desktop.py",
+            "packaging/release.py",
         ):
             self.assertFalse(desktop_changed([path], roots))
         for path in (
@@ -47,15 +51,20 @@ class Release(unittest.TestCase):
             self.assertTrue(desktop_changed([path], roots))
 
     def test_neuron_change_does_not_reissue_scanner_or_other_boards(self):
-        manifest = {
-            "version": "0.1.40",
+        published = {
+            "version": "0.1.38",
             "images": [
-                {"name": "neuron.bin", "version": "0.1.40"},
-                {"name": "halves.bin", "version": "0.1.36"},
-                {"name": "voyager.bin", "version": "0.1.38"},
+                {"name": "neuron.bin", "version": "0.1.38", "sha256": "before"},
+                {"name": "halves.bin", "version": "0.1.36", "sha256": "scanner"},
+                {"name": "voyager.bin", "version": "0.1.38", "sha256": "board"},
             ],
         }
-        self.assertEqual(downloads(manifest, False), ["neuron.bin"])
-        self.assertEqual(len(downloads(manifest, True)), 3)
-        manifest["version"] = "0.1.41"
-        self.assertEqual(downloads(manifest, False), [])
+        manifest = copy.deepcopy(published)
+        manifest["version"] = "0.1.40"
+        manifest["images"][0].update(sha256="after", version="0.1.40")
+        self.assertEqual(downloads(manifest, published), ["neuron.bin"])
+        self.assertEqual(len(downloads(manifest, None)), 3)
+        next_build = copy.deepcopy(manifest)
+        next_build["version"] = "0.1.41"
+        self.assertEqual(downloads(next_build, manifest), [])
+        self.assertEqual(downloads(next_build, published), ["neuron.bin"])

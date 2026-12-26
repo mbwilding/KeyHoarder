@@ -52,7 +52,7 @@ Check shared code against different layouts. The standalone fixture lives outsid
 
 ```sh
 for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander dygma/defy; do
-  KEYBOARD="$board" cargo test --locked --lib -p keyboard-engine -p keyboard-settings -p keyboard-lighting -p usb-composite -p split-matrix -p hid-reports
+  KEYBOARD="$board" cargo test --locked --lib -p keyboards -p keyboard-engine -p keyboard-settings -p keyboard-lighting -p usb-composite -p split-matrix -p hid-reports
 done
 ```
 
@@ -77,10 +77,21 @@ cargo web build
 
 Without that variable, local web and desktop builds use the published firmware catalogue. To compare images, supply the previous annotated tag's manifest to `cargo xtask web-firmware previous.json` and a newer positive `GITHUB_RUN_NUMBER`. Local builds default to the workspace version.
 
+## Browser regression test
+
+With Google Chrome and Node installed, run the smoke test after the site build. It serves the local assets to an isolated page, disables WebGPU, exercises the editor, checks WebHID device filtering and simulates a failed download. No physical keyboard is opened.
+
+```sh
+npm install --prefix target/browser-tests --no-save --ignore-scripts playwright-core@1.60.0
+NODE_PATH="$PWD/target/browser-tests/node_modules" node apps/configurator/tests/web.cjs
+```
+
+Set `CHROME_BIN` to the browser executable if Chrome is outside its usual installation directory.
+
 ## Releases
 
 The [release workflow](.github/workflows/release.yml) checks the web app, tests and desktop builds before deployment from `main`. The major and minor versions come from Cargo. The workflow run number is the patch version. Each firmware image is rebuilt with its previous stamp first. Matching size and SHA256 keep that image's original version. A changed build gets the new version. The Defy scanners share one binary, versioned separately from the Neuron.
 
-The site always has a complete catalogue. Each annotated release tag stores the full manifest. The first GitHub download includes every image. Subsequent downloads contain changed firmware, matching desktop archives when their inputs change, the manifest and SHA256 checksums. A web only change can deploy without creating downloads. The desktop archives target Linux and Windows x86_64 and both Apple architectures. They are unsigned.
+The site always has a complete catalogue. Each annotated release tag stores the full manifest. The first GitHub download includes every image. Subsequent downloads contain changed firmware, matching desktop archives when their inputs change, the manifest and SHA256 checksums. A web only change can deploy without creating downloads. The desktop archives target Linux and Windows x86_64 and both Apple architectures. The macOS bundle has a local ad hoc signature. The archives have no publisher signature or notarisation.
 
 Run [Documentation screenshots](.github/workflows/screenshots.yml) manually to refresh committed screenshots. It captures the [selected scenes](apps/configurator/examples/screenshots.rs) with no hardware, checks links and commits only changed images to the selected branch. Keep every image referenced in a guide or the README.

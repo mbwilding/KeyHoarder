@@ -1,6 +1,6 @@
 # Offline QEMU harness
 
-All offline replays run through `cargo xtask` from the repository root inside `nix develop`. Every command builds offline with the locked dependencies, pins its `official/` and registry inputs by SHA256 and fails on any missing expected line. `qemu-system-arm` comes from `PATH` or `QEMU_SYSTEM_ARM`. The shell scripts these commands replace were removed in December 2026 after each reproduced the recorded pass lines and case counts (see the [refactor baseline](memory.md#refactor-baseline)). On 20 December 2026 the suites that existed only for Focus, CDC, Layer Lens report 5 or the stock settings image were deleted: `cargo xtask journal` with its journal and volume modes, `cargo xtask dma`, the connection template and the journal, markers, startup and timings RF replays. The alarm, rearm and RF replays now drive the configuration HID endpoints with `config-protocol` requests.
+Use the pinned shell from the repository root. These replays require local vendor binaries under `official/` and cached Cargo sources. The harness checks their SHA256 values before running `qemu-system-arm` from PATH or `QEMU_SYSTEM_ARM`. Use `cargo xtask all --list` to see available suites.
 
 | Command | Former script | Guest |
 | --- | --- | --- |
@@ -24,5 +24,3 @@ One emulated Cortex-M core runs in one host thread, so a single guest cannot use
 **Scratch builds.** The trial and alarm commands copy the workspace and the pinned registry copies of `embassy-nrf 0.11.0` and `nrf-pac 0.4.0` into `target/scratch/<name>/`. Patches to registry code are applied only after the pre image hashes match. Line number edits are used only behind those hashes. Patches to our own sources are anchored text replacements that fail if the anchor is missing.
 
 **Example switches.** The replay examples live in the `qemu/replay-guests` package. Its features mirror the board features and their implications. The examples still read `DEFY_*` build variables through `option_env!`, set by the xtask exactly as the scripts did.
-
-**Former known failure.** The plain, stack and expiry rearm modes used to stop at `retry.rs:325` on a late socket release during service. Since Layer Lens left the keyboard endpoint on 20 December 2026 that case passes and every later case runs.

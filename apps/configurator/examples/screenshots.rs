@@ -1,30 +1,72 @@
 use configurator::{State, app_spec, ui::theme::Theme};
-use std::{fs, path::Path};
+use std::{collections::HashSet, fs, path::Path};
 
-fn scenes() -> impl Iterator<Item = (&'static str, State)> {
-    app_spec().scenes.iter().filter_map(|&(name, setup)| {
-        if name.contains('/') {
-            return None;
+const GALLERY: &[&str] = &[
+    "welcome",
+    "home",
+    "defy",
+    "live",
+    "paint",
+    "chords",
+    "wireless",
+    "settings-backups",
+    "install-source",
+    "firmware",
+];
+
+fn scenes() -> Result<Vec<(&'static str, State)>, String> {
+    let mut names = HashSet::new();
+    let mut scenes = Vec::new();
+    for &(name, setup) in app_spec().scenes {
+        if !GALLERY.contains(&name) {
+            continue;
         }
         let mut state = State::new();
         state.manager.appearance = Theme::Dark;
         setup(&mut state);
-        if state
-            .sessions()
-            .any(|s| s.ready().and_then(|kb| kb.layout) != Some(&keyboards::DYGMA_DEFY))
+        if !names.insert(name)
+            || state.sessions().any(|s| {
+                !s.simulated() || s.ready().and_then(|kb| kb.layout) != Some(&keyboards::DYGMA_DEFY)
+            })
         {
-            return None;
+            return Err(format!("Duplicate or non-virtual Defy scene {name}"));
         }
-        Some((name, state))
-    })
+        scenes.push((name, state));
+    }
+    if let Some(missing) = GALLERY.iter().find(|name| !names.contains(**name)) {
+        return Err(format!("Missing scene {missing}"));
+    }
+    Ok(scenes)
+}
+
+fn publish(staged: &Path, output: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(output)?;
+    for name in GALLERY {
+        let file = format!("{name}.png");
+        fs::rename(staged.join(&file), output.join(&file))?;
+    }
+    for entry in fs::read_dir(output)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "png")
+            && path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| !GALLERY.contains(&s))
+        {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let output = Path::new("docs/images");
-    fs::create_dir_all(output)?;
-    let mut count = 0;
-    for (name, state) in scenes() {
-        let file = output.join(format!("{name}.png"));
+    let staged = Path::new("target/screenshots");
+    fs::create_dir_all(staged)?;
+    for (name, state) in scenes()? {
+        let file = staged.join(format!("{name}.png"));
+        if file.exists() {
+            fs::remove_file(&file)?;
+        }
         app_spec()
             .with_state(state)
             .args([
@@ -38,31 +80,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ])
             .try_run()
             .map_err(|error| format!("{} failed: {error}", file.display()))?;
-        count += 1;
+        if fs::metadata(file)?.len() == 0 {
+            return Err(format!("Empty screenshot {name}").into());
+        }
     }
-    println!("Captured {count} screenshots in {}", output.display());
+    publish(staged, Path::new("docs/images"))?;
+    println!("Captured {} screenshots in docs/images", GALLERY.len());
     Ok(())
 }
 
 #[test]
 fn screenshots_use_unique_names_and_virtual_defy_sessions() {
-    let mut names = std::collections::HashSet::new();
-    let mut pages = Vec::new();
-    for (name, state) in scenes() {
-        assert!(names.insert(name), "Duplicate screenshot {name}");
-        pages.push(state.page);
-        for session in state.sessions() {
-            assert!(session.simulated(), "{name}");
-            assert_eq!(
-                session.ready().unwrap().layout,
-                Some(&keyboards::DYGMA_DEFY)
-            );
-        }
-    }
+    let scenes = scenes().unwrap();
+    assert_eq!(scenes.len(), GALLERY.len());
     assert!(
-        configurator::Page::ALL
+        scenes
             .iter()
-            .all(|page| pages.contains(page))
+            .any(|(name, s)| *name == "defy" && s.sessions().count() == 1)
     );
-    assert!(names.contains("defy"));
+}
+
+#[test]
+fn publish_removes_retired_screenshots_only() {
+    let dir = std::env::temp_dir().join(format!("gallery-{}", std::process::id()));
+    let staged = dir.join("staged");
+    fs::create_dir_all(&staged).unwrap();
+    for name in GALLERY {
+        fs::write(staged.join(format!("{name}.png")), "new").unwrap();
+    }
+    fs::write(dir.join("manager.png"), "stale").unwrap();
+    fs::write(dir.join("keep.svg"), "other").unwrap();
+    publish(&staged, &dir).unwrap();
+    assert!(dir.join("keep.svg").exists());
+    assert!(!dir.join("manager.png").exists());
+    assert!(dir.join("defy.png").exists());
+    fs::remove_dir_all(dir).unwrap();
 }

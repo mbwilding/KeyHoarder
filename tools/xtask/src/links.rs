@@ -5,7 +5,12 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const TOP: [&str; 3] = ["AGENTS.md", "PLAN.md", "IMPROVEMENTS.md"];
+const TOP: [&str; 4] = [
+    "README.md",
+    "CONTRIBUTING.md",
+    "apps/configurator/README.md",
+    "apps/configurator/assets/icons/README.md",
+];
 
 struct Link {
     start: usize,

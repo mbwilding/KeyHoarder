@@ -60,12 +60,12 @@ Ranges exclude the end address. The first four flash rows follow the tagged READ
 | Range | Owner |
 | --- | --- |
 | `0x00000..0x01000` | Nordic MBR |
-| `0x01000..0x27000` | S140. The tagged entry point names 7.2.0 and the [installed CRC matched](neuron-flash.md#s140-comparison). |
+| `0x01000..0x27000` | S140. The tagged entry point names 7.2.0 and the installed CRC matched. |
 | `0x27000..0x2E000` | RF host and padding |
 | `0x2E000..0x72000` | Tagged application link range |
 | `0x20009400..0x20020000` | Application RAM |
 
-**The storage boundary is unverified.** The tag reserves two EEPROM pages and three FDS pages below the bootloader. The linker implies a bootloader at `0x77000`. A comment in `libraries/EEPROM/EEPROM.cpp` says `0x75000`. Actual storage placement depends on the bootloader address. The newer checkout at `c6ee25a` uses four EEPROM pages and ends the application at `0x70000`. The [current Rust memory map](memory.md#bluetooth-and-settings-pages) stops the application at `0x6B000`. The owner’s unit matched the historical loader and upper MBR pointer. Confirm storage and erase ranges on any other unit.
+**The storage boundary is unverified.** The tag reserves two EEPROM pages and three FDS pages below the bootloader. The linker implies a bootloader at `0x77000`. A comment in `libraries/EEPROM/EEPROM.cpp` says `0x75000`. Actual storage placement depends on the bootloader address. The newer checkout at `c6ee25a` uses four EEPROM pages and ends the application at `0x70000`. The [current Rust memory map](memory.md#bluetooth-and-settings-pages) stops the application at `0x6B000`. The test unit matched the historical loader and upper MBR pointer. Confirm storage and erase ranges on any other unit.
 
 The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x27200`. The tagged `rf_host_device_api.c` supplies high frequency clock start and stop, PPI allocation and millisecond callbacks. Registration precedes radio mode selection. The RF gateway and an enabled S140 stack are mutually exclusive. The RF gateway requires a reset to switch to BLE.
 
@@ -85,23 +85,3 @@ The RF host README reserves RADIO, TIMER3 and SWI5. Its API table starts at `0x2
 The connection acknowledgement goes to the initiating half. Configuration and status go to all connected halves. The third status byte comes from the conjunction of the two reset pin levels in tagged `KeyboardManager.cpp`, independent of handshake state.
 
 The maps follow `KEYMAPS` in `src/mainDefy.cpp` and the thumb permutations in `PER_KEY_DATA_STACKED` in `src/keyboard_config.h`. Keyboard report 1 has a modifier byte and 28 bitmap bytes after the ID. The four leading padding bits give ordinary usages their own bit index. Tagged `KeyboardioHID/src/MultiReport/Keyboard.cpp` releases ordinary keys before changing modifiers and adding newly pressed keys. Report 3 carries four little endian 16 bit consumer usages. The Rust model rebuilds these from held positions. Exact behaviour for duplicate usages and simultaneous consumer changes still needs comparison with stock.
-
-## Embassy USB comparison
-
-Run `cargo test --locked -p dygma-neuron-wireless --test usb` to exercise the application with a simulated USB controller. These results describe host tests. Physical enumeration, timing and compatibility with Bazecor remain unverified.
-
-| Field | Stock capture | Embassy USB 0.6 |
-| --- | --- | --- |
-| Device descriptor | 18 bytes | Exact match |
-| Configuration | 100 bytes | 108 bytes including an extra HID interface association |
-| HID version | 1.11 | 1.10 |
-| HID report descriptor | 236 bytes | Exact match using the captured bytes |
-| CDC notification | IN 0x81, 8 bytes, 16 ms | Matches |
-| CDC data | OUT 0x01, IN 0x82, 64 bytes | Matches |
-| HID input | IN 0x83, 64 bytes, 1 ms | Matches |
-
-Embassy emits an association for each function when composite associations are enabled. Keeping these enabled groups the CDC interfaces. Its HID writer advertises 1.10. The test checks every configuration byte with those two differences accounted for. The custom CDC function preserves the stock functional descriptors and notification interval. The serial test uses synthetic device ID words.
-
-The simulated host receives a Ctrl+P chord from two synthetic SPI peers. Losing the left peer releases Ctrl while P stays down. Reconfiguration and resume clear queued input and send released keyboard, consumer, mouse and system reports. A full queue can lose intermediate events. The next matrix scan prioritises clearing held state and resending current keys.
-
-The prototype advertises [77 stock Focus commands](history/bazecor-focus.md#coverage-and-remaining-work) with factory information present. Configuration changes are volatile. It identifies its own firmware version. CDC line changes never invoke the bootloader. LED bits and one pending raw output are available to firmware consumers. [Wired input and host authorised remote wake](spis.md#wired-lifecycle-and-wake) pass synthetic tests. [Physical lighting](lighting-stock.md) and automatic [Layer Lens notifications](history/lighting-hid.md) remain incomplete. Before hardware use, review recovery and startup as described in [stage 3](../PLAN.md#3-establish-safe-startup-and-recovery).

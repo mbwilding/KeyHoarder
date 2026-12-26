@@ -2,6 +2,8 @@
 
 Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manifest is the single description that the firmware build, the tools and [KeyHoarder](../apps/configurator/README.md) share.
 
+Start with the [minimal wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) for one matrix without lighting, the [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) for a Bluetooth preview or the [Voyager](../keyboards/zsa/voyager/keyboard.toml) for a complete STM32 example.
+
 ## Manifest
 
 Set `keyboard.flash_instructions` to one short sentence explaining how to enter the loader. KeyHoarder shows it on Firmware Update. The instruction does not enable installation support.
@@ -27,14 +29,15 @@ columns = 16
 animations = true
 audio = false
 battery = true
+bluetooth = true
 caps_word = true
 chords = true
 lighting = true
 macros = true
 mouse = true
 multi = true
+rf = true
 split = true
-wireless = true
 
 # One entry per controller. `cargo xtask firmware dygma/defy` builds them.
 
@@ -62,9 +65,10 @@ keys = [
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
+* Set `rf`, `bluetooth`, `battery` and `split` independently. The registry derives wireless lighting support from RF or Bluetooth. The flags describe capabilities. Actual transport drivers belong in the controller package.
 * Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
-* Optional `[firmware.first_install]` enables the [browser installer](hosted-firmware.md#building-the-web-app). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../crates/firmware-installer/src/lib.rs).
+* Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
 ### Mirrored layouts
@@ -145,7 +149,7 @@ Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyH
 
 Save edits before pressing Flash. The USB runtime accepts a fresh wired press and keeps its origin while a gesture resolves. A held key cannot repeat entry. USB session changes clear pending requests. The key requests the controller loader only. It does not install an image or select a half for recovery.
 
-* Defy builds with `n2-reboot` use the existing [N2 checks and request page](n2-reboot.md). The host installer still uses its own confirmation sequence.
+* Defy builds with `n2-reboot` use the existing [N2 checks and request page](memory.md). The host installer still uses its own confirmation sequence.
 * The [Voyager](voyager.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
 * The [Moonlander](moonlander.md) revision A enters the STM32 ROM loader on reset after a Flash key press.
 
@@ -157,7 +161,7 @@ Each `[[layers]]` entry is one factory layer. Write one line per matrix row in i
 
 The [Defy](../keyboards/dygma/defy/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/hardware-virtual/DefyWireless.ts). The right thumb can select Navigation for one key. Hold the left layer key for FKeys. The other seven slots start unnamed with their lights off. Existing saved settings take precedence.
 
-The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#workspace) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
+The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#virtual-keyboards) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
 ```toml
 [[layers]]
@@ -182,7 +186,7 @@ To supply factory macros, enable `macros` under `[features]` and set the top lev
 
 The firmware takes its factory key codes, palette and color maps from these tables at build time, through [`keyboard_engine::layout`](../crates/keyboard-engine/src/layout.rs), and uses them until settings are stored. KeyHoarder offers the same layer in the Clear layer dialog.
 
-The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors. 
+The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-manifest/src/lib.rs). Unknown fields, keys outside the matrix, duplicate positions, empty layouts, unknown key names and palette entries outside the palette are build errors.
 
 ### Preview actions
 
@@ -197,7 +201,7 @@ Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its descrip
 
 ## Registry
 
-The [`keyboards`](../crates/keyboards/src/lib.rs) crate reads every manifest in its build script and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
+The [`keyboards`](../crates/keyboards/src/lib.rs) crate reads the full catalogue on the host and just the selected manifest on embedded targets and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
 
 ```sh
 cargo xtask keyboards
@@ -212,11 +216,11 @@ cargo xtask firmware dygma/defy/neuron-wireless
 
 1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
 2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
-3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](hosted-firmware.md#building-the-web-app), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. A Focus scanner inherits the controller name with a `-keyscanner` suffix. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
+3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](architecture.md#firmware-and-installers), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. A Focus scanner inherits the controller name with a `-keyscanner` suffix. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
 4. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
-Rebuild KeyHoarder to refresh **Keyboard Manager → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
+Rebuild KeyHoarder to refresh **Home → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 
 ## Building for a board
 
-Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine; the engine's other tests are written around Defy positions and fail under that setting.
+Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine. Run the whole engine suite for every board.

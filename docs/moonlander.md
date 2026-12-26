@@ -1,6 +1,26 @@
-# ZSA Moonlander Mark I
+# ZSA Moonlander
 
-Choose **Keyboard Manager → Add virtual → ZSA Moonlander**. Export a backup to keep edits. The attached keyboard reported `ZSA Technology Labs`, `Moonlander Mark I`, USB `3297:1969` on 22 December 2026. The [manifest](../keyboards/zsa/moonlander/keyboard.toml) supplies both the editor and the [revision A firmware](../README.md#zsa-moonlander).
+Only use this installer for the **Moonlander Mark I revision A**. A revision B Moonlander needs different firmware. Check your model before resetting the keyboard. The running USB ID is `3297:1969`.
+
+## First installation
+
+1. Keep your original [Oryx layout](https://configure.zsa.io/). KeyHoarder starts with its factory layout and does not make a backup of your original firmware.
+2. Close other keyboard apps. Connect only the keyboard you want to flash over USB and open [KeyHoarder](https://keyhoarder.com/). Select **Install firmware → ZSA Moonlander → Get latest firmware**.
+3. Press the recessed reset button on the left half. Choose **Check keyboard**. Grant USB access to the loader if prompted. Stop if the model, revision or memory check fails.
+4. Choose **Install KeyHoarder**. Keep the keyboard connected until verification and restart finish.
+5. Choose **Connect ZSA Moonlander** and approve access to the running keyboard. If you cancelled the browser prompt, use the same button to try again. Check typing on both halves and try changing layers.
+
+## Update KeyHoarder
+
+Save your changes and [export a backup](../apps/configurator/README.md#save-a-backup). Choose **Firmware Update → Continue to USB update**. Choose the firmware and repeat the reset and verification steps above with **Update KeyHoarder**. The installer preserves the two KeyHoarder settings slots. Confirm your layout after reconnecting.
+
+## Return to stock
+
+Close KeyHoarder and open your saved **ZSA Moonlander** layout in [Oryx](https://configure.zsa.io/). Press the recessed reset button on the left half. Flash the layout using Oryx, selecting the bootloader when prompted. Keep USB connected until the keyboard restarts. Test both halves.
+
+## Hardware reference
+
+The [DFU installer](../apps/configurator/installers/src/dfu.rs) expects `0483:df11` with 128 pages from `0x08000000`. This generic loader ID alone cannot identify the keyboard. Pages are 2 KiB. It checks the installed image and flash map before erasing any application pages, then verifies the exposed pages before restarting. KeyHoarder settings start at `0x0801C000`.
 
 ## Oryx defaults
 
@@ -51,5 +71,3 @@ The wiring reference is [ZSA QMK at 677f1bb](https://github.com/zsa/qmk_firmware
 The onboard speaker uses PA4 and PA5. Music mode plays one note at a time. The mode key cycles through major, chromatic, guitar and violin intervals. Muting audio stops music. Host media volume works independently. The audio driver and new lighting keys still need a physical check.
 
 The [linker script](../firmware/stm32f303/rom-dfu.x) places the application at `0x08000000`. The [settings store](../firmware/stm32f303/src/store.rs) uses two 8 KiB slots starting at `0x0801C000`. A physical Flash action sets a marker in retained RAM. Startup consumes it once and enters the ROM vector at `0x1FFFD800`. Revision B uses a different loader and is unsupported.
-
-On 22 December 2026 the attached revision A reported `0483:df11` with 128 pages of 2 KiB. The [installer](../tools/flash-moonlander.py) verified the original flash, installed an 80,576 byte image over 40 pages and verified all 262,144 bytes before leaving DFU. USB returned as ZSA Moonlander. The attached Configurator test loaded ten layers and 31 scalars and decoded a backup record. Physical switches, LED order, saving across a restart and Flash key entry still need hardware checks.

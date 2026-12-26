@@ -1,0 +1,86 @@
+# Building KeyHoarder
+
+Use the repository root. The Rust workspace contains the firmware, protocol, settings model, Configurator and tooling. Start with the [architecture](docs/architecture.md) or [add a keyboard](docs/keyboards.md#add-a-keyboard). A real keyboard is optional for development.
+
+## Tools
+
+`nix develop` provides the pinned compiler, targets, Rust sources, Python, QEMU and Linux graphics libraries. With rustup, use Rust 1.100.1, the compiler pinned in the [release workflow](.github/workflows/release.yml). Install Python 3.11 or newer for packaging.
+
+```sh
+rustup toolchain install 1.100.1 --component rust-src,rustfmt,clippy
+rustup override set 1.100.1
+rustup target add wasm32-unknown-unknown thumbv7em-none-eabihf thumbv6m-none-eabi
+cargo fetch --locked
+```
+
+Use a desktop with graphics support for the GUI. For live Linux access, see [udev rules](docs/linux.md).
+
+## Commands
+
+| Command | Result |
+| --- | --- |
+| `cargo desktop` | Run the native Configurator |
+| `cargo web` or `cargo web serve` | Build WebAssembly and serve it on http://localhost:8000 |
+| `cargo web serve 8080` | Use another port |
+| `cargo web build` | Generate the site in `target/web` |
+| `cargo xtask keyboards` | List registered keyboards and controllers |
+| `cargo xtask firmware zsa/voyager` | Build the selected controller without flashing it |
+| `cargo neuron` | Build the Defy controller target. Use `web-firmware` for the full distribution |
+| `cargo xtask web-firmware` | Build the complete install catalogue under `target/web-firmware` |
+| `cargo xtask screenshots` | Replace the generated PNGs in `docs/images` with the selected virtual Defy views |
+| `cargo xtask links` | Check local Markdown links and headings |
+| `cargo xtask all --list` | List [offline hardware replays](docs/harness.md) |
+
+The `inspect-neuron`, `flash-neuron` and `check-recovery` aliases run specialist tools under `tools/neuron-inspect`. Some modes can change devices. For a normal installation use the [model guide](docs/quick-start.md#first-installation).
+
+## Tests
+
+```sh
+cargo fmt --all --check
+cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
+cargo test --locked -p configurator --all-targets
+cargo test --locked -p dygma-neuron-wireless --features radio-trial
+cargo test --locked -p defy-half --features dock-budget,mixed-budget
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked -p configurator --all-targets -- -D warnings
+cargo clippy --locked -p configurator --lib --target wasm32-unknown-unknown -- -D warnings
+python3 -m unittest discover -s packaging
+cargo xtask links
+```
+
+Check shared code against different layouts. The standalone fixture lives outside the public catalogue.
+
+```sh
+for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander dygma/defy; do
+  KEYBOARD="$board" cargo test --locked --lib -p keyboard-engine -p keyboard-settings -p keyboard-lighting -p usb-composite -p split-matrix -p hid-reports
+done
+```
+
+For an attached keyboard running KeyHoarder, the following tests read settings without saving or flashing. The second needs two or more devices. Close other clients first.
+
+```sh
+ATTACHED="ZSA Voyager" cargo test --locked -p configurator an_attached -- --ignored
+cargo test --locked -p configurator two_attached -- --ignored
+```
+
+Keep backups, flash dumps and private layouts outside Git. The normal builds need no vendor checkout. Optional QEMU suites require additional inputs described in the [harness](docs/harness.md).
+
+## Reproduce a site build
+
+```sh
+cargo xtask web-firmware
+export KEYHOARDER_WEB_FIRMWARE="$PWD/target/web-firmware"
+cargo test --locked -p firmware-bundle -p firmware-installer -p firmware-manifest -p neuron-loader
+cargo web build
+(cd target/web/firmware && sha256sum --check ../../web-firmware/SHA256SUMS)
+```
+
+Without that variable, local web and desktop builds use the published firmware catalogue. To compare images, supply the previous annotated tag's manifest to `cargo xtask web-firmware previous.json` and a newer positive `GITHUB_RUN_NUMBER`. Local builds default to the workspace version.
+
+## Releases
+
+The [release workflow](.github/workflows/release.yml) checks the web app, tests and desktop builds before deployment from `main`. The major and minor versions come from Cargo. The workflow run number is the patch version. Each firmware image is rebuilt with its previous stamp first. Matching size and SHA256 keep that image's original version. A changed build gets the new version. The Defy scanners share one binary, versioned separately from the Neuron.
+
+The site always has a complete catalogue. Each annotated release tag stores the full manifest. The first GitHub download includes every image. Subsequent downloads contain changed firmware, matching desktop archives when their inputs change, the manifest and SHA256 checksums. A web only change can deploy without creating downloads. The desktop archives target Linux and Windows x86_64 and both Apple architectures. They are unsigned.
+
+Run [Documentation screenshots](.github/workflows/screenshots.yml) manually to refresh committed screenshots. It captures the [selected scenes](apps/configurator/examples/screenshots.rs) with no hardware, checks links and commits only changed images to the selected branch. Keep every image referenced in a guide or the README.

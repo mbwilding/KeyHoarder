@@ -4,7 +4,7 @@ Install the [KeyHoarder udev rules](../packaging/linux/70-keyhoarder.rules) once
 
 ## Install
 
-From the repository root on a distribution with a writable `/etc/udev/rules.d`, run:
+Run these commands from the repository root or the extracted Linux folder on a distribution with a writable `/etc/udev/rules.d`.
 
 ```sh
 sudo install -Dm644 packaging/linux/70-keyhoarder.rules /etc/udev/rules.d/70-keyhoarder.rules
@@ -36,9 +36,9 @@ Copy the rules beside your NixOS module and include both files in the flake sour
 | Device | Access |
 | --- | --- |
 | Dygma USB | All products under `35ef`, including Defy Wired and Wireless, Raise 2, Sonsei and loaders. Also the original Raise on `1209:2200` and `1209:2201`. Covers USB, HID and serial. |
-| Defy Bluetooth | [Configuration trial](connection.md#configurator-access) with BlueZ reporting `0005:00000000:00000000` and `Dygma Defy 1` through `Dygma Defy 5`. Pair and connect before opening the Configurator. Firmware installation still requires USB. |
+| Defy Bluetooth | Configuration with BlueZ reporting `0005:00000000:00000000` and `Dygma Defy 1` through `Dygma Defy 5`. Pair and connect before opening the Configurator. Firmware installation still requires USB. |
 | ZSA | All USB, HID and serial devices under `3297`, plus STM32 DFU `0483:df11` and Teensy IDs `16c0:047x`, `048x`, `049x`, `04ax` and `04bx`. These shared loader IDs can also match other hardware. |
-| Corne Mini | USB HID and serial on `1d50:615e` when the USB product name matches `Corne*Mini*` ignoring case. Other ZMK boards share this ID. KeyHoarder currently offers a virtual layout. [ZMK firmware](hosted-firmware.md) uses mounted UF2 drives. |
+| Corne Mini | USB HID and serial on `1d50:615e` when the USB product name matches `Corne*Mini*` ignoring case. Other ZMK boards share this ID. KeyHoarder currently offers a virtual layout. |
 
 Device permissions do not add firmware support. Raw HID access can expose keystrokes to applications running under your desktop account. Remove unused device rules if you want narrower access.
 

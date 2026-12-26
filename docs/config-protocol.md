@@ -1,14 +1,12 @@
 # Configuration protocol
 
-Desktop tools use HID. The browser prefers WebHID and uses WebUSB when WebHID is unavailable. Both transports carry the same requests, replies and events. Focus and its CDC interface were removed on 20 December 2026.
+The desktop and web apps use the same framed HID requests for editing. The browser uses WebHID. The Defy installer can use Web Serial for stock firmware and loader operations. STM32 DFU uses WebUSB. Neither installer transport is used to edit a running keyboard.
 
 ## Interface
 
-The device has three interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+The device has two USB interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
-Interface 2 uses vendor class `0xff`, subclass `0x60` and protocol `0x61`. The [browser adapter](../apps/configurator/src/device/web/bulk.rs) checks the keyboard identity and looks for a single matching interface with one 64 byte bulk endpoint in each direction. It reads endpoint addresses from the descriptors and claims only that interface. The Configurator requires firmware with compact reads on every transport.
-
-Use one configuration client at a time. The first frame on a different transport discards any partial request, clears live subscriptions and cancels pending confirmation. Responses and events follow the selected transport. The [USB tests](../firmware/dygma/defy/neuron-wireless/tests/usb/webusb.rs) exercise keyboard input alongside bulk transfers and reject requests split between interfaces.
+Use one configuration client per keyboard at a time. Authenticated Bluetooth connections that expose the configuration service carry the same protocol. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
 
 ## Frames and messages
 
@@ -28,6 +26,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
+| `WatchTelemetry` | Subscribe to changes in the link and battery state of both sides |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
 | `Diagnostics` | SPI and settings page snapshots in builds with those features |
@@ -35,9 +34,9 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `Loader(Status \| Arm \| Confirm)` | N2 entry; in key confirmed builds, arm, press the top left key, then confirm |
 | `Maintenance(RestartController)` | Acknowledge, detach HID and restart the Neuron. Unsaved changes are lost. |
 | `Maintenance(RestartHalves)` | Acknowledge and pulse both scanner reset lines. The controller stays on USB. |
-| `Maintenance(RightRecovery(step))` | Arm, press the top left key, check status and confirm to open the [right scanner service](neuron-flash.md#guarded-scanner-recovery). A loader confirmation cannot be reused. |
+| `Maintenance(RightRecovery(step))` | Arm, press the top left key, check status and confirm to open the right scanner service. A loader confirmation cannot be reused. |
 | `Maintenance(LeftRecovery(step))` | Arm, press the top right key, check status and confirm to open the left scanner service. The confirmation works with the left scanner offline. |
-| `Maintenance(UpdateDefy(step))` | Arm, tap the top left key, check status and confirm to open a [coordinated update](neuron-flash.md#coordinated-defy-update). If the left half is not connected, the top right key confirms. The session updates the scanners only. |
+| `Maintenance(UpdateHalves(step))` | Arm, tap the top left key, check status and confirm to open an [update of both halves](defy.md#update-keyhoarder). If the left half is not connected, the top right key confirms. The session updates the scanners only. |
 
 Maintenance is appended to the request list. Unsupported builds reject it. A reply acknowledges a request and does not confirm a successful restart. Verify the new HID session or the two wired links afterwards. None of the maintenance requests writes flash.
 
@@ -45,7 +44,7 @@ The colour table uses one byte per LED over HID. Offsets and lengths must be eve
 
 The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed control and rejects those effects.
 
-Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. Telemetry uses ID 5. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 
@@ -57,28 +56,14 @@ After `Describe`, the Configurator requests a snapshot of live settings, includi
 
 The Neuron encodes and checksums the record in 64 byte pieces and lets its other tasks run between them. A Defy half leaves its cable after 16 blank retries and goes dark until it rejoins. In the [half simulation](../firmware/dygma/defy/rp2040/src/board/tests.rs) one stall of 2.4 ms was harmless, 2.7 ms sometimes dropped the cable and 5 ms always did. Keep any uninterrupted Neuron work well under 2 ms. On hardware a single pass took about 7 ms including USB, against 2 ms for a small request, and still dropped both cables. In the emulator, scaled by that measurement, the longest piece takes about 0.35 ms.
 
-The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID, USB bulk and authenticated Bluetooth use the same requests.
+The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID and authenticated Bluetooth use the same requests.
 
-### Battery events
+### Battery and link events
 
-Set `battery = true` in the manifest’s `[features]` section for a board with battery readings. It defaults to false independently of `wireless`. The USB build includes the publisher and subscription state only for such boards. Other builds reject `WatchBattery` and `RefreshBattery` as unsupported. The shared protocol keeps the same numeric tags on both builds.
+A battery capable keyboard receives `WatchTelemetry` and an initial `Telemetry` request. Subsequent changes to link, level and status arrive as events. Pending changes coalesce into the latest snapshot. For older firmware the Configurator falls back to `WatchBattery`. Subscription does not increase the physical sampling rate. Reconnect to establish a new subscription.
 
-Battery models must acknowledge `WatchBattery` and return the initial `Telemetry` snapshot before KeyHoarder finishes connecting. A rejected subscription fails the connection. A change in either half’s reported percentage, status or connection sends the latest values for both halves without another request. Repeated samples stay silent and pending changes share one snapshot. USB reconfiguration clears the subscription. This does not sample a battery or make a half report more frequently.
-
-For a split keyboard the two readings are left and right. A single keyboard reports its battery in the first slot. KeyHoarder ignores the second slot for that model in both the initial snapshot and later events.
+A split board reports left and right independently. A single battery uses the first slot. The client treats missing percentages as unknown. Boards without battery support omit the battery controls.
 
 ## Firmware
 
 The [handler](../crates/usb-composite/src/config.rs) owns the configuration in one task. It waits on configuration frames and queued events. Each request goes through the typed `Model` setters, then the keyscan interval, alias rebuild and engine update, and only then is the reply sent, so a stalled host never delays an edit. Saves reply once they have verified or failed, and loader entry follows its reply. The frame assembler resets with each USB session, so a request cut by a reset never completes.
-
-Without Focus the ordinary image is 82,776 bytes, 19,472 smaller than with both protocols.
-
-## Tests
-
-- **Protocol crate.** Frames split and reassemble at every boundary length. Bad sequences, foreign IDs and overflow are rejected and the assembler recovers. Every request and response round trips through postcard.
-- **USB sessions.** The [`usb-sim` sessions](../firmware/dygma/defy/neuron-wireless/tests/usb/config.rs) cover:
-  - describe, and tables written and read back by offset and whole table;
-  - scalar ranges and layer names;
-  - malformed, misaligned and oversized requests;
-  - a layer move with its pushed event;
-  - save and loader replies on a host build without storage or a loader.

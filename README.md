@@ -23,15 +23,13 @@ The editor works with KeyHoarder firmware. Installing it replaces the original f
 | Keyboard | Hardware | Install and update | Go back |
 | --- | --- | --- | --- |
 | Dygma Defy | Wireless Neuron, both halves cabled for installation | [Defy guide](docs/defy.md) | [Bazecor](docs/defy.md#return-to-stock) |
-| ZSA Voyager | STM32 with Ignition | [Voyager guide](docs/voyager.md) | [Oryx](docs/voyager.md#return-to-stock) |
-| ZSA Moonlander Mark I | Revision A | [Moonlander guide](docs/moonlander.md) | [Oryx](docs/moonlander.md#return-to-stock) |
 | Foostan Corne Mini Choc | Virtual preview only | [Try the layout](apps/configurator/README.md#virtual-keyboards) | No firmware changes |
 
 Use desktop Chrome or Edge for USB in the browser. See [Linux permissions](docs/linux.md) and [what has been tested](docs/verification.md) before installing. KeyHoarder is an independent project.
 
 ## How it works
 
-The Rust firmware, desktop app and WebAssembly app share keyboard descriptions, settings and a configuration protocol. Live configuration uses a separate HID interface. The Defy stock installer still uses serial and ZSA flashing uses USB DFU. The Defy uses Dygma's existing radio firmware.
+The Rust firmware, desktop app and WebAssembly app share keyboard descriptions, settings and a configuration protocol. Live configuration uses a separate HID interface. The Defy installer uses serial when migrating from stock firmware. The Defy uses Dygma's existing radio firmware.
 
 [Build and test](CONTRIBUTING.md) · [Add a keyboard](docs/keyboards.md#add-a-keyboard) · [Architecture](docs/architecture.md) · [Hardware references](docs/hardware.md)
 

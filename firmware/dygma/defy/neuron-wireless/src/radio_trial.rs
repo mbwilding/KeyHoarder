@@ -285,11 +285,8 @@ async fn pair(
         if matches!(mode, Mode::Devices | Mode::Bluetooth) {
             return devices(resources, endpoint, &keypad).await;
         }
-        // The slot menu replaces this test. The dock build needs its space.
-        #[cfg(feature = "powered-dock")]
-        return Err((Stage::START, 10, 0));
-        #[cfg(not(feature = "powered-dock"))]
-        s140::peer::run(resources, endpoint, &keypad).await
+        // The slot menu replaced the temporary pairing test.
+        Err((Stage::START, 10, 0))
     };
     match select(split, radio).await {
         Either::First(never) => never,

@@ -441,7 +441,7 @@ async fn disconnect(rx: &mut Receiver, handle: u16) -> Result<(), Failure> {
     .map_err(|_| (Stage::TIMEOUT, 5, 0x76))?
 }
 
-#[cfg(not(feature = "powered-dock"))]
+#[cfg(feature = "radio-guest")]
 pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &Keypad) -> Trial {
     timeout_report(typing_mode(), 0x10);
     let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;

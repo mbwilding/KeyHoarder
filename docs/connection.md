@@ -538,7 +538,7 @@ On Neuron `e50dcf1d` the owner confirmed both mixed configurations. Either stock
 
 The USB timing trial `b78a842f` requested constant latency before starting continuous RF on USB power. Both cable links expired normally when unplugged. Neither wireless link stayed active, even after restarting the Neuron with both unplugged. Colours returned briefly without typing. Both hands worked after reconnecting the cables. The next build removes the extra power request.
 
-On the RF diagnostics build, `cargo flash-neuron --half-links --device /dev/hidrawN` includes four counters for each hand, independent of the cable socket order. These count gateway connect and disconnect callbacks, failed receive operations including the size query, and failed transmissions including the space query. Each wraps at 65,536 and resets on Neuron restart. A full queue with no failed call is not a send error. Compare with `--battery` to distinguish gateway connections from completed scanner handshakes. Neither command collects key data.
+Later builds [removed](#removed-diagnostics) this. On the RF diagnostics build, `cargo flash-neuron --half-links --device /dev/hidrawN` includes four counters for each hand, independent of the cable socket order. These count gateway connect and disconnect callbacks, failed receive operations including the size query, and failed transmissions including the space query. Each wraps at 65,536 and resets on Neuron restart. A full queue with no failed call is not a send error. Compare with `--battery` to distinguish gateway connections from completed scanner handshakes. Neither command collects key data.
 
 With diagnostics `09c117f5`, the first wired baseline held at 14 read errors per hand for 100 samples. After USB returned and both cables were removed the counts rose together to 1,373 per hand. Both reported one gateway connection, no disconnects and no send errors. Reconnecting the left cable restored right RF at 100%. The counters cannot identify which underlying radio operation made the gateway unavailable.
 
@@ -730,7 +730,7 @@ The cabled RF read counters remained at 188 per side before undocking. The owner
 
 ### Dock counters
 
-On `79c25121`, use `cargo flash-neuron --dock-links --device /dev/hidrawN` on the authenticated Bluetooth configuration interface. The diagnostic returns six saturating bytes per hand, left first. They count completed joins, incoming status or mode requests, prepared host replies, prepared pairing modes, prepared normal modes and initial top row presses seen on a hand’s first matrix report before a release baseline. They contain no key positions, digits or addresses. Prepared packets do not prove the scanner displayed them. A fresh dock session starts with zero counters. An unavailable report returns Unsupported. USB recovery, SPI and flash page diagnostics remain unavailable over Bluetooth.
+Later builds [removed](#removed-diagnostics) this. On `79c25121`, use `cargo flash-neuron --dock-links --device /dev/hidrawN` on the authenticated Bluetooth configuration interface. The diagnostic returns six saturating bytes per hand, left first. They count completed joins, incoming status or mode requests, prepared host replies, prepared pairing modes, prepared normal modes and initial top row presses seen on a hand’s first matrix report before a release baseline. They contain no key positions, digits or addresses. Prepared packets do not prove the scanner displayed them. A fresh dock session starts with zero counters. An unavailable report returns Unsupported. USB recovery, SPI and flash page diagnostics remain unavailable over Bluetooth.
 
 The Neuron accepted the CRC and restarted into `79c25121`. Both cables were active. The first snapshot reported 17 RF read errors per side, no send errors and matching settings. No changes to scanner firmware.
 
@@ -752,7 +752,7 @@ On `f947bfad` the dock uses the same solid blue cue for initial and connected se
 
 The old replay sent command 52 as the slot key went down. On the new replay each hand gets one initial host reply instead of three before selection. A settled link needs a mode packet per hand on selection and another on resume. This moves layer upload ahead of the first cue. With one simulated read per millisecond, the relay prepared three palette, ten key, ten underglow and one brightness packet per hand before the blue mode at 52 and 53 ms. These are replay offsets, not physical timings. Scanner requests and actual reconnects can add traffic. This change has not established the cause of failed first connections.
 
-For one hardware check close the Configurator and run `cargo flash-neuron --watch-dock 1` on the Linux desktop before removing USB. It observes matching configuration HID nodes for three minutes, samples dock counters two seconds after the Bluetooth node appears and writes no settings. It cannot see the earlier Bluetooth advertising stage, establish physical dock placement or read a failed session without a Bluetooth link. A restart clears the previous session counters.
+Later builds [removed](#removed-diagnostics) this. For one hardware check close the Configurator and run `cargo flash-neuron --watch-dock 1` on the Linux desktop before removing USB. It observes matching configuration HID nodes for three minutes, samples dock counters two seconds after the Bluetooth node appears and writes no settings. It cannot see the earlier Bluetooth advertising stage, establish physical dock placement or read a failed session without a Bluetooth link. A restart clears the previous session counters.
 
 1. Leave both switches on as the cables come out. Dock the Neuron on the left without cycling either switch.
 2. At blue or after 15 seconds, tap the second top key from the far left once. Record the last colour on each half and whether typing starts within 20 seconds.
@@ -788,7 +788,20 @@ On 25 December both cabled halves reported status 2 and level 1 repeatedly. The 
 
 The combined package at that point, since replaced by [`fedb4aa8`](neuron-flash.md#dock-scanner-recovery), had SHA256 `d76649c217f108b32076121ef9b7402f784027f46b36e7d1590bb94de9d12772`. Full readback would start with SHA256 `3efe5bf5`. All changes in the temporary Neuron application were confined to catalogue hashes. The [rehearsal](neuron-flash.md#dock-scanner-recovery) returned to the archived hot dock application. The monitor run initially expected wireless lighting on a cabled half. With key and strip values of 204 and 127 on the cable and 102 and 64 on RF, all 36 timed trials and the continuous trial passed separately. The six and ten page interruption tests passed separately. The entire monitor command was not repeated after the lighting fixture correction. The combined 13 page catalogue and interruption checks passed in full.
 
+### Removed diagnostics
+
+On 26 December 2026 the test code left the firmware and the tools to save space. [Revision `11c9677`](https://github.com/mbwilding/KeyHoarder/tree/11c9677) is the last with it. Build the tools from there to read a keyboard running earlier firmware.
+
+* `--test-rf`, `--test-ble`, `--test-pair`, `--test-devices` and `--radio-status`. The Bluetooth key opens the slot menu.
+* `--half-links`, `--watch-half-links`, `--dock-links` and `--watch-dock`. Use `--battery` to check that both halves are connected.
+* `--rf-typing-trial`, `--rf-only-trial` and `--dock-battery-check`, with their features.
+* The [run record](defy-handover.md#run-record) on the halves.
+
+The wired link counters still build with `spi-diagnostics` for the offline replays. No installed image includes them. Loader entry, scanner recovery and stock rollback stay in the firmware.
+
 ### Defy battery packet diagnostics
+
+This diagnostic was [removed](#removed-diagnostics) and the steps are kept for reference.
 
 On 25 December the installed Neuron reported full and a separate 1% level on both cabled halves. Repeated reads and matching settings backups ruled out a changing configuration during those reads. The ordinary status report has no sample time. It cannot distinguish a stale percentage from two contradictory packets.
 

@@ -5,15 +5,15 @@ use super::{
 };
 use std::{ffi::OsString, fs, path::Path};
 
-const DOCK_END: usize = 0x5a000;
+pub(super) const DOCK_END: usize = 0x5a000;
 const BATTERY_TRACE: &str = "684564fd67b9ef0c5f0279f885ba1cdc492d8dbb6b6bbbcdea1b7aa7edbdbc35";
 const BATTERY_TRACE_CRC: &str = "C0002e000,0002be58,bb441766#";
 const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307798b9251";
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
-const SLOT_DOCK: &str = "ff1d0ead16f417a7524195ec10775569a626d602541cf764a379a0f52d69b867";
-const SLOT_DOCK_CRC: &str = "C0002e000,0002baa8,3a2a8b39#";
-const LIVE_DOCK: &str = "a1a624af4bd11d03df057749d555dbff8d4cab3f804533738a811748facca873";
-const LIVE_DOCK_CRC: &str = "C0002e000,0002bb78,2abcff4c#";
+const SLOT_DOCK: &str = "a1a624af4bd11d03df057749d555dbff8d4cab3f804533738a811748facca873";
+const SLOT_DOCK_CRC: &str = "C0002e000,0002bb78,2abcff4c#";
+const LIVE_DOCK: &str = "955df5d883598c1b6b6de91cec31b5bb23a9d56b611e97c1b6a5570f482f2b34";
+const LIVE_DOCK_CRC: &str = "C0002e000,0002aba8,a1f14c33#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]
@@ -22,8 +22,8 @@ const RUNTIME_CRC: &str = "C0002e000,00024340,6db15867#";
 const CONTINUOUS_CRC: &str = "C0002e000,0001eab8,91f04180#";
 #[cfg(test)]
 const RF_TYPING_CRC: &str = "C0002e000,0001e2c0,eafb133b#";
-const PAGED_DOCK: &str = "8dd6db013ede2da4c72d22589f70d1a61a5ec0767c8a0a451684ed5cb5114c2a";
-const PAGED_DOCK_CRC: &str = "C0002e000,0001c210,8c6baa2d#";
+const PAGED_DOCK: &str = "3244689d1097733d5aa4aa4b9d0b89a042f8fb0232054dd7aacd26646115823b";
+const PAGED_DOCK_CRC: &str = "C0002e000,0001ba20,c052fd7a#";
 const PAGED: &str = "4273b33394b1075523f7f395ca66123a0d40a8a077a375eea286c3c9a60c3b27";
 const PAGED_CRC: &str = "C0002e000,0001b198,83afe49c#";
 const KH_SURVEY: &str = "3ff5d016ca3d984a8f547f201efcf4c65e29cc2d451726d9f9a0e4a20ffeb9b2";
@@ -817,6 +817,7 @@ pub(super) fn run_on(args: &[OsString], expected: Option<&Watch>) -> Result<()> 
     if matches!(
         args.mode,
         Mode::BatteryReturn
+            | Mode::Dock
             | Mode::DockReturn
             | Mode::DockStock
             | Mode::PagedDock

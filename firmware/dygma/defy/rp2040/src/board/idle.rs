@@ -195,18 +195,6 @@ impl<R: Wait, H: Cable> Driver<R, H> {
                 test,
                 all(feature = "dock-budget", target_arch = "arm", target_os = "none")
             ))]
-            if result.is_err() {
-                #[cfg(all(
-                    feature = "dock-budget",
-                    feature = "mixed-budget",
-                    any(test, target_os = "none")
-                ))]
-                self.half.note_transport(self.radio.fault);
-            }
-            #[cfg(any(
-                test,
-                all(feature = "dock-budget", target_arch = "arm", target_os = "none")
-            ))]
             if result.is_err() && self.half.contain_fault() {
                 self.radio.link.reset_session();
                 return Ok(());
@@ -379,29 +367,18 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         feature = "mixed-budget",
         any(test, target_os = "none")
     ))]
-    pub(super) fn traced_cycle(
+    pub(super) fn contained_cycle(
         &mut self,
         scheduler: &mut Scheduler,
         detector: &mut Detector,
         dock: &mut super::dock::Session,
-        trace: &mut super::trace::Trace,
     ) -> Result<(), Error> {
-        if let Err(error) = self.auto_cycle(scheduler, detector, dock) {
-            trace.fail(&mut self.matrix.0.regs, error);
+        if self.auto_cycle(scheduler, detector, dock).is_err() {
             // Drop a docked session through its usual loss path.
             if dock.scanner.is_some() {
                 dock.misses = 3;
             }
             self.recover(scheduler.clock.now_ms())?;
-        }
-        if dock.scanner.is_some() {
-            trace.docked = Some(dock.record.words());
-        } else {
-            trace.update(
-                &mut self.matrix.0.regs,
-                scheduler.clock.now_ms(),
-                &mut self.half,
-            );
         }
         Ok(())
     }
@@ -452,7 +429,6 @@ impl<R: Wait> Driver<R, crate::radio::Radio<'_>> {
         }
         let idle = dock.misses < 3 && self.dock_cycle(&mut scheduler.clock, dock)?;
         if dock.misses >= 3 {
-            dock.record.exit();
             let scanner = dock.scanner.take().unwrap();
             let keys = scanner.local.half.keys;
             self.radio.link.reset_session();

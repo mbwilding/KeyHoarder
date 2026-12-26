@@ -35,7 +35,6 @@ struct Entry {
     menu: Option<Menu>,
     occupied: [bool; 5],
     menu_flags: u32,
-    early: [u8; 2],
     slot: Option<u8>,
     paired: u8,
     columns: u16,
@@ -147,21 +146,6 @@ impl Keypad {
             state.menu = Some(Menu::default());
         }
         self.choice.wait().await
-    }
-
-    #[cfg(feature = "dock-trace")]
-    pub fn dock_trace(&self, progress: u8) -> [u8; 3] {
-        let flags = self.menu_detail();
-        [
-            b'A' + ((flags >> 2) & 15) as u8,
-            b'0' + progress,
-            b'0' + (flags & 3) as u8,
-        ]
-    }
-
-    #[cfg(feature = "ble-config")]
-    pub(crate) fn early_presses(&self) -> [u8; 2] {
-        self.state.borrow().early
     }
 
     pub fn menu_detail(&self) -> u32 {
@@ -384,14 +368,6 @@ impl Keypad {
                 menu.sample(rows, columns, occupied, now_ms)
             };
             let selecting = menu.selecting();
-            if self.docked && !switching {
-                let new_hand = rows[0] & columns & !previous_columns;
-                for (early, mask) in entry.early.iter_mut().zip([0xff, 0xff00]) {
-                    if new_hand & mask != 0 {
-                        *early = early.saturating_add(1);
-                    }
-                }
-            }
             if both && rows == [0; ROWS] {
                 entry.menu_flags |= menu::READY;
             } else if rows != [0; ROWS] {

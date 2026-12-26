@@ -14,62 +14,12 @@ pub(super) struct Session<'a> {
     busy: bool,
     pub(super) misses: u8,
     missed: u32,
-    pub(super) record: Record,
-}
-
-/// First fault while docked, kept until the next dock.
-#[derive(Clone, Copy, Default)]
-pub(super) struct Record {
-    joins: u8,
-    faults: u8,
-    exits: u8,
-    progress: u32,
-    /// Length of the last session in units of 256 ms.
-    quarters: u32,
-    first: (u32, u16),
     faulted: bool,
 }
 
-impl Record {
-    fn note(&mut self, kind: u32, code: u16) {
-        self.faults = self.faults.saturating_add(1);
-        if self.first.0 == 0 {
-            self.first = (kind, code);
-        }
-    }
-
-    /// Setup has its own deadline, so stray frames before it completes are harmless.
-    fn accept(&mut self, scanner: &mut Scanner, now: u32, frame: Frame<'_>) -> Result<(), Error> {
-        let command = frame.command;
-        if let Err(error) = scanner.accept_radio(now, frame)
-            && scanner.radio_configured()
-        {
-            self.note(error as u32 + 1, command);
-            self.faulted = true;
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "mixed-budget")]
-    pub(super) fn exit(&mut self) {
-        self.exits = self.exits.saturating_add(1);
-    }
-
-    #[cfg(feature = "mixed-budget")]
-    /// See docs/defy-handover.md for reading the levels.
-    pub(super) fn words(&self) -> (u32, u32) {
-        let digit = |n: u8| u32::from(n.min(15));
-        let (kind, code) = self.first;
-        (
-            0x5e << 24
-                | digit(self.joins) << 20
-                | (kind & 15) << 16
-                | digit(self.faults) << 12
-                | digit(self.exits) << 8
-                | self.progress,
-            u32::from(code) << 16 | self.quarters,
-        )
-    }
+/// Setup has its own deadline, so stray frames before it completes are harmless.
+fn accept(scanner: &mut Scanner, faulted: &mut bool, now: u32, frame: Frame<'_>) {
+    *faulted |= scanner.accept_radio(now, frame).is_err() && scanner.radio_configured();
 }
 
 /// Bluetooth can keep the Neuron from answering for a while. Stock polls again for 400 ms.
@@ -88,8 +38,7 @@ impl<'a> Session<'a> {
         self.cable = Cable::default();
         self.busy = false;
         self.misses = 0;
-        self.record.faulted = false;
-        self.record.joins = self.record.joins.saturating_add(1);
+        self.faulted = false;
         Ok(())
     }
 
@@ -104,7 +53,7 @@ impl<'a> Session<'a> {
             busy: false,
             misses: 0,
             missed: 0,
-            record: Record::default(),
+            faulted: false,
         }
     }
 }
@@ -121,11 +70,9 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
             clock.feed(&mut self.matrix.0.regs);
             if let Some(scanner) = &mut state.scanner {
                 let rows = self.matrix.sample();
-                if let Err(error) = scanner.service_cable(now, rows, |slot| state.cable.offer(slot))
-                {
-                    state.record.note(error as u32 + 1, 1);
-                    state.record.faulted = true;
-                }
+                state.faulted |= scanner
+                    .service_cable(now, rows, |slot| state.cable.offer(slot))
+                    .is_err();
             }
         }
         let now = clock.now_ms();
@@ -134,42 +81,32 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
         }
         let port = &mut self.matrix.0;
         if let Some(scanner) = &mut state.scanner {
-            state.record.progress = scanner.progress();
-            state.record.quarters = (now.wrapping_sub(state.started) >> 8).min(0xffff);
-            let record = &mut state.record;
+            let faulted = &mut state.faulted;
             let mut transport = Ok(false);
             if self.radio.active() {
                 transport = self
                     .radio
-                    .service(port, |frame| record.accept(scanner, now, frame))
+                    .service(port, |frame| {
+                        accept(scanner, faulted, now, frame);
+                        Ok(())
+                    })
                     .map(|()| true);
             } else if port.shift.is_none() {
                 let ready =
                     now.wrapping_sub(state.started) >= state.quiet && !scanner.radio_quiet(now);
                 self.radio.watch_ready(&mut port.regs, ready);
                 self.radio.link.settle(now, |frame| {
-                    let _ = record.accept(scanner, now, frame);
+                    accept(scanner, faulted, now, frame);
                 });
-                let code = match self.radio.link.offer_dock(now, scanner)? {
-                    StartupState::TimedOut => Some(0),
-                    StartupState::Rejected(code) => Some(code),
-                    _ => None,
-                };
-                if let Some(code) = code {
-                    record.note(7, code);
-                    record.faulted = true;
-                }
-                state.cable.receive(|slot| {
-                    self.radio
-                        .link
-                        .dock_cable(now, scanner, slot)
-                        .or_else(|error| {
-                            record.note(error as u32 + 1, u16::from_le_bytes([slot[0], slot[1]]));
-                            Ok(true)
-                        })
-                })?;
-                if record.faulted {
-                    record.faulted = false;
+                *faulted |= matches!(
+                    self.radio.link.offer_dock(now, scanner)?,
+                    StartupState::TimedOut | StartupState::Rejected(_)
+                );
+                state
+                    .cable
+                    .receive(|slot| self.radio.link.dock_cable(now, scanner, slot).or(Ok(true)))?;
+                if *faulted {
+                    *faulted = false;
                     self.radio.link.reset_session();
                     scanner.recover_radio(now);
                 } else if self.radio.ready()
@@ -177,7 +114,10 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
                 {
                     transport = self
                         .radio
-                        .service(port, |frame| record.accept(scanner, now, frame))
+                        .service(port, |frame| {
+                            accept(scanner, faulted, now, frame);
+                            Ok(())
+                        })
                         .map(|()| true);
                 }
             }
@@ -187,12 +127,7 @@ impl<R: Registers, H: super::Cable> Driver<R, H> {
                 // A restarting radio does not answer.
                 Err(_) if scanner.radio_resetting() => return Ok(false),
                 Err(_) => {
-                    #[cfg(feature = "mixed-budget")]
-                    let (kind, code) = self.radio.fault;
-                    #[cfg(not(feature = "mixed-budget"))]
-                    let (kind, code) = (9, 0);
-                    state.record.note(kind, code);
-                    state.record.faulted = true;
+                    state.faulted = true;
                     return Ok(false);
                 }
             }

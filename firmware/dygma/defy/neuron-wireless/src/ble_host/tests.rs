@@ -262,7 +262,6 @@ fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
         Some(Response::Save(protocol::SaveState::Disabled))
     );
     for request in [
-        Request::Diagnostics(protocol::Diagnostic::Dock),
         Request::Diagnostics(protocol::Diagnostic::Spi),
         Request::Diagnostics(protocol::Diagnostic::HalfLoaders),
         Request::Loader(LoaderStep::Arm),
@@ -276,12 +275,6 @@ fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
             Some(Response::Rejected(Reason::Unsupported))
         );
     }
-    let counts = [[1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12]];
-    shared.dock_counters.set(Some(counts));
-    assert_eq!(
-        protocol::decode(&call(Request::Diagnostics(protocol::Diagnostic::Dock))),
-        Some(Response::Table(counts.as_flattened()))
-    );
     let data = [4u8; protocol::MAX_CHUNK];
     assert_eq!(
         protocol::decode(&call(Request::WriteTable {

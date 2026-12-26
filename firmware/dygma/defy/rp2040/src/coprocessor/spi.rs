@@ -426,21 +426,6 @@ impl Link {
         self.waits != 0
     }
 
-    /// Fault group for the run record.
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    pub(crate) fn phase(&self) -> u32 {
-        match self.step {
-            Step::Header | Step::Confirm => 13,
-            Step::Receive { .. } | Step::Reply { .. } => 14,
-            Step::Read(_) | Step::Write => 12,
-            _ => 11,
-        }
-    }
-
     /// A blank header means the radio was not ready, so nothing was exchanged. Ask again.
     #[cfg(all(
         feature = "dock-budget",

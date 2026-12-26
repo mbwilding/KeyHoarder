@@ -20,7 +20,8 @@ pub struct Dock {
     probe: Option<u32>,
     menu_refresh: [Option<u32>; 2],
     keys: [DockKeys; 2],
-    counters: [Counters; 2],
+    #[cfg(not(target_os = "none"))]
+    pub joins: [u8; 2],
 }
 
 #[derive(Default)]
@@ -44,25 +45,7 @@ impl DockKeys {
     }
 }
 
-#[derive(Default, Copy, Clone)]
-struct Counters {
-    joins: u8,
-    requests: u8,
-    status: u8,
-    menu: u8,
-    normal: u8,
-}
-
-fn count(value: &mut u8) {
-    *value = value.saturating_add(1);
-}
-
 impl Dock {
-    pub fn counters(&self) -> [[u8; 5]; 2] {
-        self.counters
-            .map(|c| [c.joins, c.requests, c.status, c.menu, c.normal])
-    }
-
     pub fn matrix(&self) -> &crate::Matrix {
         self.peers.matrix()
     }
@@ -198,16 +181,7 @@ impl Dock {
                 }
             };
             let mut packet = Packet::from_spi_slot(&slot).ok()?;
-            let counters = &mut self.counters[index];
-            if packet.command == 21 {
-                if self.peers.showing_menu() || self.selector.is_some() {
-                    count(&mut counters.menu);
-                } else {
-                    count(&mut counters.normal);
-                }
-            }
             if packet.command == crate::wired::HOST_CONNECTION {
-                count(&mut counters.status);
                 packet.payload = &[1, 1, 0, 0];
             }
             packet.device = LEFT + index as u8;
@@ -252,15 +226,14 @@ impl Dock {
         }
         let was_connected = self.peers.connected(port).is_some();
         self.peers.receive(port, now, packet)?;
-        let counters = &mut self.counters[port.index()];
-        if was_connected && matches!(packet.command, 21 | 53) {
-            count(&mut counters.requests);
-        }
         if self.peers.connected(port).is_none() {
             self.menu_refresh[port.index()] = None;
             self.keys[port.index()].release();
         } else if !was_connected {
-            count(&mut counters.joins);
+            #[cfg(not(target_os = "none"))]
+            {
+                self.joins[port.index()] += 1;
+            }
             self.probe = None;
             self.menu_refresh[port.index()] = self.peers.showing_menu().then_some(now);
         }

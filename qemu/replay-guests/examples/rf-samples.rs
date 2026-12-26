@@ -56,7 +56,6 @@ fn main() -> ! {
                 let mut processed = 0;
                 for i in 0..2 {
                     processed += samples::drain(
-                        0,
                         black_box(&mut queues[i]),
                         sides[i],
                         &mut batteries[i],

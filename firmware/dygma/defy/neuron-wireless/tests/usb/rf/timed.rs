@@ -334,10 +334,8 @@ fn usb_backpressure_does_not_drop_the_final_release() {
 }
 
 #[test]
-fn wired_restart_returns_status_and_types_after_rf() {
+fn a_wired_restart_types() {
     use crate::typing::{connect, send};
-    use config_protocol::{Maintenance, Response};
-    use dygma_device::defy::trial::{Mail, Mode, Report};
     use dygma_neuron_wireless::{Neuron, Platform, bridge::Bridge};
     use dygma_split_link::wired::Port;
 
@@ -351,19 +349,7 @@ fn wired_restart_returns_status_and_types_after_rf() {
         }
     }
 
-    let detail = replay(Case::Held).0.unwrap();
-    let report = Report {
-        mode: Mode::Rf,
-        stage: Stage::COMPLETE,
-        result: 0,
-        detail,
-    };
-    let words = Mail::Result(report).encode();
-    let Some(Mail::Result(restored)) = Mail::decode(words) else {
-        panic!("invalid restart report")
-    };
     let events = Events::new();
-    events.maintenance.radio_status.set(Some(restored));
     let driver = MockDriver::default();
     let io = driver.io();
     let mut device = usb_composite::Usb::with_platform([1, 2], &events, &io, Board);
@@ -371,11 +357,6 @@ fn wired_restart_returns_status_and_types_after_rf() {
     let mut usb = pin!(device.run_with(driver, &mut settings));
     let mut poll = || drain(usb.as_mut());
     crate::configure(&io, &mut poll);
-    post(&io, QUERY, &Request::Maintenance(Maintenance::RadioStatus));
-    poll();
-    for frame in crate::commands::reply(QUERY, &Response::Table(&report.bytes())) {
-        assert_eq!(io.recv(0x82).as_deref(), Some(frame.as_slice()));
-    }
     let bridge = Bridge::new(&events);
     bridge.tick(0, [true; 2]);
     connect(&bridge, Port::Two, 0);

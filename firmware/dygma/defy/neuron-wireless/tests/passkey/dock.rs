@@ -1986,48 +1986,6 @@ fn dock_disconnect_retires_the_answered_probe() {
     assert_eq!(h.read(&events, 124), Some((9, 1)));
 }
 
-#[cfg(feature = "ble-config")]
-#[test]
-fn dock_counters_separate_early_presses_from_mode_requests() {
-    let events = Events::new();
-    let mut h = Harness {
-        pad: Keypad::docked(),
-        ..Harness::default()
-    };
-    assert_eq!(events.dock_counters.get(), None);
-    h.connect(&events);
-    assert!(poll_once(h.pad.choose([true; 5])).is_pending());
-    h.send(
-        &events,
-        4,
-        &[
-            slot(9, HAS_KEYS, &[2, 0, 0, 0, 0]),
-            slot(10, HAS_KEYS, &[0; 5]),
-        ],
-    )
-    .unwrap();
-    for now in 5..450 {
-        h.relay.tick(now, &events, &h.pad);
-        h.read(&events, now);
-    }
-    let [left, right] = events.dock_counters.get().unwrap();
-    assert_eq!(left, [1, 0, 1, 1, 0, 1]);
-    assert_eq!(right, [1, 0, 1, 1, 0, 0]);
-    h.send(&events, 451, &[slot(10, 21, &[0])]).unwrap();
-    assert_eq!(events.dock_counters.get().unwrap()[1], [1, 1, 1, 1, 0, 0]);
-    h.send(&events, 452, &[slot(9, HAS_KEYS, &[0; 5])]).unwrap();
-    h.send(&events, 453, &[slot(9, HAS_KEYS, &[2, 0, 0, 0, 0])])
-        .unwrap();
-    assert!(h.pad.resume());
-    for now in 454..550 {
-        h.relay.tick(now, &events, &h.pad);
-        h.read(&events, now);
-    }
-    let [left, right] = events.dock_counters.get().unwrap();
-    assert_eq!(left, [1, 0, 1, 1, 1, 1]);
-    assert_eq!(right, [1, 1, 1, 1, 1, 0]);
-}
-
 #[test]
 fn powered_dock_selects_a_saved_host_without_refreshing_the_link() {
     let events = Events::new();

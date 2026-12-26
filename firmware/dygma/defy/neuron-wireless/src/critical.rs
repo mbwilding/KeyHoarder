@@ -1,5 +1,5 @@
 use cortex_m::{interrupt, register::primask};
-#[cfg(all(feature = "radio-trial", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "radio-trial")]
 use {
     core::sync::atomic::{AtomicBool, Ordering},
     cortex_m::register::{basepri, basepri_max},
@@ -8,10 +8,10 @@ use {
 struct Neuron;
 critical_section::set_impl!(Neuron);
 
-#[cfg(all(feature = "radio-trial", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "radio-trial")]
 static SOFTDEVICE: AtomicBool = AtomicBool::new(false);
 
-#[cfg(all(feature = "radio-trial", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "radio-trial")]
 pub fn enter_ble() -> bool {
     use embassy_nrf::interrupt::{self, InterruptExt, Priority};
     if primask::read().is_inactive() || basepri::read() != 0 {
@@ -29,7 +29,7 @@ pub fn enter_ble() -> bool {
 // Only the reset-only RTC2 handler runs above the application mask during pairing.
 unsafe impl critical_section::Impl for Neuron {
     unsafe fn acquire() -> u32 {
-        #[cfg(all(feature = "radio-trial", not(feature = "rf-typing-trial")))]
+        #[cfg(feature = "radio-trial")]
         if SOFTDEVICE.load(Ordering::Acquire) {
             let previous = basepri::read();
             basepri_max::write(5 << 5);
@@ -41,7 +41,7 @@ unsafe impl critical_section::Impl for Neuron {
     }
 
     unsafe fn release(previous: u32) {
-        #[cfg(all(feature = "radio-trial", not(feature = "rf-typing-trial")))]
+        #[cfg(feature = "radio-trial")]
         if previous & 0x100 != 0 {
             unsafe { basepri::write(previous as u8) }
             return;

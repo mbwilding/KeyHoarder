@@ -770,7 +770,7 @@ def cold_cable(work, loader, name="mixed-budget"):
         if name == "dock":
             check(unpaired or board.retried in range(340000, 480000),
                   f"missed radio retry {board.retried}")
-        expected = [(40, 5)] if name == "dock" else []
+        expected = [(40, 51), (41, 1)] if name == "dock" and not unpaired else []
         check(not board.transfers and sorted(board.events) == expected,
               f"unexpected telemetry {board.events}")
         if fault == "late_checksum":

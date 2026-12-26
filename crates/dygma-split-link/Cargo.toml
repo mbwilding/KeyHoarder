@@ -5,17 +5,10 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-battery-trace = ["spi-diagnostics", "dep:critical-section"]
 dock-replay = ["rf-replay"]
 host-model = ["keyboard-engine/host-model"]
 rf-replay = ["keyboard-engine/wireless"]
 spi-diagnostics = ["dep:dygma-device"]
-
-[target.'cfg(target_os = "none")'.dependencies]
-critical-section = { version = "1.2", optional = true }
-
-[target.'cfg(not(target_os = "none"))'.dependencies]
-critical-section = { version = "1.2", optional = true, features = ["std"] }
 
 [dependencies]
 dygma-device = { workspace = true, optional = true }

@@ -42,7 +42,6 @@ struct Model {
     dock: Option<dygma_split_link::dock::Dock>,
     bus: Option<usb::Bus>,
     irq: interrupts::Interrupts,
-    scratch: [u32; 2],
     /// Time the radio needs after a transfer before it can answer again.
     radio_rearm_us: u32,
     radio_last: Option<u32>,
@@ -86,7 +85,6 @@ impl Model {
         Self {
             bus: None,
             irq: interrupts::Interrupts::default(),
-            scratch: [0; 2],
             radio_rearm_us: 0,
             radio_last: None,
             radio_blank: false,
@@ -285,8 +283,6 @@ impl Registers for Model {
     fn read(&self, addr: usize) -> u32 {
         match addr {
             0x4001_40fc => self.irq.flags(self.us.get()),
-            0x4005_800c => self.scratch[0],
-            0x4005_8010 => self.scratch[1],
             TIMER => {
                 self.us.set(self.us.get().wrapping_add(1));
                 self.us.get()
@@ -366,8 +362,6 @@ impl Registers for Model {
 
     fn write(&mut self, addr: usize, value: u32) {
         match addr {
-            0x4005_800c => self.scratch[0] = value,
-            0x4005_8010 => self.scratch[1] = value,
             0x4005_4010 => self.irq.alarm = Some(value),
             0x4005_4020 => self.irq.alarm = None,
             0x4001_4100 => self.irq.columns = value != 0,

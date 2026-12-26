@@ -39,28 +39,22 @@ async fn main(_spawner: Spawner) {
     config.time_interrupt_priority = Priority::P6;
     let p = embassy_nrf::init(config);
     led::start();
-    #[cfg(feature = "rf-typing-trial")]
-    let events = Events::new();
-    #[cfg(feature = "radio-trial")]
     #[cfg(all(
         feature = "ble-config",
         feature = "first-save",
-        not(feature = "rf-typing-trial"),
         feature = "radio-trial"
     ))]
     let mut events = Events::new();
     #[cfg(feature = "radio-trial")]
+    #[cfg_attr(not(feature = "rf-controller"), allow(unused_variables))]
     let report = match radio_trial::take() {
         Some(radio_trial::Mail::Run(mode)) => {
             radio_trial::run(
                 mode,
                 p,
-                #[cfg(feature = "rf-typing-trial")]
-                &events,
                 #[cfg(all(
                     feature = "ble-config",
                     feature = "first-save",
-                    not(feature = "rf-typing-trial"),
                     feature = "radio-trial"
                 ))]
                 &mut events,
@@ -74,15 +68,8 @@ async fn main(_spawner: Spawner) {
         Some(radio_trial::Mail::Result(report)) => Some(report),
         None => None,
     };
-    #[cfg(feature = "dock-power-trace")]
-    if report.is_none() {
-        radio_trial::dock::probe(p).await;
-    }
     #[cfg(all(feature = "dock-runtime", not(feature = "powered-dock")))]
-    let p = if report.is_none()
-        || (cfg!(feature = "dock-power-trace")
-            && report.is_some_and(|r| r.mode == dygma_device::defy::trial::Mode::Ble))
-    {
+    let p = if report.is_none() {
         radio_trial::dock::startup(
             p,
             #[cfg(feature = "ble-config")]
@@ -127,18 +114,12 @@ async fn main(_spawner: Spawner) {
         .await;
         Timer::after_millis(250).await;
     }
-    #[cfg(not(any(
-        feature = "rf-typing-trial",
-        all(
-            feature = "ble-config",
-            feature = "first-save",
-            not(feature = "rf-typing-trial"),
-            feature = "radio-trial"
-        )
+    #[cfg(not(all(
+        feature = "ble-config",
+        feature = "first-save",
+        feature = "radio-trial"
     )))]
     let events = Events::new();
-    #[cfg(feature = "radio-trial")]
-    events.maintenance.radio_status.set(report);
     {
         let vbus = StartupVbus::new(detector, &power::PULLUP_REMOVED, power::live_power);
         #[cfg(feature = "half-recovery")]
@@ -193,7 +174,10 @@ async fn main(_spawner: Spawner) {
         let mut lines = half_probe::Lines::new(p.P0_28.reborrow(), p.P0_29.reborrow());
         #[cfg(feature = "half-recovery")]
         let mut restart = dygma_neuron_wireless::recovery::HalfRestart::default();
-        #[cfg(all(feature = "half-recovery", feature = "spi-diagnostics"))]
+        #[cfg(all(
+            feature = "half-recovery",
+            any(feature = "spi-diagnostics", feature = "rf-controller")
+        ))]
         let levels = || lines.levels();
         let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
         let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
@@ -375,14 +359,9 @@ fn rf_failed<T>((stage, result, detail): (dygma_device::defy::trial::Stage, u32,
 
 #[panic_handler]
 fn panic(_: &PanicInfo<'_>) -> ! {
-    #[cfg(feature = "rf-typing-trial")]
-    cortex_m::peripheral::SCB::sys_reset();
-    #[cfg(not(feature = "rf-typing-trial"))]
-    {
-        #[cfg(feature = "radio-trial")]
-        radio_trial::abort_pair(0xffff_ff01, 0);
-        loop {
-            cortex_m::asm::wfe();
-        }
+    #[cfg(feature = "radio-trial")]
+    radio_trial::abort_pair(0xffff_ff01, 0);
+    loop {
+        cortex_m::asm::wfe();
     }
 }

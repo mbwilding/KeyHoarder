@@ -220,3 +220,10 @@ fn bluetooth_round_trips_and_drops_incomplete_messages() {
         assert!(rx.push_bluetooth(&frames[0][..size]).is_err());
     }
 }
+
+#[test]
+fn the_update_request_keeps_its_number() {
+    let mut buf = [0; MAX_MESSAGE];
+    let request = Request::Maintenance(Maintenance::UpdateDefy(LoaderStep::Arm));
+    assert_eq!(encode(&request, &mut buf).unwrap()[1..], [9, 1]);
+}

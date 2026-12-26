@@ -89,18 +89,6 @@ impl Host for NeuronHost {
 
     fn connection(side: Side, online: bool) {
         let link = &LINKS[usize::from(side == Side::Right)];
-        #[cfg(feature = "rf-controller")]
-        {
-            use usb_composite::rf::diagnostics::{Event, record};
-            record(
-                side,
-                if online {
-                    Event::Connected
-                } else {
-                    Event::Disconnected
-                },
-            );
-        }
         if online {
             link.fetch_or(ONLINE, Ordering::Release);
         } else {

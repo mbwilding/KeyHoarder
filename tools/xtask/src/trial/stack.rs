@@ -43,18 +43,14 @@ fn budget(main: u32, load: u32, devices: u32, available: u32) -> Result<()> {
 }
 
 pub(super) fn check(path: &Path) -> Result<u32> {
-    check_frames(path, false, false)
-}
-
-pub(super) fn check_rf(path: &Path) -> Result<u32> {
-    check_frames(path, true, false)
+    check_frames(path, false)
 }
 
 pub(super) fn check_dock_config(path: &Path) -> Result<u32> {
-    check_frames(path, false, true)
+    check_frames(path, true)
 }
 
-fn check_frames(path: &Path, rf: bool, dock_config: bool) -> Result<u32> {
+fn check_frames(path: &Path, dock_config: bool) -> Result<u32> {
     let bytes = fs::read(path)?;
     let elf = object::File::parse(&*bytes)?;
     let text = elf.section_by_name(".text").ok_or("no application text")?;
@@ -81,21 +77,29 @@ fn check_frames(path: &Path, rf: bool, dock_config: bool) -> Result<u32> {
     } else {
         measure("_RNvMs", "_____embassy_main_task_inner_function0E4poll")?
     };
-    let (load, devices) = if rf {
-        (
-            measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4boot")?,
-            0,
-        )
+    let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
+    let load = if dock_config {
+        load.saturating_add(measure("_RNvM", "6Neuron14load_bluetooth")?)
     } else {
-        let load = measure("_RNvNtNt", "dygma_neuron_wireless4nvmc5store4load")?;
-        let load = if dock_config {
-            load.saturating_add(measure("_RNvM", "6Neuron14load_bluetooth")?)
-        } else {
-            load
-        };
-        let devices = measure("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0")?;
-        (load, devices)
+        load
     };
+    // The session runs inside the menu. LLVM can merge either into its caller.
+    let mut devices = 0u32;
+    for (prefix, name) in [
+        ("_RNCNvNt", "dygma_neuron_wireless11radio_trial7devices0"),
+        ("_RNCNvNt", "4peer5saved3run0"),
+        ("_RNCNvNt", "4peer5saved7session0"),
+    ] {
+        if elf.symbols().any(|s| {
+            s.name()
+                .is_ok_and(|n| n.starts_with(prefix) && n.contains(name))
+        }) {
+            devices = devices.saturating_add(measure(prefix, name)?);
+        }
+    }
+    if devices == 0 {
+        return Err("missing Bluetooth session frame".into());
+    }
     let top = symbol(path, "_stack_start")?;
     let floor = symbol(path, "__euninit")?;
     budget(

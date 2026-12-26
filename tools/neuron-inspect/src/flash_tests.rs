@@ -272,8 +272,6 @@ fn capture_application_streams() -> Result<()> {
             let installed = Plan::new(APP, &source)?;
             let mode = if env::var("BLE_CONFIG").as_deref() == Ok("1") {
                 guarded::Mode::BleConfig
-            } else if env::var("DOCK_BATTERY").as_deref() == Ok("1") {
-                guarded::Mode::BatteryTrace
             } else if dock {
                 guarded::Mode::Dock
             } else {
@@ -281,6 +279,9 @@ fn capture_application_streams() -> Result<()> {
             };
             assert_eq!(installed.digest(), mode.digest());
             plan = plan.restoring_from(&installed)?;
+        }
+        if dock || gateway {
+            plan.erase_end = plan.erase_end.max(guarded::DOCK_END);
         }
         let mut link = Mock::default();
         program(&mut link, &plan)?;
@@ -442,12 +443,6 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
         } else {
             Mode::BleConfig
         }
-    } else if env::var("DOCK_BATTERY").as_deref() == Ok("1") {
-        if file == "prior" {
-            Mode::BatteryReturn
-        } else {
-            Mode::BatteryTrace
-        }
     } else if env::var("DOCK_RECOVERY").as_deref() == Ok("1") {
         if file == "prior" {
             Mode::DockReturn
@@ -465,18 +460,6 @@ fn capture_guard(dir: &Path, file: &str, plan: &Plan<'_>, transfer: &[u8]) -> Re
             Mode::RuntimeReturn
         } else {
             Mode::Runtime
-        }
-    } else if env::var("RF_CONTROLLER").as_deref() == Ok("1") {
-        if file == "prior" {
-            Mode::ContinuousReturn
-        } else {
-            Mode::Continuous
-        }
-    } else if env::var("RF_TYPING").as_deref() == Ok("1") {
-        if file == "prior" {
-            Mode::RfReturn
-        } else {
-            Mode::RfTyping
         }
     } else if env::var("PAGED_TRIAL").as_deref() == Ok("1")
         && dir.join("clock-build/scanner.dock").is_file()
@@ -1018,10 +1001,10 @@ fn upgrade_requires_the_installed_hid_build_and_the_pinned_image() -> Result<()>
         (Mode::RadioReturn, "C0002e000,00024690,cd99466d#"),
         (Mode::BatteryTrace, "C0002e000,0002bc58,f947bfad#"),
         (Mode::BatteryReturn, "C0002e000,0002be58,bb441766#"),
-        (Mode::Dock, "C0002e000,0002baa8,3a2a8b39#"),
-        (Mode::DockReturn, "C0002e000,0002bb78,2abcff4c#"),
-        (Mode::PagedDock, "C0002e000,0002bb78,2abcff4c#"),
-        (Mode::PagedDockReturn, "C0002e000,0001c210,8c6baa2d#"),
+        (Mode::Dock, "C0002e000,0002bb78,2abcff4c#"),
+        (Mode::DockReturn, "C0002e000,0002aba8,a1f14c33#"),
+        (Mode::PagedDock, "C0002e000,0002aba8,a1f14c33#"),
+        (Mode::PagedDockReturn, "C0002e000,0001ba20,c052fd7a#"),
     ] {
         let guard = Guard::synthetic(mode, &stock)?;
         let mut prefix = guard_replies();

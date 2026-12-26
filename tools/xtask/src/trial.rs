@@ -36,8 +36,8 @@ const HAL_TIME_SHA256: &str = "95a7ce41bb14a0b87095388c24e8ab98647090a8ebed55371
 const TRIAL_RC: &str = "90aece281d7a576d709973e804066bf604333a6b9c7b98e6b4e4e8f2e4d25ac5";
 const CAPTURE_SOURCE: &str = "739392db64b524c3efb6a3435e7d59b664500fb80ddd9506e033f45beede16ca";
 const RADIO_SIZE: &str = r#"profile.release.package.dygma-neuron-wireless.opt-level="z""#;
-const DOCK_INSTALLED: &str = "a1a624af4bd11d03df057749d555dbff8d4cab3f804533738a811748facca873";
-const DOCK_RETURN: &str = "ff1d0ead16f417a7524195ec10775569a626d602541cf764a379a0f52d69b867";
+const DOCK_INSTALLED: &str = "955df5d883598c1b6b6de91cec31b5bb23a9d56b611e97c1b6a5570f482f2b34";
+const DOCK_RETURN: &str = "a1a624af4bd11d03df057749d555dbff8d4cab3f804533738a811748facca873";
 const SURVEY_RETURN: &str = "0498c0b2ad0281bb36361556b1f8e4a8ae320fe8626d7b7db09e4a9528e8ff78";
 const PRIOR_RADIO: &str = "2693e27a65553f986b89df8c8bd631224c0652d34b26ddaa541f58a49e258e18";
 const PRIOR_RECOVERY: &str = "7c94ae7146a694da63a71c6f6f9c1af75bce567e96d930e517de98c258d6ac7d";
@@ -56,8 +56,6 @@ pub enum HalfDiagnostic {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RfBuild {
-    Timed,
-    Continuous,
     Combined,
     Runtime,
 }
@@ -73,7 +71,6 @@ pub struct Options {
     ble_config: bool,
     dock_check: bool,
     dock_recovery: bool,
-    battery_trace: bool,
     paged_trial: Option<PathBuf>,
     pub historical: bool,
     pub bounded_clocks: bool,
@@ -89,15 +86,7 @@ pub struct Options {
 
 impl Options {
     pub fn parse(args: &[&str]) -> Result<Self> {
-        if args == ["--dock-battery-check"] {
-            return Ok(Self {
-                battery_trace: true,
-                ..Self::parse(&["--dock-recovery-check"])?
-            });
-        }
         let rf = match args {
-            ["--rf-typing-trial"] => Some(RfBuild::Timed),
-            ["--rf-only-trial"] => Some(RfBuild::Continuous),
             ["--rf-runtime-check" | "--rf-runtime-trial"] => Some(RfBuild::Runtime),
             [
                 "--rf-controller-check"
@@ -428,11 +417,8 @@ impl Trial {
                 bit(self.o.ble_config && !self.o.dock_recovery),
             ),
             ("DOCK_RECOVERY", bit(self.o.dock_recovery)),
-            ("DOCK_BATTERY", bit(self.o.battery_trace)),
             ("RF_INTEGRATED", bit(self.o.rf == Some(RfBuild::Combined))),
             ("RF_RUNTIME", bit(self.o.rf == Some(RfBuild::Runtime))),
-            ("RF_CONTROLLER", bit(self.o.rf == Some(RfBuild::Continuous))),
-            ("RF_TYPING", bit(self.o.rf == Some(RfBuild::Timed))),
             ("PAGED_TRIAL", bit(self.o.paged_trial.is_some())),
             (
                 "RADIO_TRIAL",
@@ -646,7 +632,7 @@ impl Trial {
             .join("release/radio-guest");
         let vectors = self.p("radio-vectors.bin");
         fs::write(&vectors, crate::harness::section(&guest, ".vector_table")?)?;
-        for case in 0..53 {
+        for case in (0..42).chain([52]) {
             Guest {
                 machine: "mps2-an386",
                 kernel: &guest,
@@ -659,7 +645,7 @@ impl Trial {
             .map_err(|e| format!("S140 scenario {case} failed. {e}"))?;
         }
         println!(
-            "S140 SVC rehearsal passed 53 simulated cases including dock broadcasts, docked pairing, dock power and USB return, cancellation, pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
+            "S140 SVC rehearsal passed 43 simulated cases including docked pairing, dock power and USB return, cancellation, pairing, saved host reconnects, rejected hosts, subscription restoration, cabled typing and deliberate USB return."
         );
         Ok(())
     }
@@ -1254,7 +1240,7 @@ impl Trial {
                 features.push_str(",dygma-neuron-wireless/key-confirm");
             }
         }
-        if self.o.spi() || rc {
+        if self.o.spi_diagnostics == Some(true) {
             features.push_str(",dygma-neuron-wireless/spi-diagnostics");
         }
         if self.o.settings_diagnostics {
@@ -1275,9 +1261,6 @@ impl Trial {
             features.push_str(match half {
                 HalfDiagnostic::Probe => ",dygma-neuron-wireless/half-probe",
                 HalfDiagnostic::Capture => ",dygma-neuron-wireless/half-capture",
-                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Continuous) => {
-                    ",dygma-neuron-wireless/rf-controller,dygma-neuron-wireless/rf-typing-trial"
-                }
                 HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Runtime) => {
                     ",dygma-neuron-wireless/rf-runtime"
                 }
@@ -1293,17 +1276,11 @@ impl Trial {
                 HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Combined) => {
                     ",dygma-neuron-wireless/rf-controller"
                 }
-                HalfDiagnostic::RadioTrial if self.o.rf == Some(RfBuild::Timed) => {
-                    ",dygma-neuron-wireless/rf-typing-trial"
-                }
                 HalfDiagnostic::RadioTrial => ",dygma-neuron-wireless/radio-trial",
                 HalfDiagnostic::Recovery | HalfDiagnostic::RecoveryUpdate => {
                     ",dygma-neuron-wireless/half-recovery"
                 }
             });
-        }
-        if self.o.battery_trace {
-            features.push_str(",dygma-neuron-wireless/battery-trace");
         }
         if self.o.n2_reboot || rc {
             features.push_str(",dygma-neuron-wireless/n2-reboot");
@@ -1362,12 +1339,7 @@ impl Trial {
                 if address < first || address + 24 > end || end > 0x2002_0000 {
                     return Err("radio mailbox does not fit retained RAM".into());
                 }
-                if matches!(self.o.rf, Some(RfBuild::Timed | RfBuild::Continuous)) {
-                    if crate::image::application_image(&fs::read(&elf)?)?.len() > 0x24000 {
-                        return Err("RF typing trial exceeds the reserved region".into());
-                    }
-                    stack::check_rf(&elf)?;
-                } else if self.o.dock_check && self.o.ble_config {
+                if self.o.dock_check && self.o.ble_config {
                     stack::check_dock_config(&elf)?;
                 } else {
                     stack::check(&elf)?;
@@ -1601,9 +1573,7 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
             root: root.to_path_buf(),
             out: fresh(
                 root,
-                if o.battery_trace {
-                    "dock-battery-check"
-                } else if o.dock_recovery {
+                if o.dock_recovery {
                     "dock-recovery-check"
                 } else if o.ble_config && o.dock_check {
                     "dock-config-check"
@@ -1918,8 +1888,6 @@ pub fn run(root: &Path, o: Options) -> Result<()> {
         match trial.o.half {
             Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Combined) => manifest.push_str("Offline RF, Bluetooth and scanner servicing rehearsal. Returns clear the installed image extent.\n"),
             Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Runtime) => manifest.push_str("Offline RF and Bluetooth rehearsal. Scanner servicing needs the separate recovery application.\n"),
-            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Continuous) => manifest.push_str("Offline continuous RF rehearsal. No Bluetooth or scanner writes.\n"),
-            Some(HalfDiagnostic::RadioTrial) if trial.o.rf == Some(RfBuild::Timed) => manifest.push_str("Offline RF typing rehearsal. No Bluetooth or scanner writes.\n"),
             Some(HalfDiagnostic::RadioTrial) => manifest.push_str("Wired by default. RF or Bluetooth diagnostics require a separate request. Both scanner recovery paths remain available.\n"),
             Some(HalfDiagnostic::Probe) => manifest.push_str("Half loader probe enabled. Resets both halves on startup.\n"),
             Some(HalfDiagnostic::Capture) => manifest.push_str("Stock capture enabled. Waits for a host before resetting either half. No half flash writer.\n"),
@@ -1985,11 +1953,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rf_typing_round_trip_uses_the_bluetooth_baseline() {
-        let opts = Options::parse(&["--rf-typing-trial"]).unwrap();
-        assert!(
-            opts.rf == Some(RfBuild::Timed) && opts.round_trip() && opts.uses_bluetooth_baseline()
-        );
+    fn rf_builds_round_trip_uses_the_bluetooth_baseline() {
         for (arg, check) in [("--rf-runtime-check", true), ("--rf-runtime-trial", false)] {
             let runtime = Options::parse(&[arg]).unwrap();
             assert_eq!(runtime.rf, Some(RfBuild::Runtime));
@@ -2000,11 +1964,7 @@ mod tests {
         let integrated = Options::parse(&["--rf-controller-trial"]).unwrap();
         assert_eq!(integrated.rf, Some(RfBuild::Combined));
         assert!(!integrated.rf_check && integrated.round_trip());
-        let battery = Options::parse(&["--dock-battery-check"]).unwrap();
-        assert!(battery.battery_trace && battery.dock_recovery && battery.rf_check);
-        assert!(Options::parse(&["--dock-battery-check", "--upgrade"]).is_err());
         let recovery = Options::parse(&["--dock-recovery-check"]).unwrap();
-        assert!(!recovery.battery_trace);
         assert!(
             recovery.dock_recovery
                 && recovery.ble_config
@@ -2023,15 +1983,10 @@ mod tests {
         assert!(dock.rf_check && dock.dock_check && dock.rf == Some(RfBuild::Combined));
         assert!(Options::parse(&["--dock-check", "--upgrade"]).is_err());
         let check = Options::parse(&["--rf-controller-check"]).unwrap();
-        assert!(check.rf == Some(RfBuild::Combined) && check.spi());
-        let continuous = Options::parse(&["--rf-only-trial"]).unwrap();
-        assert!(continuous.rf == Some(RfBuild::Continuous));
-        assert!(continuous.round_trip() && continuous.uses_bluetooth_baseline());
-        assert!(Options::parse(&["--rf-only-trial", "--upgrade"]).is_err());
+        assert!(check.rf == Some(RfBuild::Combined));
         assert!(Options::parse(&["--rf-controller-check", "--upgrade"]).is_err());
-        assert!(opts.first_save && opts.upgrade && opts.n2_reboot && opts.spi());
-        assert_eq!(opts.half, Some(HalfDiagnostic::RadioTrial));
-        assert!(Options::parse(&["--rf-typing-trial", "--radio-trial"]).is_err());
+        assert!(check.first_save && check.upgrade && check.n2_reboot);
+        assert_eq!(check.half, Some(HalfDiagnostic::RadioTrial));
     }
 
     #[test]

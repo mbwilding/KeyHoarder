@@ -963,26 +963,6 @@ fn dock_starts_saved_reconnect_on_press_but_waits_for_the_selecting_hand_to_type
     assert_eq!(pad.filter(other, u16::MAX, 3114), other);
 }
 
-#[cfg(feature = "dock-trace")]
-#[test]
-fn dock_trace_distinguishes_activity_without_identifying_an_empty_slot() {
-    for column in 1..=5 {
-        let pad = Keypad::docked();
-        let mut menu = core::pin::pin!(pad.choose([false; 5]));
-        assert!(poll_once(menu.as_mut()).is_pending());
-        pad.filter([0; 5], 0xff, 0);
-        assert_eq!(pad.dock_trace(5), *b"A52");
-        pad.filter([0, 0, 2, 0, 0], 0xff, 1);
-        assert_eq!(pad.dock_trace(5), *b"C52");
-        pad.filter([0; 5], 0xff, 2);
-        pad.filter([1 << column, 0, 0, 0, 0], 0xff, 3);
-        assert_eq!(pad.dock_trace(5), *b"C52");
-        pad.filter([0; 5], 0, 4);
-        assert_eq!(pad.dock_trace(5), *b"C53");
-        assert!(poll_once(menu.as_mut()).is_pending());
-    }
-}
-
 #[test]
 fn dock_menu_keeps_the_host_until_a_different_saved_slot_is_chosen() {
     use dygma_connection::channel::Choice;

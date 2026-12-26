@@ -460,26 +460,9 @@ pub fn handle<'s>(
                     }
                     (step, Recovery::Update)
                 }
-                #[cfg(feature = "radio-trial")]
-                RadioStatus => {
-                    let Some(report) = events.maintenance.radio_status.get() else {
-                        return reject(Reason::Busy);
-                    };
-                    scratch[..16].copy_from_slice(&report.bytes());
-                    return (Response::Table(&scratch[..16]), After::Nothing);
-                }
-                #[cfg(feature = "radio-trial")]
-                TestRf | TestBle | TestPair | TestDevices => {
-                    if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
-                        return reject(Reason::Busy);
-                    }
-                    return (Response::Done, After::Maintenance(action));
-                }
                 RestartController | RestartHalves => {
                     return (Response::Done, After::Maintenance(action));
                 }
-                #[cfg(not(feature = "radio-trial"))]
-                #[allow(unreachable_patterns)]
                 _ => return reject(Reason::Unsupported),
             };
             return loader(step, Some(target), config, events, platform);
@@ -509,7 +492,7 @@ fn diagnostics<'s>(
     scratch: &'s mut [u8; MAX_CHUNK],
 ) -> (Response<'s>, After) {
     let response = match kind {
-        #[cfg(feature = "settings-diagnostics")]
+        #[cfg(all(feature = "settings-diagnostics", feature = "registration-replay"))]
         protocol::Diagnostic::SettingsPages => {
             use dygma_device::diagnostic_wire::SettingsPages;
             Response::Pages(match config.settings_pages {
@@ -523,10 +506,6 @@ fn diagnostics<'s>(
         #[cfg(feature = "spi-diagnostics")]
         protocol::Diagnostic::Spi => {
             let len = config.spi_words(scratch);
-            #[cfg(feature = "compact-rf")]
-            let len = crate::rf::diagnostics::append(scratch, len);
-            #[cfg(feature = "battery-trace")]
-            let len = dygma_split_link::diagnostics::battery::append(scratch, len);
             Response::Table(&scratch[..len])
         }
         #[allow(unreachable_patterns)]
@@ -804,19 +783,6 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     events.cancel_confirmation();
                     match action {
                         RestartHalves => events.maintenance.restart_halves.set(true),
-                        #[cfg(feature = "radio-trial")]
-                        TestRf | TestBle | TestPair | TestDevices => {
-                            use dygma_device::defy::trial::Mode;
-                            events.maintenance.radio.set(Some(match action {
-                                TestRf => Mode::Rf,
-                                TestBle => Mode::Ble,
-                                TestPair => Mode::Pair,
-                                TestDevices => Mode::Devices,
-                                _ => unreachable!(),
-                            }));
-                            events.maintenance.stop.signal(());
-                            core::future::pending::<()>().await;
-                        }
                         RestartController | RightRecovery(_) | LeftRecovery(_) | UpdateDefy(_) => {
                             events.maintenance.recover.set(match action {
                                 UpdateDefy(_) => Some(Recovery::Update),
@@ -827,7 +793,6 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                             events.maintenance.stop.signal(());
                             core::future::pending::<()>().await;
                         }
-                        #[allow(unreachable_patterns)]
                         _ => (),
                     }
                 }
@@ -973,40 +938,4 @@ fn bluetooth_key_interrupts_stalled_live_reports_without_a_host_read() {
     assert!(matches!(poll_once(send.as_mut()), Poll::Ready(Ok(false))));
     assert!(events.config_wake.signaled());
     assert_eq!(events.take_config_event(), Some(protocol::Event::Layer(2)));
-}
-
-#[cfg(all(test, feature = "battery-trace"))]
-#[test]
-fn link_diagnostic_transports_battery_samples() {
-    use dygma_protocol::{Packet, Side};
-    use dygma_split_link::{diagnostics::battery, wired::BATTERY_LEVEL};
-    let mut config = Configuration::new();
-    config.set_spi_sampler(Default::default);
-    battery::record(
-        Side::Right,
-        true,
-        1234,
-        Packet {
-            device: 4,
-            command: BATTERY_LEVEL,
-            more: false,
-            payload: &[75, 160, 15],
-        },
-    );
-    let mut scratch = [0; MAX_CHUNK];
-    let (response, _) = handle(
-        Request::Diagnostics(protocol::Diagnostic::Spi),
-        &mut config,
-        &Events::new(),
-        &crate::NoPlatform,
-        &mut scratch,
-    );
-    let mut buf = [0; MAX_MESSAGE];
-    let encoded = protocol::encode(&response, &mut buf).unwrap();
-    let Some(Response::Table(bytes)) = protocol::decode(encoded) else {
-        panic!("missing link diagnostics");
-    };
-    assert_eq!(bytes.len(), 276);
-    assert_eq!(&bytes[176..180], b"BAT1");
-    assert_eq!(&bytes[256..264], &[210, 4, 0, 0, 3, 75, 160, 15]);
 }

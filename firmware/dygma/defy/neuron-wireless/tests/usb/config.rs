@@ -433,14 +433,8 @@ fn no_maintenance_on_an_unsupported_controller() {
         for action in [
             RestartController,
             RestartHalves,
-            #[cfg(feature = "radio-trial")]
-            TestRf,
-            #[cfg(feature = "radio-trial")]
-            TestBle,
-            #[cfg(feature = "radio-trial")]
-            TestPair,
-            #[cfg(feature = "radio-trial")]
-            RadioStatus,
+            Removed4,
+            Removed8,
             LeftRecovery(LoaderStep::Arm),
             RightRecovery(LoaderStep::Arm),
         ] {
@@ -565,12 +559,6 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         RightRecovery(Confirm),
         LeftRecovery(Confirm),
         UpdateDefy(Confirm),
-        #[cfg(feature = "radio-trial")]
-        TestRf,
-        #[cfg(feature = "radio-trial")]
-        TestBle,
-        #[cfg(feature = "radio-trial")]
-        TestPair,
     ] {
         let driver = MockDriver::default();
         let io = driver.io();
@@ -623,24 +611,10 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
                 send(&bridge, port, ms + 1, HAS_KEYS, &[&[0; 5]]);
             }
         }
-        #[cfg(feature = "radio-trial")]
-        {
-            use dygma_device::defy::trial::{Mode, Report, Stage};
-            let request = Request::Maintenance(RadioStatus);
+        for removed in [Removed4, Removed5, Removed6, Removed7, Removed8] {
             assert_eq!(
-                response(&link.ask(&mut poll, &request)),
-                Response::Rejected(Reason::Busy)
-            );
-            let report = Report {
-                mode: Mode::Ble,
-                stage: Stage::COMPLETE,
-                result: 0,
-                detail: 0x20005110,
-            };
-            events.maintenance.radio_status.set(Some(report));
-            assert_eq!(
-                response(&link.ask(&mut poll, &request)),
-                Response::Table(&report.bytes())
+                response(&link.ask(&mut poll, &Request::Maintenance(removed))),
+                Response::Rejected(Reason::Unsupported)
             );
         }
         let mut ask = |request| {
@@ -721,17 +695,7 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         sent.set(true);
         poll();
         #[cfg(feature = "radio-trial")]
-        {
-            use dygma_device::defy::trial::Mode;
-            let expected = match action {
-                TestRf => Some(Mode::Rf),
-                TestBle => Some(Mode::Ble),
-                TestPair => Some(Mode::Pair),
-                _ => None,
-            };
-            assert_eq!(events.maintenance.radio_requested(), expected);
-            assert_eq!(events.maintenance.radio_requested(), None);
-        }
+        assert_eq!(events.maintenance.radio_requested(), None);
         assert_eq!(io.pullup(), action == RestartHalves);
         assert_eq!(
             events.maintenance.take_half_restart(),

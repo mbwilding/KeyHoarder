@@ -176,11 +176,12 @@ pub enum Maintenance {
     RestartHalves,
     RightRecovery(LoaderStep),
     LeftRecovery(LoaderStep),
-    TestRf,
-    TestBle,
-    RadioStatus,
-    TestPair,
-    TestDevices,
+    // Removed tests. Keyboards already in use number UpdateDefy after them.
+    Removed4,
+    Removed5,
+    Removed6,
+    Removed7,
+    Removed8,
     UpdateDefy(LoaderStep),
 }
 
@@ -282,7 +283,6 @@ pub enum Diagnostic {
     Spi,
     SettingsPages,
     HalfLoaders,
-    Dock,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

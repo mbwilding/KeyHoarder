@@ -78,9 +78,7 @@ fn dock(i: usize, end: u32, mut each: impl FnMut(&mut Model, u32)) -> u8 {
         assert!((at + 40..at + 60).contains(&edges[1].0), "{reports:?}");
     }
     let dock = hand.driver.matrix.0.regs.dock.as_ref().unwrap();
-    let joins = dock.counters()[i][0];
-    assert_eq!(session.record.words().0 >> 20, 0x5e1);
-    joins
+    dock.joins[i]
 }
 
 #[test]

@@ -124,15 +124,6 @@ impl<R, H: super::Cable> super::Driver<R, H> {
 }
 
 impl super::Cable for Radio<'_> {
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    fn note_transport(&mut self, (kind, code): (u32, u16)) {
-        self.note_fault(kind, code);
-    }
-
     fn watch_ready(&self, now: u32) -> bool {
         self.paired() && !self.quiet(now)
     }
@@ -149,28 +140,12 @@ impl super::Cable for Radio<'_> {
     }
 
     fn radio_event(&mut self, now: u32, frame: Frame<'_>) -> Result<(), Error> {
-        #[cfg(all(
-            feature = "dock-budget",
-            feature = "mixed-budget",
-            any(test, target_os = "none")
-        ))]
-        {
-            self.seen = frame.command;
-        }
         let result = self.receive_at(now, frame);
         #[cfg(any(
             test,
             all(feature = "dock-budget", target_arch = "arm", target_os = "none")
         ))]
-        if let Err(_error) = result {
-            #[cfg(all(
-                feature = "dock-budget",
-                feature = "mixed-budget",
-                any(test, target_os = "none")
-            ))]
-            {
-                self.note_fault(_error as u32 + 1, self.seen);
-            }
+        if result.is_err() {
             self.contain_fault();
             return Ok(());
         }
@@ -219,12 +194,6 @@ pub(super) struct Bus {
         any(test, target_os = "none")
     ))]
     released: Option<u32>,
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    pub(super) fault: (u32, u16),
     pub(super) link: Link,
     watching: bool,
     bytes: [u8; MAX_FRAME],
@@ -242,12 +211,6 @@ impl Default for Bus {
                 any(test, target_os = "none")
             ))]
             released: None,
-            #[cfg(all(
-                feature = "dock-budget",
-                feature = "mixed-budget",
-                any(test, target_os = "none")
-            ))]
-            fault: (0, 0),
             link: Link::default(),
             watching: false,
             bytes: [0; MAX_FRAME],
@@ -335,15 +298,6 @@ impl Bus {
         match port.progress(&mut self.bytes[..self.len]) {
             Ok(false) => return Ok(()),
             Err(error) => {
-                #[cfg(all(
-                    feature = "dock-budget",
-                    feature = "mixed-budget",
-                    any(test, target_os = "none")
-                ))]
-                {
-                    let done = port.shift.as_ref().map_or(0, |s| s.received);
-                    self.fault = (10, (self.len << 8 | done) as u16);
-                }
                 self.release(port);
                 self.link.reset_session();
                 port.reset_peripherals(1 << 16)?;
@@ -378,21 +332,7 @@ impl Bus {
             any(test, target_os = "none")
         ))]
         let sink: &mut dyn FnMut(Frame<'_>) = &mut sink;
-        #[cfg(all(
-            feature = "dock-budget",
-            feature = "mixed-budget",
-            any(test, target_os = "none")
-        ))]
-        let phase = self.link.phase();
         let result = self.link.complete(&self.bytes[..len], sink);
-        #[cfg(all(
-            feature = "dock-budget",
-            feature = "mixed-budget",
-            any(test, target_os = "none")
-        ))]
-        if result.is_err() {
-            self.fault = (phase, u16::from_be_bytes([self.bytes[0], self.bytes[1]]));
-        }
         // A malformed probe reply leaves the startup deadline in charge of cable fallback.
         let result = if PROBE { Ok(()) } else { result.and(received) };
         if body {

@@ -111,6 +111,11 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
     let (closure, _) = split[closure..]
         .split_once("bridge\n                .run_with_housekeeping(")
         .ok_or("housekeeping call not found")?;
+    // The guest has no status LED.
+    let closure = closure.replace("led::show(true, events.battery_low());", "");
+    if closure.contains("led::") {
+        return Err("review the status LED code in the housekeeping task".into());
+    }
     let housekeeping = format!("{setup}{closure}");
     let alarm_dir = root.join("qemu/alarm");
     let template = fs::read_to_string(alarm_dir.join("alarm.rs"))?;

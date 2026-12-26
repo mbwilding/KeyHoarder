@@ -78,12 +78,6 @@ pub mod entry {
     pub const IGNORED: u32 = 1 << 11;
     pub const EARLY: u32 = 1 << 12;
     pub const CORRECTED: u32 = 1 << 13;
-    pub const COUNTERS: u32 = 1 << 15;
-}
-
-pub fn with_reconnects(detail: u32, start: [u16; 2], end: [u16; 2]) -> u32 {
-    let change = |i: usize| u32::from(end[i].saturating_sub(start[i]).min(255));
-    (detail & 0xffff) | change(0) << 16 | change(1) << 24
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,24 +151,6 @@ pub struct Report {
 impl Report {
     pub fn passed(self) -> bool {
         self.stage == Stage::COMPLETE && self.result == 0
-    }
-
-    pub fn bytes(self) -> [u8; 16] {
-        let mut bytes = [0; 16];
-        for (chunk, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(self.words()) {
-            *chunk = word.to_le_bytes();
-        }
-        bytes
-    }
-
-    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let data: &[u8; 16] = bytes.try_into().ok()?;
-        Self::decode(
-            data.as_chunks::<4>()
-                .0
-                .first_chunk::<4>()?
-                .map(u32::from_le_bytes),
-        )
     }
 
     fn words(self) -> [u32; 4] {
@@ -261,8 +237,6 @@ mod tests {
                 result: 0,
                 detail: 91,
             };
-            assert_eq!(Report::from_bytes(&report.bytes()), Some(report));
-            assert!(Report::from_bytes(&report.bytes()[..15]).is_none());
             for mail in [Mail::Run(mode), Mail::Result(report), Mail::Dock] {
                 assert_eq!(Mail::decode(mail.encode()), Some(mail));
                 for i in 0..192 {

@@ -1,6 +1,3 @@
-#[cfg(feature = "battery-trace")]
-pub mod battery;
-
 use crate::wired::Port;
 use core::sync::atomic::{AtomicU16, AtomicU32, Ordering::Relaxed};
 use dygma_device::diagnostic_wire::LENGTHS;

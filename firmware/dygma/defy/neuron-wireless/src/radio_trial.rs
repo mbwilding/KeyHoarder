@@ -1,7 +1,5 @@
-#[cfg(not(feature = "rf-typing-trial"))]
 mod s140;
 
-#[cfg(not(feature = "rf-typing-trial"))]
 use core::sync::atomic::Ordering;
 use core::{arch::asm, mem::MaybeUninit, ptr};
 use cortex_m::{
@@ -13,19 +11,20 @@ use dygma_device::{
     crc32,
     defy::trial::{Mode, Report, Stage},
 };
+#[cfg(feature = "rf-controller")]
 use dygma_neuron_wireless::{rf_host::NeuronHost, rf_resources::Reservation};
+#[cfg(feature = "rf-controller")]
 use dygma_protocol::Side;
-#[cfg(not(feature = "rf-typing-trial"))]
-use dygma_protocol::rf::Radio;
-use dygma_rf_gateway::{Api, StartError};
+use dygma_rf_gateway::Api;
+#[cfg(feature = "rf-controller")]
+use dygma_rf_gateway::StartError;
 use embassy_nrf::{
     Peripherals,
     interrupt::{self, InterruptExt, Priority},
     pac,
 };
-#[cfg(not(feature = "rf-typing-trial"))]
 use embassy_time::Instant;
-#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "first-save")]
 use embassy_time::with_timeout;
 
 type Failure = (Stage, u32, u32);
@@ -35,7 +34,6 @@ type Trial = Result<u32, Failure>;
 #[unsafe(export_name = "RADIO_MAILBOX")]
 static mut MAILBOX: MaybeUninit<[u32; 6]> = MaybeUninit::uninit();
 
-#[cfg(not(feature = "rf-typing-trial"))]
 pub fn abort_pair(result: u32, detail: u32) {
     if s140::PAIRING.load(Ordering::Acquire) {
         restart(Mail::Result(Report {
@@ -53,16 +51,7 @@ pub fn abort_pair(result: u32, detail: u32) {
 
 #[cortex_m_rt::exception]
 unsafe fn HardFault(frame: &cortex_m_rt::ExceptionFrame) -> ! {
-    #[cfg(not(feature = "rf-typing-trial"))]
     abort_pair(0xffff_ff02, frame.pc());
-    #[cfg(feature = "rf-typing-trial")]
-    restart(Mail::Result(Report {
-        mode: Mode::Rf,
-        stage: Stage::FAULT,
-        result: 0xffff_ff02,
-        detail: frame.pc(),
-    }));
-    #[cfg(not(feature = "rf-typing-trial"))]
     loop {
         cortex_m::asm::wfe();
     }
@@ -113,13 +102,13 @@ fn timeout_report(mode: Mode, detail: u32) {
     }));
 }
 
-#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "first-save")]
 #[cfg(feature = "ble-config")]
 fn bonds_writable(at: u32, len: usize) -> bool {
     dygma_neuron_wireless::bluetooth_settings::peers_permitted(at, len)
 }
 
-#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "first-save")]
 #[cfg(feature = "ble-config")]
 async fn settle() {
     embassy_time::Timer::after_secs(2).await;
@@ -151,13 +140,10 @@ pub async fn run(
     #[cfg(all(
         feature = "ble-config",
         feature = "first-save",
-        not(feature = "rf-typing-trial"),
         feature = "radio-trial"
     ))]
     events: &mut dygma_neuron_wireless::Events,
-    #[cfg(feature = "rf-typing-trial")] events: &dygma_neuron_wireless::Events,
 ) -> ! {
-    #[cfg(not(feature = "rf-typing-trial"))]
     {
         s140::DEVICES.store(
             matches!(mode, Mode::Devices | Mode::Bluetooth),
@@ -171,23 +157,10 @@ pub async fn run(
         true,
     ) {
         Err(e) => Err(e),
-        Ok(mut api) => {
+        Ok(_) => {
             deadline(mode);
             match mode {
-                Mode::Rf => {
-                    rf(
-                        p,
-                        &mut api,
-                        #[cfg(feature = "rf-typing-trial")]
-                        events,
-                    )
-                    .await
-                }
-                #[cfg(feature = "rf-typing-trial")]
-                _ => Err((Stage::START, 10, 0)),
-                #[cfg(not(feature = "rf-typing-trial"))]
-                Mode::Ble => s140::test(p),
-                #[cfg(not(feature = "rf-typing-trial"))]
+                Mode::Rf | Mode::Ble => Err((Stage::START, 10, 0)),
                 Mode::Pair | Mode::Devices | Mode::Bluetooth => {
                     pair(
                         p,
@@ -195,7 +168,6 @@ pub async fn run(
                         #[cfg(all(
                             feature = "ble-config",
                             feature = "first-save",
-                            not(feature = "rf-typing-trial"),
                             feature = "radio-trial"
                         ))]
                         events,
@@ -222,7 +194,7 @@ async fn pair(_: Peripherals, _: Mode) -> Trial {
     Err((Stage::SETTINGS, 1, 0))
 }
 
-#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "first-save")]
 async fn pair(
     mut p: Peripherals,
     mode: Mode,
@@ -294,7 +266,7 @@ async fn pair(
     }
 }
 
-#[cfg(all(feature = "first-save", not(feature = "rf-typing-trial")))]
+#[cfg(feature = "first-save")]
 async fn devices(
     mut resources: dygma_neuron_wireless::ble_host::startup::Resources,
     mut endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
@@ -327,14 +299,8 @@ async fn devices(
         let slot = loop {
             // S140 is still off during selection. Keep scanner wakeup latency low.
             pac::POWER.tasks_constlat().write_value(1);
-            #[cfg(feature = "spi-diagnostics")]
-            let initial = s140::peer::connections();
             let menu_seconds = if docked {
-                if cfg!(feature = "dock-trace") {
-                    15
-                } else {
-                    typing::SECONDS
-                }
+                typing::SECONDS
             } else {
                 typing::MENU_SECONDS
             };
@@ -344,23 +310,10 @@ async fn devices(
             )
             .await;
             pac::POWER.tasks_lowpwr().write_value(1);
-            #[cfg(feature = "dock-trace")]
-            if docked && choice.is_err() {
-                return s140::trace(resources, &core.NVIC, dock::status(keypad));
-            }
             if choice.is_err() && removed != 0 {
                 return Ok(removed);
             }
-            let choice = choice.map_err(|_| {
-                let detail = keypad.menu_detail();
-                #[cfg(feature = "spi-diagnostics")]
-                let detail = dygma_device::defy::trial::with_reconnects(
-                    detail | dygma_device::defy::trial::entry::COUNTERS,
-                    initial,
-                    s140::peer::connections(),
-                );
-                (Stage::TIMEOUT, 7, detail)
-            })?;
+            let choice = choice.map_err(|_| (Stage::TIMEOUT, 7, keypad.menu_detail()))?;
             match choice {
                 Choice::Exit => return Ok(removed),
                 Choice::Forget(slot) => {
@@ -446,6 +399,7 @@ pub(super) fn preflight(#[cfg(feature = "dock-runtime")] usb: bool) -> Result<Ap
     Ok(api)
 }
 
+#[cfg(feature = "rf-controller")]
 #[inline(always)]
 pub(super) fn start_rf(
     api: &mut Api,
@@ -476,75 +430,4 @@ pub(super) fn start_rf(
             0,
         )
     })
-}
-
-async fn rf(
-    p: Peripherals,
-    api: &mut Api,
-    #[cfg(feature = "rf-typing-trial")] events: &dygma_neuron_wireless::Events,
-) -> Trial {
-    let reservation = Reservation::reserve(
-        p.RADIO,
-        p.TIMER3,
-        p.EGU5,
-        [p.PPI_CH0.into(), p.PPI_CH1.into(), p.PPI_CH2.into()],
-    );
-    let radio = start_rf(api, reservation)?;
-    #[cfg(not(feature = "rf-typing-trial"))]
-    {
-        listen(radio)
-    }
-    #[cfg(feature = "rf-typing-trial")]
-    {
-        use crate::spis;
-        use embassy_nrf::gpio::{Input, Pull};
-        let left = Input::new(p.P0_28, Pull::None);
-        let right = Input::new(p.P0_29, Pull::None);
-        let one = spis::one(p.TWISPI1, p.P0_03, p.P0_17, p.P0_00, p.P0_20);
-        let two = spis::two(p.SPI2, p.P0_02, p.P0_01, p.P1_09, p.P0_11);
-        typing::run(events, radio, p.USBD, p.NVMC, one, two, || {
-            [left.is_high(), right.is_high()]
-        })
-        .await
-    }
-}
-
-#[cfg(feature = "rf-typing-trial")]
-mod typing;
-
-#[cfg(not(feature = "rf-typing-trial"))]
-fn listen(mut radio: dygma_rf_gateway::Radio<'_>) -> Trial {
-    let start = Instant::now();
-    let mut turns = 0u32;
-    let mut states = 0u32;
-    let mut failure = None;
-    let mut buffer = [0; dygma_protocol::MAX_RF_SIZE];
-    'trial: while start.elapsed().as_millis() < 2000 {
-        radio.poll();
-        states |= 1 << pac::RADIO.state().read().state() as u8;
-        for (index, side) in [Side::Left, Side::Right].into_iter().enumerate() {
-            if NeuronHost::online(side)
-                && let Err(e) = radio.read(side, &mut buffer)
-            {
-                failure = Some((Stage::RECEIVE, e, index as u32));
-                break 'trial;
-            }
-        }
-        turns += 1;
-        cortex_m::asm::delay(64_000);
-    }
-    let mut stopping = radio.stop().map_err(|e| (Stage::STOP, e, turns))?;
-    let end = Instant::now();
-    while end.elapsed().as_millis() < 50 {
-        stopping.poll();
-        cortex_m::asm::delay(64_000);
-    }
-    if let Some(error) = failure {
-        return Err(error);
-    }
-    use pac::radio::vals::State;
-    if states & ((1 << State::Rx as u8) | (1 << State::Tx as u8)) == 0 {
-        return Err((Stage::START, 9, states));
-    }
-    Ok(states << 16 | turns)
 }

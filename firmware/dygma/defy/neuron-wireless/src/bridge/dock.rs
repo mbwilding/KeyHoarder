@@ -2,17 +2,6 @@ use crate::{Events, ble_host::pairing::Keypad};
 use dygma_protocol::Error;
 use dygma_split_link::dock::Dock;
 
-#[cfg(feature = "dock-trace")]
-use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
-
-#[cfg(feature = "dock-trace")]
-static PROGRESS: AtomicU8 = AtomicU8::new(0);
-
-#[cfg(feature = "dock-trace")]
-pub fn progress() -> u8 {
-    PROGRESS.load(Relaxed)
-}
-
 #[derive(Default)]
 pub struct Relay(Dock);
 
@@ -25,15 +14,6 @@ impl Relay {
         let rows = keypad.filter_keyboard(self.0.matrix().rows(), self.0.columns(), now, events);
         events.scan_rows(rows, &mut || {});
         events.set_telemetry(self.telemetry());
-        #[cfg(feature = "ble-config")]
-        {
-            let counts = self.0.counters();
-            let early = keypad.early_presses();
-            events.dock_counters.set(Some(core::array::from_fn(|i| {
-                let [joins, requests, status, menu, normal] = counts[i];
-                [joins, requests, status, menu, normal, early[i]]
-            })));
-        }
     }
 
     pub fn telemetry(&self) -> dygma_split_link::wired::Telemetry {
@@ -73,22 +53,6 @@ impl Relay {
         while let Some(received) = self.0.dispatch(now) {
             result = result.and(received);
             self.scan(now, events, keypad);
-        }
-        #[cfg(feature = "dock-trace")]
-        {
-            let t = self.telemetry();
-            let stage = if t.left.connected && t.right.connected {
-                5
-            } else if t.left.connected || t.right.connected {
-                4
-            } else if rx.len() > 2 {
-                3
-            } else if self.response().len() > 2 {
-                2
-            } else {
-                1
-            };
-            PROGRESS.fetch_max(stage, Relaxed);
         }
         result
     }
@@ -191,47 +155,5 @@ pub async fn serve(
             Some(None) => {}
         }
         embassy_futures::yield_now().await;
-    }
-}
-
-#[cfg(all(test, feature = "dock-trace"))]
-#[test]
-fn dock_trace_retains_peer_discovery_without_key_data() {
-    use dygma_protocol::{Packet, SLOT_SIZE};
-
-    let events = Events::new();
-    let pad = Keypad::mapped();
-    let mut relay = Relay::default();
-    let mut send = |now, rx: &[u8]| relay.transfer(now, &events, &pad, rx).unwrap();
-    assert_eq!(progress(), 0);
-    send(0, &[255, 255]);
-    assert_eq!(progress(), 1);
-    send(1, &[2, 2]);
-    assert_eq!(progress(), 2);
-    for (now, device, command, expected) in [
-        (1, 9, 3, 3),
-        (2, 9, 1, 3),
-        (4, 9, 2, 4),
-        (5, 10, 2, 5),
-        (6, 10, 3, 5),
-    ] {
-        let mut rx = [0; 2 + SLOT_SIZE];
-        rx[..2].copy_from_slice(&[(2 + SLOT_SIZE) as u8, 3]);
-        rx[2..].copy_from_slice(
-            &Packet {
-                device,
-                command,
-                payload: &[],
-                more: false,
-            }
-            .to_spi_slot()
-            .unwrap(),
-        );
-        send(now, &[2, 1]);
-        send(now, &rx);
-        assert_eq!(progress(), expected);
-        if now == 2 {
-            send(3, &[2, 2]);
-        }
     }
 }

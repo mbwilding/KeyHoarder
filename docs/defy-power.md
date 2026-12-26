@@ -864,7 +864,7 @@ This checks image acceptance only. It does not identify the loader installed on 
 
 ## Hardware verification before an RF trial
 
-1. With the switches off and both cables fitted, use `--identify` and `--half-links` on the KeyHoarder configuration interface. Compare repeated samples for increasing transfer counts, new handshakes, expiries, rejected transfers and overflow. This checks the cable path only. A USB product ID cannot identify the two board revisions.
+1. With the switches off and both cables fitted, use `--identify` and `--battery` on the KeyHoarder configuration interface. Both hands should report a level. This checks the cable path only. A USB product ID cannot identify the two board revisions.
 2. Ask Dygma to identify both revisions from the order or serial number and confirm the electrical limits and recovery procedure below. Keep any identifiers private. No need to open the keyboard for this enquiry.
 3. For any unanswered electrical questions, use a matching instrumented board with stock firmware. Capture radio supply and current, ready on GPIO 24, selects on 18, 19 and 21, and SPI on 20, 22 and 23 during cold power up and scanner reset with the radio already powered. Compare against the supported limits. Confirm inactive devices release the bus using the circuit specification or electrical measurements. A digital trace alone cannot prove high impedance.
 4. Check how to recover each processor if its application never starts. A successful scanner return through the Neuron does not test the separate radio loader. Rehearse any destructive recovery on a spare. Keep the combined image offline until the installer can verify and restore all 13 pages.

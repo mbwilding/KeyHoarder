@@ -14,7 +14,7 @@ const LIGHT_HOLD_MS: u32 = 150;
     test,
     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
 ))]
-const RETRIES: u8 = 8;
+pub(super) const RETRIES: u8 = 8;
 #[cfg(any(
     test,
     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -112,7 +112,7 @@ pub struct Radio<'a> {
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
-    retries: u8,
+    pub(super) retries: u8,
     #[cfg(any(
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -123,19 +123,6 @@ pub struct Radio<'a> {
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
     ))]
     retried: u32,
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    pub(super) seen: u16,
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    /// Kind in bits 16 to 19 above the frame or status.
-    pub(super) first_fault: u32,
     #[cfg(any(
         test,
         all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -218,18 +205,6 @@ impl Half {
                     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
                 ))]
                 retried: now_ms,
-                #[cfg(all(
-                    feature = "dock-budget",
-                    feature = "mixed-budget",
-                    any(test, target_os = "none")
-                ))]
-                seen: 0,
-                #[cfg(all(
-                    feature = "dock-budget",
-                    feature = "mixed-budget",
-                    any(test, target_os = "none")
-                ))]
-                first_fault: 0,
                 #[cfg(any(
                     test,
                     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -390,18 +365,6 @@ impl<'a> Radio<'a> {
                 return Some(BACKOFF_MS - elapsed);
             }
             self.now = now;
-            #[cfg(all(
-                feature = "dock-budget",
-                feature = "mixed-budget",
-                any(test, target_os = "none")
-            ))]
-            {
-                let (kind, code) = match self.pipe {
-                    Pipe::Rejected(status) => (8, status),
-                    _ => (7, self.seen),
-                };
-                self.note_fault(kind, code);
-            }
             self.contain_fault();
         }
         // Ready here means a working pipe was given up after its last release.
@@ -458,12 +421,6 @@ impl<'a> Radio<'a> {
             self.detach(Pipe::NeedsStartup);
         }
         self.faulted = true;
-        #[cfg(all(
-            feature = "dock-budget",
-            feature = "mixed-budget",
-            any(test, target_os = "none")
-        ))]
-        self.note_fault(9, 0);
         self.half.clear_battery();
     }
 
@@ -488,45 +445,6 @@ impl<'a> Radio<'a> {
         ))]
         let result = result.or(Ok(()));
         result
-    }
-
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    #[inline(never)]
-    pub(super) fn note_fault(&mut self, kind: u32, code: u16) {
-        if self.first_fault == 0 {
-            self.first_fault = kind << 16 | u32::from(code);
-        }
-    }
-
-    /// Retries left, progress and the pipe state, placed for the trace record.
-    #[cfg(all(
-        feature = "dock-budget",
-        feature = "mixed-budget",
-        any(test, target_os = "none")
-    ))]
-    pub(super) fn progress(&self) -> u32 {
-        let state = match self.pipe {
-            Pipe::Down => 0,
-            Pipe::Up => 1 | 1 << 4,
-            Pipe::AwaitingRelease => 2,
-            Pipe::TimedOut => 3,
-            Pipe::Rejected(_) => 4,
-            Pipe::Releasing => 5,
-            Pipe::NeedsStartup => 6,
-            Pipe::Restarted => 7,
-        };
-        let read = matches!(self.pending, Some((_, Pending::Read { .. })));
-        let online = u32::from(self.half.online());
-        u32::from(self.retries) << 20
-            | online << 7
-            | u32::from(self.half.phase == Phase::Ack) << 6
-            | u32::from(read) << 5
-            | online << 3
-            | state
     }
 
     pub(super) fn paired(&self) -> bool {

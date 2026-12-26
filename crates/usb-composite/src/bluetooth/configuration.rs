@@ -93,14 +93,6 @@ impl<'a> Channel<'a> {
         let mut scratch = [0; MAX_CHUNK];
         let response = match protocol::decode::<Request<'_>>(message.bytes) {
             None => Response::Rejected(Reason::Malformed),
-            Some(Request::Diagnostics(protocol::Diagnostic::Dock)) => {
-                if let Some(counts) = self.events.dock_counters.get() {
-                    scratch[..12].copy_from_slice(counts.as_flattened());
-                    Response::Table(&scratch[..12])
-                } else {
-                    Response::Rejected(Reason::Unsupported)
-                }
-            }
             Some(request) if allowed(request) => {
                 let events = self.events;
                 settings.set_telemetry(events.telemetry.get());

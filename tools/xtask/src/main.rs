@@ -38,16 +38,13 @@ cargo xtask connection
 cargo xtask connection --replay plain [--trace-stack]
 cargo xtask connection --samples
 cargo xtask rearm [--registration [--spi-diagnostics]] [--trace-expiry] [--trace-stack]
-cargo xtask trial --rf-typing-trial
 cargo xtask trial --rf-controller-check
 cargo xtask trial --dock-check
 cargo xtask trial --dock-config-check
 cargo xtask trial --dock-recovery-check
-cargo xtask trial --dock-battery-check
 cargo xtask trial --rf-controller-trial
 cargo xtask trial --rf-runtime-check
 cargo xtask trial --rf-runtime-trial
-cargo xtask trial --rf-only-trial
 cargo xtask trial --keyhoarder-survey
 cargo xtask trial --paged-trial <scanner-budget-clock-build>
 cargo xtask trial --pairing-survey

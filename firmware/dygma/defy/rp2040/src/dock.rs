@@ -633,15 +633,6 @@ impl Scanner {
         self.radio.setup.quiet(now)
     }
 
-    /// Joined, radio open, remote pipe up and remote half online, from bit 0.
-    #[cfg(all(feature = "dock-budget", any(test, target_os = "none")))]
-    pub(crate) fn progress(&self) -> u32 {
-        u32::from(self.local.half.online())
-            | u32::from(self.radio_configured()) << 1
-            | u32::from(!matches!(self.radio.state, Remote::Offline)) << 2
-            | u32::from(self.radio.online()) << 3
-    }
-
     pub(crate) fn unsent(&mut self, since: u32) {
         let Some((sent, op)) = self.radio.pending else {
             return;

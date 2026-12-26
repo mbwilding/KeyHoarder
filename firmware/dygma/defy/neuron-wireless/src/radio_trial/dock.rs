@@ -18,45 +18,6 @@ use embassy_time::Timer;
 
 include!("dock_power.rs");
 
-#[cfg(all(feature = "dock-trace", not(feature = "powered-dock")))]
-fn pins() -> u8 {
-    b'0' + ((pac::P0.in_().read().0 >> 28) & 3) as u8
-}
-
-#[cfg(feature = "dock-trace")]
-pub(super) fn status(keypad: &Keypad) -> [u8; 3] {
-    keypad.dock_trace(dygma_neuron_wireless::bridge::dock::progress())
-}
-
-#[cfg(feature = "dock-power-trace")]
-pub async fn probe(mut p: Peripherals) -> ! {
-    let one = Input::new(p.P0_28.reborrow(), Pull::None);
-    let two = Input::new(p.P0_29.reborrow(), Pull::None);
-    Timer::after_millis(600).await;
-    let usb = pac::POWER.usbregstatus().read().vbusdetect();
-    let mode = Mode::Ble;
-    let outcome = preflight(usb).and_then(|_| {
-        deadline(mode);
-        let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
-        s140::power_trace(
-            s140::resources!(p),
-            &core.NVIC,
-            usb,
-            [one.is_high(), two.is_high()],
-        )
-    });
-    let (stage, result, detail) = match outcome {
-        Ok(detail) => (Stage::COMPLETE, 0, detail),
-        Err(error) => error,
-    };
-    restart(Mail::Result(Report {
-        mode,
-        stage,
-        result,
-        detail,
-    }))
-}
-
 fn now() -> u32 {
     Instant::now().as_millis() as u32
 }
@@ -97,13 +58,6 @@ pub async fn startup(
             };
             if let Some(port) = startup.sample(now(), signals) {
                 break Some(port);
-            }
-            #[cfg(feature = "dock-trace")]
-            if now() >= 5000 && preflight(false).is_ok() {
-                deadline(Mode::Bluetooth);
-                let core = cortex_m::Peripherals::take().unwrap();
-                let _ = s140::trace(s140::resources!(p), &core.NVIC, [pins(), b'X', b'X']);
-                SCB::sys_reset()
             }
             Timer::after_millis(10).await;
         }

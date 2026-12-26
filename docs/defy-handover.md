@@ -6,9 +6,9 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 
 | Component | Last verified state |
 | --- | --- |
-| Wireless Neuron | KeyHoarder dock build `99d656ef`, installed on 26 December. It replaced `ba1899e0`, which replaced `0181bdfc`, which replaced `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test, on `ba1899e0`, connected on the first try. |
-| Left half | KeyHoarder dock scanner `fedb4aa8`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
-| Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
+| Wireless Neuron | KeyHoarder dock build `2abcff4c`, installed on 26 December. Wired, wireless and docked use work. `a1f14c33` without the test code is built and rehearsed, not installed. |
+| Left half | KeyHoarder dock scanner `fedb4aa8`, verified over all 221,184 bytes. `bca9ff39` without the run record is built, not installed. Types on cable and wirelessly on battery. |
+| Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. `bca9ff39` without the run record is built, not installed. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -44,7 +44,7 @@ If the radio always answers voltage requests late, the level will stay unknown. 
 
 ### Run record
 
-The next scanner keeps a [record](../firmware/dygma/defy/rp2040/src/board/trace.rs) of the last run without a cable in watchdog scratch 0 and 1. The published loader only writes the watchdog tick register, and the stock boot ROM uses scratch 4 to 7. Both words survive a watchdog reset but not a power loss. LED, strip and SPI driver errors no longer stop the running scanner. It releases the bus, restarts the radio session and leaves the underglow off until a restart. Errors during radio startup still stop it.
+**Removed on 26 December 2026 from scanner `bca9ff39`.** Scanners from `64b39802` to `fedb4aa8` still send it. Those images keep a record of the last run without a cable in watchdog scratch 0 and 1. The published loader only writes the watchdog tick register, and the stock boot ROM uses scratch 4 to 7. Both words survive a watchdog reset but not a power loss. LED, strip and SPI driver errors no longer stop the running scanner. It releases the bus, restarts the radio session and leaves the underglow off until a restart. Errors during radio startup still stop it.
 
 After the cable link returns, the half sends the record as battery levels, one every 4.1 seconds for 65 seconds, with no status, then the real readings again. Log `--battery` during that time. Every second value has 50 added. Subtract it, then read 16 hex digits in order:
 
@@ -149,7 +149,7 @@ The owner had already removed the keyboard from the PC and said slot 1 then look
 
 ### SPI faults found from the record
 
-Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/trace.rs) failed on `64b39802` sources.
+Two host tests reproduce an SPI fault without a cable. The [tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/contained.rs) failed on `64b39802` sources.
 
 * The radio answers `ff ff` while it is still preparing for the next transfer. The scanner treated that as a fault and restarted setup. With a simulated 30 µs preparation time no key ever arrived, as on hardware. The [stock scanner](stock-half.md#transactions) polls again, and the Neuron link already tolerates it.
 * The driver checked its 120 µs deadline before looking at the finished transfer. A key scan during a transfer could fail it.
@@ -176,6 +176,8 @@ The private archive `~/Documents/Dygma/defy-2026-12-25-right3-CWtEYZ` holds the 
 The earlier private archive `~/Documents/Dygma/defy-2026-12-25-right2-6C1QXC` holds the images, tools, settings backups, `session.log` and `wireless.log`. `run.sh temp`, `run.sh write-right-stock` and `run.sh normal` return the right half to stock. Copy all of `~/Documents/Dygma` and the ignored `official/` folder to the next PC. Git carries neither.
 
 ## Recreate the return image on another PC
+
+The battery diagnostic below was [removed](connection.md#removed-diagnostics). Use revision `11c9677` or earlier for those steps.
 
 Use Linux, [the device rules](linux.md) and the repository's Nix shell. The original machine has a private archive under `~/Documents/Dygma/defy-battery-trace-f8iASM/` containing the before and repeat records, return and candidate ELFs, tool and previews. Keep backups and pairings private. Rebuild the tool locally. Neither the archive nor the ignored vendor inputs travel with Git.
 

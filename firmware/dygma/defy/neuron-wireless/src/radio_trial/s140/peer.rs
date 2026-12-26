@@ -292,12 +292,6 @@ fn notify(handle: u16, attr: u16, data: &[u8]) -> Result<(), u32> {
     Ok(())
 }
 
-#[cfg(feature = "spi-diagnostics")]
-pub(crate) fn connections() -> [u16; 2] {
-    use dygma_split_link::{diagnostics, wired::Port};
-    [Port::One, Port::Two].map(|port| diagnostics::port(port).connections())
-}
-
 async fn type_keys(
     rx: &mut Receiver,
     handle: u16,
@@ -343,8 +337,6 @@ async fn type_keys(
             }
         },
     );
-    #[cfg(feature = "spi-diagnostics")]
-    let initial = connections();
     #[cfg(all(feature = "ble-config", feature = "first-save"))]
     let task = async {
         match select(task, config.run()).await {
@@ -389,10 +381,7 @@ async fn type_keys(
     if sent.get() == 0 && !settling {
         return Err((Stage::HID, 4, 0));
     }
-    let detail = sent.get().min(typing::REPORTS) | end;
-    #[cfg(feature = "spi-diagnostics")]
-    let detail = dygma_device::defy::trial::with_reconnects(detail, initial, connections());
-    Ok(detail)
+    Ok(sent.get().min(typing::REPORTS) | end)
 }
 
 async fn prepare_exchange() -> Result<Exchange, Failure> {
@@ -453,8 +442,6 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     let secret = prepare_exchange().await?;
     let mut rx = Receiver { ready: false };
     let (handle, _) = connect(&mut rx, keypad, 0, None).await?;
-    #[cfg(feature = "spi-diagnostics")]
-    let initial = connections();
     let link = with_timeout(
         Duration::from_secs(28),
         authenticate(
@@ -467,15 +454,7 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
         ),
     )
     .await
-    .map_err(|_| {
-        let detail = keypad.timeout_detail();
-        #[cfg(feature = "spi-diagnostics")]
-        let detail = {
-            use dygma_device::defy::trial::{entry, with_reconnects};
-            with_reconnects(detail | entry::COUNTERS, initial, connections())
-        };
-        (Stage::TIMEOUT, 2, detail)
-    })??;
+    .map_err(|_| (Stage::TIMEOUT, 2, keypad.timeout_detail()))??;
     if !keypad.unlock() {
         return Err((Stage::PASSKEY, 2, 0));
     }

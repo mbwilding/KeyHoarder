@@ -654,7 +654,6 @@ dependencies = [
 name = "dygma-split-link"
 version = "0.1.0"
 dependencies = [
- "critical-section",
  "dygma-device",
  "dygma-protocol",
  "keyboard-engine",

@@ -156,7 +156,7 @@ impl Display {
     pub fn set_brightness(&mut self, wired: [u8; 2], wireless: [u8; 2]) {
         self.state.brightness = wired;
         self.state.wireless = wireless;
-        self.dirty |= BRIGHTNESS;
+        self.mark(BRIGHTNESS);
     }
 
     pub fn set_mode(&mut self, mode: u8, timing: Timing) {

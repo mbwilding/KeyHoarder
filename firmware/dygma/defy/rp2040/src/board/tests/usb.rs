@@ -51,6 +51,17 @@ fn session(
     configure: fn(&mut keyboard_settings::Model),
     test: impl FnOnce(&Io, &mut Rig<'_>, &mut dyn FnMut()),
 ) {
+    session_from(delay, fragment, START_MS, configure, test)
+}
+
+/// Both halves run on RF until USB is configured at `usb_ms`.
+fn session_from(
+    delay: u32,
+    fragment: usize,
+    usb_ms: u32,
+    configure: fn(&mut keyboard_settings::Model),
+    test: impl FnOnce(&Io, &mut Rig<'_>, &mut dyn FnMut()),
+) {
     let driver = MockDriver::default();
     let io = driver.io();
     let events = Events::new();
@@ -64,6 +75,21 @@ fn session(
     configure(model);
     let mut device = pin!(usb.run_with(driver, &mut settings));
     let mut poll = || drain(device.as_mut());
+    let mut halves = SIDES.map(|side| Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]));
+    let mut rig = Rig {
+        bridge: Bridge::new(&events),
+        events: &events,
+        pair: Pair::new(Release::LatchedLoss),
+        selector: Selector::new(false),
+        connections: [0; 2],
+        samples: [0; 2],
+        hands: halves
+            .each_mut()
+            .map(|half| Hand::boot(half, delay, fragment)),
+    };
+    for now in START_MS..usb_ms {
+        rig.tick(now, 0, [[0; 5]; 2]);
+    }
     io.set_vbus(true);
     poll();
     io.event(Event::Reset);
@@ -77,18 +103,6 @@ fn session(
         packet[0] = id;
         assert_eq!(io.recv(0x81), Some(packet));
     }
-    let mut halves = SIDES.map(|side| Half::with_stored_address(side, [0x78, 0x56, 0x34, 0x12]));
-    let mut rig = Rig {
-        bridge: Bridge::new(&events),
-        events: &events,
-        pair: Pair::new(Release::LatchedLoss),
-        selector: Selector::new(false),
-        connections: [0; 2],
-        samples: [0; 2],
-        hands: halves
-            .each_mut()
-            .map(|half| Hand::boot(half, delay, fragment)),
-    };
     test(&io, &mut rig, &mut poll);
 }
 
@@ -124,7 +138,7 @@ impl Rig<'_> {
     fn step(&mut self, now: u32, pins: [bool; 2]) {
         let signals = Signals {
             rf_started: true,
-            usb_ready: true,
+            usb_ready: self.events.online(),
             wireless_board: true,
             connectors: pins,
             ..Default::default()

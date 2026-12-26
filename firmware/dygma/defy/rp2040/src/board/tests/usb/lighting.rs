@@ -143,3 +143,32 @@ fn battery_underglow_follows_each_cable_independently() {
         });
     }
 }
+
+#[test]
+fn halves_that_join_before_usb_still_get_the_saved_wireless_level() {
+    fn configure(model: &mut keyboard_settings::Model) {
+        layers(model);
+        model
+            .set(keyboard_settings::Field::WirelessUnderglow, 0)
+            .unwrap();
+    }
+    for (delay, fragment) in REPLIES {
+        for usb in [START_MS, 60, 100, 200, 400, 1500] {
+            session_from(delay, fragment, usb, configure, |_, rig, poll| {
+                for now in usb..usb + 1500 {
+                    rig.tick(now, 0, [[0; 5]; 2]);
+                    poll();
+                }
+                rig.connected(0);
+                for (i, hand) in rig.hands.iter().enumerate() {
+                    let regs = &hand.driver.matrix.0.regs;
+                    assert!(regs.frames.last().unwrap()[2..].iter().any(|&v| v != 0));
+                    assert!(
+                        regs.strips.last().unwrap().1.iter().all(|&v| v == 0),
+                        "usb {usb}, hand {i}, delay {delay}"
+                    );
+                }
+            });
+        }
+    }
+}

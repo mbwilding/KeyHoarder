@@ -6,7 +6,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 
 | Component | Last verified state |
 | --- | --- |
-| Wireless Neuron | KeyHoarder dock build `0181bdfc`, which replaced `f947bfad` on 26 December. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
+| Wireless Neuron | KeyHoarder dock build `ba1899e0`, installed on 26 December. It replaced `0181bdfc`, which replaced `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
 | Left half | KeyHoarder dock scanner `a6fcbade`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
 | Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
@@ -114,6 +114,10 @@ The owner then docked again and both halves worked.
 The right half took a while to connect in that test. The left record read `5e17f00f 01070155`: one docked session, still joined after about 87 seconds with the right half online, and at least 15 faults. The first was a request refused with status `0107`. The meaning of that status is not traced.
 
 Every such fault restarts the local radio, which costs the 250 ms pause plus the restart, about 300 ms in the simulation. Repeated restarts would explain the delay, but the log cannot show when the faults happened. The scanner may be able to retry the refused request without a restart. The right record `5d800071 00000000` covers only the moment after a restart, so it says nothing about the dock.
+
+### Slot menu while docked
+
+Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green for connecting. That was added while both halves ran stock. Neuron `ba1899e0` sends the slot display from the cabled menu instead. Saved slots are white and empty slots blue, with red below a saved slot. The chosen slot pulses and the edge chases while it connects. Reopening the menu shows the connected slot in green. The colors and layout follow Dygma's `LedModeSerializable_BluetoothPairing`. The change is on the Neuron only and sends no extra host or brightness commands. New pairings still need USB power.
 
 ### SPI faults found from the record
 

@@ -260,23 +260,14 @@ pub fn handle<'s>(
             })
         }
         Request::Snapshot => {
-            let mut checksum = !0;
-            let mut len = 0;
-            loop {
-                let total = config.model().encode_part(len, scratch);
-                let n = (total - len).min(MAX_CHUNK);
-                checksum = settings_store::crc32_update(checksum, &scratch[..n]);
-                len += n;
-                if len == total {
-                    break;
-                }
-            }
+            // One pass. The halves leave their cable after about 16 ms without a reply.
+            let (checksum, len) = config.model().record_checksum();
             let fields = keyboard_settings::SCHEMA.fields();
             for (dst, field) in scratch.iter_mut().zip(fields) {
                 *dst = *field as u8;
             }
             Response::Snapshot {
-                checksum: !checksum,
+                checksum,
                 len: len as u16,
                 fields: &scratch[..fields.len()],
                 top: config.layers().0,

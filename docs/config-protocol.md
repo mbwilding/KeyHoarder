@@ -55,6 +55,8 @@ A change marks the bitmap pending and the next send carries the state at that mo
 
 After `Describe`, the Configurator requests a snapshot of live settings, including unsaved edits. One `ReadRecord` request returns consecutive messages with the same request ID. Each message starts its own frame sequence. The client checks offsets, a constant total and the 8192 byte protocol limit. It checks the length and CRC32 against the snapshot before decoding. A partial or changed record cannot populate the cache.
 
+The Neuron answers `Snapshot` in one uninterrupted pass over the record. Keep it short. A Defy half leaves its cable after about 16 ms without a reply and goes dark until it rejoins.
+
 The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID, USB bulk and authenticated Bluetooth use the same requests.
 
 ### Battery events

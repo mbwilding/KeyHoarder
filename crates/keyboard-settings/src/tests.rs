@@ -455,6 +455,10 @@ fn packed_settings_round_trip_the_minimum_and_maximum_of_each_field() {
             assert_eq!(model.encode_part(i * 29, &mut part), len);
             assert_eq!(chunk, &part[..chunk.len()]);
         }
+        assert_eq!(
+            model.record_checksum(),
+            (settings_store::crc32(&bytes[..len]), len)
+        );
     }
 }
 

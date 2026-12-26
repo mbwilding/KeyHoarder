@@ -83,24 +83,24 @@ pub const MAX_RECORD: usize = section(true, keyboard_engine::geometry::KEYS * 2)
     + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES);
 
 /// Lays the record out and keeps the part of it that falls in `out`, which starts `skip`
-/// bytes in.
+/// bytes in. Sections go out in order so a checksum needs a single pass.
 struct Writer<'a> {
     out: &'a mut [u8],
     skip: usize,
     at: usize,
+    crc: Option<u32>,
 }
 
 impl Writer<'_> {
-    fn put(&mut self, at: usize, bytes: &[u8]) {
-        let end = self.skip + self.out.len();
+    fn bytes(&mut self, bytes: &[u8]) {
+        if let Some(crc) = &mut self.crc {
+            *crc = settings_store::crc32_update(*crc, bytes);
+        }
+        let (at, end) = (self.at, self.skip + self.out.len());
         let (from, to) = (at.max(self.skip), (at + bytes.len()).min(end));
         if from < to {
             self.out[from - self.skip..to - self.skip].copy_from_slice(&bytes[from - at..to - at]);
         }
-    }
-
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.put(self.at, bytes);
         self.at += bytes.len();
     }
 
@@ -110,13 +110,11 @@ impl Writer<'_> {
         }
     }
 
-    fn section(&mut self, id: u16, body: impl FnOnce(&mut Self)) {
+    fn section(&mut self, id: u16, len: usize, body: impl FnOnce(&mut Self)) {
+        self.words([id, len as u16]);
         let start = self.at;
-        self.at += 4;
         body(self);
-        let len = self.at - start - 4;
-        self.put(start, &id.to_le_bytes());
-        self.put(start + 2, &(len as u16).to_le_bytes());
+        debug_assert_eq!(self.at - start, len);
         self.bytes(&[0; 3][..len.next_multiple_of(4) - len]);
     }
 }
@@ -147,37 +145,61 @@ impl Model {
     /// Fills `out` with the record from `skip` bytes in and returns the whole record's length,
     /// for a board that cannot hold a record in memory.
     pub fn encode_part(&self, skip: usize, out: &mut [u8]) -> usize {
-        let mut w = Writer { out, skip, at: 0 };
+        let mut w = Writer {
+            out,
+            skip,
+            at: 0,
+            crc: None,
+        };
+        self.write(&mut w);
+        w.at
+    }
+
+    /// The record's checksum and length without encoding it anywhere.
+    pub fn record_checksum(&self) -> (u32, usize) {
+        let mut w = Writer {
+            out: &mut [],
+            skip: 0,
+            at: 0,
+            crc: Some(!0),
+        };
+        self.write(&mut w);
+        (!w.crc.unwrap_or_default(), w.at)
+    }
+
+    fn write(&self, w: &mut Writer<'_>) {
         // Multi-action entries first so keys decode against the aliases they were stored with.
         if FEATURES.multi {
-            w.section(MULTI_ACTIONS, |b| {
-                let actions = trim_padding(&self.tables.multi_actions, u16::MAX);
+            let actions = trim_padding(&self.tables.multi_actions, u16::MAX);
+            w.section(MULTI_ACTIONS, actions.len() * 2, |b| {
                 b.words(actions.iter().copied());
             });
         }
-        w.section(KEYS, |b| {
+        w.section(KEYS, self.custom.len() * 2, |b| {
             b.words(self.custom.iter().map(|&code| self.aliases.read(code)))
         });
         if FEATURES.macros {
-            w.section(MACROS, |b| b.bytes(trim_padding(&self.tables.macros, 0)));
+            let macros = trim_padding(&self.tables.macros, 0);
+            w.section(MACROS, macros.len(), |b| b.bytes(macros));
         }
         if FEATURES.lighting {
-            w.section(PALETTE, |b| b.bytes(&self.tables.palette));
-            w.section(PACKED_COLORS, |b| {
-                b.bytes(trim_padding(self.tables.colors.packed(), 0))
+            w.section(PALETTE, self.tables.palette.len(), |b| {
+                b.bytes(&self.tables.palette)
             });
+            let colors = trim_padding(self.tables.colors.packed(), 0);
+            w.section(PACKED_COLORS, colors.len(), |b| b.bytes(colors));
         }
         if FEATURES.chords {
-            w.section(CHORDS, |b| {
-                let rows = self.tables.chords[1..].as_chunks::<9>().0;
-                let used = trim_padding(rows, EMPTY_ROW).len();
-                b.words(self.tables.chords[..1 + 9 * used].iter().copied());
+            let rows = self.tables.chords[1..].as_chunks::<9>().0;
+            let chords = &self.tables.chords[..1 + 9 * trim_padding(rows, EMPTY_ROW).len()];
+            w.section(CHORDS, chords.len() * 2, |b| {
+                b.words(chords.iter().copied())
             });
         }
         if FEATURES.lighting {
-            w.section(MODE, |b| b.bytes(&[self.tables.mode]));
+            w.section(MODE, 1, |b| b.bytes(&[self.tables.mode]));
         }
-        w.section(SETTINGS, |b| {
+        w.section(SETTINGS, setting_bytes(), |b| {
             for &field in SCHEMA.fields() {
                 let id = field as u8;
                 let value = field.get(&self.settings);
@@ -191,17 +213,16 @@ impl Model {
                 }
             }
         });
-        w.section(LAYOUT, |b| {
+        w.section(LAYOUT, 4, |b| {
             // The first byte once hid two fixed layers and is kept so saved records still match.
             b.bytes(&[1, self.keyscan]);
             b.words([self.default_layer]);
         });
-        w.section(LAYER_NAMES, |b| {
+        w.section(LAYER_NAMES, LAYER_NAMES_COUNT * LAYER_NAME_BYTES, |b| {
             for name in &self.layer_names {
                 b.bytes(name);
             }
         });
-        w.at
     }
 
     /// Loads a record over the defaults. Unknown sections are skipped, and values that fail

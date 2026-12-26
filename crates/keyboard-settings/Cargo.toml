@@ -12,6 +12,7 @@ settings-diagnostics = ["dygma-device/settings-diagnostics"]
 key-confirm = []
 
 [dependencies]
+settings-store.workspace = true
 keyboards.workspace = true
 dygma-protocol.workspace = true
 hid-reports.workspace = true

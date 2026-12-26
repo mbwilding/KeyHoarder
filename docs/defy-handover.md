@@ -1,4 +1,4 @@
-# Defy handover, 25 December 2026
+# Defy handover, 26 December 2026
 
 ## Start here
 
@@ -7,8 +7,8 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 | Component | Last verified state |
 | --- | --- |
 | Wireless Neuron | KeyHoarder dock build `0181bdfc`, which replaced `f947bfad` on 26 December. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
-| Left half | KeyHoarder dock scanner `4911a5c7`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
-| Right half | KeyHoarder dock scanner `4911a5c7`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
+| Left half | KeyHoarder dock scanner `a6fcbade`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
+| Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
 | Pending trial | Neuron battery diagnostic `bb441766` passed offline rehearsal. Installed for one capture on 25 December and removed. See the [results](connection.md#battery-readings-by-switch-position). No update is armed. |
 
@@ -126,7 +126,7 @@ Next steps:
 6. Done on 26 December. The owner confirmed layer and Shift holds, the first key after two idle minutes and a switch off and on. The RF link held for three and a half minutes until the switch went off and returned about two seconds later on battery alone.
 7. Done on 26 December. Installed `4911a5c7` on the left half directly from stock with approval. All 221,184 bytes verified. With both halves unplugged the owner confirmed typing. Both moved to RF at 100% on battery. The underglow was dark because the saved wireless underglow brightness is 0. Wired is 255.
 8. Done on 26 December. The owner raised the wireless underglow to a very low level in the Configurator and confirmed it works.
-9. The first dock attempt failed. See [the dock fault](#dock-fault). With the owner's agreement to each write, install scanner `f7a1d229` on both halves from `~/Documents/Dygma/defy-2026-12-26-dock-pqavmT`. Each half returns to stock first, so that takes six writes: `run.sh temp`, `write-right-stock`, `write-right-dock`, `write-left-stock`, `write-left-dock` and `normal`. Then repeat the dock test.
+9. Done on 26 December. Scanner `f7a1d229` went on both halves and the left half worked docked. The right did not, so the left half now runs `a6fcbade`. Repeat the dock test with both halves, then cable both and decode the record. The archive is `~/Documents/Dygma/defy-2026-12-26-reset-U1VYbA`.
 10. Test a longer session and battery life.
 
 The private archive `~/Documents/Dygma/defy-2026-12-26-right5-7LPtYU` holds the images, tools and fresh backups for `4911a5c7`. `defy-2026-12-25-right4-mYxDme` beside it holds those for `64b39802` and the recorded run in `wireless.log`. Use `run.sh temp`, `write-right-stock`, `write-right-dock` and `normal` in that order. `watch.sh 120` logs the links and battery without writing.

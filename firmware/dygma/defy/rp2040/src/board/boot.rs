@@ -131,6 +131,9 @@ pub(super) struct Schedule {
 
 impl Schedule {
     const FEED_MS: u32 = 100;
+    /// Running this long earns another watchdog retry. A crash at startup still stops.
+    #[cfg(any(test, feature = "dock-budget"))]
+    const STABLE_MS: u32 = 10_000;
 
     pub(super) fn new(now: u32) -> Self {
         Self {
@@ -162,6 +165,10 @@ impl Schedule {
         if self.ms.wrapping_sub(self.fed) >= Self::FEED_MS {
             self.fed = self.ms;
             regs.write(WD + 4, RELOAD);
+            #[cfg(any(test, feature = "dock-budget"))]
+            if self.ms >= Self::STABLE_MS {
+                regs.write(SCRATCH4, RETRY_AVAILABLE);
+            }
         }
     }
 
@@ -349,6 +356,33 @@ mod tests {
             regs.override_reg = Some((WD + 8, reason));
             assert_eq!(prepare(&mut regs), Err(StartupError::Handoff));
             assert!(regs.writes.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_stable_run_renews_the_retry_but_a_startup_crash_does_not() {
+        for start in [0, u32::MAX - 512] {
+            for (ran_ms, next) in [
+                (9_900, Err(StartupError::Handoff)),
+                (10_100, Ok(Attempt::Retry)),
+            ] {
+                let mut regs = Model {
+                    scratch: RETRY_AVAILABLE,
+                    override_reg: Some((WD + 8, 1)),
+                    ..Default::default()
+                };
+                let attempt = prepare(&mut regs).unwrap();
+                arm(&mut regs, attempt);
+                assert_eq!(regs.scratch, RETRY_SPENT);
+                let mut clock = Schedule::new(start);
+                for ms in 0..ran_ms {
+                    regs.us.set(start.wrapping_add(ms * 1000));
+                    clock.scan_due(&regs);
+                    clock.feed(&mut regs);
+                }
+                regs.writes.clear();
+                assert_eq!(prepare(&mut regs), next);
+            }
         }
     }
 

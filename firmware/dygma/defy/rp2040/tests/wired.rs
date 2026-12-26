@@ -510,7 +510,7 @@ fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() 
         let mut half = Half::new(side);
         n.controller.set_battery_saving(1);
         n.keyboard.idle.configure(0, 1, Some(1));
-        for now in 0..2100 {
+        for now in 0..2180 {
             n.controller.tick(now);
             n.keyboard.tick_idle(now, now < 80, |out| {
                 power(&mut n.display, &mut n.sleep, now, out)
@@ -526,7 +526,7 @@ fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() 
                 _ => {}
             }
             let mut keys = [0; 5];
-            if (2040..2065).contains(&now) {
+            if (2120..2145).contains(&now) {
                 keys[0] = 1;
             }
             half.scan(&mut Socket(&mut n, port, now), now, keys)
@@ -538,19 +538,19 @@ fn saving_only_blanks_the_strip_on_a_low_reading_and_sleep_keeps_the_wake_key() 
                     assert_eq!(lights.strip_buffer(255), [0; 53]);
                     assert_ne!(lights.rgbw(0), [0; 4]);
                 }
-                1010 | 2039 | 2043 => {
+                1090 | 2119 | 2123 => {
                     assert_eq!(lights.key_buffer(), [0; 198]);
                     assert_eq!(lights.strip_buffer(255), [0; 53]);
                 }
-                2050 => {
+                2130 => {
                     assert_eq!(n.keyboard.top_layer(), 1, "wake on {side:?}");
                     assert_ne!(lights.rgbw(0), [0; 4]);
                 }
-                2099 => assert_eq!(n.keyboard.top_layer(), 0),
+                2179 => assert_eq!(n.keyboard.top_layer(), 0),
                 _ => {}
             }
         }
-        assert_eq!(n.sleep, [(2002, true), (2044, false)]);
+        assert_eq!(n.sleep, [(2082, true), (2124, false)]);
     }
 }
 

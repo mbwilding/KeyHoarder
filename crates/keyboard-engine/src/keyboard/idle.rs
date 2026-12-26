@@ -122,6 +122,7 @@ impl Idle {
 
     pub(super) fn tick(&mut self, now: u32, wired: bool, emit: &mut impl FnMut(Output)) {
         if self.wired && !wired {
+            self.last_input = now;
             self.sleep_start = now;
         }
         self.wired = wired;
@@ -207,6 +208,25 @@ mod tests {
             [LightingEnabled(true), Output::Keyboard(_)]
         ));
         assert!(matches!(scan(&mut k, 0).as_slice(), [Output::Keyboard(_)]));
+    }
+
+    #[test]
+    fn unplugging_restarts_the_wireless_timeout() {
+        for start in [0, u32::MAX - 400_000] {
+            let mut k = Keyboard::default();
+            tick(&mut k, start, true);
+            scan(&mut k, 1);
+            scan(&mut k, 0);
+            let unplugged = start.wrapping_add(390_000);
+            assert!(tick(&mut k, unplugged.wrapping_sub(1), true).is_empty());
+            assert!(tick(&mut k, unplugged, false).is_empty());
+            let limit = u32::from(WIRELESS_SECONDS) * 1000;
+            assert!(tick(&mut k, unplugged.wrapping_add(limit), false).is_empty());
+            assert_eq!(
+                tick(&mut k, unplugged.wrapping_add(limit + 1), false),
+                [LightingEnabled(false)]
+            );
+        }
     }
 
     #[test]

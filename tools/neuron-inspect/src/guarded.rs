@@ -12,8 +12,8 @@ const HOT_DOCK: &str = "4b590b52c426616a6a9af9377e5ca56faeadee14bcf9b4b9ddf3a307
 const HOT_DOCK_CRC: &str = "C0002e000,0002bc58,f947bfad#";
 const SLOT_DOCK: &str = "955df5d883598c1b6b6de91cec31b5bb23a9d56b611e97c1b6a5570f482f2b34";
 const SLOT_DOCK_CRC: &str = "C0002e000,0002aba8,a1f14c33#";
-const LIVE_DOCK: &str = "ed540d989b56de7aaa3f6b5ae06720249146faaef24bd353f92b2fc81ca44a82";
-const LIVE_DOCK_CRC: &str = "C0002e000,0002b798,f4bf6492#";
+const LIVE_DOCK: &str = "a4831f6a4dbdb0ddcd34cb7ecc75168424aa73a4549f168790d473c757f6f37b";
+const LIVE_DOCK_CRC: &str = "C0002e000,0002b7a0,28ac655c#";
 #[cfg(test)]
 const INTEGRATED_CRC: &str = "C0002e000,00027cc8,9bae698f#";
 #[cfg(test)]

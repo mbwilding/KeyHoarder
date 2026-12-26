@@ -940,7 +940,7 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
         ] {
             request(io, poll, line);
         }
-        for time in [1, 500, 1000, 1001, 1500, 2001, 2002, 2500] {
+        for time in [1, 500, 1001, 1002, 1500, 2002, 2003, 2500] {
             ms.set(time);
             bridge.tick(time, [false, true]);
             for hand in [LEFT, RIGHT] {
@@ -951,8 +951,8 @@ fn mixed_reset_inputs_blank_then_send_one_sleep_packet_to_each_peer() {
                         assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
                         assert_eq!(peer.read(20, false), [255, 255, 0, 1]);
                     }
-                    1001 => assert_eq!(peer.read(20, false), [0, 0, 0, 1]),
-                    2002 => assert!(peer.read(4, false).is_empty()),
+                    1002 => assert_eq!(peer.read(20, false), [0, 0, 0, 1]),
+                    2003 => assert!(peer.read(4, false).is_empty()),
                     _ => assert_eq!(peer.clock(&POLL), [2, 0x82]),
                 }
             }

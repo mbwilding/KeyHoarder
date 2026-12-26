@@ -6,7 +6,7 @@ The owner wants KeyHoarder on the Neuron and both halves, with the event driven 
 
 | Component | Last verified state |
 | --- | --- |
-| Wireless Neuron | KeyHoarder dock build `ba1899e0`, installed on 26 December. It replaced `0181bdfc`, which replaced `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test connected on the first try. |
+| Wireless Neuron | KeyHoarder dock build `99d656ef`, installed on 26 December. It replaced `ba1899e0`, which replaced `0181bdfc`, which replaced `f947bfad`. Wired, simultaneous RF, rejoining and docked slot 1 worked. The last dock test, on `ba1899e0`, connected on the first try. |
 | Left half | KeyHoarder dock scanner `fedb4aa8`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. |
 | Right half | KeyHoarder dock scanner `f7a1d229`, verified over all 221,184 bytes. Types on cable and wirelessly on battery. Its radio coprocessor still runs Dygma's firmware. |
 | Settings | Two fresh 2,324 byte records matched the earlier backup. The owner uses Dvorak. Slot 1 belongs to the original desktop and slot 2 to Android. A different PC does not inherit the desktop pairing. |
@@ -133,7 +133,7 @@ Until `0181bdfc` a docked Neuron showed solid blue for choosing and solid green 
 
 The owner could not delete slot 1 to pair a PC. On `ba1899e0` that is expected in the dock. It ignores removal and new pairings there, yet still shows the red delete keys. On USB with both halves cabled, holding the key below a slot for three seconds clears it.
 
-Neuron `99d656ef` allows both in the dock. **It is not installed.** The keys match the cabled menu.
+Neuron `99d656ef` allows both in the dock. Installed on 26 December with settings unchanged. Not yet tried in the dock. The keys match the cabled menu.
 
 * Hold the red key below a slot for three seconds to delete it. Deleting from the menu of a connected session ends that session first. The Neuron then reconnects the previous host, or shows the menu again if that host was the one deleted.
 * Press a blue slot to pair. Code entry needs both halves connected. The new host types straight away. About two seconds after the Neuron sees it subscribe to input, the Neuron disconnects, stops S140, saves the pairing and reconnects that slot. Expect one short dropout.

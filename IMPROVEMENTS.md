@@ -11,7 +11,7 @@ Start these in a later session once the [replacement checks](PLAN.md#6-reach-rep
 
 ## Neuron status LED
 
-- [ ] Restore the steady green Neuron light missing in the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial).
+- [x] Restore the steady green Neuron light missing in the [fifth wired trial](docs/physical-recovery.md#fifth-wired-rust-trial).
 - [x] Identify the pins from the pinned image. PWM1 at `0x40021000` is the only PWM instance the released application references, at literals `0x3CF60` (interrupt handler) and `0x40C38`. The function at `0x40C04` stores the two pin arguments, three unused channels marked `0xFF`, the 125 kHz clock and the PWM1 base, matching `Status_leds::Status_leds(green, red)` in libraries `10edd2a`. Its only call, at `0x44412`, passes green `10` and red `9`. This is the `COMPILE_FOR_NEURON_2_HARDWARE_V1_1` mapping in tagged `src/common.h`, which also places the side resets on `P0.28` and `P0.29`. The Rust firmware already reads both reset inputs there and both halves registered in every wired trial. The LED is active high. An earlier note here said active low, which kept it dark. See the [stock level](docs/startup.md#clock-power-and-pin-configuration). Source evidence and a static binary trace only.
 - [x] Check NFCPINS before [driving green](docs/startup.md#clock-power-and-pin-configuration). Four emulated cases checked the output and the NFC guard.
 - [ ] Verify brightness and current on hardware during normal operation, suspend and wireless use.

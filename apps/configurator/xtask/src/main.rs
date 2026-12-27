@@ -31,10 +31,11 @@ fn build() -> Result<PathBuf> {
     let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
         .current_dir(&root)
         .args([
-            "build",
+            "rustc",
             "--locked",
             "--release",
             "--lib",
+            "--crate-type=cdylib",
             "-p",
             "configurator",
             "--target",

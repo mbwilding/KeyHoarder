@@ -5,9 +5,6 @@ edition = "2024"
 publish = false
 description = "KeyHoarder configurator for desktop and browser."
 
-[lib]
-crate-type = ["cdylib", "rlib"]
-
 [[bin]]
 name = "configurator"
 path = "src/main.rs"

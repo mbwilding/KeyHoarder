@@ -62,6 +62,8 @@ jobs:
           done
 
   desktop:
+    needs: build
+    if: github.event_name != 'push' || needs.build.outputs.desktop != 'false'
     strategy:
       fail-fast: false
       matrix:
@@ -81,16 +83,18 @@ jobs:
           key: ${{ matrix.os }}
       - name: Test native HID reports and installation drivers
         if: runner.os != 'Linux'
-        run: cargo test --locked --lib -p config-client -p firmware-installer
-      - name: Build portable desktop app
-        id: package
+        run: cargo --config 'profile.dev.package."*".opt-level=0' test --locked --lib -p config-client -p firmware-installer
+      - name: Compile desktop app
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            cargo build --locked --release -p configurator --target x86_64-apple-darwin --target aarch64-apple-darwin
+            cargo build-desktop --target x86_64-apple-darwin --target aarch64-apple-darwin
           else
-            cargo build --locked --release -p configurator
+            cargo build-desktop
           fi
-          package=$(cargo xtask package-desktop)
+      - name: Package desktop app
+        id: package
+        run: |
+          package=$(cargo --config 'profile.dev.package."*".opt-level=0' xtask package-desktop)
           echo "path=$package" >> "$GITHUB_OUTPUT"
       - name: Verify the AppImage contents without mounting it
         if: runner.os == 'Linux'
@@ -183,7 +187,11 @@ jobs:
           path: target/web
 
   deploy:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          needs.tests.result == 'success' && needs.build.result == 'success' &&
+          (needs.desktop.result == 'success' ||
+           (github.event_name == 'push' && needs.build.outputs.desktop == 'false' && needs.desktop.result == 'skipped')) }}
     needs: [tests, desktop, build]
     permissions:
       pages: write
@@ -196,6 +204,7 @@ jobs:
       - uses: actions/deploy-pages@v5
 
   publish:
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.deploy.result == 'success' }}
     needs: [build, deploy]
     permissions:
       contents: write

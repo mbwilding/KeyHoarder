@@ -14,6 +14,8 @@ The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy** to foll
 
 Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. See [what has been tested](verification.md) before installing.
 
+For a local file, open the [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest). It includes firmware for every supported model. Unchanged components keep their previous version number, so a file can be current even if its version is lower than the release number.
+
 * **Linux x86_64** requires glibc 2.35 or later. Download `KeyHoarder-<version>-linux-x86_64.AppImage`. [Make it executable, install the device rules and run it](linux.md#install).
 * On **Windows x64**, open `KeyHoarder-<version>-windows-x86_64.exe` directly. It includes the Visual C++ runtime.
 * On **macOS 11 or later**, open `KeyHoarder-<version>-macos-universal.dmg` on either Intel or Apple silicon. Drag **KeyHoarder.app** onto the **Applications** shortcut, eject the disk image and open **KeyHoarder** from Applications. Allow keyboard access if prompted. If the keyboard connects but reports no input, check **System Settings → Privacy & Security → Input Monitoring**.

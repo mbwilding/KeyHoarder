@@ -308,7 +308,9 @@ mod tests {
     fn desktop_changes_exclude_web_and_firmware() {
         let roots = ["apps/configurator/".into(), "crates/config-client/".into()];
         for path in [
+            ".github/workflows/release.yml",
             "apps/configurator/assets/web/index.html",
+            "apps/configurator/xtask/src/main.rs",
             "firmware/stm32f303/src/main.rs",
             "docs/images/defy.png",
             "apps/configurator/tests/web.cjs",
@@ -318,6 +320,8 @@ mod tests {
             assert!(!desktop_changed(path, &roots), "{path}");
         }
         for path in [
+            ".cargo/config.toml",
+            "apps/configurator/Cargo.toml",
             "apps/configurator/src/lib.rs",
             "crates/config-client/src/lib.rs",
             "keyboards/zsa/voyager/keyboard.toml",

@@ -5,6 +5,11 @@ flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin ne
 check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --bin neuron-recovery --"
 xtask = "run --locked --quiet -p xtask --"
 desktop = "run --locked -p configurator --"
+build-desktop = [
+    "build", "--locked", "--release", "-p", "configurator", "--bin", "configurator",
+    "--config", 'profile.release.lto="thin"',
+    "--config", 'profile.release.strip="symbols"',
+]
 web = "run --locked --quiet -p configurator-xtask --"
 
 [target.wasm32-unknown-unknown]

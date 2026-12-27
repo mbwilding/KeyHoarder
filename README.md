@@ -35,7 +35,7 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 * **Connect several keyboards at once.** One keyboard opens directly. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
-* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. Choose the latest release or a local image for your model. The Defy also supports updating just the halves.
+* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy also supports updating just the halves.
 
 ## How KeyHoarder differs from Bazecor
 

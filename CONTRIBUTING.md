@@ -36,6 +36,7 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 | Command | Result |
 | --- | --- |
 | `cargo desktop` | Run the native Configurator |
+| `cargo build-desktop` | Build the optimised native Configurator for packaging |
 | `cargo web` or `cargo web serve` | Build WebAssembly and serve it on http://localhost:8000 |
 | `cargo web serve 8080` | Use another port |
 | `cargo web build` | Generate the site in `target/web` |
@@ -116,6 +117,8 @@ Before publishing, check the [compatibility matrix and acceptance checklist](doc
 
 Every GitHub release includes the complete set of firmware `.bin` files, including both Defy images. The first release and releases with desktop changes also include all three desktop apps. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons.
 
+On pushes, the workflow checks desktop inputs against the last published release before starting the Linux, Windows and macOS jobs. A firmware change alone can ship without waiting for a Mac runner. Pull requests and manual runs still build and verify all three apps. Use a manual run on a branch to check changes to the packaging workflow without publishing.
+
 The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
 
 ### Which firmware gets a new version?
@@ -126,7 +129,9 @@ For example, changing one Voyager key assignment can update only the Voyager fir
 
 ### Desktop packages
 
-Run `cargo build --locked --release -p configurator` on Linux or Windows x86_64. On macOS add `--target aarch64-apple-darwin --target x86_64-apple-darwin` to that command. Then run `cargo xtask package-desktop 0.1.0` with the desired version. The [packaging task](tools/xtask/src/desktop.rs) writes one download for the current platform to `target/desktop`. All three packages include the same [icon](apps/configurator/assets/icon.svg) and licences. They have no publisher signature or notarisation.
+Run `cargo build-desktop` on Linux or Windows x86_64. On macOS use `cargo build-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin`. Then run `cargo xtask package-desktop 0.1.0` with the desired version. The [packaging task](tools/xtask/src/desktop.rs) writes one download for the current platform to `target/desktop`. All three packages include the same [icon](apps/configurator/assets/icon.svg) and licences. They have no publisher signature or notarisation.
+
+The [desktop build command](.cargo/config.toml) uses ThinLTO to optimise across crates in parallel and strips symbols from the executable. Firmware and WebAssembly keep the workspace release settings. The [web build](apps/configurator/xtask/src/main.rs) requests the WebAssembly library explicitly so native builds skip the extra shared library.
 
 * **Linux** uses `curl`, `desktop-file-validate` and `mksquashfs`. The task checks the pinned [AppImage runtime](https://github.com/AppImage/type2-runtime/releases/tag/20251108) against its SHA256 before adding the application. CI builds on Ubuntu 22.04 for glibc 2.35 compatibility and extracts the AppImage to check the executable, launcher, icon and device rules.
 * **Windows** links the MSVC runtime statically and embeds the icon and licence files in the executable. Packaging checks the imports and resources with LLVM's `llvm-readobj`.

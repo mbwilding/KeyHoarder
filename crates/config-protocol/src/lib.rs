@@ -452,6 +452,9 @@ pub enum Event {
     /// Latest left and right readings, only while subscribed.
     Battery([Battery; 2]),
     Telemetry([Side; 2]),
+    /// Last measured millivolts per side. Zero means unavailable.
+    #[cfg(any(not(target_os = "none"), feature = "voltage"))]
+    Voltage([u16; 2]),
 }
 
 /// Bytes of the [`Event::Keys`] bitmap.

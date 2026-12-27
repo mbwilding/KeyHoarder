@@ -30,6 +30,8 @@ pub struct Info {
     pub link: Link,
     pub connected: bool,
     pub level: Option<u8>,
+    #[cfg(feature = "voltage")]
+    pub millivolts: u16,
     pub status: Option<u8>,
     pub version: Option<u32>,
 }
@@ -40,6 +42,8 @@ impl Info {
             link: Link::Cable,
             connected: false,
             level: None,
+            #[cfg(feature = "voltage")]
+            millivolts: 0,
             status: None,
             version: None,
         }
@@ -57,6 +61,11 @@ pub struct Telemetry {
 }
 
 impl Telemetry {
+    #[cfg(feature = "voltage")]
+    pub fn millivolts(self) -> [u16; 2] {
+        [self.left.millivolts, self.right.millivolts]
+    }
+
     pub const fn new() -> Self {
         Self {
             left: Info::new(),
@@ -80,7 +89,7 @@ impl Port {
 #[derive(Clone, Copy)]
 pub enum Sample {
     Keys,
-    Level(u8),
+    Level(u8, u16),
     Status(Option<u8>),
     Disconnect,
 }

@@ -357,17 +357,15 @@ impl Wired {
                     }
                 }
             }
-            (Phase::Connected(_), BATTERY_LEVEL) => match packet.payload {
-                [level] | [level, _, _] => {
-                    #[cfg(any(feature = "host-model", feature = "rf-replay"))]
-                    {
-                        self.samples[usize::from(side == Side::Right)] =
-                            Some(Sample::Level(*level));
-                    }
-                    peer.info.level = crate::battery::reading(*level)
+            (Phase::Connected(_), BATTERY_LEVEL) => {
+                let (level, mv) = crate::battery::level(packet.payload)?;
+                #[cfg(any(feature = "host-model", feature = "rf-replay"))]
+                {
+                    self.samples[usize::from(side == Side::Right)] = Some(Sample::Level(level, mv));
                 }
-                _ => return Err(Error::InvalidLength),
-            },
+                peer.info.level = crate::battery::reading(level);
+                peer.info.millivolts = mv;
+            }
             (Phase::Connected(_), BATTERY_STATUS) => {
                 let [status] = packet.payload else {
                     return Err(Error::InvalidLength);

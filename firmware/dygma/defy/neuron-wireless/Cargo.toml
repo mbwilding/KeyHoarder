@@ -68,7 +68,7 @@ keyboards.workspace = true
 embassy-usb.workspace = true
 embassy-sync.workspace = true
 heapless = "0.9"
-usb-composite.workspace = true
+usb-composite = { workspace = true, features = ["voltage"] }
 embassy-futures.workspace = true
 
 [dev-dependencies]

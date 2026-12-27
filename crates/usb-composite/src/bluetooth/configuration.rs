@@ -202,6 +202,19 @@ fn link_only_changes_reach_an_authenticated_host_and_stop_on_drop() {
         );
         assert!(channel.event().is_none());
     }
+    #[cfg(feature = "voltage")]
+    {
+        t.left.millivolts = 3972;
+        t.right.millivolts = 3984;
+        events.set_telemetry(t);
+        let event = channel.event().unwrap();
+        assert_eq!(event.reports().count(), 1);
+        assert_eq!(
+            protocol::decode(&event.bytes[..event.len]),
+            Some(protocol::Event::Voltage([3972, 3984]))
+        );
+        assert!(channel.event().is_none());
+    }
     drop(channel);
     t.right.link = protocol::Link::Cable;
     events.set_telemetry(t);

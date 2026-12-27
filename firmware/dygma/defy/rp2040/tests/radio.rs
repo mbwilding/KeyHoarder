@@ -1553,7 +1553,7 @@ fn pending_rf_ack_cannot_hide_a_provider_change() {
         assert_eq!(radio.battery_request(0).unwrap().command, 0x21);
         receive(&mut radio, 0x4021, &3900_u16.to_le_bytes());
         submit(&mut radio, side, |p| {
-            assert_eq!((p.command, p.payload), (40, &[60][..]));
+            assert_eq!((p.command, p.payload), (40, &[64, 60, 15][..]));
         });
         receive(&mut radio, 0x4025, &[2]);
         receive(&mut radio, 0x8021, &3900_u16.to_le_bytes());
@@ -1562,12 +1562,12 @@ fn pending_rf_ack_cannot_hide_a_provider_change() {
         send(&mut radio, side, |p| {
             assert_eq!(
                 (p.command, p.payload),
-                (40, &[dygma_protocol::BATTERY_UNAVAILABLE][..])
+                (40, &[dygma_protocol::BATTERY_UNAVAILABLE, 0, 0][..])
             );
         });
         receive(&mut radio, 0x4021, &3800_u16.to_le_bytes());
         send(&mut radio, side, |p| {
-            assert_eq!((p.command, p.payload), (40, &[40][..]));
+            assert_eq!((p.command, p.payload), (40, &[40, 216, 14][..]));
         });
     }
 }
@@ -1722,7 +1722,11 @@ fn refresh_during_battery_expiry_still_clears_both_readings() {
             send(&mut radio, side, |p| {
                 assert_eq!(
                     (p.command, p.payload),
-                    (cmd, &[dygma_protocol::BATTERY_UNAVAILABLE][..])
+                    (
+                        cmd,
+                        &[dygma_protocol::BATTERY_UNAVAILABLE, 0, 0]
+                            [..if cmd == 40 { 3 } else { 1 }]
+                    )
                 );
             });
         }
@@ -1753,9 +1757,9 @@ fn delayed_battery_replies_leave_the_latest_radio_events_queued() {
                     .unwrap();
             }
         }
-        for (cmd, value) in [(40, 64), (41, 0)] {
+        for (cmd, value) in [(40, &[64, 60, 15][..]), (41, &[0][..])] {
             send(&mut radio, side, |p| {
-                assert_eq!((p.command, p.payload), (cmd, &[value][..]))
+                assert_eq!((p.command, p.payload), (cmd, value))
             });
         }
         assert!(radio.battery_request(1000).is_none());

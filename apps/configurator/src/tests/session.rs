@@ -86,6 +86,45 @@ fn reload_skips_only_an_unchanged_record() {
 }
 
 #[test]
+fn voltage_hints_follow_each_side_in_the_header_home_and_battery_settings() {
+    let mut rt = runtime(connected());
+    let id = rt.state.id;
+    let left = format!("side/{id}/Left half");
+    let right = format!("side/{id}/Right half");
+    let hint = |rt: &Runtime<State>, key: &str| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .and_then(|e| e.help)
+            .unwrap()
+    };
+    assert!(hint(&rt, "battery/0").ends_with("3.965 V"));
+    assert!(hint(&rt, "battery/1").ends_with("3.924 V"));
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Battery");
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Voltage([4005, 3972]))
+    });
+    assert!(hint(&rt, &left).ends_with("4.005 V"));
+    assert!(hint(&rt, &right).ends_with("3.972 V"));
+    assert!(hint(&rt, "battery/1").ends_with("3.972 V"));
+    change(&mut rt, |s| s.go_home());
+    assert!(hint(&rt, &left).ends_with("4.005 V"));
+    assert!(hint(&rt, &right).ends_with("3.972 V"));
+    change(&mut rt, |s| {
+        s.route(id, |s| {
+            let mut sides = s.ready().unwrap().sides.unwrap();
+            sides[1].connected = false;
+            s.device_event(protocol::Event::Telemetry(sides));
+            s.device_event(protocol::Event::Voltage([0, 3972]));
+            assert!(!s.ready().unwrap().dirty);
+        })
+    });
+    assert!(!hint(&rt, &left).ends_with(" V"));
+    assert!(!hint(&rt, &right).ends_with(" V"));
+}
+
+#[test]
 fn battery_events_update_the_defy_without_reading_again() {
     let mut rt = runtime(connected());
     let Port::Sim(sim) = &rt.state.port else {

@@ -819,7 +819,7 @@ fn delayed_voltage_reply_stays_unavailable_until_the_next_query() {
         half.scan(&mut Socket(&mut n, Port::Two, now), now, [0; 5])
             .unwrap();
         let expected = match now {
-            900 => Some(60),
+            900 => Some(64),
             1900 => None,
             2200 => Some(40),
             _ => continue,
@@ -827,6 +827,14 @@ fn delayed_voltage_reply_stays_unavailable_until_the_next_query() {
         let right = n.controller.telemetry().right;
         assert!(right.connected);
         assert_eq!(right.level, expected);
+        assert_eq!(
+            right.millivolts,
+            match now {
+                900 => 3900,
+                2200 => 3800,
+                _ => 0,
+            }
+        );
     }
 }
 
@@ -868,7 +876,7 @@ fn voltage_request_survives_cable_takeover_but_not_radio_restart() {
                 }
                 let expected = match restart {
                     Some(at) if now >= at => (now >= 200).then_some(40),
-                    _ => Some(60),
+                    _ => Some(64),
                 };
                 let t = n.controller.telemetry();
                 let info = if side == Side::Left { t.left } else { t.right };

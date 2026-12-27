@@ -136,17 +136,17 @@ impl Half {
         }
     }
 
-    fn readings(&self) -> (Option<u8>, Option<u8>) {
-        (self.monitor.level(), self.monitor.status())
+    fn readings(&self) -> (Option<[u8; 3]>, Option<u8>) {
+        (self.monitor.report(), self.monitor.status())
     }
 
-    fn sync_battery(&mut self, old: (Option<u8>, Option<u8>)) {
+    fn sync_battery(&mut self, old: (Option<[u8; 3]>, Option<u8>)) {
         let (level, status) = self.readings();
         if old.1.is_some() && status.is_none() {
             self.pending_status = Some(BATTERY_UNAVAILABLE);
         }
         if old.0 != level {
-            self.pending_level = Some(level.unwrap_or(BATTERY_UNAVAILABLE));
+            self.pending_level = Some(level.unwrap_or([BATTERY_UNAVAILABLE, 0, 0]));
         }
         self.set_battery(self.monitor.battery());
     }

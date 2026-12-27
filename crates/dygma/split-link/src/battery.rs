@@ -1,6 +1,14 @@
 use dygma_protocol::{BATTERY_UNAVAILABLE, Side};
 pub use keyboard_links::battery::{Battery, Filter, Policy};
 
+pub fn level(payload: &[u8]) -> Result<(u8, u16), dygma_protocol::Error> {
+    match *payload {
+        [level, lo, hi] => Ok((level, u16::from_le_bytes([lo, hi]))),
+        [level] => Ok((level, 0)),
+        _ => Err(dygma_protocol::Error::InvalidLength),
+    }
+}
+
 pub fn reading(value: u8) -> Option<u8> {
     (value != BATTERY_UNAVAILABLE).then_some(value)
 }
@@ -59,7 +67,7 @@ mod tests {
         b.disconnected(100);
         assert_eq!((b.level, b.status), (100, Some(1)));
         b.request_status(200);
-        b.level_sample(72);
+        b.level_sample(72, 3925);
         assert!(b.tick(policy(Side::Left), 1700));
         assert!(!b.tick(policy(Side::Left), 3100));
         assert_eq!((b.level, b.status), (72, Some(1)));

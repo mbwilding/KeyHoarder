@@ -89,6 +89,21 @@ fn a_clean_dock_joins_once() {
 }
 
 #[test]
+fn dock_reports_voltage_from_the_connected_half() {
+    for i in 0..2 {
+        let mv = [3972, 3984][i];
+        dock(i, 6000, |regs, now| {
+            regs.bus.as_mut().unwrap().voltage = Some(mv);
+            if now == 5500 {
+                let t = regs.dock.as_ref().unwrap().telemetry();
+                assert_eq!(t.millivolts()[i], mv);
+                assert_eq!(t.millivolts()[1 - i], 0);
+            }
+        });
+    }
+}
+
+#[test]
 fn late_battery_replies_never_end_a_docked_session() {
     for i in 0..2 {
         for delay in [250, 500, 900] {

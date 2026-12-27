@@ -11,7 +11,7 @@ rf-replay = ["keyboard-engine/wireless"]
 spi-diagnostics = ["dep:dygma-device"]
 
 [dependencies]
-keyboard-links.workspace = true
+keyboard-links = { workspace = true, features = ["voltage"] }
 dygma-device = { workspace = true, optional = true }
 dygma-protocol.workspace = true
 keyboard-engine.workspace = true

@@ -26,7 +26,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
-| `WatchTelemetry` | Subscribe to changes in each side’s link, battery and optional firmware version |
+| `WatchTelemetry` | Subscribe to changes in each side’s link, battery, voltage and optional firmware version |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
 | `Diagnostics` | SPI and settings page snapshots in builds with those features |
@@ -44,7 +44,7 @@ The colour table uses one byte per LED over HID. Offsets and lengths must be eve
 
 The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed control and rejects those effects.
 
-Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. Telemetry uses ID 5. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. Telemetry uses ID 5 and voltage uses ID 6. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 
@@ -61,6 +61,10 @@ The Configurator keeps up to four records in memory. A matching device descripti
 ### Battery and link events
 
 A battery capable keyboard receives `WatchTelemetry` and an initial `Telemetry` request. Subsequent changes to link, level and status arrive as events. Pending changes coalesce into the latest snapshot. Subscription does not increase the physical sampling rate. Reconnect to establish a new subscription.
+
+Boards built with the `usb-composite/voltage` feature send `Voltage` (event 6) to a `WatchTelemetry` subscriber. The two unsigned 16 bit values are the latest left and right readings in millivolts. Zero means unavailable. A single battery uses the first value. The controller sends available values on subscription, then coalesces changes. Voltage changes alone do not trigger a percentage event.
+
+The Defy scanner reports the percentage and two bytes of voltage in little endian order in its battery level packet on cable, RF and docked Bluetooth. A missing sample clears the voltage. The Configurator displays volts to three decimal places.
 
 On the Defy, starting either battery subscription schedules a level request for each active RF half using the KeyHoarder session protocol. An incoming level cancels the request. A missing reply allows one retry after a second. The initial snapshot can still contain the cached level. A corrected percentage arrives as an event. `RefreshBattery` requests charging status separately.
 

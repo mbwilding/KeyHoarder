@@ -66,7 +66,7 @@ impl<const ROWS: usize, const COLUMNS: usize> Inputs<ROWS, COLUMNS> {
             let Some(sample) = sample else { continue };
             let retiring = core::mem::take(&mut self.retiring_cable[i]);
             match sample {
-                Sample::Level(level) => self.battery[i].level_sample(level),
+                Sample::Level(level, mv) => self.battery[i].level_sample(level, mv),
                 Sample::Status(status) => self.battery[i].status_sample(
                     controller.battery_policy([Side::Left, Side::Right][i]),
                     status,
@@ -133,6 +133,10 @@ impl<const ROWS: usize, const COLUMNS: usize> Inputs<ROWS, COLUMNS> {
                 }
             };
             (info.level, info.status) = self.battery[i].readings();
+            #[cfg(feature = "voltage")]
+            {
+                info.millivolts = self.battery[i].millivolts;
+            }
             info
         });
         Telemetry { left, right }
@@ -214,7 +218,7 @@ mod tests {
         let mut inputs = Inputs::<4, 12>::default();
         inputs.rf_takeover(1, 42);
         inputs.radio(&Remote(Some(Link::Bluetooth)), [false, true]);
-        inputs.battery[1].level_sample(41);
+        inputs.battery[1].level_sample(41, 3805);
         inputs.wired(&mut Detached, [0; 4]);
         assert_eq!(inputs.telemetry().right.level, Some(41));
         assert_eq!(inputs.telemetry().right.link, Link::Bluetooth);

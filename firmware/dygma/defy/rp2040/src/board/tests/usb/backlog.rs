@@ -253,7 +253,7 @@ fn check_retry_cancel(side: Side, level: Option<u8>, unplug: u32, cancel: u32, s
 
 #[test]
 fn subscribing_after_both_rf_updates_are_lost_refreshes_the_percentage_once() {
-    use config_protocol::{MAX_MESSAGE, Request, encode, frames};
+    use config_protocol::{Assembler, Event, MAX_MESSAGE, Request, decode, encode, frames};
     session(
         100,
         11,
@@ -262,9 +262,16 @@ fn subscribing_after_both_rf_updates_are_lost_refreshes_the_percentage_once() {
             for hand in &mut rig.hands {
                 hand.bus().voltage = Some(3995);
             }
+            let mut assembler = Assembler::<MAX_MESSAGE>::default();
+            let mut voltage = None;
             for now in START_MS..48_000 {
                 if now == 4000 {
                     rig.hands[1].bus().voltage = Some(3994);
+                }
+                if now == 10_000 {
+                    let t = rig.events.registration_telemetry();
+                    assert_eq!(t.millivolts(), [3995, 3994]);
+                    assert_eq!(t.right.level, Some(100));
                     rig.hands[1].bus().drop_levels = 2;
                 }
                 if now == 45_000 {
@@ -278,8 +285,16 @@ fn subscribing_after_both_rf_updates_are_lost_refreshes_the_percentage_once() {
                 }
                 rig.tick(now, 0, [[0; 5]; 2]);
                 poll();
-                while io.recv(0x82).is_some() {}
+                while let Some(frame) = io.recv(0x82) {
+                    if let Some(m) = assembler.push(&frame).unwrap()
+                        && m.event
+                        && let Some(Event::Voltage(readings)) = decode(m.bytes)
+                    {
+                        voltage = Some(readings);
+                    }
+                }
             }
+            assert_eq!(voltage, Some([3995, 3994]));
             let t = rig.events.registration_telemetry();
             assert_eq!([t.left.level, t.right.level], [Some(100), Some(99)]);
             for hand in &mut rig.hands {
@@ -308,6 +323,9 @@ fn a_lost_battery_change_recovers_without_polling_the_half() {
                     for hand in &mut rig.hands {
                         hand.bus().voltage = Some(3994);
                     }
+                }
+                if now == 10_000 {
+                    assert_eq!(rig.events.registration_telemetry().millivolts(), [3994; 2]);
                     rig.hands[1].bus().drop_levels = 1;
                     rig.samples = [0; 2];
                 }

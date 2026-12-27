@@ -225,7 +225,7 @@ pub fn status(s: &State, p: &Palette) -> El {
         };
         let status = super::battery::status(side, s.simulated());
         let gauge = super::battery::Gauge::new(p, side);
-        let hint = format!("{name} · {status} · {}", gauge.label());
+        let hint = gauge.hint(s, index, format!("{name} · {status} · {}", gauge.label()));
         if index > 0 {
             group = group.child(el().size(1., 18.).fill(p.line));
         }

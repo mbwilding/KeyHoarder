@@ -25,7 +25,7 @@ fn rf_clears_missing_samples_and_resets_the_charge_filter_on_loss() {
         )
         .unwrap();
     };
-    inputs.battery[0].level_sample(87);
+    inputs.battery[0].level_sample(87, 3967);
     send(&mut inputs, BATTERY_LEVEL, 100);
     for _ in 0..4 {
         send(&mut inputs, BATTERY_STATUS, 1);

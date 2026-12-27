@@ -10,6 +10,8 @@ The logo takes you Home. The keyboard menu switches between open layouts. Each k
 
 **Host** shows how the Configurator reaches the keyboard over USB or Bluetooth. Each half of a split keyboard reports its own battery and connection to the controller. On the Defy, both halves can show **RF** while the Neuron shows **Host · USB**. A cabled half shows **Cable**. With the Neuron docked, connected halves report **Bluetooth**.
 
+Hover over a battery on Home, in the editor header or under **Settings → Battery** to see the latest voltage when the keyboard reports it. For example, **3.972 V** is the last measurement for that half. The percentage is a smoothed estimate.
+
 **Connected** means the half is online but its link type is unknown. **No battery reading** means there is no current percentage.
 
 The editor updates when the keyboard reports a change. Older firmware can report battery changes without reporting a change of connection. If you see **Refresh status**, use it after moving a cable to check the latest readings.

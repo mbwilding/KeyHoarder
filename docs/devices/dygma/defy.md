@@ -69,7 +69,9 @@ True sleep keeps the key sensors and wireless link available. The first press on
 
 If neither half responds on RF, connect both halves by cable and [check for scanner updates](#update-keyhoarder). Scanner 0.1.49 adds a retry when a half detects a brief RF outage that the Neuron misses. The Neuron can still show as connected over USB during an RF outage.
 
-Each half estimates its charge from voltage. The display can stay at **100%** for a while after you unplug it. The scanner samples once a second and uses the most frequent voltage in its last 60 samples. A filtered reading of 3,995 mV or more always displays as 100%. In one battery mode, the scanner also rounds estimates of 95% and above up to 100%. A half may report charging without a percentage when its switch is off.
+Hover over either battery on Home, in the editor header or under **Settings → Battery** to see the latest voltage for that half. Update the Neuron and both halves to get voltage readings. A half may report charging without a percentage or voltage when its switch is off.
+
+Each half samples voltage once a second. The percentage uses a rolling average over 60 samples. Once that window fills, the estimate can fall while running on battery and rise again when charging starts. The measured voltage can rise when the lights go out. A reading of 100% is an estimate, while **Full** comes from the charging circuit.
 
 If a reading looks stuck, reconnect in the Configurator. When the Configurator starts listening for battery changes, the Neuron asks each connected KeyHoarder half on RF for its latest percentage. This can correct a missed update. A fresh estimate may still be 100%.
 

@@ -93,6 +93,8 @@ pub struct Events {
     watching: Cell<Option<Watch>>,
     #[cfg(has_battery)]
     telemetry_changed: Cell<bool>,
+    #[cfg(all(has_battery, feature = "voltage"))]
+    voltage_changed: Cell<bool>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
@@ -141,6 +143,8 @@ impl Default for Events {
             watching: Cell::default(),
             #[cfg(has_battery)]
             telemetry_changed: Cell::default(),
+            #[cfg(all(has_battery, feature = "voltage"))]
+            voltage_changed: Cell::default(),
             configured: Cell::new(false),
             suspended: Cell::new(false),
             wake_enabled: Cell::new(false),
@@ -261,7 +265,19 @@ impl Events {
         #[cfg(has_battery)]
         if match self.watching.get() {
             Some(Watch::Battery) => Self::battery(self.telemetry.get()) != Self::battery(value),
+            #[cfg(not(feature = "voltage"))]
             Some(Watch::Telemetry) => self.telemetry.get() != value,
+            #[cfg(feature = "voltage")]
+            Some(Watch::Telemetry) => {
+                let mut previous = self.telemetry.get();
+                if previous.millivolts() != value.millivolts() {
+                    self.voltage_changed.set(true);
+                    self.config_wake.signal(());
+                    previous.left.millivolts = value.left.millivolts;
+                    previous.right.millivolts = value.right.millivolts;
+                }
+                previous != value
+            }
             None => false,
         } {
             self.telemetry_changed.set(true);
@@ -282,6 +298,15 @@ impl Events {
     fn watch(&self, watch: Option<Watch>) {
         #[cfg(feature = "rf-replay")]
         self.wireless.refresh_levels.set(watch.is_some());
+        #[cfg(feature = "voltage")]
+        {
+            let voltage = matches!(watch, Some(Watch::Telemetry))
+                && self.telemetry.get().millivolts() != [0; 2];
+            self.voltage_changed.set(voltage);
+            if voltage {
+                self.config_wake.signal(());
+            }
+        }
         self.watching.set(watch);
         self.telemetry_changed.set(false);
     }
@@ -299,6 +324,12 @@ impl Events {
                     config_protocol::Event::Telemetry(config_protocol::Side::telemetry(t))
                 }
             });
+        }
+        #[cfg(all(has_battery, feature = "voltage"))]
+        if self.voltage_changed.replace(false) {
+            return Some(config_protocol::Event::Voltage(
+                self.telemetry.get().millivolts(),
+            ));
         }
         if !self.keys_changed.replace(false) {
             return None;

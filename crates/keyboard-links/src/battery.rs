@@ -51,6 +51,7 @@ impl Filter {
 pub struct Battery {
     pub level: u8,
     pub status: Option<u8>,
+    pub millivolts: u16,
     measured: bool,
     filter: Filter,
     disconnect: Option<u32>,
@@ -62,6 +63,7 @@ impl Default for Battery {
         Self {
             level: 100,
             status: Some(DISCONNECTED),
+            millivolts: 0,
             measured: false,
             filter: Filter::default(),
             disconnect: None,
@@ -75,7 +77,8 @@ impl Battery {
         (self.measured.then_some(self.level), self.status)
     }
 
-    pub fn level_sample(&mut self, level: u8) {
+    pub fn level_sample(&mut self, level: u8, millivolts: u16) {
+        self.millivolts = if level <= 100 { millivolts } else { 0 };
         self.measured = level <= 100;
         self.level = level;
         self.disconnect = None;
@@ -88,6 +91,7 @@ impl Battery {
         self.requested = None;
     }
     pub fn disconnected(&mut self, now: u32) {
+        self.millivolts = 0;
         self.measured = false;
         self.level = 100;
         self.filter = Filter::default();
@@ -137,7 +141,8 @@ mod tests {
     #[test]
     fn an_immediate_battery_sensor_can_have_its_own_refresh_deadline() {
         let mut b = Battery::default();
-        b.level_sample(75);
+        b.level_sample(75, 3935);
+        assert_eq!(b.millivolts, 3935);
         b.status_sample(POLICY, Some(1));
         assert_eq!(b.readings(), (Some(75), Some(1)));
         b.request_status(u32::MAX - 4);
@@ -145,6 +150,7 @@ mod tests {
         assert!(b.tick(POLICY, 15));
         assert!(!b.tick(POLICY, 16));
         b.disconnected(17);
+        assert_eq!(b.millivolts, 0);
         assert_eq!(b.readings(), (None, Some(1)));
         assert!(!b.tick(POLICY, 47));
         assert_eq!(b.readings(), (None, Some(DISCONNECTED)));
@@ -157,16 +163,16 @@ mod tests {
             status_samples: 2,
             ..POLICY
         };
-        battery.level_sample(58);
+        battery.level_sample(58, 0);
         battery.status_sample(policy, Some(2));
         battery.status_sample(policy, None);
         assert_eq!(battery.readings(), (Some(58), None));
         battery.status_sample(policy, Some(2));
         assert_eq!(battery.readings(), (Some(58), None));
         battery.status_sample(policy, Some(2));
-        battery.level_sample(101);
+        battery.level_sample(101, 0);
         assert_eq!(battery.readings(), (None, Some(2)));
-        battery.level_sample(0);
+        battery.level_sample(0, 0);
         assert_eq!(battery.readings(), (Some(0), Some(2)));
     }
 
@@ -184,7 +190,7 @@ mod tests {
         battery.status_sample(policy, Some(1));
         battery.disconnected(100);
         assert!(!battery.tick(policy, 65_099));
-        battery.level_sample(42);
+        battery.level_sample(42, 0);
         battery.request_status(65_100);
         assert!(!battery.tick(policy, 200_000));
         assert_eq!(battery.readings(), (Some(42), Some(1)));

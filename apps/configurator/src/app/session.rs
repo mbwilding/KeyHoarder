@@ -354,6 +354,11 @@ impl State {
                     kb.save = Some(state);
                 }
             }
+            Event::Voltage(millivolts) => {
+                if let Some(kb) = self.kb.as_mut().filter(|kb| kb.has_battery()) {
+                    kb.millivolts = millivolts;
+                }
+            }
             Event::Telemetry(sides) => {
                 if let Some(kb) = self.kb.as_mut().filter(|kb| kb.has_battery()) {
                     kb.sides = Some(sides);

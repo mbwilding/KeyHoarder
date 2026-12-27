@@ -35,6 +35,7 @@ pub struct Keyboard {
     /// Raw row bitmap from the most recent live key event.
     pub held: [u8; config_protocol::KEY_BYTES],
     pub sides: Option<[Side; 2]>,
+    pub millivolts: [u16; 2],
     pub save: Option<SaveState>,
     /// Live edits not yet saved to flash.
     pub dirty: bool,
@@ -66,6 +67,7 @@ impl Keyboard {
             active_layer: None,
             held: [0; config_protocol::KEY_BYTES],
             sides: None,
+            millivolts: [0; 2],
             save: None,
             dirty: false,
         }

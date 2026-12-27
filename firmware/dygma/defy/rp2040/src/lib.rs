@@ -47,7 +47,7 @@ enum Outgoing {
     Connect,
     Keys([u8; ROWS]),
     Version,
-    Level([u8; 1]),
+    Level([u8; 3]),
     Status([u8; 1]),
 }
 
@@ -105,7 +105,7 @@ pub struct Half {
     last_poll: Option<u32>,
     started: u32,
     monitor: power::Monitor,
-    pending_level: Option<u8>,
+    pending_level: Option<[u8; 3]>,
     pending_status: Option<u8>,
     pending_version: bool,
     lights: Lights,
@@ -232,7 +232,7 @@ impl Half {
         } else if self.sent != Some(self.keys.stable) {
             Some(Outgoing::Keys(self.keys.stable))
         } else if let Some(level) = self.pending_level {
-            Some(Outgoing::Level([level]))
+            Some(Outgoing::Level(level))
         } else {
             self.pending_status.map(|value| Outgoing::Status([value]))
         }
@@ -298,10 +298,10 @@ impl Half {
             (2, []) if self.phase == Phase::Ack => {
                 self.phase = Phase::Online;
                 self.pending_status = self.monitor.status();
-                self.pending_level = self.monitor.level();
+                self.pending_level = self.monitor.report();
             }
             (40, _) if self.online() => {
-                self.pending_level = self.monitor.level().or(self.pending_level)
+                self.pending_level = self.monitor.report().or(self.pending_level)
             }
             (41, _) if self.online() => {
                 self.pending_status = self.monitor.status().or(self.pending_status)
@@ -334,7 +334,7 @@ impl Half {
                 self.sent = Some(rows);
                 Step::Fresh
             }
-            Outgoing::Level([value]) => {
+            Outgoing::Level(value) => {
                 self.pending_level.take_if(|n| *n == value);
                 Step::Fresh
             }

@@ -62,13 +62,13 @@ fn connected<'a>(half: &'a mut Half) -> (Driver<Model, Radio<'a>>, idle::Schedul
     expect_output(regs, side, HAS_KEYS, &[0; 5], false);
     for (query, value, report) in [
         (0x25, &[2][..], None),
-        (0x22, &[2], Some((41, 2))),
-        (0x21, &[0x3b, 0x10], Some((40, 100))),
+        (0x22, &[2], Some((41, &[2][..]))),
+        (0x21, &[0x3b, 0x10], Some((40, &[100, 0x3b, 0x10][..]))),
     ] {
         regs.expect_write(&wire(query, &[]));
         regs.expect_read(&wire(query | 0x8000, value));
-        if let Some((command, byte)) = report {
-            expect_output(regs, side, command, &[byte], false);
+        if let Some((command, payload)) = report {
+            expect_output(regs, side, command, payload, false);
         }
     }
     regs.irq.press = Some(ZERO.wrapping_add(55_000));
@@ -413,7 +413,7 @@ fn automatic_dock_and_return() {
                         expect_output(regs, side, 41, &[0], false);
                     }
                     if cmd == 0x21 {
-                        expect_output(regs, side, 40, &[100], false);
+                        expect_output(regs, side, 40, &[100, 0x3b, 0x10], false);
                     }
                 }
                 if release == 560 {

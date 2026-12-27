@@ -452,7 +452,7 @@ impl<'a> Radio<'a> {
                 self.repeat_level = before.is_some() && level.is_some();
             } else if voltage && self.repeat_level {
                 self.repeat_level = false;
-                self.half.pending_level = level.or(self.half.pending_level);
+                self.half.pending_level = self.half.monitor.report().or(self.half.pending_level);
             }
         }
         // Late and unlisted readings expire in the monitor. They say nothing about the link.

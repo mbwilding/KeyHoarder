@@ -333,6 +333,10 @@ impl Sim {
                 Response::Done
             }
             Request::TriggerMacro { .. } => Response::Done,
+            Request::WatchTelemetry { on: true } if self.board.features.battery => {
+                self.events.push(Event::Voltage([3965, 3924]));
+                Response::Done
+            }
             Request::RefreshBattery { .. }
             | Request::WatchBattery { .. }
             | Request::WatchTelemetry { .. } => {

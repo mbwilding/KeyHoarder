@@ -21,6 +21,7 @@ pub struct Monitor {
     status: Option<u8>,
     history: Option<History>,
     voltage: Option<u16>,
+    discharging: Option<u8>,
     age: [u8; 3],
 }
 
@@ -117,7 +118,9 @@ impl Monitor {
             }
             (STATUS, &[status @ (0..=3 | 255)]) => {
                 if !stale {
-                    if matches!(self.status, Some(1 | 2)) && !matches!(status, 1 | 2) {
+                    if matches!(status, 1 | 2) {
+                        self.discharging = None;
+                    } else if matches!(self.status, Some(1 | 2)) {
                         self.clear_voltage();
                     }
                     self.status = Some(status);
@@ -133,9 +136,13 @@ impl Monitor {
                     }
                     return Ok(());
                 }
-                let mv = mv.min(4155);
+                self.voltage = Some(mv);
                 let history = self.history.get_or_insert_with(|| History::new(mv));
-                self.voltage = Some(history.insert(mv));
+                let filtered = history.insert(mv);
+                if self.status == Some(0) && history.ready() {
+                    let level = percent(filtered);
+                    self.discharging = Some(self.discharging.unwrap_or(level).min(level));
+                }
                 self.age[2] = 0;
                 4
             }
@@ -166,12 +173,21 @@ impl Monitor {
         if self.mode.is_some() && self.age[0] >= 3 {
             return None;
         }
-        let level = percent(self.voltage?);
-        Some(if self.mode == Some(1) {
-            adjusted(level)
+        let level = percent(self.history.as_ref()?.mean());
+        Some(if self.status == Some(0) {
+            level.min(self.discharging.unwrap_or(level))
         } else {
             level
         })
+    }
+
+    pub fn millivolts(&self) -> Option<u16> {
+        self.level().and(self.voltage)
+    }
+
+    pub(super) fn report(&self) -> Option<[u8; 3]> {
+        let [lo, hi] = self.voltage?.to_le_bytes();
+        Some([self.level()?, lo, hi])
     }
 
     pub fn battery(&self) -> Option<Battery> {
@@ -186,41 +202,35 @@ impl Monitor {
 
 struct History {
     values: [u16; SAMPLES],
-    counts: [u8; SAMPLES],
+    sum: u32,
     cursor: usize,
+    count: usize,
 }
 
 impl History {
     fn new(mv: u16) -> Self {
         Self {
             values: [mv; SAMPLES],
-            counts: [SAMPLES as u8; SAMPLES],
+            sum: u32::from(mv) * SAMPLES as u32,
             cursor: 0,
+            count: 0,
         }
     }
 
     fn insert(&mut self, mv: u16) -> u16 {
         let old = core::mem::replace(&mut self.values[self.cursor], mv);
-        let mut matches = 0;
-        for (&value, count) in self.values.iter().zip(&mut self.counts) {
-            if value == mv {
-                if old != mv {
-                    *count += 1;
-                }
-                matches += 1;
-            } else if value == old {
-                *count -= 1;
-            }
-        }
-        self.counts[self.cursor] = matches;
+        self.sum = self.sum + u32::from(mv) - u32::from(old);
         self.cursor = (self.cursor + 1) % SAMPLES;
-        let mut best = 0;
-        for i in 1..SAMPLES {
-            if self.counts[i] > self.counts[best] {
-                best = i;
-            }
-        }
-        self.values[best]
+        self.count = (self.count + 1).min(SAMPLES);
+        self.mean()
+    }
+
+    fn ready(&self) -> bool {
+        self.count == SAMPLES
+    }
+
+    fn mean(&self) -> u16 {
+        ((self.sum + SAMPLES as u32 / 2) / SAMPLES as u32) as u16
     }
 }
 
@@ -237,57 +247,43 @@ fn percent(mv: u16) -> u8 {
     1 + THRESHOLDS.partition_point(|&threshold| threshold <= mv) as u8
 }
 
-fn adjusted(level: u8) -> u8 {
-    const STEPS: [(u8, u8); 14] = [
-        (95, 100),
-        (90, 85),
-        (73, 70),
-        (59, 60),
-        (47, 50),
-        (37, 40),
-        (29, 30),
-        (22, 20),
-        (15, 15),
-        (11, 10),
-        (9, 8),
-        (6, 6),
-        (4, 4),
-        (2, 2),
-    ];
-    for &(start, value) in &STEPS {
-        if level >= start {
-            return value;
-        }
-    }
-    1
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
 
     #[test]
-    fn stepped_levels_match_every_percentage() {
-        for level in 1..=100 {
-            let expected = match level {
-                95.. => 100,
-                90.. => 85,
-                73.. => 70,
-                59.. => 60,
-                47.. => 50,
-                37.. => 40,
-                29.. => 30,
-                22.. => 20,
-                15.. => 15,
-                11.. => 10,
-                9.. => 8,
-                6.. => 6,
-                4.. => 4,
-                2.. => 2,
-                _ => 1,
+    fn lighting_load_changes_voltage_without_added_charge() {
+        for mode in [1, 2] {
+            let mut m = Monitor::default();
+            m.accept(0x4025, &[mode]).unwrap();
+            m.accept(0x4022, &[0]).unwrap();
+            let sample = |m: &mut Monitor, mv: u16| {
+                m.accept(0x4021, &mv.to_le_bytes()).unwrap();
+                assert_eq!(m.millivolts(), Some(mv));
+                m.level().unwrap()
             };
-            assert_eq!(adjusted(level), expected);
+            for _ in 0..SAMPLES {
+                assert_eq!(sample(&mut m, 3984), 95);
+            }
+            let mut last = 95;
+            for _ in 0..SAMPLES {
+                let level = sample(&mut m, 3972);
+                assert!(level <= last && last - level <= 1);
+                last = level;
+            }
+            assert_eq!(last, 89);
+            for _ in 0..SAMPLES {
+                assert_eq!(sample(&mut m, 3984), 89);
+            }
+            m.accept(0x4022, &[1]).unwrap();
+            for _ in 0..SAMPLES {
+                sample(&mut m, 4200);
+            }
+            assert_eq!(m.level(), Some(100));
+            m.accept(0x4022, &[0]).unwrap();
+            assert_eq!(m.report(), None);
+            assert_eq!(sample(&mut m, 3984), 95);
         }
     }
 
@@ -304,18 +300,14 @@ mod tests {
     }
 
     #[test]
-    fn bounded_mode_matches_recount_after_wrap_and_repeated_values() {
+    fn mean_matches_recount_after_wrap_and_repeated_values() {
         let mut history = History::new(3800);
         let mut raw = [3800; SAMPLES];
         for i in 0..1000 {
             let mv = 3800 + ((i * i + i * 7) % 53) as u16;
             raw[i % SAMPLES] = mv;
-            let expected = raw
-                .iter()
-                .rev()
-                .max_by_key(|&&v| raw.iter().filter(|&&x| x == v).count())
-                .unwrap();
-            assert_eq!(history.insert(mv), *expected);
+            let sum = raw.iter().map(|&v| u32::from(v)).sum::<u32>();
+            assert_eq!(u32::from(history.insert(mv)), (sum + 30) / 60);
         }
     }
 
@@ -346,7 +338,7 @@ mod tests {
         m.accept(0x4025, &[1]).unwrap();
         assert_eq!(m.level(), None);
         m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
-        assert_eq!(m.level(), Some(60));
+        assert_eq!(m.level(), Some(64));
         assert_eq!(m.request(999), None);
         assert_eq!(m.wake_in_ms(999), 1);
         assert_eq!(m.request(1000), None);
@@ -425,7 +417,7 @@ mod tests {
         for now in [0, 1000, 2000] {
             m.accept(0x4021, &3900_u16.to_le_bytes()).unwrap();
             m.request(now);
-            assert_eq!(m.level(), if now == 2000 { None } else { Some(60) });
+            assert_eq!(m.level(), if now == 2000 { None } else { Some(64) });
         }
         m.accept(0x4025, &[2]).unwrap();
         assert_eq!(m.level(), None);
@@ -451,6 +443,7 @@ mod tests {
         assert!(m.battery().is_none());
         assert!(m.status().is_none());
         assert!(m.level().is_none());
+        assert_eq!(m.millivolts(), None);
     }
 
     #[test]
@@ -472,7 +465,7 @@ mod tests {
         m.accept(0x4021, &2700_u16.to_le_bytes()).unwrap();
         assert_eq!(m.level(), None);
         m.accept(0x4021, &4200_u16.to_le_bytes()).unwrap();
-        assert_eq!(m.voltage, Some(4155));
+        assert_eq!(m.millivolts(), Some(4200));
         assert_eq!(m.level(), Some(100));
     }
 }

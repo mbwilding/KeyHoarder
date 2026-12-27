@@ -959,6 +959,38 @@ fn bluetooth_key_interrupts_stalled_live_reports_without_a_host_read() {
     assert_eq!(events.take_config_event(), Some(protocol::Event::Layer(2)));
 }
 
+#[cfg(all(has_battery, feature = "voltage"))]
+#[test]
+fn voltage_events_report_the_latest_sample_on_subscribe_change_and_loss() {
+    use protocol::Event::Voltage;
+    let events = Events::new();
+    let mut t = keyboard_links::Telemetry::new();
+    t.left.connected = true;
+    t.left.level = Some(89);
+    t.left.millivolts = 3972;
+    events.set_telemetry(t);
+    assert_eq!(events.take_config_event(), None);
+    events.watch(Some(crate::Watch::Telemetry));
+    assert_eq!(events.take_config_event(), Some(Voltage([3972, 0])));
+    events.set_telemetry(t);
+    assert_eq!(events.take_config_event(), None);
+    for mv in [3978, 3984] {
+        t.left.millivolts = mv;
+        events.set_telemetry(t);
+    }
+    assert_eq!(events.take_config_event(), Some(Voltage([3984, 0])));
+    assert_eq!(events.take_config_event(), None);
+    events.set_telemetry(Default::default());
+    assert!(matches!(
+        events.take_config_event(),
+        Some(protocol::Event::Telemetry(_))
+    ));
+    assert_eq!(events.take_config_event(), Some(Voltage([0, 0])));
+    events.set_telemetry(t);
+    events.watch(None);
+    assert_eq!(events.take_config_event(), None);
+}
+
 #[test]
 fn telemetry_subscription_tracks_link_only_changes_without_polling() {
     let events = Events::new();

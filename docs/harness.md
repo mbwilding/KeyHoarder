@@ -44,6 +44,8 @@ Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib 
 
 The RF and [docked Bluetooth](../firmware/dygma/defy/neuron-wireless/tests/passkey/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test passkey docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
 
+The scanner tests change the input from 3,984 mV to 3,972 mV and back with the battery discharging. The voltage follows each sample, the percentage falls gradually and the estimate can rise again after charging starts. The Configurator tests check the voltage hints on Home, in the editor header and under **Settings → Battery**.
+
 The RF battery tests also drop both copies of a percentage change before starting a Configurator subscription. The Neuron must obtain the new level without polling continuously.
 
 `cargo xtask scanner-test` builds the optional Rust emulator and runs the Cortex M0 and M4 checks for radio startup, key scanning, lighting and wired communication. It writes the candidate images to `target/scratch/scanner-test/`. Keep the archived wired reference separate. The current scanner build produces a different image.

@@ -26,10 +26,11 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
     } else {
         &["Left half", "Right half"]
     };
+    let sides = names.iter().zip(sides).enumerate();
     let cards = row()
         .gap(10.)
         .w_full()
-        .children(names.iter().zip(sides).map(|(name, side)| {
+        .children(sides.map(|(index, (name, side))| {
             let battery = Gauge::new(p, side);
             let link = status(side, session.simulated());
             let charging = battery.level.is_some() && side.status == Some(1);
@@ -38,6 +39,7 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
             } else {
                 battery.label()
             };
+            let detail = format!("{name} · {link} · {label}");
             let heading = row()
                 .gap(6.)
                 .items_center()
@@ -53,7 +55,8 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
                 }));
             col()
                 .key(format!("side/{}/{name}", session.id))
-                .label(format!("{name} · {link} · {label}"))
+                .label(detail.clone())
+                .help(battery.hint(session, index, detail))
                 .gap(6.)
                 .padding(10.)
                 .flex_basis(0.)
@@ -129,6 +132,15 @@ impl Gauge {
         }
         self.level
             .map_or_else(|| "No battery reading".into(), |n| format!("{n}%"))
+    }
+
+    pub fn hint(&self, session: &crate::app::State, index: usize, label: String) -> String {
+        let mv = session.ready().map_or(0, |kb| kb.millivolts[index]);
+        if self.level.is_some() && mv != 0 {
+            format!("{label} · {}.{:03} V", mv / 1000, mv % 1000)
+        } else {
+            label
+        }
     }
 
     pub fn icon(&self) -> El {

@@ -11,6 +11,7 @@ hosted-firmware = ["dep:ureq"]
 [dependencies]
 firmware-manifest.workspace = true
 keyboards.workspace = true
+semver = "1"
 sha2.workspace = true
 
 [build-dependencies]

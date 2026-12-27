@@ -26,7 +26,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
-| `WatchTelemetry` | Subscribe to changes in the link and battery state of both sides |
+| `WatchTelemetry` | Subscribe to changes in each side’s link, battery and optional firmware version |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
 | `Diagnostics` | SPI and settings page snapshots in builds with those features |

@@ -367,6 +367,14 @@ fn held_switch_recovers_after_a_neuron_reset_across_clock_wrap() {
     }
     assert!(right.online());
     assert_eq!(n.controller.matrix().rows()[0], 1 << 14);
+    assert_eq!(
+        n.controller
+            .telemetry()
+            .right
+            .version
+            .and_then(keyboards::component_parts),
+        Some(keyboards::VERSION_PARTS)
+    );
     assert_eq!(right.lights().layer(), Some(0));
 }
 
@@ -610,6 +618,10 @@ fn both_battery_monitors_reach_the_neuron_without_delaying_keys() {
     assert_eq!(requests, [18; 2]);
     let telemetry = n.controller.telemetry();
     for info in [telemetry.left, telemetry.right] {
+        assert_eq!(
+            info.version.and_then(keyboards::component_parts),
+            Some(keyboards::VERSION_PARTS)
+        );
         assert_eq!(info.level, Some(100));
         assert_eq!(info.status, Some(0));
     }

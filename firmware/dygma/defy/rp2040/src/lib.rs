@@ -31,6 +31,7 @@ type Debounce = split_matrix::debounce::PerKey<ROWS, 5>;
 const KEY_RESERVE_MS: u32 = 2;
 const HANDSHAKE_MS: u32 = 300;
 const BUSY_RETRIES: u8 = 16;
+const VERSION: [u8; 4] = keyboards::component_version(keyboards::VERSION_PARTS).to_le_bytes();
 
 #[derive(PartialEq)]
 enum Phase {
@@ -45,6 +46,7 @@ enum Outgoing {
     Probe,
     Connect,
     Keys([u8; ROWS]),
+    Version,
     Level([u8; 1]),
     Status([u8; 1]),
 }
@@ -56,6 +58,7 @@ impl Outgoing {
             Self::Connect if device <= 2 => (2, dygma_protocol::FAST_WIRED),
             Self::Connect => (2, &[]),
             Self::Keys(rows) => (HAS_KEYS, rows),
+            Self::Version => (6, &VERSION),
             Self::Level(value) => (40, value),
             Self::Status(value) => (41, value),
         };
@@ -104,6 +107,7 @@ pub struct Half {
     monitor: power::Monitor,
     pending_level: Option<u8>,
     pending_status: Option<u8>,
+    pending_version: bool,
     lights: Lights,
     repaint: bool,
 }
@@ -135,6 +139,7 @@ impl Half {
             monitor: power::Monitor::default(),
             pending_level: None,
             pending_status: None,
+            pending_version: false,
             lights: Lights::default(),
             repaint: false,
         }
@@ -204,7 +209,9 @@ impl Half {
         self.last_poll = Some(now);
         self.retries = 0;
         if self.sent.is_some()
-            && let Some(out) = self.report()
+            && let Some(out) = self
+                .report()
+                .or_else(|| (self.online() && self.pending_version).then_some(Outgoing::Version))
             && (matches!(out, Outgoing::Keys(_)) || !self.key_due(now))
         {
             self.prepare(Step::Request(out))
@@ -316,7 +323,12 @@ impl Half {
             Outgoing::Connect => {
                 self.phase = Phase::Ack;
                 self.sent = None;
+                self.pending_version = true;
                 Step::Idle
+            }
+            Outgoing::Version => {
+                self.pending_version = false;
+                Step::Fresh
             }
             Outgoing::Keys(rows) => {
                 self.sent = Some(rows);

@@ -2084,19 +2084,26 @@ fn a_neuron_update_offers_both_halves_and_a_halves_file_updates_them_alone() {
     let mut rt = runtime(connected());
     click(&mut rt, "nav/Firmware");
     change(&mut rt, |s| {
+        s.take_firmware("halves.bin".into(), Ok(scanner_image()));
+        let halves = s.firmware.take();
         s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)));
-        s.next_halves = Some(std::sync::Arc::new(scanner_image()));
+        s.next_halves = halves;
     });
     assert!(!rt.state.updating_halves());
     click(&mut rt, "firmware-confirm");
     assert_eq!(rt.state.flash, Flash::Confirm);
     assert!(rt.state.updating_halves() && rt.state.next_halves.is_none());
+    assert!(!rt.state.can_flash());
+    change(&mut rt, |s| {
+        s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::Current
+    });
     click(&mut rt, "firmware-confirm");
     assert_eq!(rt.state.flash, Flash::Done);
 
     click(&mut rt, "flash-back");
     change(&mut rt, |s| {
         s.go(Page::Firmware);
+        s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::Current;
         s.take_firmware("halves.bin".into(), Ok(scanner_image()));
     });
     assert!(rt.state.updating_halves());
@@ -2105,13 +2112,231 @@ fn a_neuron_update_offers_both_halves_and_a_halves_file_updates_them_alone() {
 }
 
 #[test]
-fn losing_a_defy_during_confirmation_releases_the_firmware_dialog() {
+fn cabled_scanner_versions_drive_the_badge_and_only_offer_needed_components() {
+    use crate::app::{FirmwareStatus, flash::HalvesStatus};
+    let mut s = connected();
+    let kb = s.kb.as_mut().unwrap();
+    kb.firmware_status = FirmwareStatus::Current;
+    kb.scanner_release = Some(semver::Version::new(0, 1, 49));
+    let mut sides = kb.sides.unwrap();
+    sides[0].version = Some(0x0206_0000);
+    sides[1].version = Some(keyboards::component_version([0, 1, 48]));
+    sides[1].device = 4;
+    s.device_event(protocol::Event::Telemetry(sides));
+    assert_eq!(
+        s.ready().unwrap().halves_status(),
+        Some(HalvesStatus::Unknown)
+    );
+    let mut rt = runtime(s);
+    click(&mut rt, "nav/Firmware");
+    assert!(rt.find("firmware-badge").is_none());
+    assert!(rt.find("scanner-status").is_some());
+    assert!(rt.find("firmware-hosted").is_none());
+    assert_eq!(
+        rt.find("firmware-halves").is_some(),
+        cfg!(feature = "hosted-firmware")
+    );
+    sides[1].device = 2;
+    sides[1].version = None;
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Telemetry(sides))
+    });
+    assert!(rt.find("firmware-badge").is_some());
+    assert!(rt.state.available_update().is_none());
+    sides[1].version = Some(keyboards::component_version([0, 1, 48]));
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Telemetry(sides))
+    });
+    assert!(rt.find("firmware-badge").is_some());
+    assert!(rt.state.available_update().unwrap().contains("halves"));
+    for side in &mut sides {
+        side.version = Some(keyboards::component_version([0, 1, 49]));
+    }
+    change(&mut rt, |s| {
+        s.device_event(protocol::Event::Telemetry(sides))
+    });
+    assert!(rt.find("firmware-badge").is_none());
+    assert!(rt.find("firmware-halves").is_none());
+    assert!(rt.find("firmware-hosted").is_none());
+    assert!(rt.find("firmware-choose").is_some());
+    change(&mut rt, |s| {
+        s.kb.as_mut().unwrap().firmware_status =
+            FirmwareStatus::Update(semver::Version::new(0, 1, 50))
+    });
+    assert!(rt.find("firmware-badge").is_some());
+    assert!(rt.find("firmware-halves").is_none());
+    assert_eq!(
+        rt.find("firmware-hosted").is_some(),
+        cfg!(feature = "hosted-firmware")
+    );
+}
+
+#[test]
+fn newly_reported_scanner_versions_can_stop_a_pending_hosted_update() {
+    let mut s = connected();
+    s.take_firmware("scanner.bin".into(), Ok(scanner_image()));
+    let kb = s.kb.as_mut().unwrap();
+    kb.firmware_status = crate::app::FirmwareStatus::Current;
+    kb.scanner_release = Some(semver::Version::new(0, 1, 49));
+    s.firmware.as_mut().unwrap().release = Some(firmware_installer::Versions {
+        controller: kb.device.version.parse().unwrap(),
+        scanner: kb.scanner_release.clone(),
+    });
+    assert!(s.can_flash());
+    let mut sides = s.ready().unwrap().sides.unwrap();
+    for link in [4, 10] {
+        sides[1].device = link;
+        s.device_event(protocol::Event::Telemetry(sides));
+        assert!(!s.can_flash());
+    }
+    sides[1].device = 2;
+    for patch in [49, 50] {
+        sides[0].version = Some(keyboards::component_version([0, 1, 49]));
+        sides[1].version = Some(keyboards::component_version([0, 1, patch]));
+        s.device_event(protocol::Event::Telemetry(sides));
+        s.start_flash();
+        assert_eq!(s.flash, crate::app::Flash::Confirm);
+        assert!(!s.can_flash());
+    }
+    s.take_firmware("manual.bin".into(), Ok(scanner_image()));
+    assert!(s.can_flash());
+}
+
+#[test]
+fn halves_require_the_verified_neuron_even_with_a_local_scanner_file() {
+    use crate::app::{FirmwareStatus as Status, Flash};
+    let v = semver::Version::new(0, 1, 43);
+    let mut s = connected();
+    s.take_firmware("manual.bin".into(), Ok(scanner_image()));
+    for status in [
+        Status::Unavailable,
+        Status::Checking,
+        Status::Failed,
+        Status::Update(v.clone()),
+        Status::Newer(v.clone()),
+        Status::Unknown(v.clone()),
+    ] {
+        s.kb.as_mut().unwrap().firmware_status = status;
+        s.start_flash();
+        assert_eq!(s.flash, Flash::Confirm);
+        assert!(!s.can_flash());
+    }
+    let kb = s.kb.as_mut().unwrap();
+    kb.firmware_status = Status::Current;
+    kb.device.version = "7.8.9".into();
+    s.start_flash();
+    assert!(matches!(&s.flash, Flash::Failed(why) if why.contains("Neuron changed")));
+    assert!(s.flash_before.is_none());
+}
+
+#[test]
+fn a_neuron_that_restarts_on_the_old_version_never_offers_the_queued_halves() {
     use crate::app::Flash;
     let mut s = connected();
-    s.go(Page::Firmware);
-    s.flash = Flash::Confirm;
-    s.disconnected("Unplugged");
-    assert_eq!(s.flash, Flash::Idle);
+    let release = firmware_installer::Versions {
+        controller: semver::Version::new(1, 0, 0),
+        scanner: Some(semver::Version::new(1, 0, 1)),
+    };
+    s.take_firmware("halves.bin".into(), Ok(scanner_image()));
+    s.firmware.as_mut().unwrap().release = Some(release.clone());
+    let halves = s.firmware.take();
+    s.take_firmware("neuron.bin".into(), Ok(firmware_image(9000)));
+    s.firmware.as_mut().unwrap().release = Some(release);
+    s.next_halves = halves;
+    s.start_flash();
+    assert!(matches!(&s.flash, Flash::Failed(why) if why.contains("Expected Neuron 1.0.0")));
+    assert!(s.next_halves.is_none() && !s.updating_halves());
+}
+
+#[test]
+fn queued_halves_require_the_same_release_after_a_successful_neuron_restart() {
+    use crate::app::{FirmwareStatus, Flash};
+    let mut s = connected();
+    let release = firmware_installer::Versions {
+        controller: s.ready().unwrap().device.version.parse().unwrap(),
+        scanner: Some(semver::Version::new(0, 1, 49)),
+    };
+    s.kb.as_mut().unwrap().device.version = "0.0.1".into();
+    s.take_firmware("halves.bin".into(), Ok(scanner_image()));
+    s.firmware.as_mut().unwrap().release = Some(release.clone());
+    let halves = s.firmware.take();
+    s.take_firmware("neuron.bin".into(), Ok(firmware_image(9000)));
+    s.firmware.as_mut().unwrap().release = Some(release.clone());
+    s.next_halves = halves;
+    s.start_flash();
+    assert_eq!(s.flash, Flash::Confirm);
+    assert!(s.updating_halves() && !s.can_flash());
+
+    let kb = s.kb.as_mut().unwrap();
+    kb.firmware_status = FirmwareStatus::Current;
+    kb.scanner_release = Some(semver::Version::new(0, 1, 50));
+    s.start_flash();
+    assert_eq!(s.flash, Flash::Confirm);
+    assert!(!s.can_flash());
+    s.kb.as_mut().unwrap().scanner_release = release.scanner;
+    assert!(s.can_flash());
+    s.start_flash();
+    assert_eq!(s.flash, Flash::Done);
+}
+
+#[test]
+fn a_halves_update_cannot_bypass_an_outdated_or_unverified_neuron() {
+    use crate::app::FirmwareStatus as Status;
+    let mut s = connected();
+    let v = semver::Version::new(0, 1, 43);
+    s.kb.as_mut().unwrap().scanner_release = Some(semver::Version::new(0, 1, 49));
+    let mut rt = runtime(s);
+    click(&mut rt, "nav/Firmware");
+    for status in [
+        Status::Checking,
+        Status::Unavailable,
+        Status::Failed,
+        Status::Unknown(v.clone()),
+        Status::Newer(v.clone()),
+        Status::Update(v),
+    ] {
+        let update = matches!(status, Status::Update(_));
+        change(&mut rt, |s| s.kb.as_mut().unwrap().firmware_status = status);
+        assert!(rt.find("firmware-halves").is_none());
+        assert_eq!(
+            rt.find("firmware-hosted").is_some(),
+            update && cfg!(feature = "hosted-firmware")
+        );
+    }
+}
+
+#[test]
+fn the_completion_message_reports_which_halves_were_written() {
+    use firmware_installer::dygma::halves::{
+        Side,
+        Step::{Current, Updated},
+    };
+    let mut s = connected();
+    for (right, left, message) in [
+        (Current, Current, "Both halves already matched"),
+        (Current, Updated, "Left half updated"),
+        (Updated, Current, "Right half updated"),
+        (Updated, Updated, "Both halves updated"),
+    ] {
+        s.flash_before = s.baseline.clone();
+        s.halves_progress(Side::Right, right);
+        s.halves_progress(Side::Left, left);
+        s.flashed(Ok(()), true);
+        assert!(s.notice.as_ref().unwrap().1.contains(message));
+        assert_eq!(s.flash, crate::app::Flash::Done);
+    }
+}
+
+#[test]
+fn losing_a_defy_during_download_or_confirmation_releases_the_firmware_dialog() {
+    use crate::app::Flash;
+    for step in [Flash::Downloading, Flash::Confirm] {
+        let mut s = connected();
+        s.go(Page::Firmware);
+        s.flash = step;
+        s.disconnected("Unplugged");
+        assert_eq!(s.flash, Flash::Idle);
+    }
     let mut s = connected();
     s.go(Page::Firmware);
     s.flash = Flash::Key;
@@ -3032,9 +3257,8 @@ fn only_newer_firmware_shows_an_update() {
         ("1.1.9", "2.0.1", true),
         ("0.1.10+local", "0.1.10", false),
         ("invalid", "0.1.10", false),
-        ("0.1.9", "invalid", false),
     ] {
-        s.kb.as_mut().unwrap().firmware_status = Status::compare(running, hosted);
+        s.kb.as_mut().unwrap().firmware_status = Status::compare(running, hosted.parse().unwrap());
         assert_eq!(s.available_update().is_some(), update);
     }
 }

@@ -1246,6 +1246,7 @@ dependencies = [
  "firmware-manifest",
  "js-sys",
  "keyboards",
+ "semver 1.0.28",
  "sha2",
  "ureq",
  "wasm-bindgen",

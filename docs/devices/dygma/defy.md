@@ -18,9 +18,21 @@ To import a compatible Bazecor JSON file later, choose **Settings → Backups �
 
 ## Update KeyHoarder
 
-Save changes and export a [KeyHoarder backup](../../../apps/configurator/README.md#save-a-backup). Cable both halves and the Neuron. Open **Firmware Update → Get latest firmware**. Confirm only when asked.
+Save changes and export a [KeyHoarder backup](../../../apps/configurator/README.md#save-a-backup). Connect both halves to the Neuron by cable and plug the Neuron into USB. Open **Firmware Update** in the editor.
 
-The version shown is for the Neuron. The halves do not report their installed version. A full update starts with the Neuron, then offers to update both halves. Wait for verification after each restart. A matching scanner is skipped. Use **Update halves only** to check both scanners even if the Neuron is current, or to retry an interrupted scanner update on compatible firmware. Keep both halves cabled. Tap the top left key to confirm, or the top right if the left half is unavailable. Recovery after interruption has only been simulated.
+The Neuron and halves have separate version numbers. For example, release 0.1.49 pairs Neuron 0.1.43 with halves 0.1.49. The Configurator checks that your Neuron matches the version listed for it in the same release before updating either half.
+
+An arrow on Home or in the editor means a newer version is available. A **?** means a cabled half hasn’t reported its version. Versions are unknown over RF and Bluetooth.
+
+* **Check and update halves** checks older firmware that can’t report its version. The installer compares the actual firmware on each half and writes only the ones that differ. This can replace a custom build.
+* **Update halves** leaves the current Neuron alone. **Update Neuron** skips both halves.
+* **Get latest firmware** updates the Neuron first when both stages are needed. After it restarts, the Configurator checks its version and your settings. Confirm the halves separately.
+
+Keep both halves cabled. Tap the top left key only when asked, or the top right if the left half is unavailable during a halves update. Wait for verification after each restart. If a half reports a newer version than the download, the automatic installer leaves both halves alone.
+
+If the Neuron is newer than the release or the check fails, the Configurator blocks updates to the halves. Refresh the site or retry the version check. **Choose a file** still requires a verified Neuron for a halves update. Only use a scanner file you know works with that Neuron. The version check cannot establish compatibility with a custom file.
+
+To retry an interrupted halves update, reconnect both halves and choose the halves option again. Recovery after interruption has only been simulated.
 
 ## Bluetooth
 
@@ -48,6 +60,10 @@ With both halves cabled, **hold just the top left and top right outer corner key
 The Bluetooth prompt takes priority. Each half reports its own battery state. A half may report charging without a percentage when its switch is off. RF connects the halves to the Neuron. The host can still be on USB.
 
 ## Battery readings and connection status
+
+On battery, the default settings turn the lights off after five idle minutes and request **True sleep** five minutes later. A key on either half should wake both halves and register the first press. You can change the lighting timeout under **Lighting** and the sleep delay under **Battery**.
+
+If neither half responds on RF, connect both halves by cable and [check for scanner updates](#update-keyhoarder). Scanner 0.1.49 adds a retry when a half detects a brief RF outage that the Neuron misses. The Neuron can still show as connected over USB during an RF outage.
 
 Each half estimates its charge from voltage. The display can stay at **100%** for a while after you unplug it. The scanner samples once a second and uses the most frequent voltage in its last 60 samples. A filtered reading of 3,995 mV or more always displays as 100%. In one battery mode, the scanner also rounds estimates of 95% and above up to 100%.
 

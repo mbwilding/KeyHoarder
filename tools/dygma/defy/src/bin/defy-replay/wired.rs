@@ -367,7 +367,7 @@ pub fn replay(elf: &Path, keys: &Path, binary: &Path, out: &Path) {
     let layout = inspect(elf).unwrap();
     let wired = layout.build(KEY_LED_CURRENT, 0).unwrap();
     let lit = layout.build(KEY_LED_CURRENT, STRIP_LIMIT).unwrap();
-    assert_eq!((lit.len(), wired.len()), (15872, 15872));
+    assert_eq!((lit.len(), wired.len()), (16_128, 16_128));
     assert_eq!(lit[28..4545], wired[28..4545]);
     assert_eq!(lit[4546..], wired[4546..]);
     let bright = layout.build(key_current(FULL), FULL).unwrap();

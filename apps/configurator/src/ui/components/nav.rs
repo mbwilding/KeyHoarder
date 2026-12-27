@@ -291,14 +291,11 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
 
 pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     let mut firmware = item(p, Page::Firmware);
-    if let Some(version) = s.available_update() {
-        let title = format!("Firmware {version} available");
-        firmware = firmware.label(title.clone()).help(title).child(
-            super::controls::update_badge(p, 18.)
-                .key("firmware-badge")
-                .absolute(21., -2.)
-                .inert(),
-        );
+    if let Some((title, badge)) = super::controls::firmware_badge(s, p, 18.) {
+        firmware = firmware
+            .label(title.clone())
+            .help(title)
+            .child(badge.key("firmware-badge").absolute(21., -2.).inert());
     }
     let gap = if width < 244. {
         0.

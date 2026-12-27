@@ -9,6 +9,21 @@ pub use bluetooth::Advertisement;
 
 pub const VERSION: &str = env!("KEYHOARDER_VERSION");
 
+/// Tagged so a vendor version in the same telemetry field cannot look like a release.
+pub const fn component_version([major, minor, patch]: [u64; 3]) -> u32 {
+    assert!(major <= 15 && minor <= 255 && patch <= 65535);
+    0xa000_0000 | (major as u32) << 24 | (minor as u32) << 16 | patch as u32
+}
+
+pub fn component_parts(raw: u32) -> Option<[u64; 3]> {
+    let [tag, minor, high, low] = raw.to_be_bytes();
+    (tag >> 4 == 0xa).then_some([
+        u64::from(tag & 15),
+        u64::from(minor),
+        u64::from(u16::from_be_bytes([high, low])),
+    ])
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Special {
     pub code: u16,
@@ -257,6 +272,16 @@ pub fn find(vendor: &str, model: &str) -> Option<&'static Keyboard> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn component_versions_preserve_the_release_number_and_ignore_vendor_versions() {
+        for parts in [VERSION_PARTS, [0, 1, 49], [1, 23, 4567], [15, 255, 65535]] {
+            assert_eq!(component_parts(component_version(parts)), Some(parts));
+        }
+        for raw in [0, 0x0206_0000, u32::MAX] {
+            assert_eq!(component_parts(raw), None);
+        }
+    }
 
     #[test]
     fn the_registry_resolves_the_selected_board_and_its_capabilities() {

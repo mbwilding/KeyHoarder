@@ -29,15 +29,15 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 ### Defy limitations
 
 * A half can occasionally stay dark after docking. The cause is unresolved.
-* A half has also gone dark during RF use. Simulations cover a brief outage detected by just one half and a lost battery update. Reconnection, the first key after the outage and battery updates during extended RF use still need a hardware check.
+* One or both halves have stopped responding on RF, including after an idle period. In [simulation](harness.md#defy-scanner), a brief outage missed by the Neuron prevented wake on scanner 0.1.43. Scanner 0.1.49 recovered on the first key. The cause on hardware is unconfirmed. With the computer awake, test the first press and release on each side after six and eleven idle minutes at the default settings. Check both sets of lights and battery updates during extended RF use.
 * Battery life, the red low battery light, the top right confirmation key and recovery after an interrupted scanner update still need physical verification.
 * The factory layout retains the stock battery display key for compatibility. It has no effect. Read battery levels on Home.
 
 ## Test a candidate before publishing
 
-Download the desktop app and Pages archive from the same workflow run. The desktop app's **Get latest firmware** button downloads the public release. To test an unpublished build, select the local files for the exact model from the Pages archive's `firmware/` directory. The Defy needs both the Neuron and keyscanner files.
+Download the desktop app and Pages archive from the same workflow run. The desktop app checks the public release, including the required Neuron version for a local Defy scanner file. To test an unpublished Defy release, use the Pages preview so the Configurator checks both components against the candidate manifest.
 
-To test the published files without rebuilding the site, extract the Pages archive into a separate directory. From the repository root, pass the directory containing `index.html` to the preview server.
+Extract the Pages archive into a separate directory. From the repository root, pass the directory containing `index.html` to the preview server.
 
 ```sh
 cargo web preview /path/to/extracted/site
@@ -50,7 +50,7 @@ Open [the local site](http://127.0.0.1:8000/) in desktop Chrome. This build read
 1. **Split protocol.** Replay each socket, corrupt and stale packets, partial replies, reconnect and loss of a half during a chord. Check for stuck or unexpected keys.
 2. **USB input.** Compare descriptors and HID reports with fixtures. Verify modifiers, gestures, held keys and layer changes while loading and saving settings.
 3. **Startup and recovery.** Check image size, stack use, bootloader identity and erase boundaries. Rehearse interruption offline. Confirm recovery using the manufacturer's tools.
-4. **Wired operation.** Type on both halves, disconnect and reconnect each, then power cycle. Verify the saved layout, lighting and key releases.
+4. **Wired operation.** Type on both halves, disconnect and reconnect each, then power cycle. Verify the saved layout, lighting and key releases. On the Defy, check both cabled scanner versions. Verify that a current Neuron stays out of its loader during a halves update and that matching halves are skipped. In simulation, check that a missing or mismatched Neuron version blocks even a local scanner file. A Neuron that restarts on its old version must stop the update before either half is armed.
 5. **Wireless operation.** Compare key reports across cable, RF, mixed links and Bluetooth. Check brightness changes and unplug after five idle minutes. Pair a new host in the dock, undock and redock. Verify reconnection, deletion and the two corner return gesture. Check both halves for dark lights and stale battery readings.
 6. **Shared editor.** Test remapping, chords, macros, lighting and backups on each supported platform. Discard must restore the session and Save must survive a power cycle. Confirm a rejected edit leaves settings unchanged.
 7. **Distribution.** Launch the Linux AppImage and Windows executable. On macOS, copy the app from the disk image to Applications, eject the image and launch the installed app. Check permission errors, browser startup, virtual mode, concurrent keyboard access and model selection. Verify download checksums and confirm that unchanged firmware images retain their versions. Test rejection of damaged downloads before any write.

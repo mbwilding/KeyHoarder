@@ -1,6 +1,6 @@
 //! Firmware Update: what is running, and installing an image through the loader.
 
-use crate::app::{FirmwareStatus, Flash, State};
+use crate::app::{FirmwareStatus, Flash, Keyboard, State, flash::HalvesStatus};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
 use dygma_neuron_loader::Stage;
@@ -9,7 +9,6 @@ use rune::{El, col, row, text};
 
 const LATEST: &str = "Get latest firmware";
 const FILE: &str = "Choose a file";
-const HALVES: &str = "Update halves only";
 const RIGHT_KEY: &str = "Tap the top right key on the right half.";
 const CONNECT_HINT: &str =
     "Select your Neuron in the browser to continue. Keep only this keyboard connected.";
@@ -32,7 +31,8 @@ fn half(side: halves::Side, step: halves::Step) -> (String, usize, usize) {
         Step::Checking => ("Checking", 0, 1),
         Step::Writing { done, total } => ("Updating", done, total),
         Step::Verifying => ("Verifying", 1, 1),
-        Step::Current | Step::Updated => ("Finished", 1, 1),
+        Step::Current => return (format!("Skipped the {name} half · already matched"), 1, 1),
+        Step::Updated => ("Updated", 1, 1),
     };
     let percent = match step {
         Step::Writing { done, total } => format!(" · {}%", done * 100 / total.max(1)),
@@ -98,8 +98,10 @@ fn update(s: &State, p: &Palette) -> El {
     match &s.flash {
         Flash::Done => card
             .child(
-                text("Firmware updated.")
+                text(s.flash_summary())
                     .key("flash-done")
+                    .wrap()
+                    .w_full()
                     .font(theme::STRONG)
                     .color(p.good),
             )
@@ -119,37 +121,77 @@ fn update(s: &State, p: &Palette) -> El {
             }
             let online = firmware_installer::Package::hosted();
             let mut actions = actions();
-            if online {
-                actions = actions.child(controls::primary(
-                    p,
-                    "firmware-hosted",
-                    LATEST,
-                    true,
-                    State::hosted_update,
-                ));
-                actions = actions.child(controls::outline(
-                    p,
-                    "firmware-halves",
-                    HALVES,
-                    true,
-                    State::hosted_halves,
-                ));
-            }
-            card.child(note(
-                "The Neuron updates first, then both halves. Your saved layout stays on the keyboard.",
-            ))
-            .child(
-                note("You’ll confirm on the keyboard before installation starts.")
-                    .key("flash-instructions"),
-            )
-            .child(
-                actions.child(
-                    controls::button(p, "firmware-choose", FILE, true, !online)
-                        .on_press(State::open_firmware),
-                ),
-            )
+            let kb = s.ready().unwrap();
+            let halves = kb.halves_status();
+            let skip_halves = matches!(halves, Some(HalvesStatus::Current | HalvesStatus::Newer));
+            let instruction = match kb.firmware_status {
+                FirmwareStatus::Current if !skip_halves => {
+                    if online {
+                        let label = if halves == Some(HalvesStatus::Older) {
+                            "Update halves"
+                        } else {
+                            "Check and update halves"
+                        };
+                        actions = actions.child(controls::primary(
+                            p,
+                            "firmware-halves",
+                            label,
+                            true,
+                            State::hosted_halves,
+                        ));
+                    }
+                    "Connect both halves by cable. The installer skips the Neuron and any half that already matches."
+                }
+                FirmwareStatus::Update(_) => {
+                    if online {
+                        actions = actions.child(controls::primary(
+                            p,
+                            "firmware-hosted",
+                            if skip_halves { "Update Neuron" } else { LATEST },
+                            true,
+                            State::hosted_update,
+                        ));
+                    }
+                    if skip_halves {
+                        "Only the Neuron needs an update. Your saved layout stays on the keyboard."
+                    } else {
+                        "Update the Neuron first. After it restarts, the installer verifies its version before offering to check the halves."
+                    }
+                }
+                FirmwareStatus::Checking => {
+                    "Wait for the Neuron version check before updating the halves."
+                }
+                _ => {
+                    if online && !s.simulated() && kb.firmware_status != FirmwareStatus::Failed {
+                        actions = actions.child(controls::outline(
+                            p,
+                            "firmware-refresh",
+                            "Check again",
+                            true,
+                            State::check_firmware,
+                        ));
+                    }
+                    if kb.firmware_status == FirmwareStatus::Current {
+                        "No automatic update available. Choose a file to install a specific version."
+                    } else {
+                        "The Neuron version must match this release before you can update the halves."
+                    }
+                }
+            };
+            card.child(note(instruction))
+                .child(
+                    note("You’ll confirm on the keyboard before installation starts.")
+                        .key("flash-instructions"),
+                )
+                .child(
+                    actions.child(
+                        controls::button(p, "firmware-choose", FILE, true, !online)
+                            .on_press(State::open_firmware),
+                    ),
+                )
         }
         Flash::Downloading => card.child(note("Downloading and checking firmware…")),
+        Flash::CheckingNeuron => card.child(note("Verifying the connected Neuron…")),
         Flash::Confirm => {
             if let Some(file) = &s.firmware {
                 card = card.child(
@@ -161,14 +203,20 @@ fn update(s: &State, p: &Palette) -> El {
                         .w_full(),
                 );
             }
-            card = card.child(note(if clean && s.updating_halves() {
-                "Keep both halves cabled. Typing will pause for about a minute."
-            } else if clean {
-                "Keep your keyboard connected. Typing will pause while the Neuron updates."
-            } else {
+            card = card.child(note(if !clean {
                 "Save or discard your changes before updating."
+            } else if let Some(reason) = s.flash_blocker() {
+                reason
+            } else if s.updating_halves() {
+                "Keep both halves cabled. Typing will pause. The installer skips matching halves and replaces any other firmware, including custom builds."
+            } else if s.next_halves.is_some() {
+                "Keep USB connected. After the Neuron restarts, you’ll confirm the check for both halves separately."
+            } else {
+                "Keep your keyboard connected. Typing will pause while the Neuron updates."
             }));
-            if let Some(words) = instructions {
+            if let Some(words) = instructions
+                && s.flash_blocker().is_none()
+            {
                 card = card.child(
                     note(&format!("Wait for the prompt. {words}")).key("flash-instructions"),
                 );
@@ -295,6 +343,63 @@ fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
     )
 }
 
+fn scanners(kb: &Keyboard, p: &Palette) -> Option<El> {
+    let versions = kb.scanner_versions();
+    if kb.scanner_release.is_none() && versions == [None, None] {
+        return None;
+    }
+    let [left, right] = versions.each_ref().map(|v| {
+        v.as_ref()
+            .map_or_else(|| "Unknown".to_owned(), ToString::to_string)
+    });
+    let mut body = col().gap(6.).child(
+        text(format!("Left · {left}    Right · {right}"))
+            .key("scanner-versions")
+            .font(theme::STRONG)
+            .color(p.text)
+            .wrap()
+            .w_full(),
+    );
+    let Some(release) = kb.scanner_release.as_ref() else {
+        return Some(surface::card(p, "Keyboard halves", body));
+    };
+    let state = kb.halves_status()?;
+    let (message, ink) = match state {
+        HalvesStatus::Older => {
+            let label = match versions.each_ref().map(|v| {
+                v.as_ref()
+                    .is_some_and(|v| v.cmp_precedence(release).is_eq())
+            }) {
+                [true, false] => "Right half update available",
+                [false, true] => "Left half update available",
+                _ => "Update available",
+            };
+            (format!("{label} · {release}"), p.accent_soft)
+        }
+        HalvesStatus::Current => ("Both halves up to date".into(), p.good),
+        HalvesStatus::Newer => (
+            format!("A half is newer than {release}. Both halves will be skipped."),
+            p.soft,
+        ),
+        HalvesStatus::Unknown => (format!("Latest version · {release}"), p.soft),
+    };
+    body = body.child(
+        text(message)
+            .key("scanner-status")
+            .font(theme::STRONG)
+            .color(ink)
+            .wrap()
+            .w_full(),
+    );
+    if state == HalvesStatus::Unknown {
+        body = body.child(surface::note(
+            p,
+            "Connect both halves by cable to read their versions. Older halves can only be checked in the installer.",
+        ));
+    }
+    Some(surface::card(p, "Keyboard halves", body))
+}
+
 pub fn view(s: &State, p: &Palette) -> El {
     let running = s.ready().map(|kb| {
         surface::card(
@@ -322,6 +427,7 @@ pub fn view(s: &State, p: &Palette) -> El {
             .gap(16.0)
             .max_w(760.0)
             .children(running)
+            .children(s.ready().and_then(|kb| scanners(kb, p)))
             .child(surface::card(p, "Update", update(s, p))),
     )
 }

@@ -7,6 +7,7 @@ mod hosted;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+pub use hosted::{Hosted, Versions};
 pub use keyboards::InstallDriver as Driver;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

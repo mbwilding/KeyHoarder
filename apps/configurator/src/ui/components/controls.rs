@@ -19,13 +19,35 @@ pub fn badge(p: &Palette, size: f32) -> El {
         .border(1.5, p.page)
 }
 
-pub fn update_badge(p: &Palette, size: f32) -> El {
-    badge(p, size).child(super::LabelInk::from(p.gradient.ink).icon(
-        "M12 20V4M5 11L12 4L19 11",
-        [24., 24.],
-        size * 0.72,
-        Some(3.),
-    ))
+pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)> {
+    if let Some(title) = s.available_update() {
+        let arrow = super::LabelInk::from(p.gradient.ink).icon(
+            "M12 20V4M5 11L12 4L19 11",
+            [24., 24.],
+            size * 0.72,
+            Some(3.),
+        );
+        return Some((title, badge(p, size).child(arrow)));
+    }
+    let kb = s.ready()?;
+    let release = kb.scanner_release.as_ref()?;
+    if kb.firmware_status != crate::app::FirmwareStatus::Current
+        || kb.halves_status() != Some(crate::app::flash::HalvesStatus::Unknown)
+        || !kb
+            .sides?
+            .iter()
+            .all(|side| side.link() == Some(config_protocol::Link::Cable))
+    {
+        return None;
+    }
+    let check = row()
+        .size(size, size)
+        .center()
+        .radius(size / 2.)
+        .fill(p.card)
+        .border(1., p.soft)
+        .child(text("?").font(theme::STRONG).color(p.soft));
+    Some((format!("Check halves against firmware {release}"), check))
 }
 
 fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {

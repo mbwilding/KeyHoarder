@@ -219,7 +219,8 @@ pub struct State {
     pub flash_before: Option<Vec<u8>>,
     pub flash_target: Option<firmware_installer::Target>,
     /// Firmware for both halves, offered once the Neuron is updated.
-    pub next_halves: Option<std::sync::Arc<Vec<u8>>>,
+    pub next_halves: Option<Firmware>,
+    pub half_steps: [Option<firmware_installer::dygma::halves::Step>; 2],
     pub manager: manager::Manager,
     pub id: usize,
     pub device: Option<crate::device::Found>,
@@ -257,6 +258,7 @@ impl State {
             flash_before: None,
             flash_target: None,
             next_halves: None,
+            half_steps: [None; 2],
             manager: manager::Manager::default(),
             id: manager::next_id(),
             device: None,

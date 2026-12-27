@@ -14,6 +14,7 @@ use keyboard_settings::{Field, Settings};
 pub struct Keyboard {
     pub device: Device,
     pub firmware_status: super::FirmwareStatus,
+    pub scanner_release: Option<semver::Version>,
     /// Physical layout from the keyboard's manifest, when this build knows the model.
     pub layout: Option<&'static keyboards::Keyboard>,
     /// Raw tables in protocol order, filled while loading and kept for backups.
@@ -50,6 +51,7 @@ impl Keyboard {
             layer_names: vec![String::new(); layers],
             device,
             firmware_status: super::FirmwareStatus::default(),
+            scanner_release: None,
             layout,
             tables,
             colour_preview: None,

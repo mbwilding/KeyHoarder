@@ -1,5 +1,17 @@
 use super::{Bundle, Target, Validate};
 use firmware_manifest::{Manifest, digest};
+use semver::Version;
+
+pub struct Hosted {
+    target: Target,
+    catalogue: Catalogue,
+}
+
+#[derive(Clone)]
+pub struct Versions {
+    pub controller: Version,
+    pub scanner: Option<Version>,
+}
 
 enum Catalogue {
     Release(Manifest),
@@ -37,33 +49,57 @@ impl Catalogue {
     }
 }
 
-impl<P: Validate> Bundle<P> {
-    pub async fn hosted_version(target: Target) -> Result<Option<String>, String> {
-        match Catalogue::load().await? {
-            Catalogue::Release(release) => Ok(Some(
-                release.image(target.firmware.artifact)?.version.to_string(),
-            )),
-            Catalogue::Checksums(_) => Ok(None),
-        }
+impl Hosted {
+    pub async fn load(target: Target) -> Result<Self, String> {
+        Ok(Self {
+            target,
+            catalogue: Catalogue::load().await?,
+        })
+    }
+
+    pub fn versions(&self) -> Result<Option<Versions>, String> {
+        let Catalogue::Release(release) = &self.catalogue else {
+            return Ok(None);
+        };
+        let version = |id| release.image(id).map(|image| image.version.clone());
+        Ok(Some(Versions {
+            controller: version(self.target.firmware.artifact)?,
+            scanner: self
+                .target
+                .profile
+                .scanner_artifact
+                .map(version)
+                .transpose()?,
+        }))
+    }
+
+    pub async fn controller_bytes(&self) -> Result<Vec<u8>, String> {
+        self.catalogue.read(self.target.firmware.artifact).await
     }
 
     /// The firmware for both halves.
-    pub async fn scanner_bytes(target: Target) -> Result<Vec<u8>, String> {
-        let id = target
+    pub async fn scanner_bytes(&self) -> Result<Vec<u8>, String> {
+        let id = self
+            .target
             .profile
             .scanner_artifact
             .ok_or("This keyboard has no separate firmware for its halves.")?;
-        Catalogue::load().await?.read(id).await
+        self.catalogue.read(id).await
     }
 
-    pub async fn download(target: Target) -> Result<Self, String> {
-        let catalogue = Catalogue::load().await?;
-        let controller = catalogue.read(target.firmware.artifact).await?;
-        let scanner = match target.profile.scanner_artifact {
-            Some(id) => Some(catalogue.read(id).await?),
+    pub async fn download<P: Validate>(&self) -> Result<Bundle<P>, String> {
+        let controller = self.controller_bytes().await?;
+        let scanner = match self.target.profile.scanner_artifact {
+            Some(id) => Some(self.catalogue.read(id).await?),
             None => None,
         };
-        Self::assemble(target, controller, scanner, false)
+        Bundle::assemble(self.target, controller, scanner, false)
+    }
+}
+
+impl<P: Validate> Bundle<P> {
+    pub async fn download(target: Target) -> Result<Self, String> {
+        Hosted::load(target).await?.download().await
     }
 }
 
@@ -150,6 +186,37 @@ async fn get(path: &str) -> Result<Option<Vec<u8>>, String> {
         return Err(fail());
     }
     Ok(Some(bytes.to_vec()))
+}
+
+#[test]
+fn controller_and_scanner_have_independent_release_versions() {
+    let target = crate::targets()
+        .find(|t| t.profile.scanner_artifact.is_some())
+        .unwrap();
+    let mut manifest = Manifest::current();
+    manifest.version = Version::new(0, 1, 50);
+    let image = |id, patch| firmware_manifest::Image {
+        name: format!("{id}.bin"),
+        version: Version::new(0, 1, patch),
+        size: 1,
+        sha256: digest(&[0]),
+    };
+    manifest
+        .images
+        .push(image(target.profile.scanner_artifact.unwrap(), 49));
+    manifest.images.push(image(target.firmware.artifact, 43));
+    let hosted = Hosted {
+        target,
+        catalogue: Catalogue::Release(manifest),
+    };
+    let versions = hosted.versions().unwrap().unwrap();
+    assert_eq!(versions.controller, Version::new(0, 1, 43));
+    assert_eq!(versions.scanner, Some(Version::new(0, 1, 49)));
+    let legacy = Hosted {
+        target,
+        catalogue: Catalogue::Checksums(String::new()),
+    };
+    assert!(legacy.versions().unwrap().is_none());
 }
 
 #[test]

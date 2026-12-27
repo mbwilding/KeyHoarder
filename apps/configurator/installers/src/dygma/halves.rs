@@ -62,7 +62,7 @@ pub async fn update(
         None => Failure::Stopped(failure.reason),
         Some(side) => Failure::Recovery(format!(
             "The {} half did not finish updating. Keep both halves cabled, \
-            reconnect the keyboard and select Update halves only. {}",
+            reconnect the keyboard and retry the halves update after the Neuron check. {}",
             if side == Side::Left { "left" } else { "right" },
             failure.reason
         )),

@@ -58,24 +58,26 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                         .shrink()
                         .truncate(),
                 )
-                .children(session.available_update().map(|version| {
-                    let title = format!("Update {label} to firmware {version}");
-                    el().key(key("session-update"))
-                        .size(30., 30.)
-                        .center()
-                        .role("button")
-                        .label(title.clone())
-                        .help(title)
-                        .focusable(true)
-                        .hover_brightness(1.15)
-                        .child(controls::update_badge(p, 24.))
-                        .on_press(move |s: &mut State| {
-                            s.edit_session(id);
-                            if s.id == id {
-                                s.go(crate::app::Page::Firmware);
-                            }
-                        })
-                }))
+                .children(
+                    controls::firmware_badge(session, p, 24.).map(|(update, badge)| {
+                        let title = format!("{label} · {update}");
+                        el().key(key("session-update"))
+                            .size(30., 30.)
+                            .center()
+                            .role("button")
+                            .label(title.clone())
+                            .help(title)
+                            .focusable(true)
+                            .hover_brightness(1.15)
+                            .child(badge)
+                            .on_press(move |s: &mut State| {
+                                s.edit_session(id);
+                                if s.id == id {
+                                    s.go(crate::app::Page::Firmware);
+                                }
+                            })
+                    }),
+                )
                 .child(
                     text(if virtual_board {
                         session.connection_label().to_owned()
@@ -102,6 +104,8 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
         "Unsaved changes".into()
     } else if virtual_board {
         format!("{} keys", kb.layout.map_or(0, |l| l.keys.len()))
+    } else if session.focus_target().is_some() {
+        format!("Neuron {}", kb.device.version)
     } else {
         kb.device.version.clone()
     };
@@ -501,7 +505,15 @@ fn details(s: &State, p: &Palette, split: bool) -> El {
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
         .child(fact(p, "Host link", s.connection_label()))
-        .child(fact(p, "Firmware", d.version.clone()))
+        .child(fact(
+            p,
+            if s.focus_target().is_some() {
+                "Neuron firmware"
+            } else {
+                "Firmware"
+            },
+            d.version.clone(),
+        ))
         .child(fact(p, "Protocol", d.protocol.to_string()));
     let second = col()
         .gap(8.)

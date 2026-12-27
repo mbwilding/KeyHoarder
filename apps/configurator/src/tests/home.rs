@@ -182,7 +182,8 @@ fn light_keyboard_selector_and_home_highlight_actions_on_hover() {
 fn update_badges_open_the_right_keyboard_and_preserve_other_edits() {
     let mut s = connected();
     let a = s.id;
-    s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::compare("0.1.9", "0.1.10");
+    s.kb.as_mut().unwrap().firmware_status =
+        crate::app::FirmwareStatus::compare("0.1.9", "0.1.10".parse().unwrap());
     s.add_virtual(&keyboards::ZSA_VOYAGER);
     let b = s.id;
     s.set_key(0, 17, 4);

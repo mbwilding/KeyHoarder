@@ -42,6 +42,8 @@ Try a change and test it by typing. **Save changes** writes it to the keyboard. 
 
 Save or discard pending edits and [export a backup](../apps/configurator/README.md#save-a-backup). Open **Firmware Update** from the connected editor. Use a USB cable, follow the prompts for your model and reconnect when asked. Check your layout after the restart.
 
+Some keyboards have separate firmware for different parts. For example, the [Defy](devices/dygma/defy.md#update-keyhoarder) can update one half while leaving the other half and the Neuron unchanged.
+
 ![The Firmware Update dialog for a virtual Defy](images/firmware.png)
 
 ## Troubleshooting

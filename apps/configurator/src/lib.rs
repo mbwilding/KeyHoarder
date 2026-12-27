@@ -140,6 +140,15 @@ fn demo_power(s: &mut State) {
 
 fn demo_firmware(s: &mut State) {
     demo(s);
+    if let Some(kb) = s.kb.as_mut()
+        && let Some(sides) = &mut kb.sides
+    {
+        let [major, minor, patch] = keyboards::VERSION_PARTS;
+        kb.firmware_status = app::FirmwareStatus::Current;
+        kb.scanner_release = Some(semver::Version::new(major, minor, patch + 1));
+        sides[0].version = Some(keyboards::component_version([major, minor, patch + 1]));
+        sides[1].version = Some(keyboards::component_version([major, minor, patch]));
+    }
     s.go(Page::Firmware);
 }
 

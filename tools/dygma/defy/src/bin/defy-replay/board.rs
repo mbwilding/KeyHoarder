@@ -144,6 +144,11 @@ impl Replay {
             );
             match cmd {
                 1 | 2 => self.pending.push_back(slot(cmd, 5, &[])),
+                6 => {
+                    assert!(!self.rows.is_empty(), "version before the first key report");
+                    assert_eq!(data[4], 4, "scanner version length");
+                    assert_eq!(data[9] >> 4, 0xa, "KeyHoarder version tag");
+                }
                 10 => {
                     self.rows.push(data[6..11].to_vec());
                     self.edges.push(self.ticks);

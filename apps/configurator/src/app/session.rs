@@ -160,7 +160,7 @@ impl State {
         }
         self.saving = false;
         self.cancel_discard();
-        if self.flash == super::Flash::Key {
+        if matches!(self.flash, super::Flash::Key | super::Flash::CheckingNeuron) {
             return self.fail_flash(&failure);
         }
         self.notify(Tone::Bad, failure);
@@ -184,6 +184,12 @@ impl State {
 
     pub(super) fn close(&mut self) {
         self.cancel_flash();
+        if matches!(
+            self.flash,
+            super::Flash::Downloading | super::Flash::CheckingNeuron
+        ) {
+            self.flash = super::Flash::Idle;
+        }
         #[cfg(target_arch = "wasm32")]
         if matches!(self.port, Port::Web) {
             crate::device::web::close(self.id);

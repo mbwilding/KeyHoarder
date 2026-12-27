@@ -7,5 +7,5 @@ pub mod restore;
 mod package;
 #[cfg(target_arch = "wasm32")]
 pub use firmware_bundle::web;
-pub use firmware_bundle::{Driver, Target, targets};
+pub use firmware_bundle::{Driver, Hosted, Target, Versions, targets};
 pub use package::{Package, Payload};

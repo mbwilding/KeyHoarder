@@ -22,6 +22,97 @@ fn check_lights(rig: &Rig<'_>, sleeping: bool, lit: bool) {
 }
 
 #[test]
+fn rf_idle_both_halves_wake_after_the_default_timeouts() {
+    session(350, 5, lighting::layers, |io, rig, poll| {
+        let mut reports = Vec::new();
+        for now in START_MS..920_200 {
+            let mut rows = [[0; 5]; 2];
+            if (310_000..310_030).contains(&now) {
+                rows[0] = DOWN[0];
+            }
+            if (920_000..920_030).contains(&now) {
+                rows[1] = DOWN[1];
+            }
+            rig.tick(now, 0, rows);
+            poll();
+            keyboard_reports(io, now, &mut reports);
+            match now {
+                500 | 310_199 | 920_199 => check_lights(rig, false, true),
+                309_999 | 620_000 => check_lights(rig, false, false),
+                919_999 => check_lights(rig, true, false),
+                _ => (),
+            }
+        }
+        rig.connected(0);
+        assert_eq!(
+            reports,
+            [
+                (310_004, 1, 0),
+                (310_034, 0, 0),
+                (920_004, 0, 8),
+                (920_034, 0, 0)
+            ]
+        );
+    });
+}
+
+#[test]
+fn rf_idle_first_key_wakes_both_halves_after_an_outage_the_neuron_missed() {
+    for active in 0..2 {
+        for (lost, sleeping, both) in [
+            (1300, false, false),
+            (1300, false, true),
+            (2300, true, false),
+            (2300, true, true),
+        ] {
+            session(350, 5, idle, |io, rig, poll| {
+                let mut reports = Vec::new();
+                for now in START_MS..lost + 750 {
+                    if (lost..=lost + 60).contains(&now) {
+                        for (i, hand) in rig.hands.iter_mut().enumerate() {
+                            if both || i == active {
+                                hand.bus().paused = now < lost + 60;
+                                loss::outage(hand, now, lost);
+                            }
+                        }
+                    }
+                    let mut rows = [[0; 5]; 2];
+                    if (lost + 400..lost + 430).contains(&now) {
+                        rows[active] = DOWN[active];
+                    }
+                    if (lost + 600..lost + 630).contains(&now) {
+                        rows[1 - active] = DOWN[1 - active];
+                    }
+                    rig.tick(now, 0, rows);
+                    poll();
+                    keyboard_reports(io, now, &mut reports);
+                    if now == lost - 1 || now == lost + 399 {
+                        check_lights(rig, sleeping, false);
+                    }
+                    if now == lost + 599 {
+                        check_lights(rig, false, true);
+                    }
+                }
+                let (m, k) = [(1, 0), (0, 8)][active];
+                let (other_m, other_k) = [(0, 8), (1, 0)][active];
+                assert_eq!(
+                    reports,
+                    [
+                        (lost + 404, m, k),
+                        (lost + 434, 0, 0),
+                        (lost + 604, other_m, other_k),
+                        (lost + 634, 0, 0),
+                    ],
+                    "{active} {lost} {both}"
+                );
+                rig.connected(0);
+                check_lights(rig, false, true);
+            });
+        }
+    }
+}
+
+#[test]
 fn wake_tap_during_a_silent_rf_stall_leaves_the_next_tap_usable() {
     for active in 0..2 {
         for ack in [Some(2320), Some(2327), Some(2328), None] {

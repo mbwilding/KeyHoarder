@@ -46,6 +46,8 @@ fn main() {
     let single = examples || env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none");
     println!("cargo::rerun-if-changed={}", root.display());
     let mut out = String::new();
+    let parts: Vec<u64> = version.split('.').map(|n| n.parse().unwrap()).collect();
+    writeln!(out, "pub const VERSION_PARTS: [u64; 3] = {parts:?};").unwrap();
     let mut names = Vec::new();
     let mut wired = Vec::new();
     let mut preview = std::collections::BTreeMap::new();

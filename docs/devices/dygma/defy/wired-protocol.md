@@ -38,6 +38,12 @@ An online half receiving `IS_ALIVE` restarts discovery. The Neuron acknowledges 
 
 See Dygma's [Neuron registration](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b0f94764b793dd5e9f46671c403ccbdec02/src/device/neuron/common/Communications_side.cpp) and [scanner communications](https://github.com/Dygmalab/DefyCommunications/blob/bd2d9b0f94764b793dd5e9f46671c403ccbdec02/src/device/keyScanner/CommunicationsKS.cpp).
 
+## Scanner versions
+
+After wired registration, each KeyHoarder half sends command 6 once, after pending keys and battery readings. The Neuron forwards its four little endian bytes through [HID telemetry](../../../config-protocol.md). In the decoded word, bits 31 to 28 carry the KeyHoarder tag `0xA`, bits 27 to 24 the major version, bits 23 to 16 the minor version and bits 15 to 0 the patch number. The [shared encoder and decoder](../../../../crates/keyboards/src/lib.rs) use the version of the scanner image.
+
+The Configurator ignores untagged values and wireless readings. When a version is missing, the [halves installer](../../../../crates/dygma/half-loader/src/update/client.rs) can still compare the installed image with the download before writing.
+
 ## Reconnect limits
 
 A [link timeout](https://github.com/Dygmalab/NeuronWirelessLibs/blob/10edd2a74eda112bb76fdafa1a11aa5d4a3a0136/Spi_slave/link/spi_link_slave.c) clears logical state. A reply already armed for DMA can survive. Leave active DMA buffers intact. A fresh presence poll consumes the stale header. Reject a write that lacks a send request in the current session, even if the half received a stale OK.

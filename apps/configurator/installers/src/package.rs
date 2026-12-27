@@ -106,13 +106,19 @@ mod tests {
 #[ignore = "requires the live firmware service"]
 fn published_packages_match_their_targets() {
     for target in crate::targets() {
-        let pkg = embassy_futures::block_on(Package::download(target)).unwrap();
+        let hosted = embassy_futures::block_on(crate::Hosted::load(target)).unwrap();
+        let versions = hosted.versions().unwrap().unwrap();
+        assert_eq!(
+            versions.scanner.is_some(),
+            target.profile.scanner_artifact.is_some()
+        );
+        let pkg = embassy_futures::block_on(hosted.download()).unwrap();
         match target.profile.driver {
             Driver::Stm32Dfu => {
                 dfu::image(&pkg, target).unwrap();
             }
             Driver::FocusN2 => {
-                let bytes = embassy_futures::block_on(Package::scanner_bytes(target)).unwrap();
+                let bytes = embassy_futures::block_on(hosted.scanner_bytes()).unwrap();
                 assert!(bytes == dygma::images(&pkg, target).unwrap().1);
             }
         }

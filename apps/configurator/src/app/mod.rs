@@ -19,6 +19,7 @@ pub use keyboard::Keyboard;
 
 use crate::device::Port;
 use crate::ui::components::{keyboard::KeyDrag, picker::PickerTab};
+use crate::ui::pages::macros::StepDrag;
 use rune::TextEdit;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -131,6 +132,7 @@ pub struct Ui {
     pub(crate) colour_editor: colour::Editor,
     pub macro_index: usize,
     pub macro_step: Option<usize>,
+    pub macro_drag: Option<StepDrag>,
     pub macro_action: MacroAction,
     pub macro_recording: bool,
     /// Whether the macro editor is open below the keyboard.
@@ -173,6 +175,7 @@ impl Default for Ui {
             colour_editor: colour::Editor::default(),
             macro_index: 0,
             macro_step: None,
+            macro_drag: None,
             macro_action: MacroAction::default(),
             macro_recording: false,
             macro_open: false,

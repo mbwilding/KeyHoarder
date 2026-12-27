@@ -435,6 +435,7 @@ impl State {
             return false;
         };
         kb.macros = next;
+        self.ui.macro_drag = None;
         self.write_table(Table::Macros, data);
         true
     }
@@ -460,6 +461,7 @@ impl State {
             self.ui.picker = crate::ui::components::picker::PickerTab::Macros;
         }
         self.ui.macro_open = false;
+        self.ui.macro_drag = None;
         self.ui.macro_recording = false;
     }
 
@@ -479,6 +481,7 @@ impl State {
     pub fn select_macro(&mut self, index: usize) {
         self.ui.macro_index = index;
         self.ui.macro_step = None;
+        self.ui.macro_drag = None;
         self.ui.macro_recording = false;
     }
 
@@ -659,22 +662,21 @@ impl State {
         self.ui.macro_step = None;
     }
 
-    pub fn move_step(&mut self, step: usize, forward: bool) {
-        let target = if forward {
-            step + 1
-        } else {
-            step.wrapping_sub(1)
+    pub fn move_step(&mut self, from: usize, to: usize) {
+        let index = self.ui.macro_index;
+        let Some(program) = self.ready().and_then(|kb| kb.macros.get(index)) else {
+            return;
         };
-        let len = self
-            .kb
-            .as_ref()
-            .and_then(|kb| kb.macros.get(self.ui.macro_index))
-            .map_or(0, Vec::len);
-        if target >= len {
+        if from == to || from.max(to) >= program.len() {
             return;
         }
-        self.edit_step(step, |m, i| m.swap(i, target));
-        self.ui.macro_step = Some(target);
+        if self.edit_macros(|macros| {
+            let program = &mut macros[index];
+            let step = program.remove(from);
+            program.insert(to, step);
+        }) {
+            self.ui.macro_step = Some(to);
+        }
     }
 
     /// Cycles a key step through tap, press and release.

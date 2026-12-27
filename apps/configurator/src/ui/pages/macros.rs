@@ -1,5 +1,9 @@
 //! Shared macros for the active keyboard.
 
+mod drag;
+
+pub use drag::{StepDrag, drag_preview};
+
 use crate::app::{Keyboard, MacroAction, State};
 use crate::model::{
     keycode as kc,
@@ -15,6 +19,8 @@ use crate::ui::theme::{self, Palette};
 use rune::{Color, El, col, el, row, text};
 
 const TIMELINE: f32 = 86.;
+const TILE_HEIGHT: f32 = 62.;
+const TILE_WIDTH: f32 = 104.;
 
 pub const PREFERRED_HEIGHT: f32 = TIMELINE + 16. + 1. + 240.;
 
@@ -210,7 +216,13 @@ fn tile_tool(
 }
 
 /// An arrow at one end of the timeline, which moves the selected step.
-fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(usize, bool)>) -> El {
+fn mover(
+    p: &Palette,
+    key: &str,
+    label: &str,
+    path: &'static str,
+    to: Option<(usize, usize)>,
+) -> El {
     let b = el()
         .key(key)
         .role("button")
@@ -236,9 +248,9 @@ fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(us
             ),
         );
     match to {
-        Some((step, right)) => b
+        Some((from, to)) => b
             .hover_fill(p.chip_hover)
-            .on_press(move |s: &mut State| s.move_step(step, right)),
+            .on_press(move |s: &mut State| s.move_step(from, to)),
         None => b,
     }
 }
@@ -273,88 +285,110 @@ fn step_colours(p: &Palette, step: &Step, chosen: bool) -> StepColours {
     }
 }
 
+fn grip(ink: Color) -> El {
+    el().size(16.0, 16.0).shape(
+        rune::Shape::new()
+            .stroke_svg(
+                "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+                2.4,
+                rune::LineCap::Round,
+                ink.alpha(0.45),
+            )
+            .view_box(24.0, 24.0),
+    )
+}
+
+fn face(p: &Palette, (kind, what): (&str, String), colours: &StepColours, top: El) -> El {
+    let label = row()
+        .w_full()
+        .gap(6.0)
+        .items_center()
+        .justify_between()
+        .child(text(what).font(theme::STRONG).color(p.text))
+        .child(text(kind).font(theme::TINY).color(colours.label));
+    col()
+        .min_w(TILE_WIDTH)
+        .h(TILE_HEIGHT)
+        .px(8.0)
+        .py(5.0)
+        .justify_between()
+        .radius(4.0)
+        .fill(colours.fill)
+        .child(top)
+        .child(label)
+}
+
+fn step_tile(p: &Palette, step: &Step, i: usize, chosen: bool, draggable: bool) -> El {
+    let (kind, what) = step_text(step);
+    let colours = step_colours(p, step, chosen);
+    let is_key = !matches!(step, Step::Delay(_) | Step::Other(_));
+    let ink = p.text;
+    let tools = row()
+        .w_full()
+        .items_center()
+        .gap(2.0)
+        .child(grip(ink))
+        .child(el().grow(1.0))
+        .child(tile_tool(
+            format!("step-delete/{i}"),
+            "Delete step",
+            "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
+            ink,
+            true,
+            move |s: &mut State| s.delete_step(i),
+        ))
+        .child(tile_tool(
+            format!("step-cycle/{i}"),
+            "Tap, press or release",
+            "M5 12h.01M12 12h.01M19 12h.01",
+            ink,
+            is_key,
+            move |s: &mut State| s.cycle_step(i),
+        ));
+    let description = format!("Step {}: {kind} {what}", i + 1);
+    let tile = face(p, (kind, what), &colours, tools)
+        .key(format!("step/{i}"))
+        .role("button")
+        .label(description)
+        .focusable(true)
+        .border(if chosen { 2. } else { 1.5 }, colours.border)
+        .on_press(move |s: &mut State| {
+            s.ui.macro_step = if s.ui.macro_step == Some(i) {
+                None
+            } else {
+                Some(i)
+            };
+        });
+    if draggable {
+        drag::source(tile, i)
+    } else {
+        tile
+    }
+}
+
 fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let mut steps = row()
         .key("timeline")
-        .gap(4.0)
         .scroll_x_wheel(true)
         .grow(1.0)
         .flex_basis(0.0)
         .min_w(0.0)
-        .padding(8.0)
         .h(TIMELINE)
         .radius(theme::RADIUS)
         .fill(p.page);
-    for (i, step) in program.iter().enumerate() {
-        let (kind, what) = step_text(step);
-        let chosen = s.ui.macro_step == Some(i);
-        let colours = step_colours(p, step, chosen);
-        let is_key = !matches!(step, Step::Delay(_) | Step::Other(_));
-        let ink = p.text;
-        let tools = row()
-            .w_full()
-            .items_center()
-            .gap(2.0)
-            .child(
-                el().size(16.0, 16.0).shape(
-                    rune::Shape::new()
-                        .stroke_svg(
-                            "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
-                            2.4,
-                            rune::LineCap::Round,
-                            ink.alpha(0.45),
-                        )
-                        .view_box(24.0, 24.0),
-                ),
-            )
-            .child(el().grow(1.0))
-            .child(tile_tool(
-                format!("step-delete/{i}"),
-                "Delete step",
-                "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
-                ink,
-                true,
-                move |s: &mut State| s.delete_step(i),
-            ))
-            .child(tile_tool(
-                format!("step-cycle/{i}"),
-                "Tap, press or release",
-                "M5 12h.01M12 12h.01M19 12h.01",
-                ink,
-                is_key,
-                move |s: &mut State| s.cycle_step(i),
-            ));
-        let label = row()
-            .w_full()
-            .gap(6.0)
-            .items_center()
-            .justify_between()
-            .child(text(what.clone()).font(theme::STRONG).color(ink))
-            .child(text(kind).font(theme::TINY).color(colours.label));
-        let tile = col()
-            .key(format!("step/{i}"))
-            .role("button")
-            .label(format!("Step {}: {kind} {what}", i + 1))
-            .focusable(true)
-            .min_w(104.0)
-            .h(62.0)
-            .px(8.0)
-            .py(5.0)
-            .justify_between()
-            .radius(4.0)
-            .fill(colours.fill)
-            .border(if chosen { 2. } else { 1.5 }, colours.border)
-            .on_press(move |s: &mut State| {
-                s.ui.macro_step = if s.ui.macro_step == Some(i) {
-                    None
-                } else {
-                    Some(i)
-                };
-            });
-        steps = steps.child(tile.child(tools).child(label));
+    let draggable = program.len() > 1 && !s.ui.macro_recording;
+    let preview = drag::Preview::new(s);
+    if !program.is_empty() {
+        steps = steps.child(drag::edge(0));
     }
-    if program.is_empty() {
-        steps = steps.child(surface::note(
+    for (i, step) in program.iter().enumerate() {
+        let tile = step_tile(p, step, i, s.ui.macro_step == Some(i), draggable);
+        steps = steps.child(drag::slot(p, preview.as_ref(), i, tile));
+    }
+    if let Some(last) = program.len().checked_sub(1) {
+        steps = steps.child(drag::edge(last).grow(1.));
+    } else {
+        steps = steps.padding(8.).child(surface::note(
             p,
             "Choose an action below to add the first step.",
         ));
@@ -368,7 +402,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             "step-left",
             "Move the selected step left",
             "M15 5 8 12l7 7",
-            chosen.filter(|&i| i > 0).map(|i| (i, false)),
+            chosen.filter(|&i| i > 0).map(|i| (i, i - 1)),
         ))
         .child(steps.horizontal(p))
         .child(mover(
@@ -376,7 +410,9 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             "step-right",
             "Move the selected step right",
             "M9 5l7 7-7 7",
-            chosen.filter(|&i| i + 1 < program.len()).map(|i| (i, true)),
+            chosen
+                .filter(|&i| i + 1 < program.len())
+                .map(|i| (i, i + 1)),
         ))
 }
 

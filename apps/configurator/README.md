@@ -39,6 +39,8 @@ This example types `()` and moves the cursor between the brackets. It assumes yo
 
 ![The macro timeline shows Shift held for 9 and 0, released before tapping Left](../../docs/images/macro-keys.png)
 
+Drag a step along the timeline to reorder it. The other steps slide aside to show where it will land. Hold it near either edge to scroll. Press **Escape** or release outside the timeline to cancel. You can also select a step and use the arrow buttons to move it one place at a time.
+
 ## Lighting
 
 In **Colors**, select a palette entry and edit the channels or choose **HSL**. Palette edits affect every layer using that entry. **Paint** assigns the chosen entry to keys and LEDs on the current layer.

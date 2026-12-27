@@ -3,6 +3,7 @@
 
 mod hardware;
 mod home;
+mod macro_drag;
 mod session;
 
 use crate::app::{Link, Page, State, Tone};

@@ -8,7 +8,9 @@ The logo takes you Home. The keyboard menu switches between open layouts. Each k
 
 ![Home showing a virtual Defy with a battery reading for each half](../../docs/images/home.png)
 
-**Host** shows how the Configurator reaches the keyboard. On a split keyboard, each half can have a different link to its controller. Both halves can use RF while the controller stays on USB. **Connected** means the half is online but its link type is unknown. **No battery reading** means there is no current percentage.
+**Host** shows how the Configurator reaches the keyboard over USB or Bluetooth. Each half of a split keyboard reports its own battery and connection to the controller. On the Defy, both halves can show **RF** while the Neuron shows **Host · USB**. A cabled half shows **Cable**. With the Neuron docked, connected halves report **Bluetooth**.
+
+**Connected** means the half is online but its link type is unknown. **No battery reading** means there is no current percentage.
 
 The editor updates when the keyboard reports a change. Older firmware can report battery changes without reporting a change of connection. If you see **Refresh status**, use it after moving a cable to check the latest readings.
 
@@ -21,9 +23,21 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 * Drag to swap a pair of keys and their colours. To swap across layers, keep dragging while pressing the physical layer key. Drop on the destination layer. Escape cancels a drag.
 * Use the layer menu to rename, copy or clear a layer. The eye follows physical layer changes. Turn it off to work on a different layer.
 * Expand the layout to watch held keys. Press Escape to return to editing.
-* In **Chords**, choose the keys to press together and the action they should produce. In **Macros**, build a sequence of keys, text and delays. Test in a blank editor before saving.
+* In **Chords**, choose the keys to press together and the action they should produce.
 
 ![Held keys highlighted on the active layer](../../docs/images/live.png)
+
+## Create a macro
+
+This example types `()` and moves the cursor between the brackets. It assumes your computer uses a US keyboard layout.
+
+1. Select the key you want to use, then choose **Tap → Macros → New macro**.
+2. Choose **Text**, enter `()` and select **Add to timeline**. The editor adds the Shift presses needed to type the brackets.
+3. Choose **Keys** and click the left arrow once. The preview now reads `()[Left]`.
+4. Choose **Back to keys** and select `()[Left]` under **Assign a macro**.
+5. On a physical keyboard, try the key in a blank text editor. Type a letter to check it lands between the brackets, then choose **Save changes** in the Configurator.
+
+![The macro timeline shows Shift held for 9 and 0, released before tapping Left](../../docs/images/macro-keys.png)
 
 ## Lighting
 

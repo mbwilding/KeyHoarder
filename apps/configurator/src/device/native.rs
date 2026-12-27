@@ -340,7 +340,7 @@ fn failed_save_preserves_live_edits_for_backup_and_retry() {
             .as_ref()
             .unwrap()
             .1
-            .contains("Settings → Backups")
+            .contains("Settings and choose Backups")
     );
     state.port = Port::Sim(sim);
     state.save();

@@ -1132,7 +1132,7 @@ impl State {
                 ),
                 SaveState::Failed => s.notify(
                     Tone::Bad,
-                    "The keyboard couldn't save your edits. Keep it connected and save a backup in Settings → Backups before restarting.",
+                    "The keyboard couldn't save your edits. Keep it connected. Open Settings and choose Backups to save a copy before restarting.",
                 ),
                 other => s.notify(Tone::Bad, format!("The save did not complete: {other:?}.")),
             }

@@ -14,9 +14,14 @@ KeyHoarder is open source keyboard firmware and a live layout editor. Try a virt
 * **Organise layers.** Name, copy or clear a layer and choose the one to start on. Hold a key to visit a layer, toggle it or switch to it. Apply a layer or modifier to just the next keystroke. Drag to swap keys and their colours, even across layers.
 * **Give one key up to five actions.** For example, tap a thumb key for Space and hold it for Shift. You can also assign tap then hold, double tap and double tap then hold. Adjust timing and overlap to suit your typing.
 * **Create chords.** Press two or more keys together for another action, such as Q and W for Escape. Choose the layer, how close together the presses must be and how long typing must pause first.
-* **Record or build macros.** Record taps and modifiers, then add text, individual presses and releases, or delays. Reorder steps and run the macro on the keyboard to test it.
 
 ![Two keys assigned to Escape in the chord editor](docs/images/chords.png)
+
+### Make one key run a sequence
+
+Record a macro or build one from text, key presses, releases and delays. For example, [make one key type `()` and leave the cursor between the brackets](apps/configurator/README.md#create-a-macro). The timeline shows when to hold Shift, tap 9 and 0, release Shift and tap Left.
+
+![The virtual Defy macro editor showing all five steps for typing parentheses and moving the cursor left](docs/images/macro-keys.png)
 
 ### See changes as you type
 
@@ -36,14 +41,20 @@ KeyHoarder is open source keyboard firmware and a live layout editor. Try a virt
 
 [Bazecor](https://dygma.com/bazecor) configures keyboards running Dygma firmware. On a Defy, installing KeyHoarder replaces the firmware on the Wireless Neuron and both halves. The existing radio firmware stays in place.
 
-| On the Defy | Bazecor with Dygma firmware | KeyHoarder |
+| On the Defy | [Bazecor 1.14.0](https://github.com/Dygmalab/Bazecor/releases/tag/v1.14.0) with Dygma firmware | KeyHoarder |
 | --- | --- | --- |
-| Live configuration | Sends Focus commands over USB serial. | Uses a separate HID interface. Try key and lighting edits together, then save or discard them. |
-| Battery and connections | Requests the level and charging state of each half. | The keyboard sends changes to Home, including each half's battery reading and whether it uses a cable or RF. |
+| Moving keys | [Select a key](https://support.dygma.com/hc/en-us/articles/22652578889501-How-to-customize-the-layout) to change its action. Set its colour in the colour editor. | Drag one key onto another to swap their actions and colours. Hold a layer key during the drag to swap across layers. |
+| Trying edits | [Save the layout](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/LayoutEditor.tsx#L685-L695) to send keys and colours using Focus over USB serial. | Try edits immediately over HID, then save or discard them together. |
+| Seeing the active layer | [Layer Lens](https://dygma.com/blogs/product-development/never-forget-your-keyboard-layers-again-with-layer-lens) can show the layout in a desktop overlay when you change layers. | The editor follows layer changes and highlights held keys. Pause following to edit another layer. |
+| White LEDs | [Calculates white from RGB](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/LayoutEditor.tsx#L298-L311) when saving the palette. | Adjust white independently, including pure white with RGB set to zero. |
 | Key assignments | Uses **Superkeys** for multiple actions and **Combos** for keys pressed together. | Assign up to five actions directly on a key. Open **Chords** to combine keys. |
-| Forget a Bluetooth host | Hold the delete key for three seconds. | Hold the red key below the slot for one second. |
+| Auto Shift | [Enable it on individual keys](https://dygma.com/blogs/product-development/3-new-features-for-your-dygma-keyboard). | One setting covers letters, numbers and punctuation. Assigned hold actions take priority. |
+| Several keyboards | [Device Manager](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/DeviceManager.tsx#L104-L108) disconnects the current keyboard when switching to another. | Keep several keyboards connected and switch between them with separate pending edits. |
+| Battery and connections | [Requests](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/Wireless.tsx#L63-L75) the level and charging state of each half. | Home shows USB or Bluetooth for the host. It updates each half's battery reading and link (cable, RF or Bluetooth via the dock) as they change. |
+| Return to USB | Open the [Bluetooth menu](https://support.dygma.com/hc/en-us/articles/22674044372381-How-to-switch-between-wired-RF-and-Bluetooth) and press the top left key. | Use the same menu or hold both outer top corner keys for one second and release. |
+| Forget a Bluetooth host | Hold the red key below the slot for [three seconds](https://github.com/Dygmalab/NeuronWirelessLibs/blob/9454a60e2a772fbad5b954f00ae107286cd791be/Ble_manager/Ble_hmi.cpp#L22). | Hold the same key for one second. |
 
-With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/devices/dygma/defy.md#bluetooth) while the Neuron stays plugged into your computer for power. Typing moves to the selected host. You can also edit over Bluetooth if the host exposes the keyboard's configuration interface. To return to USB, hold both outer top corner keys together for one second, then release them.
+With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/devices/dygma/defy.md#bluetooth) while the Neuron stays plugged into your computer for power. Typing moves to the selected host. You can also edit over Bluetooth if the host exposes the keyboard's configuration interface.
 
 **Keep your original Bazecor JSON backup.** KeyHoarder can import compatible layouts, colours, macros, Superkeys, combos and preferences. Pairings and some settings do not transfer. You'll need the original backup if you [return to Dygma firmware](docs/devices/dygma/defy.md#return-to-stock).
 

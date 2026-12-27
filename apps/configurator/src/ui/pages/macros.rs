@@ -12,7 +12,7 @@ use crate::ui::components::{
     select, surface,
 };
 use crate::ui::theme::{self, Palette};
-use rune::{El, col, el, row, text};
+use rune::{Color, El, col, el, row, text};
 
 const TIMELINE: f32 = 86.;
 
@@ -29,12 +29,36 @@ fn step_text(step: &Step) -> (&'static str, String) {
     }
 }
 
+fn tap_text(code: u16, shift: bool) -> String {
+    if let kc::Action::Key {
+        usage,
+        mods: 0 | kc::SHIFT,
+    } = kc::decode(code)
+    {
+        let shifted = shift || code & kc::SHIFT != 0;
+        if (4..=29).contains(&usage) {
+            let mut letter = kc::describe(u16::from(usage)).label;
+            if !shifted {
+                letter.make_ascii_lowercase();
+            }
+            return letter;
+        }
+        if let Some((plain, upper)) = crate::model::text::symbols(usage) {
+            return if shifted { upper } else { plain }.into();
+        }
+    }
+    format!("[{}]", kc::describe(code).compact())
+}
+
 /// What a macro does, shortened for chips.
 pub fn summary(program: &Macro) -> String {
     let mut out = String::new();
+    let (mut left_shift, mut right_shift) = (false, false);
     for step in program.iter().take(12) {
         match step {
-            Step::Tap(code) => out.push_str(&kc::describe(*code).label),
+            Step::Down(225) | Step::Up(225) => left_shift = matches!(step, Step::Down(_)),
+            Step::Down(229) | Step::Up(229) => right_shift = matches!(step, Step::Down(_)),
+            Step::Tap(code) => out.push_str(&tap_text(*code, left_shift || right_shift)),
             Step::Delay(_) => out.push('…'),
             _ => {}
         }
@@ -219,6 +243,36 @@ fn mover(p: &Palette, key: &str, label: &str, path: &'static str, to: Option<(us
     }
 }
 
+struct StepColours {
+    fill: Color,
+    border: Color,
+    label: Color,
+}
+
+fn step_colours(p: &Palette, step: &Step, chosen: bool) -> StepColours {
+    let (accent, light) = match step {
+        Step::Tap(_) => (p.accent_soft, 0xe2dcff),
+        Step::Down(_) => (p.good, 0xbcf5eb),
+        Step::Up(_) => (p.bad, 0xffd4e0),
+        Step::Delay(_) => (p.warn, 0xffebb9),
+        Step::Other(_) => (p.muted, 0xe1e4ef),
+    };
+    let fill = if p.dark {
+        p.raised.mix(accent, if chosen { 0.13 } else { 0.08 })
+    } else {
+        Color::srgb(light).mix(accent, if chosen { 0.15 } else { 0. })
+    };
+    StepColours {
+        fill,
+        border: if chosen {
+            accent
+        } else {
+            accent.alpha(if p.dark { 0.25 } else { 0.45 })
+        },
+        label: accent.mix(p.text, if chosen { 0.38 } else { 0.24 }),
+    }
+}
+
 fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     let mut steps = row()
         .key("timeline")
@@ -234,13 +288,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     for (i, step) in program.iter().enumerate() {
         let (kind, what) = step_text(step);
         let chosen = s.ui.macro_step == Some(i);
-        let accent = match step {
-            Step::Tap(_) => p.accent_soft,
-            Step::Down(_) => p.good,
-            Step::Up(_) => p.bad,
-            Step::Delay(_) => p.warn,
-            Step::Other(_) => p.muted,
-        };
+        let colours = step_colours(p, step, chosen);
         let is_key = !matches!(step, Step::Delay(_) | Step::Other(_));
         let ink = p.text;
         let tools = row()
@@ -282,7 +330,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             .items_center()
             .justify_between()
             .child(text(what.clone()).font(theme::STRONG).color(ink))
-            .child(text(kind).font(theme::TINY).color(accent));
+            .child(text(kind).font(theme::TINY).color(colours.label));
         let tile = col()
             .key(format!("step/{i}"))
             .role("button")
@@ -294,8 +342,8 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
             .py(5.0)
             .justify_between()
             .radius(4.0)
-            .fill(p.raised.mix(accent, if chosen { 0.22 } else { 0.08 }))
-            .border(1.5, if chosen { accent } else { accent.alpha(0.25) })
+            .fill(colours.fill)
+            .border(if chosen { 2. } else { 1.5 }, colours.border)
             .on_press(move |s: &mut State| {
                 s.ui.macro_step = if s.ui.macro_step == Some(i) {
                     None
@@ -606,4 +654,60 @@ pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .min_h(0.)
         .child(content)
         .vertical(p)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::text::steps;
+
+    #[test]
+    fn timeline_labels_are_readable_in_both_themes() {
+        for theme in [theme::Theme::Light, theme::Theme::Dark] {
+            let p = theme.palette(false);
+            for step in [
+                Step::Down(225),
+                Step::Tap(38),
+                Step::Up(225),
+                Step::Delay(100),
+                Step::Other(vec![9]),
+            ] {
+                for chosen in [false, true] {
+                    let colours = step_colours(&p, &step, chosen);
+                    let fill = colours.fill.luminance();
+                    for label in [p.text, colours.label] {
+                        let ink = label.luminance();
+                        let contrast = (ink.max(fill) + 0.05) / (ink.min(fill) + 0.05);
+                        assert!(contrast >= 4.5, "{theme:?} {step:?} {chosen} {contrast}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn macro_preview_shows_typed_text_then_a_named_arrow() {
+        let (mut program, _) = steps("()");
+        program.push(Step::Tap(80));
+        assert_eq!(summary(&program), "()[Left]");
+        for (code, direction) in [(79, "Right"), (80, "Left"), (81, "Down"), (82, "Up")] {
+            assert_eq!(step_text(&Step::Tap(code)).1, direction);
+        }
+        assert_eq!(step_text(&Step::Down(20484)).1, "Mouse Left");
+        assert_eq!(step_text(&Step::Up(20500)).1, "Scroll Left");
+    }
+
+    #[test]
+    fn macro_preview_tracks_shift_across_taps_and_releases() {
+        assert_eq!(summary(&steps("Hi!1").0), "Hi!1");
+        let program = vec![
+            Step::Down(229),
+            Step::Tap(38),
+            Step::Tap(39),
+            Step::Up(229),
+            Step::Tap(39),
+            Step::Tap(38 | kc::SHIFT),
+        ];
+        assert_eq!(summary(&program), "()0(");
+    }
 }

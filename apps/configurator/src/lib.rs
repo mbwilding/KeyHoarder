@@ -104,10 +104,10 @@ fn demo_rename(s: &mut State) {
 
 fn demo_macros(s: &mut State) {
     demo(s);
-    s.open_macros();
-    s.add_macro();
-    s.ui.macro_text = rune::TextEdit::new("Hello!");
+    s.new_macro();
+    s.ui.macro_text = rune::TextEdit::new("()");
     s.add_text();
+    s.pick(80);
 }
 
 fn demo_multi_actions(s: &mut State) {

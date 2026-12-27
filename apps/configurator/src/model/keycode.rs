@@ -422,7 +422,7 @@ impl Legend {
         self.top.strip_suffix(" /").unwrap_or(&self.top)
     }
 
-    pub fn compact(self) -> String {
+    fn on_key(self) -> String {
         if matches!(self.top.as_str(), "Mouse" | "Scroll") {
             let arrow = match self.label.as_str() {
                 "Up" => "↑",
@@ -435,13 +435,29 @@ impl Legend {
         }
         if self.top.is_empty() {
             self.label
+        } else {
+            self.compact()
+        }
+    }
+
+    pub fn compact(self) -> String {
+        let label = if self.top.is_empty() {
+            self.label
         } else if let Some(hold) = self.top.strip_suffix(" /") {
             format!("{hold}/{}", self.label)
         } else if self.top.ends_with('+') {
             format!("{}{}", self.top, self.label)
         } else {
             format!("{} {}", self.top, self.label)
+        };
+        if label.is_ascii() {
+            return label;
         }
+        label
+            .replace('←', "Left")
+            .replace('→', "Right")
+            .replace('↑', "Up")
+            .replace('↓', "Down")
     }
 }
 
@@ -455,7 +471,7 @@ fn legend(top: impl Into<String>, label: impl Into<String>) -> Legend {
 pub fn describe_actions([tap, hold, a, b, c]: [u16; 5]) -> Legend {
     let tap = describe(tap);
     if [a, b, c] != [NO_KEY; 3] {
-        return legend("Multi", tap.compact());
+        return legend("Multi", tap.on_key());
     }
     if hold == NO_KEY {
         return tap;
@@ -465,9 +481,9 @@ pub fn describe_actions([tap, hold, a, b, c]: [u16; 5]) -> Legend {
             modifier_name(usage - FIRST_MODIFIER)
         }
         Action::LayerShift(_) => describe(hold).label,
-        _ => describe(hold).compact(),
+        _ => describe(hold).on_key(),
     };
-    legend(format!("{caption} /"), tap.compact())
+    legend(format!("{caption} /"), tap.on_key())
 }
 
 pub fn describe(code: u16) -> Legend {
@@ -737,6 +753,17 @@ fn mouse_legends_distinguish_movement_clicks_and_scrolling_on_shared_keys() {
         assert_eq!(tap.label, format!("Mouse {arrow}"));
     }
     assert_eq!(describe(20545).compact(), "Click Left");
-    assert_eq!(describe(20484).compact(), "Mouse ←");
-    assert_eq!(describe(20500).compact(), "Scroll ←");
+    assert_eq!(describe(20484).compact(), "Mouse Left");
+    assert_eq!(describe(20500).compact(), "Scroll Left");
+}
+
+#[test]
+fn arrow_icons_stay_on_keys_and_use_names_in_text() {
+    assert_eq!(describe(80).label, "←");
+    assert_eq!(describe(80 | CTRL).compact(), "C+Left");
+    assert_eq!(describe(tap_hold_modifier(1, 82)).compact(), "Shift/Up");
+    let both = describe_actions([80, 20500, 0, 0, 0]);
+    assert_eq!(both.label, "←");
+    assert_eq!(both.caption(), "Scroll ←");
+    assert_eq!(both.compact(), "Scroll Left/Left");
 }

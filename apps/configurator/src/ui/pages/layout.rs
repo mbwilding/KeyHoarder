@@ -234,7 +234,7 @@ fn chord_badge(
             } else {
                 ""
             };
-            format!("Chord #{}{}   {keys} → {result}", i + 1, status)
+            format!("Chord #{}{}   {keys} sends {result}", i + 1, status)
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -258,7 +258,7 @@ fn badges_match_the_chord_list_and_show_overlaps_on_their_layer() {
     let kb = s.ready().unwrap();
     let badge = chord_badge(kb, 0, 17, None).unwrap();
     assert_eq!(badge.label, "#1 +2");
-    assert!(badge.help.contains("Q + W → Escape"));
+    assert!(badge.help.contains("Q + W sends Escape"));
     assert_eq!(badge.help.lines().count(), 3);
     assert_eq!(chord_badge(kb, 0, 18, None).unwrap().label, "#1");
     assert!(chord_badge(kb, 1, 17, None).is_none());

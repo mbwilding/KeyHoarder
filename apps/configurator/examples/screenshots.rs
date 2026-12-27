@@ -8,6 +8,7 @@ const GALLERY: &[&str] = &[
     "live",
     "paint",
     "chords",
+    "macro-keys",
     "wireless",
     "settings-backups",
     "install-source",
@@ -97,6 +98,21 @@ fn screenshots_use_unique_names_and_virtual_defy_sessions() {
         scenes
             .iter()
             .any(|(name, s)| *name == "defy" && s.sessions().count() == 1)
+    );
+}
+
+#[test]
+fn macro_example_matches_the_guide() {
+    let (_, state) = scenes()
+        .unwrap()
+        .into_iter()
+        .find(|(name, _)| *name == "macro-keys")
+        .unwrap();
+    assert!(state.ui.macro_open);
+    let program = &state.ready().unwrap().macros[state.ui.macro_index];
+    assert_eq!(
+        configurator::ui::pages::macros::summary(program),
+        "()[Left]"
     );
 }
 

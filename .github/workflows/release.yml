@@ -173,9 +173,10 @@ jobs:
           npm install --prefix target/browser-tests --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.60.0
           NODE_PATH="$PWD/target/browser-tests/node_modules" node apps/configurator/tests/web.cjs
       - uses: actions/upload-artifact@v6
+        if: steps.firmware.outputs.publish == 'true'
         with:
           name: firmware-downloads
-          path: target/downloads
+          path: target/downloads/*.bin
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -234,7 +235,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DESKTOP: ${{ needs.build.outputs.desktop }}
+          MANIFEST: ${{ needs.build.outputs.manifest }}
         run: |
+          (cd downloads && jq -r '.images[] | "\(.sha256)  \(.name)"' <<< "$MANIFEST" | sha256sum --check -)
           if [[ "$DESKTOP" == true ]]; then
             [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 3 ]]
             for suffix in linux-x86_64.AppImage macos-universal.dmg windows-x86_64.exe; do
@@ -246,7 +249,7 @@ jobs:
             [[ "$draft" == true ]] || exit 0
           else
             gh release create "$TAG" --draft --verify-tag --title "KeyHoarder $TAG" --generate-notes \
-              --notes "Open [KeyHoarder](https://keyhoarder.com/) for the full firmware catalogue and guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation. Unchanged firmware keeps its existing version."
+              --notes "This release includes firmware for every supported keyboard. Unchanged firmware keeps its existing version. Open [KeyHoarder](https://keyhoarder.com/) for guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation."
           fi
           gh release upload "$TAG" downloads/* --clobber
           gh release edit "$TAG" --draft=false

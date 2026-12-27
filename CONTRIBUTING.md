@@ -45,7 +45,7 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 | `cargo neuron` | Build the Defy controller target. Use `web-firmware` for the full distribution |
 | `cargo xtask web-firmware` | Build the complete install catalogue under `target/web-firmware` |
 | `cargo xtask package-desktop VERSION` | Package existing release binaries for the current platform in `target/desktop` |
-| `cargo xtask release` | Verify the catalogue and prepare changed firmware downloads in `target/downloads` without publishing |
+| `cargo xtask release` | Verify the catalogue and stage all firmware files in `target/downloads` when a release is due |
 | `cargo xtask screenshots` | Replace the generated PNGs in `docs/images` with the selected virtual Defy views |
 | `cargo xtask links` | Check local Markdown links and headings |
 | `cargo xtask all --list` | List [offline hardware replays](docs/harness.md) |
@@ -112,7 +112,9 @@ Set `CHROME_BIN` to the browser executable if Chrome is outside its usual instal
 
 The [release workflow](.github/workflows/release.yml) runs on pull requests and pushes that touch the listed paths. Most Markdown edits are excluded. Only a successful run on `main` deploys the website and publishes downloads. The workflow can also be run manually from **Actions → Release → Run workflow**. Select `main` to publish.
 
-Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). The website includes every supported firmware image. The first GitHub release includes all images and desktop apps. Later releases include changed firmware, desktop apps when their inputs change, the manifest and SHA256 checksums. A website change alone can deploy without creating a download release.
+Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). A change to a firmware image or desktop app inputs triggers a GitHub release. A website change alone can deploy without creating a release.
+
+Every GitHub release includes the complete set of firmware `.bin` files, including both Defy images. The first release and releases with desktop changes also include all three desktop apps. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons.
 
 The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
 

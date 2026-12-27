@@ -154,17 +154,24 @@ fn desktop_changed(file: &str, roots: &[String]) -> bool {
         || roots.iter().any(|p| file.starts_with(p))
 }
 
-fn downloads<'a>(manifest: &'a Manifest, previous: Option<&Manifest>) -> Vec<&'a str> {
+fn downloads<'a>(
+    manifest: &'a Manifest,
+    previous: Option<&Manifest>,
+    desktop: bool,
+) -> Vec<&'a str> {
+    if !desktop
+        && let Some(old) = previous
+        && manifest.images.iter().all(|image| {
+            old.images
+                .iter()
+                .any(|i| i.name == image.name && i.sha256 == image.sha256)
+        })
+    {
+        return Vec::new();
+    }
     manifest
         .images
         .iter()
-        .filter(|image| {
-            !previous.is_some_and(|old| {
-                old.images
-                    .iter()
-                    .any(|i| i.name == image.name && i.sha256 == image.sha256)
-            })
-        })
         .map(|image| image.name.as_str())
         .collect()
 }
@@ -228,16 +235,16 @@ pub fn prepare(root: &Path) -> Result<()> {
     } else {
         (None, true)
     };
-    let images = downloads(&manifest, published.as_ref());
+    let images = downloads(&manifest, published.as_ref(), desktop);
     let output = target.join("downloads");
     if output.try_exists()? {
         fs::remove_dir_all(&output)?;
     }
     fs::create_dir(&output)?;
-    for file in std::iter::once("manifest.json").chain(images.iter().copied()) {
+    for file in &images {
         fs::copy(source.join(file), output.join(file))?;
     }
-    let publish = desktop || !images.is_empty();
+    let publish = !images.is_empty();
     println!("Desktop {desktop}, firmware downloads {images:?}");
     if let Some(path) = env::var_os("GITHUB_OUTPUT") {
         let mut outputs = fs::OpenOptions::new()
@@ -332,7 +339,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_changed_controller_is_reissued() {
+    fn every_download_release_includes_all_firmware_without_catalogue_metadata() {
         fn catalogue(version: &str, controller: &str) -> Manifest {
             let mut m = Manifest::current();
             m.version = version.parse().unwrap();
@@ -353,9 +360,11 @@ mod tests {
         let published = catalogue("0.1.38", "before");
         let current = catalogue("0.1.40", "after");
         let next = catalogue("0.1.41", "after");
-        assert_eq!(downloads(&current, None).len(), 3);
-        assert_eq!(downloads(&current, Some(&published)), ["neuron.bin"]);
-        assert_eq!(downloads(&next, Some(&published)), ["neuron.bin"]);
-        assert!(downloads(&next, Some(&current)).is_empty());
+        let all = ["neuron.bin", "halves.bin", "voyager.bin"];
+        assert_eq!(downloads(&current, None, true), all);
+        assert_eq!(downloads(&current, Some(&published), false), all);
+        assert_eq!(downloads(&next, Some(&published), false), all);
+        assert_eq!(downloads(&next, Some(&current), true), all);
+        assert!(downloads(&next, Some(&current), false).is_empty());
     }
 }

@@ -280,6 +280,8 @@ impl Events {
 
     #[cfg(has_battery)]
     fn watch(&self, watch: Option<Watch>) {
+        #[cfg(feature = "rf-replay")]
+        self.wireless.refresh_levels.set(watch.is_some());
         self.watching.set(watch);
         self.telemetry_changed.set(false);
     }

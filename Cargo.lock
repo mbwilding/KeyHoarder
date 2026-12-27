@@ -604,6 +604,7 @@ dependencies = [
 name = "defy-half"
 version = "0.1.0"
 dependencies = [
+ "config-protocol",
  "critical-section",
  "defy-tools",
  "dygma-connection",

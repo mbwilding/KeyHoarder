@@ -39,6 +39,7 @@ struct LevelRetry {
 }
 
 enum LevelStage {
+    Refresh,
     Startup,
     Handover,
     Last,
@@ -219,6 +220,7 @@ impl Pipe {
             return;
         }
         let wait = match retry.stage {
+            LevelStage::Refresh => 0,
             LevelStage::Handover => 100,
             LevelStage::Startup | LevelStage::Last => 1000,
         };
@@ -724,6 +726,16 @@ impl Pair {
     }
 
     fn before_reporting(&mut self, events: &crate::Events, now_us: u64) {
+        if events.wireless.take_level_refresh() {
+            for pipe in &mut self.pipes {
+                if pipe.tagged && pipe.telemetry_ready() {
+                    pipe.level_retry.get_or_insert(LevelRetry {
+                        since_ms: (now_us / 1000) as u32,
+                        stage: LevelStage::Refresh,
+                    });
+                }
+            }
+        }
         self.saving_mode = events.wireless.saving_mode();
         while let Some(edit) = events.wireless.take_edit() {
             match edit {

@@ -22,6 +22,55 @@ fn check_lights(rig: &Rig<'_>, sleeping: bool, lit: bool) {
 }
 
 #[test]
+fn rf_idle_status_light_fades_only_in_true_sleep_and_the_first_key_types() {
+    use dygma_neuron_wireless::status_light::{LEVEL, StatusLight};
+    session(
+        350,
+        5,
+        |model| {
+            lighting::layers(model);
+            model.set(Field::WirelessIdle, 60).unwrap();
+            model.set(Field::SleepDelay, 60).unwrap();
+            model.set(Field::SleepEnabled, 1).unwrap();
+        },
+        |io, rig, poll| {
+            let mut led = StatusLight::default();
+            let mut reports = Vec::new();
+            for now in START_MS..130_200 {
+                let mut rows = [[0; 5]; 2];
+                if (130_000..130_030).contains(&now) {
+                    rows[1] = DOWN[1];
+                }
+                rig.tick(now, 0, rows);
+                poll();
+                keyboard_reports(io, now, &mut reports);
+                let levels = led.levels(now, true, rig.events);
+                match now {
+                    70_000 => {
+                        check_lights(rig, false, false);
+                        assert_eq!(levels, [LEVEL, 0]);
+                    }
+                    127_500 | 129_999 => {
+                        check_lights(rig, true, false);
+                        assert!(rig.events.keyboard.borrow().idle.sleeping());
+                        if now == 127_500 {
+                            assert_eq!(levels, [4, 0]);
+                        }
+                    }
+                    130_199 => {
+                        check_lights(rig, false, true);
+                        assert!(!rig.events.keyboard.borrow().idle.sleeping());
+                        assert_eq!(levels, [LEVEL, 0]);
+                    }
+                    _ => (),
+                }
+            }
+            assert_eq!(reports, [(130_004, 0, 8), (130_034, 0, 0)]);
+        },
+    );
+}
+
+#[test]
 fn rf_idle_both_halves_wake_after_the_default_timeouts() {
     session(350, 5, lighting::layers, |io, rig, poll| {
         let mut reports = Vec::new();

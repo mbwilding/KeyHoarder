@@ -62,6 +62,8 @@ The Configurator keeps up to four records in memory. A matching device descripti
 
 A battery capable keyboard receives `WatchTelemetry` and an initial `Telemetry` request. Subsequent changes to link, level and status arrive as events. Pending changes coalesce into the latest snapshot. Subscription does not increase the physical sampling rate. Reconnect to establish a new subscription.
 
+On the Defy, starting either battery subscription schedules a level request for each active RF half using the KeyHoarder session protocol. An incoming level cancels the request. A missing reply allows one retry after a second. The initial snapshot can still contain the cached level. A corrected percentage arrives as an event. `RefreshBattery` requests charging status separately.
+
 Older firmware can reject `WatchTelemetry`. The Configurator then uses `WatchBattery`, which omits the link type. It requests a fresh `Telemetry` snapshot after a battery event, on opening Home or the Battery tab, or when the user chooses **Refresh status**. If another event arrives during a read, the Configurator drops the outdated reply and requests one more snapshot. A link change alone can go unnoticed until the next read.
 
 A split board reports left and right independently. A single battery uses the first slot. The client treats missing percentages as unknown. Boards without battery support omit the battery controls.

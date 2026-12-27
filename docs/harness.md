@@ -40,7 +40,11 @@ The USB typing replay and [settings tests](settings-store.md#save-tests) use gen
 
 Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget` for the simulated halves, Neuron and USB host. No archived images are needed. The [RF loss tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/loss.rs) check the lights and USB key reports when only one radio sees an outage. The [battery tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/backlog.rs) drop a percentage change and check that the scanner repeats it once without further requests from the Neuron.
 
-Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib rf_idle_` for the [RF wake tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/sleep.rs). One test advances through the default lighting and sleep timeouts. The other shortens both timers and interrupts one or both links for 60 ms without notifying the Neuron. The first tap on either side must restore both sets of lights and reach USB exactly once, including the release.
+Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib rf_idle_` for the [RF wake tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/sleep.rs). These cover the default timers and a 60 ms interruption on one or both links that the Neuron misses. The first tap on either side must restore both sets of lights and reach USB exactly once, including the release.
+
+The RF and [docked Bluetooth](../firmware/dygma/defy/neuron-wireless/tests/passkey/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test passkey docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
+
+The RF battery tests also drop both copies of a percentage change before starting a Configurator subscription. The Neuron must obtain the new level without polling continuously.
 
 `cargo xtask scanner-test` builds the optional Rust emulator and runs the Cortex M0 and M4 checks for radio startup, key scanning, lighting and wired communication. It writes the candidate images to `target/scratch/scanner-test/`. Keep the archived wired reference separate. The current scanner build produces a different image.
 

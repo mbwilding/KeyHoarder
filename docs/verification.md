@@ -30,7 +30,8 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 
 * A half can occasionally stay dark after docking. The cause is unresolved.
 * One or both halves have stopped responding on RF, including after an idle period. In [simulation](harness.md#defy-scanner), a brief outage missed by the Neuron prevented wake on scanner 0.1.43. Scanner 0.1.49 recovered on the first key. The cause on hardware is unconfirmed. With the computer awake, test the first press and release on each side after six and eleven idle minutes at the default settings. Check both sets of lights and battery updates during extended RF use.
-* Battery life, the red low battery light, the top right confirmation key and recovery after an interrupted scanner update still need physical verification.
+* The Neuron light and battery drain still need a hardware check. Set each wireless timer to one minute. Check that the Neuron stays steady after one minute, fades after two and returns to steady on the first key. Repeat on RF and docked Bluetooth. Check that low battery changes green to red in both states and that the Bluetooth prompt stays orange.
+* The top right confirmation key and recovery after an interrupted scanner update still need physical verification.
 * The factory layout retains the stock battery display key for compatibility. It has no effect. Read battery levels on Home.
 
 ## Test a candidate before publishing

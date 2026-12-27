@@ -39,6 +39,7 @@ pub mod rf_resources;
 pub mod rf_session;
 #[cfg(any(feature = "first-save", not(target_os = "none")))]
 pub mod save_timing;
+pub mod status_light;
 pub mod vbus;
 
 pub use neuron::Neuron;

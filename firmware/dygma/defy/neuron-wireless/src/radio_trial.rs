@@ -238,13 +238,15 @@ async fn pair(
     interrupt::SPI2.set_priority(Priority::P5);
     let now = || Instant::now().as_millis() as u32;
     let mut timer: Option<Timer> = None;
+    let mut light = crate::led::StatusLight::default();
     let split = bridge.run_with_housekeeping(one, two, now, |cx: &mut Context<'_>, service| {
         if timer
             .as_mut()
             .is_none_or(|t| Pin::new(t).poll(cx).is_ready())
         {
-            bridge.tick_with_service(now(), [left.is_high(), right.is_high()], service);
-            crate::led::show(keypad.connected(), events.battery_low());
+            let tick = now();
+            bridge.tick_with_service(tick, [left.is_high(), right.is_high()], service);
+            crate::led::show(light.levels(tick, keypad.connected(), events));
             let mut next = Timer::after_millis(1);
             if Pin::new(&mut next).poll(cx).is_ready() {
                 cx.waker().wake_by_ref();

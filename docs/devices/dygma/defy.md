@@ -53,19 +53,25 @@ With both halves cabled, **hold just the top left and top right outer corner key
 
 | Light | Meaning |
 | --- | --- |
-| Green | Normal operation or a connected host |
-| Orange | Bluetooth menu open, waiting for a host or entering a code |
-| Red | A half running on battery reports 20% or less |
+| Steady green | Normal operation on USB, RF or Bluetooth, including when only the keyboard lights have timed out |
+| Steady orange | Bluetooth menu open, waiting for a host or entering a pairing code |
+| Steady red | A half running on battery reports 20% or less |
+| Fading green | True sleep |
+| Fading red | True sleep with a low battery |
 
-The Bluetooth prompt takes priority. Each half reports its own battery state. A half may report charging without a percentage when its switch is off. RF connects the halves to the Neuron. The host can still be on USB.
+The Bluetooth prompt takes priority. In True sleep the light stays dim and gently brightens once every five seconds. It returns to steady green or red when you type. The [Wireless Neuron has red and green channels](https://github.com/Dygmalab/NeuronWireless_defy/blob/c6ee25a3337034859a35bf01bbed31d3fc8d76c6/src/common.h#L100-L101). Orange uses both.
 
 ## Battery readings and connection status
 
-On battery, the default settings turn the lights off after five idle minutes and request **True sleep** five minutes later. A key on either half should wake both halves and register the first press. You can change the lighting timeout under **Lighting** and the sleep delay under **Battery**.
+On RF and docked Bluetooth, **Lights off when idle** under **Lighting** starts the countdown to **True sleep** under **Battery**. The default is five minutes until the lights go out and another five minutes until sleep. If both timers are set to one minute, the keyboard goes dark after one minute and the Neuron light starts fading after two. With both halves cabled, the wireless sleep timer stays off.
+
+True sleep keeps the key sensors and wireless link available. The first press on either side wakes both halves and types normally. The Neuron light reflects the sleep request. It cannot tell you how much power each half is drawing.
 
 If neither half responds on RF, connect both halves by cable and [check for scanner updates](#update-keyhoarder). Scanner 0.1.49 adds a retry when a half detects a brief RF outage that the Neuron misses. The Neuron can still show as connected over USB during an RF outage.
 
-Each half estimates its charge from voltage. The display can stay at **100%** for a while after you unplug it. The scanner samples once a second and uses the most frequent voltage in its last 60 samples. A filtered reading of 3,995 mV or more always displays as 100%. In one battery mode, the scanner also rounds estimates of 95% and above up to 100%.
+Each half estimates its charge from voltage. The display can stay at **100%** for a while after you unplug it. The scanner samples once a second and uses the most frequent voltage in its last 60 samples. A filtered reading of 3,995 mV or more always displays as 100%. In one battery mode, the scanner also rounds estimates of 95% and above up to 100%. A half may report charging without a percentage when its switch is off.
+
+If a reading looks stuck, reconnect in the Configurator. When the Configurator starts listening for battery changes, the Neuron asks each connected KeyHoarder half on RF for its latest percentage. This can correct a missed update. A fresh estimate may still be 100%.
 
 On Home, **Host · USB** means the Configurator is connected to the Neuron over USB. Removing a half's cable changes that half's link. Unplugging the Neuron ends the USB session. Firmware 0.1.38 reports battery changes but can miss a change of link when the readings stay the same. Use **Refresh status** if available, or return to Home to check both halves.
 

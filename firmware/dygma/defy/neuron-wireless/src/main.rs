@@ -222,6 +222,7 @@ async fn main(_spawner: Spawner) {
             }
             #[cfg(feature = "powered-dock")]
             wired.set(true);
+            let mut light = led::StatusLight::default();
             let housekeeping = |cx: &mut Context<'_>, service: &mut dyn FnMut()| {
                 while timer
                     .as_mut()
@@ -255,8 +256,9 @@ async fn main(_spawner: Spawner) {
                     #[cfg(feature = "rf-controller")]
                     connectors.set(high);
                     events.sample_vbus(pac::POWER.usbregstatus().read().vbusdetect());
-                    bridge.tick_with_service(now_ms(), high, service);
-                    led::show(true, events.battery_low());
+                    let now = now_ms();
+                    bridge.tick_with_service(now, high, service);
+                    led::show(light.levels(now, true, &events));
                     timer = Some(Timer::after_millis(1));
                 }
             };

@@ -1,11 +1,12 @@
 //! Status LED. PWM1 repeats the last loaded levels without interrupts.
 use core::sync::atomic::{AtomicU16, Ordering};
+use dygma_neuron_wireless::status_light::LEVEL;
+pub use dygma_neuron_wireless::status_light::StatusLight;
 use embassy_nrf::pac;
 
 const GREEN: usize = 10;
 const RED: usize = 9;
 const TOP: u16 = 2500;
-const LEVEL: u16 = 20; // Stock green.
 
 static LOW_TICKS: [AtomicU16; 4] = [
     AtomicU16::new(TOP - LEVEL),
@@ -43,13 +44,7 @@ fn load() {
     pac::PWM1.tasks_dma().seq(0).start().write_value(1);
 }
 
-/// Orange without a host, red on a low battery, otherwise green.
-pub fn show(connected: bool, low: bool) {
-    let [green, red] = match (connected, low) {
-        (false, _) => [LEVEL / 2, LEVEL],
-        (true, true) => [0, LEVEL],
-        (true, false) => [LEVEL, 0],
-    };
+pub fn show([green, red]: [u16; 2]) {
     let changed = LOW_TICKS[0].swap(TOP - green, Ordering::Relaxed) != TOP - green;
     if (LOW_TICKS[1].swap(TOP - red, Ordering::Relaxed) != TOP - red) | changed {
         load();

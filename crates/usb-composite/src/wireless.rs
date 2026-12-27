@@ -9,10 +9,15 @@ pub struct SideEvents {
     mode: Cell<u8>,
     levels: Cell<Option<[[u8; 2]; 2]>>,
     brightness_pending: Cell<bool>,
+    pub(super) refresh_levels: Cell<bool>,
     edits: RefCell<Deque<SideEvent, 127>>,
 }
 
 impl SideEvents {
+    pub fn take_level_refresh(&self) -> bool {
+        self.refresh_levels.take()
+    }
+
     pub fn saving_mode(&self) -> u8 {
         self.mode.get()
     }

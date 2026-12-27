@@ -12,6 +12,7 @@ keyboard-lighting.workspace = true
 dygma-protocol.workspace = true
 
 [dev-dependencies]
+config-protocol.workspace = true
 defy-tools.workspace = true
 dygma-device.workspace = true
 critical-section = { version = "1.2", features = ["std"] }

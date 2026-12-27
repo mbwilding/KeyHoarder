@@ -58,6 +58,17 @@ With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/de
 
 **Keep your original Bazecor JSON backup.** KeyHoarder can import compatible layouts, colours, macros, Superkeys, combos and preferences. Pairings and some settings do not transfer. You'll need the original backup if you [return to Dygma firmware](docs/devices/dygma/defy.md#return-to-stock).
 
+### Defy Neuron status light
+
+| Neuron light | What it means |
+| --- | --- |
+| Steady green | Normal operation on USB, RF or Bluetooth, even when the keyboard lights have timed out |
+| Steady orange | The Bluetooth menu is open, the Neuron is waiting for a host or you need to enter a pairing code |
+| Steady red | At least one half running on battery reports 20% or less |
+| Green or red fading gently every five seconds | **True sleep** on RF or docked Bluetooth. Red still means low battery |
+
+The Bluetooth prompt takes priority. The [two idle timers](docs/devices/dygma/defy.md#battery-readings-and-connection-status) let the keyboard lights go out before True sleep starts. The first key wakes both halves and still counts as a press.
+
 ## Choose your keyboard
 
 The screenshots show a virtual Dygma Defy. Choose **Add virtual** on Home to explore a different layout. Available controls depend on the keyboard.

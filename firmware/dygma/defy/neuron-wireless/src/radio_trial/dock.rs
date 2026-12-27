@@ -126,6 +126,7 @@ async fn run(
     interrupt::SPI2.set_priority(Priority::P5);
     let mut timer: Option<Timer> = None;
     let mut last = now().wrapping_sub(10);
+    let mut light = crate::led::StatusLight::default();
     let split = serve(socket, endpoint.events(), &keypad, now, |cx| {
         if timer
             .as_mut()
@@ -138,10 +139,11 @@ async fn run(
             cx.waker().wake_by_ref();
         }
         timer = Some(next);
-        crate::led::show(keypad.connected(), events.battery_low());
-        let check = now().wrapping_sub(last) >= 10;
+        let tick = now();
+        crate::led::show(light.levels(tick, keypad.connected(), events));
+        let check = tick.wrapping_sub(last) >= 10;
         if check {
-            last = now();
+            last = tick;
         }
         Some(
             check

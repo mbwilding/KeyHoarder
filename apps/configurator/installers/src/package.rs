@@ -87,6 +87,10 @@ mod tests {
         for target in crate::targets() {
             let package =
                 embassy_futures::block_on(Package::from_directory(target, dir.as_ref())).unwrap();
+            if target.profile.driver == Driver::FocusN2 {
+                let (controller, _) = dygma::images(&package, target).unwrap();
+                dygma::simulate(controller, |_, _, _| {}).unwrap();
+            }
             for other in crate::targets() {
                 assert_eq!(
                     dfu::image(&package, other).is_ok(),

@@ -252,6 +252,44 @@ fn check_retry_cancel(side: Side, level: Option<u8>, unplug: u32, cancel: u32, s
 }
 
 #[test]
+fn subscribing_after_both_rf_updates_are_lost_refreshes_the_percentage_once() {
+    use config_protocol::{MAX_MESSAGE, Request, encode, frames};
+    session(
+        100,
+        11,
+        |_| {},
+        |io, rig, poll| {
+            for hand in &mut rig.hands {
+                hand.bus().voltage = Some(3995);
+            }
+            for now in START_MS..48_000 {
+                if now == 4000 {
+                    rig.hands[1].bus().voltage = Some(3994);
+                    rig.hands[1].bus().drop_levels = 2;
+                }
+                if now == 45_000 {
+                    assert_eq!(rig.hands[1].bus().drop_levels, 0);
+                    assert_eq!(rig.events.registration_telemetry().right.level, Some(100));
+                    let mut buf = [0; MAX_MESSAGE];
+                    let watch = encode(&Request::WatchTelemetry { on: true }, &mut buf).unwrap();
+                    for frame in frames(1, false, watch) {
+                        io.send(0x01, &frame);
+                    }
+                }
+                rig.tick(now, 0, [[0; 5]; 2]);
+                poll();
+                while io.recv(0x82).is_some() {}
+            }
+            let t = rig.events.registration_telemetry();
+            assert_eq!([t.left.level, t.right.level], [Some(100), Some(99)]);
+            for hand in &mut rig.hands {
+                assert_eq!(hand.bus().level_requests.len(), 1);
+            }
+        },
+    );
+}
+
+#[test]
 fn a_lost_battery_change_recovers_without_polling_the_half() {
     session(
         100,

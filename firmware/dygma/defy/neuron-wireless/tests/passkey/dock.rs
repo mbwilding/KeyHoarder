@@ -90,6 +90,75 @@ impl Harness {
 }
 
 #[test]
+fn docked_bluetooth_wakes_on_the_first_key_after_true_sleep() {
+    use dygma_neuron_wireless::status_light::{LEVEL, StatusLight};
+
+    let mut events = Events::new();
+    let mut map = [0; KEYS];
+    map[COLUMNS + 2] = 4;
+    events.keyboard.borrow_mut().configure_keymap(&map);
+    events.keyboard.borrow_mut().idle.configure(0, 60, Some(60));
+    let mut h = Harness::default();
+    h.connect(&events);
+    assert!(h.pad.resume());
+    let mut session = Connection::encrypted(&mut events);
+    session.subscribe(Input::Keyboard, true);
+    let mut led = StatusLight::default();
+    let mut reports = Vec::new();
+    let mut sleep = Vec::new();
+    for now in 4..130_050 {
+        let events = session.events();
+        h.relay.tick(now, events, &h.pad);
+        if now == 4 || now == 130_000 || now == 130_030 {
+            let key = if now == 130_000 { 4 } else { 0 };
+            h.send(
+                events,
+                now,
+                &[
+                    slot(9, HAS_KEYS, &[0, key, 0, 0, 0]),
+                    slot(10, HAS_KEYS, &[0; 5]),
+                ],
+            )
+            .unwrap();
+        }
+        if now % 10 == 0 {
+            h.relay.clock(now, events, &h.pad, &[255, 255]).unwrap();
+            if let Some((side, 4)) = h.read(events, now) {
+                sleep.push(side);
+            }
+        }
+        let levels = led.levels(now, h.pad.connected(), events);
+        match now {
+            70_000 => {
+                assert!(events.display.borrow().disabled());
+                assert_eq!(levels, [LEVEL, 0]);
+            }
+            127_500 => {
+                assert!(events.keyboard.borrow().idle.sleeping());
+                assert_eq!(levels, [4, 0]);
+            }
+            130_001 => {
+                assert!(!events.keyboard.borrow().idle.sleeping());
+                assert_eq!(levels, [LEVEL, 0]);
+            }
+            _ => (),
+        }
+        while session
+            .service(29, |kind, data| {
+                assert_eq!(kind, Input::Keyboard);
+                reports.push((now, data[1]));
+                Ok::<_, ()>(())
+            })
+            .unwrap()
+            != Progress::Idle
+        {}
+    }
+    sleep.sort_unstable();
+    assert_eq!(sleep, [9, 10]);
+    assert_eq!(reports, [(4, 0), (130_000, 16), (130_030, 0)]);
+}
+
+#[test]
 fn one_socket_accepts_both_hands_for_pairing_and_typing() {
     let mut events = Events::new();
     let mut map = [0; KEYS];

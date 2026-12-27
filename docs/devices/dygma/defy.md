@@ -47,6 +47,10 @@ With both halves cabled, **hold just the top left and top right outer corner key
 
 The Bluetooth prompt takes priority. Each half reports its own battery state. A half may report charging without a percentage when its switch is off. RF connects the halves to the Neuron. The host can still be on USB.
 
+## Battery readings and connection status
+
+Each half estimates its charge from voltage. The display can stay at **100%** for a while after you unplug it. The scanner samples once a second and uses the most frequent voltage in its last 60 samples. A filtered reading of 3,995 mV or more always displays as 100%. In one battery mode, the scanner also rounds estimates of 95% and above up to 100%.
+
 On Home, **Host · USB** means the Configurator is connected to the Neuron over USB. Removing a half's cable changes that half's link. Unplugging the Neuron ends the USB session. Firmware 0.1.38 reports battery changes but can miss a change of link when the readings stay the same. Use **Refresh status** if available, or return to Home to check both halves.
 
 ## Return to stock

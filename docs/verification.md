@@ -29,6 +29,7 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 ### Defy limitations
 
 * A half can occasionally stay dark after docking. The cause is unresolved.
+* A half has also gone dark during RF use. Simulations cover a brief outage detected by just one half and a lost battery update. Reconnection, the first key after the outage and battery updates during extended RF use still need a hardware check.
 * Battery life, the red low battery light, the top right confirmation key and recovery after an interrupted scanner update still need physical verification.
 * The factory layout retains the stock battery display key for compatibility. It has no effect. Read battery levels on Home.
 

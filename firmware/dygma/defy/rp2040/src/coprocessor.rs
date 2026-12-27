@@ -204,37 +204,39 @@ impl Decoder {
                         self.len - rest.len()
                     }
                     Err(Error::Truncated) => break,
-                    Err(e) => {
-                        let skip = self.bytes[1..self.len]
-                            .iter()
-                            .position(|&b| b == b'D')
-                            .map_or(self.len, |n| n + 1);
-                        // On a CRC failure require the entire fixed header before resynchronising.
-                        let expected: &[u8] = if self.bytes[2] == 2 {
-                            WRITE_ACK
-                        } else {
-                            MARKER
-                        };
-                        if (e != Error::InvalidCrc || skip >= 6)
-                            && (skip >= 4 || self.bytes[skip + 1] == b'S')
-                            && expected.starts_with(&self.bytes[..skip])
-                        {
-                            skip
-                        } else {
-                            error.get_or_insert(e);
-                            if e == Error::InvalidCrc {
-                                self.len
-                            } else {
-                                skip
-                            }
-                        }
-                    }
+                    Err(e) => self.resync(e, &mut error),
                 };
                 self.bytes.copy_within(consumed..self.len, 0);
                 self.len -= consumed;
             }
         }
         error.map_or(Ok(()), Err)
+    }
+
+    fn resync(&self, e: Error, error: &mut Option<Error>) -> usize {
+        let skip = self.bytes[1..self.len]
+            .iter()
+            .position(|&b| b == b'D')
+            .map_or(self.len, |n| n + 1);
+        // On a CRC failure require the entire fixed header before resynchronising.
+        let expected: &[u8] = if self.bytes[2] == 2 {
+            WRITE_ACK
+        } else {
+            MARKER
+        };
+        if (e != Error::InvalidCrc || skip >= 6)
+            && (skip >= 4 || self.bytes[skip + 1] == b'S')
+            && expected.starts_with(&self.bytes[..skip])
+        {
+            skip
+        } else {
+            error.get_or_insert(e);
+            if e == Error::InvalidCrc {
+                self.len
+            } else {
+                skip
+            }
+        }
     }
 }
 

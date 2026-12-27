@@ -139,6 +139,7 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
                 let mut wired = 0;
                 let mut attached_at = [None; 2];
                 let mut resumed_at = [None; 2];
+                let mut joins = [0; 2];
                 loop {
                     let mut header = [0; 6];
                     if input.read(&mut header[..1]).unwrap() == 0 {
@@ -178,6 +179,26 @@ fn run_with_reply(cases: &[(u8, bool, &str)], reply: VersionReply) {
                             }
                         } else if loss && matches!(elapsed, 260 | 380) {
                             buses[usize::from(elapsed == 380)].drop_keys = Some([0; 5]);
+                        }
+                        if !mixed && loss {
+                            // Only the right radio sees the outage while the lights are idle.
+                            match elapsed {
+                                2600 => {
+                                    joins = rig.connections;
+                                    buses[1].paused = true;
+                                    buses[1].set_offline(true, now, &mut irq[1]);
+                                    buses[1].drop_probes = 1;
+                                }
+                                2660 => {
+                                    buses[1].paused = false;
+                                    buses[1].set_offline(false, now, &mut irq[1]);
+                                }
+                                3200 => {
+                                    assert_eq!(rig.connections, [joins[0], joins[1] + 1]);
+                                    rig.connected(0);
+                                }
+                                _ => (),
+                            }
                         }
                         if !mixed && matches!(elapsed, 450 | 3600) {
                             rig.connected(0);

@@ -250,3 +250,39 @@ fn check_retry_cancel(side: Side, level: Option<u8>, unplug: u32, cancel: u32, s
         },
     );
 }
+
+#[test]
+fn a_lost_battery_change_recovers_without_polling_the_half() {
+    session(
+        100,
+        11,
+        |_| {},
+        |_, rig, poll| {
+            for now in START_MS..45_000 {
+                if now == START_MS {
+                    for hand in &mut rig.hands {
+                        hand.bus().voltage = Some(3995);
+                    }
+                }
+                if now == 4000 {
+                    let t = rig.events.registration_telemetry();
+                    assert_eq!([t.left.level, t.right.level], [Some(100); 2]);
+                    for hand in &mut rig.hands {
+                        hand.bus().voltage = Some(3994);
+                    }
+                    rig.hands[1].bus().drop_levels = 1;
+                    rig.samples = [0; 2];
+                }
+                rig.tick(now, 0, [[0; 5]; 2]);
+                poll();
+            }
+            rig.connected(0);
+            let t = rig.events.registration_telemetry();
+            assert_eq!([t.left.level, t.right.level], [Some(99); 2]);
+            assert_eq!(rig.samples, [2, 1]);
+            for hand in &mut rig.hands {
+                assert!(hand.bus().level_requests.is_empty());
+            }
+        },
+    );
+}

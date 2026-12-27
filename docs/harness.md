@@ -38,6 +38,8 @@ The USB typing replay and [settings tests](settings-store.md#save-tests) use gen
 
 ## Defy scanner
 
+Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget` for the simulated halves, Neuron and USB host. No archived images are needed. The [RF loss tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/loss.rs) check the lights and USB key reports when only one radio sees an outage. The [battery tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/backlog.rs) drop a percentage change and check that the scanner repeats it once without further requests from the Neuron.
+
 `cargo xtask scanner-test` builds the optional Rust emulator and runs the Cortex M0 and M4 checks for radio startup, key scanning, lighting and wired communication. It writes the candidate images to `target/scratch/scanner-test/`. Keep the archived wired reference separate. The current scanner build produces a different image.
 
 The [emulator](../tools/dygma/defy/src/bin/defy-replay) uses Unicorn and needs CMake, a C compiler, Clang and libclang. The Nix shell includes them. Other builds leave the emulator disabled. Run `cargo test --locked -p defy-tools --features emulator` to test the emulator helpers.
@@ -46,7 +48,7 @@ The [emulator](../tools/dygma/defy/src/bin/defy-replay) uses Unicorn and needs C
 | --- | --- |
 | `cargo xtask scanner-test --budget` | Flash and RAM limits, interrupted restores and recovery |
 | `cargo xtask scanner-budget --monitor` | Paired scanners, link timing and recovery with the radio running |
-| `cargo xtask trial --dock-recovery-check` | Generate and verify the dock recovery build |
+| `cargo xtask trial --dock-recovery-check` | Generate the dock scanner and rehearse recovery with the [pinned Neuron image](../tools/dygma/defy/neuron-inspect/src/guarded.rs). The loader check rejects other controller builds |
 | `cargo xtask scanner-test --cold-cable target/scratch/dock-recovery-check/clock-build` | Cold cable starts after the dock recovery check |
 | `cargo xtask scanner-budget --dock-catalogue` | Check the dock image and recovery catalogue |
 | `cargo xtask scanner-test --service-loader ZIP IMAGE...` | Replay the Defy 0.1.1 service loader archive against scanner images using `unzip` |

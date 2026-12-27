@@ -10,6 +10,8 @@ pub(super) const PIPE_UP: u16 = 0x4012;
 pub(super) const PIPE_DOWN: u16 = 0x4013;
 const KEY_RECOVERY_MS: u32 = 3;
 const LIGHT_HOLD_MS: u32 = 150;
+const REJOIN_GRACE_MS: u32 = 100;
+const REJOIN_RETRY_MS: u32 = dygma_protocol::FAST_DISCONNECT_MS / 2;
 #[cfg(any(
     test,
     all(feature = "dock-budget", target_arch = "arm", target_os = "none")
@@ -78,9 +80,11 @@ enum Refresh {
 
 enum Rejoin {
     Idle,
+    Lost,
+    Grace(u32),
     Probe,
-    Waiting(u32),
-    OnInput,
+    RetryAt(u32),
+    OnInput(u32),
 }
 
 struct RejoinWindow {
@@ -97,6 +101,7 @@ pub struct Radio<'a> {
     alternate: [u8; ROWS],
     session: Option<rf::Session>,
     refresh: Option<Refresh>,
+    repeat_level: bool,
     // Allow fresh edges to queue while the live RF pipe completes its handshake.
     handover: Option<RejoinWindow>,
     connect: bool,
@@ -179,6 +184,7 @@ impl Half {
                 alternate: [u8::MAX; ROWS],
                 session: None,
                 refresh: None,
+                repeat_level: false,
                 handover: None,
                 connect: false,
                 rejoin: Rejoin::Idle,
@@ -437,7 +443,18 @@ impl<'a> Radio<'a> {
     }
 
     fn battery_event(&mut self, frame: Frame<'_>) -> Result<(), Error> {
+        let voltage = frame.command & 0x3fff == 0x21;
+        let before = self.half.monitor.level();
         let result = self.half.battery_event(frame);
+        if result.is_ok() && !self.parked && self.half.online() {
+            let level = self.half.monitor.level();
+            if before != level {
+                self.repeat_level = before.is_some() && level.is_some();
+            } else if voltage && self.repeat_level {
+                self.repeat_level = false;
+                self.half.pending_level = level.or(self.half.pending_level);
+            }
+        }
         // Late and unlisted readings expire in the monitor. They say nothing about the link.
         #[cfg(any(
             test,
@@ -674,6 +691,7 @@ impl<'a> Radio<'a> {
 
     fn cancel_traffic(&mut self, keep_sync: bool) {
         self.refresh = None;
+        self.repeat_level = false;
         if self.drain == Some(Drain::Release) {
             self.drain = Some(Drain::Status);
         }
@@ -948,8 +966,19 @@ impl<'a> Radio<'a> {
         {
             *bits ^= after & !before;
         }
-        if matches!(self.rejoin, Rejoin::OnInput) {
-            self.rejoin = Rejoin::Probe;
+        if self.handover.is_none()
+            && matches!(
+                self.rejoin,
+                Rejoin::Grace(_) | Rejoin::RetryAt(_) | Rejoin::OnInput(_)
+            )
+        {
+            if let Rejoin::OnInput(sent) = self.rejoin {
+                self.rejoin = if now.wrapping_sub(sent) < REJOIN_RETRY_MS {
+                    Rejoin::RetryAt(sent.wrapping_add(REJOIN_RETRY_MS))
+                } else {
+                    Rejoin::Probe
+                };
+            }
             self.begin_handover(now, self.half.handover_held);
         }
         if self.half.online() || self.handover.is_some() {
@@ -999,10 +1028,21 @@ impl<'a> Radio<'a> {
     fn pipe_event(&mut self, frame: Frame<'_>) -> Result<(), Error> {
         check_pipe(self.half.side, frame.payload)?;
         match frame.command {
-            PIPE_UP if self.pipe == Pipe::Down => self.pipe = Pipe::Up,
+            PIPE_UP if self.pipe == Pipe::Down => {
+                self.pipe = Pipe::Up;
+                if matches!(self.rejoin, Rejoin::Lost) {
+                    // Give the Neuron its normal handshake first. It can miss a brief outage.
+                    self.rejoin = Rejoin::Grace(self.now);
+                }
+            }
             PIPE_UP if matches!(self.pipe, Pipe::Up | Pipe::AwaitingRelease) => (),
             PIPE_DOWN if self.pipe == Pipe::Releasing => self.detach(Pipe::NeedsStartup),
-            PIPE_DOWN => self.detach(Pipe::Down),
+            PIPE_DOWN => {
+                self.detach(Pipe::Down);
+                if !self.parked {
+                    self.rejoin = Rejoin::Lost;
+                }
+            }
             DATA_READY if self.pipe != Pipe::Down => {
                 self.note_backlog();
                 if matches!(self.read, Read::Idle | Read::Unconfirmed) {
@@ -1049,8 +1089,12 @@ impl<'a> Radio<'a> {
                 self.pending = None;
                 if matches!(out, Outgoing::Probe) {
                     self.rejoin = match self.rejoin {
-                        Rejoin::Probe => Rejoin::Waiting(self.now),
-                        _ => Rejoin::OnInput,
+                        Rejoin::Probe => Rejoin::RetryAt(
+                            self.now.wrapping_add(dygma_protocol::FAST_DISCONNECT_MS),
+                        ),
+                        // Leave time for a reply before a fresh tap expires.
+                        Rejoin::Grace(_) => Rejoin::RetryAt(self.now.wrapping_add(REJOIN_RETRY_MS)),
+                        _ => Rejoin::OnInput(self.now),
                     };
                     return Ok(());
                 }
@@ -1404,11 +1448,11 @@ impl<'a> Radio<'a> {
     fn rejoin_in_ms(&self, now: u32) -> Option<u32> {
         match self.rejoin {
             _ if self.pipe != Pipe::Up => None,
-            Rejoin::Idle | Rejoin::OnInput => None,
+            Rejoin::Idle | Rejoin::Lost | Rejoin::OnInput(_) => None,
+            Rejoin::Grace(_) if self.handover.is_some() => Some(0),
+            Rejoin::Grace(up) => Some(REJOIN_GRACE_MS.saturating_sub(now.wrapping_sub(up))),
             Rejoin::Probe => Some(0),
-            Rejoin::Waiting(sent) => {
-                Some(dygma_protocol::FAST_DISCONNECT_MS.saturating_sub(now.wrapping_sub(sent)))
-            }
+            Rejoin::RetryAt(due) => Some((due.wrapping_sub(now) as i32).max(0) as u32),
         }
     }
 

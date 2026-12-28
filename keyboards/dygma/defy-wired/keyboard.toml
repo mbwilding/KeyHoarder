@@ -1,7 +1,5 @@
 schema = 1
-layout_from = "defy"
-# The wired factory layout leaves the Bluetooth and battery keys unassigned.
-unassigned = [0xd35d, 0xd35c]
+layout_from = "defy-wireless"
 
 [keyboard]
 vendor = "dygma"
@@ -38,5 +36,5 @@ features = ["device"]
 [firmware.first_install]
 driver = "focus-uf2"
 hardware = "Dygma Wired"
-loader_usb = [0x2e8a, 0x0003]
-description = "Y-shaped Wired Neuron on Dygma 2.6.0. Install both halves, then copy a UF2 file to the Neuron."
+loader_usb = [0x2e8a, 0x0003]  # RP2040 ROM bootloader VID, PID
+description = "Y-shaped Wired Neuron on Dygma firmware. Install both halves, then copy a UF2 file to the Neuron."

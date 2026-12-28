@@ -130,7 +130,7 @@ See the [wire protocol](config-protocol.md), [settings records](settings-store.m
 
 The [builder](../tools/xtask/src/firmware.rs) reads install profiles. [firmware-manifest](../crates/firmware-manifest) stores and verifies the version, length and SHA256 of each image. [firmware-bundle](../crates/firmware-bundle) loads hosted or local packages and delegates validation to the selected [install driver](../apps/configurator/installers).
 
-* **Defy Wired** uses the [stock serial bridge](../apps/configurator/installers/src/dygma/focus.rs) to program both scanners before the user copies the Neuron UF2 to the RP2040 boot drive. [Recovery](devices/dygma/defy.md#wired-neuron) reverses that order.
+* **Defy Wired** uses the [stock serial bridge](../apps/configurator/installers/src/dygma/focus.rs) to check both scanners, program the ones that differ and request the Neuron bootloader. The user copies the UF2 to the RP2040 boot drive. [Recovery](devices/dygma/defy.md#wired-neuron) reverses that order.
 * **Defy Wireless** uses the stock Focus serial protocol for migration, sealed half images and the N2 loader. Live editing has a separate HID protocol. A stock install updates the scanners first. An update from KeyHoarder updates the controller first.
 * **STM32** uses DFU, checks the flash map and installed model, preserves settings during an update and verifies pages before restart.
 

@@ -317,7 +317,7 @@ const SCENES: &[Scene] = scenes!(
     ("virtual", |s| s.ui.choosing_virtual = true),
     ("virtual-dygma", |s| {
         s.ui.choosing_virtual = true;
-        s.ui.virtual_brand = Some(keyboards::DYGMA_DEFY.vendor);
+        s.ui.model_brand = Some(keyboards::DYGMA_DEFY.vendor);
     }),
 );
 

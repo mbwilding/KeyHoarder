@@ -7,13 +7,24 @@ Choose by controller, even if both halves are plugged in.
 
 To go back to Dygma firmware, follow the steps for the [Wireless Neuron](#wireless-neuron) or [Wired Neuron](#wired-neuron).
 
+## Default layout
+
+Both Defy models start with three layers. **Base** is the typing layer. Tap the right thumb layer key to use **Navigation** for one key. Hold the left thumb layer key for **FKeys**. The other seven slots are available for your own layers.
+
+| Right thumb keys | Defy Wireless | Defy Wired |
+| --- | --- | --- |
+| Bluetooth | Opens the [Bluetooth menu](#bluetooth) | Unassigned |
+| Battery | Preserves the Bazecor binding. The shortcut is inactive. Check [battery readings on Home](#battery-readings-and-connection-status). | Unassigned |
+
+The [Wireless](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) defaults follow Bazecor’s reset layouts for those three layers. KeyHoarder leaves the greeting key unassigned and starts with no macros. Saved and imported layouts keep their own assignments.
+
 ## First installation
 
 The following installation, update and wireless features apply to the **Wireless Neuron**. The browser uses Web Serial to install from stock firmware. KeyHoarder keeps the existing radio firmware and uses HID for live editing.
 
 1. Export a **Bazecor JSON backup** and keep it. Check that you can reach the [Neuron recovery button](#return-to-stock). You need desktop Bazecor for recovery. Keep another keyboard handy.
 2. Use a custom layout in Bazecor. Quit Bazecor, switch off both batteries, connect both halves to the Neuron with their short cables, then connect the Neuron directly to the computer.
-3. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma Defy Wireless → Get latest firmware**. Choose **Start installation** and grant serial access if prompted. The app checks the stock settings twice. Tap the top left key on the left half when asked.
+3. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wireless → Get latest firmware**. Choose **Start installation** and grant serial access if prompted. The app checks the stock settings twice. Tap the top left key on the left half when asked.
 4. Keep the app open and USB connected. The installer writes and checks the right scanner, then the left, then the Neuron. If prompted, choose **Connect Neuron** and select the same Neuron. Stop if the expected loader is missing or another keyboard appears.
 5. Choose **Connect and restore** when prompted. The app checks the keyboard's identity, restores the converted settings, saves them and reads them back. After verification, reconnect power and test both halves, lighting and layers.
 
@@ -41,7 +52,7 @@ To retry an interrupted halves update, reconnect both halves and choose the halv
 
 ## Bluetooth
 
-To switch to a phone or another computer while the Neuron stays plugged into your PC, cable **both** halves to the Neuron. Assign **Wireless → Bluetooth** to a key and **Save changes**. The PC supplies power while typing and configuration move away from USB. Unsaved edits can block the switch. Save first.
+To switch to a phone or another computer while the Neuron stays plugged into your PC, cable **both** halves to the Neuron. If your layout has no Bluetooth key, assign **Wireless → Bluetooth** to a key and **Save changes**. The PC supplies power while typing and configuration move away from USB. Unsaved edits can block the switch. Save first.
 
 ![Choosing the Bluetooth action for a Defy key](../../images/wireless.png)
 
@@ -84,19 +95,19 @@ On Home, **Host · USB** means the Configurator is connected to the Neuron over 
 
 ## Wired Neuron installation and updates
 
-Choose **Dygma Defy Wired** only for the **Y-shaped Wired Neuron** (`35ef:0010`) running Dygma 2.6.0. The **Experimental** badge means installation and recovery have not yet been verified on physical hardware. Each half talks to the Neuron over a cable using SPI. The Neuron connects to your computer over USB.
+Choose **Dygma Defy Wired** only for the **Y-shaped Wired Neuron** (`35ef:0010`) running Dygma firmware. The installer checks the controller identity and available upgrade commands. Dygma 2.6.0 is the reference version. The **Experimental** badge means installation and recovery have not yet been verified on physical hardware. Each half talks to the Neuron over a cable using SPI. The Neuron connects to your computer over USB.
 
 **Before you start**, export a Bazecor JSON backup and have another keyboard handy. Settings do not migrate automatically. Save both stock recovery files, **Wired_neuron.uf2** and **keyscanner.bin**, from [Dygma’s Wired Neuron 2.6.0 folder](https://github.com/Dygmalab/Firmware-release/tree/main/Defy/Wired%20Neuron/2.6.0). Keep these separate from the KeyHoarder downloads.
 
 1. Quit Bazecor. Connect both halves by cable to the **stock** Wired Neuron and connect it directly to the computer. Disconnect other Dygma keyboards and RP2040 boards.
-2. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma Defy Wired → Get latest firmware**. Choose **Save Neuron UF2** and save `dygma-defy-wired-neuron.uf2` to your computer. Leave the Neuron on Dygma firmware for now.
-3. Choose **Install both halves**. Grant serial access to the wired Defy if prompted. Tap the top left key on the left half only when asked. Keep USB connected until both scanners are verified. **If verification fails, stop before copying the UF2.**
-4. Follow steps 1 to 3 under [Wired Neuron recovery](#wired-neuron) to mount **RPI-RP2**. Copy the saved **KeyHoarder** UF2 to that drive. Wait for the drive to disappear and the keyboard to restart.
+2. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wired → Get latest firmware**. Choose **Save Neuron UF2** and save `dygma-defy-wired-neuron.uf2` to your computer. Leave the Neuron on Dygma firmware for now.
+3. Choose **Install both halves**. Grant serial access to the wired Defy if prompted. Tap the top left key on the left half only when asked. Keep USB connected. The installer checks both halves, skips matching firmware and verifies each write. **If verification fails, stop before copying the UF2.**
+4. Once both halves pass verification, the installer asks the Neuron to restart. Wait for **RPI-RP2** to appear. If it doesn’t, follow steps 1 to 3 under [Wired Neuron recovery](#wired-neuron). Copy the saved **KeyHoarder** UF2 to the Neuron’s drive. Wait for the drive to disappear and the keyboard to restart.
 5. Choose **Connect Defy Wired**. Test typing, layer changes and lighting on both halves. Save a change and check it after reconnecting power.
 
 For local installation, download `dygma-defy-wired-neuron.uf2` and `dygma-defy-wired-halves.bin` from the [same KeyHoarder release](https://github.com/mbwilding/KeyHoarder/releases/latest). In step 2, choose **Choose Neuron UF2**, then **Choose file for both halves**. Never copy a scanner BIN to **RPI-RP2**.
 
-For updates, export a KeyHoarder backup first. If only the Neuron has changed, repeat steps 4 and 5 using the new KeyHoarder UF2. To update the halves, restore the stock Neuron using steps 1 to 4 under [Wired Neuron recovery](#wired-neuron), then repeat the installation. The scanner installer needs Dygma’s serial interface.
+For updates, export a KeyHoarder backup first. If only the Neuron has changed, mount **RPI-RP2** using steps 1 to 3 under [Wired Neuron recovery](#wired-neuron). Copy the new KeyHoarder UF2 to the drive and reconnect as in step 5. To update the halves, restore the stock Neuron using steps 1 to 4 under [Wired Neuron recovery](#wired-neuron), then repeat the installation. The scanner installer needs Dygma’s serial interface.
 
 ## Return to stock
 
@@ -125,7 +136,7 @@ Restore **all three components**. You need both files from [Dygma’s Wired Neur
 5. With the stock Neuron running and both halves cabled, open desktop [Bazecor](https://dygma.com/bazecor). Run **Firmware Update** for the wired Defy to restore both scanners. Follow the key confirmation prompts. The Neuron UF2 alone cannot restore the halves.
 6. Reconnect power. Restore your original JSON under **Preferences → Backups → Load Backup** and test both halves.
 
-If Bazecor skips the scanners, you can restore the exact 2.6.0 scanner file from a [development checkout](../../../CONTRIBUTING.md). Close Bazecor, enter `nix develop` and run `cargo xtask flash-defy-wired-halves --restore STOCK`, replacing `STOCK` with the folder containing both original files. The tool checks both hashes before it requests a key press and verifies each scanner after writing. If a half cannot start or the key press cannot be confirmed, stop and contact [Dygma support](https://support.dygma.com/).
+Bazecor skips a half if its program checksum already matches the stock firmware. If a half cannot start or the key press cannot be confirmed, stop and contact [Dygma support](https://support.dygma.com/).
 
 ## Hardware reference
 

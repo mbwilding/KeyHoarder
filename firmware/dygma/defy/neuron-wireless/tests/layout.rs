@@ -26,15 +26,15 @@ fn defy_thumb_groups_follow_scanner_order() {
     assert_eq!(thumb(2), Key(Space).code());
     assert_eq!(thumb(1), 0x442a + 2);
     assert_eq!(thumb(8), hid_reports::names::BLUETOOTH_PAIRING);
-    assert_eq!(thumb(15), 0xd25c);
+    assert_eq!(thumb(15), No.code());
     assert_eq!(default_code(80 + 64 + 12), Trans.code());
     assert_eq!(default_code(80 + 64 + 13), Key(Kp0).code());
 }
 
 #[test]
-fn defy_base_has_two_unassigned_thumb_keys_and_ten_gaps() {
-    assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 68);
-    assert_eq!([default_code(70), default_code(71)], [0; 2]);
+fn defy_base_has_three_unassigned_thumb_keys_and_ten_gaps() {
+    assert_eq!((0..80).filter(|&i| default_code(i) != 0).count(), 67);
+    assert_eq!([70, 71, 79].map(default_code), [0; 3]);
     for layer in [0, 80] {
         assert_eq!(default_code(layer + 7), No.code());
         assert_eq!(default_code(layer + 3 * 16 + 9), No.code());
@@ -52,7 +52,7 @@ fn defy_lighting_defaults_come_from_the_manifest() {
     );
 }
 #[test]
-fn defy_factory_thumb_keys_send_the_greeting_and_editing_shortcuts() {
+fn defy_factory_thumbs_keep_editing_shortcuts_and_leave_the_last_key_unassigned() {
     fn reports(column: usize, held: impl Fn(u32) -> bool) -> Vec<(u8, usize)> {
         let mut keyboard = Keyboard::default();
         Configuration::new().apply_keyboard(&mut keyboard);
@@ -83,23 +83,7 @@ fn defy_factory_thumb_keys_send_the_greeting_and_editing_shortcuts() {
     assert_eq!(reports(0, |t| t < 300), [(1, 25)]);
     assert_eq!(reports(0, |t| t < 20 || (50..350).contains(&t)), [(3, 25)]);
     assert_eq!(reports(0, |t| t < 20 || (50..70).contains(&t)), [(1, 27)]);
-    assert_eq!(
-        reports(15, |t| t < 20),
-        [
-            (32, 11),
-            (0, 8),
-            (0, 28),
-            (0, 54),
-            (0, 44),
-            (32, 7),
-            (0, 28),
-            (0, 10),
-            (0, 16),
-            (0, 4),
-            (0, 23),
-            (0, 8)
-        ]
-    );
+    assert!(reports(15, |t| t < 20).is_empty());
 }
 
 #[test]

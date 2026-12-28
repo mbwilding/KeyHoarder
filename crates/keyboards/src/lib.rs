@@ -144,10 +144,11 @@ pub struct Layer {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Keyboard {
-    /// Directory names under `keyboards/`, as the firmware reports them.
     pub vendor: &'static str,
     pub brand: &'static str,
     pub model: &'static str,
+    #[cfg(not(target_os = "none"))]
+    pub directory: &'static str,
     pub name: &'static str,
     pub experimental: bool,
     pub display_name: &'static str,
@@ -293,6 +294,8 @@ mod tests {
         }
         let wired = find("dygma", "defy-wired").unwrap();
         let wireless = find("dygma", "defy").unwrap();
+        assert_eq!(wireless.directory, "defy-wireless");
+        assert!(wireless.macros.is_empty() && wired.macros.is_empty());
         assert_eq!(find_usb((0x35ef, 0x0010)), Some(wired));
         assert_eq!(find_usb((0x35ef, 0x0012)), Some(wireless));
         assert_eq!(wired.display_name, "Dygma Defy Wired");
@@ -312,19 +315,12 @@ mod tests {
         assert_eq!(install.scanner_artifact, Some("dygma-defy-wired-halves"));
         assert!(install_artifacts().any(|name| name == firmware.artifact));
         assert_eq!(wired.layers.len(), wireless.layers.len());
-        assert_eq!(&wireless.layers[0].keys[72..74], &[0xd35d, 0xd35c]);
-        for (a, b) in wired.layers.iter().zip(wireless.layers) {
-            assert_eq!(a.colors, b.colors);
-            for (&key, &original) in a.keys.iter().zip(b.keys) {
-                assert_eq!(
-                    key,
-                    match original {
-                        0xd35d | 0xd35c => 0,
-                        _ => original,
-                    }
-                );
-            }
-        }
+        let mut base = wireless.layers[0].keys.to_vec();
+        assert!(base[72..74].iter().all(|&key| key != 0));
+        base[72..74].fill(0);
+        assert_eq!(wired.layers[0].keys, base);
+        assert_eq!(wired.layers[0].colors, wireless.layers[0].colors);
+        assert_eq!(wired.layers[1..], wireless.layers[1..]);
     }
 
     #[test]

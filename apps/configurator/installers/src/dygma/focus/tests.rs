@@ -24,9 +24,17 @@ static SETTINGS: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
 });
 
 fn scanner() -> Vec<u8> {
+    scanner_image(false)
+}
+
+fn scanner_image(wired: bool) -> Vec<u8> {
     let mut bytes = vec![0; 15872];
     bytes[4352..4356].copy_from_slice(&0x20042000u32.to_le_bytes());
     bytes[4356..4360].copy_from_slice(&0x10006109u32.to_le_bytes());
+    if wired {
+        let marker = dygma_half_loader::WIRED_SCANNER;
+        bytes[4500..4500 + marker.len()].copy_from_slice(marker);
+    }
     let crc = crc32(&bytes[4096..]);
     for (i, word) in [1, 28, 0, 0x6000, 11776, crc, 65536].iter().enumerate() {
         bytes[i * 4..i * 4 + 4].copy_from_slice(&word.to_le_bytes());
@@ -76,7 +84,6 @@ impl Bridge for Mock {
         }
         let result = match name {
             "hardware.version" if self.wired => "Dygma Wired",
-            "version" if self.wired => "v2.6.0",
             "hardware.chip_id" if self.wired => "E661640843123423",
             "hardware.version" if self.legacy => "Other-wireless",
             "hardware.version" => "Defy-wireless",
@@ -117,7 +124,7 @@ impl Bridge for Mock {
                             >= 3;
                     (123456 + self.side as u32, if changed { 2345 } else { 1234 })
                 } else {
-                    assert_eq!(image, &scanner());
+                    assert_eq!(image, &scanner_image(self.wired));
                     (65536, crc32(&image[4096..]))
                 };
                 return Ok(format!("1 20480 {version} {crc} true"));
@@ -139,6 +146,12 @@ impl Bridge for Mock {
         };
         Ok(result.into())
     }
+    async fn restart(&mut self) -> Option<String> {
+        assert_eq!(self.step, Some(Step::Restart));
+        assert_eq!(self.calls.last().unwrap(), "upgrade.keyscanner.finish");
+        self.calls.push("upgrade.neuron".into());
+        (self.fail_at == Some(self.calls.len())).then(|| "Restart not confirmed".into())
+    }
     fn milliseconds(&self) -> f64 {
         self.time.get().into()
     }
@@ -159,28 +172,36 @@ impl Bridge for Mock {
 }
 
 #[test]
-fn wired_installs_only_scanners_after_a_fresh_key_press() {
-    let image = scanner();
+fn wired_restarts_only_after_a_fresh_press_and_two_verified_scanners() {
+    let image = scanner_image(true);
     let run = |link: &mut Mock| embassy_futures::block_on(wired(link, &image));
     let mut success = Mock {
         wired: true,
         ..Default::default()
     };
-    run(&mut success).unwrap();
+    assert_eq!(run(&mut success).unwrap(), None);
     assert_eq!(success.writes, [image.clone(), image.clone()]);
     assert!(success.checkpoint.is_none());
     assert_eq!(success.step, Some(Step::Restart));
-    assert_eq!(success.calls.last().unwrap(), "upgrade.keyscanner.finish");
-    assert!(success.calls.iter().all(|name| !matches!(
-        name.as_str(),
-        "upgrade.neuron" | "upgrade.keyscanner.getWriteSize"
-    )));
+    assert_eq!(success.calls.last().unwrap(), "upgrade.neuron");
+    assert!(
+        !success
+            .calls
+            .iter()
+            .any(|name| name == "upgrade.keyscanner.getWriteSize")
+    );
+    let mut unconfirmed = Mock {
+        wired: true,
+        fail_at: Some(success.calls.len()),
+        ..Default::default()
+    };
+    assert!(run(&mut unconfirmed).unwrap().is_some());
     let first = success
         .calls
         .iter()
         .position(|name| name == "write")
         .unwrap();
-    for i in 1..=success.calls.len() {
+    for i in 1..success.calls.len() {
         let mut failed = Mock {
             wired: true,
             fail_at: Some(i),
@@ -196,16 +217,38 @@ fn wired_installs_only_scanners_after_a_fresh_key_press() {
 }
 
 #[test]
+fn matching_wired_half_is_validated_but_never_rewritten() {
+    let image = scanner_image(true);
+    for side in [0, 1] {
+        let mut link = Mock {
+            wired: true,
+            ..Default::default()
+        };
+        link.writes[side] = image.clone();
+        assert_eq!(
+            embassy_futures::block_on(wired(&mut link, &image)).unwrap(),
+            None
+        );
+        assert_eq!(link.writes, [image.clone(), image.clone()]);
+        assert_eq!(
+            link.calls.iter().filter(|c| *c == "write").count(),
+            image.len() / BLOCK
+        );
+        assert_eq!(link.calls.last().unwrap(), "upgrade.neuron");
+    }
+}
+
+#[test]
 fn wired_refuses_wrong_hardware_stale_confirmation_and_invalid_scanners() {
     let mut bad = Mock {
         wired: true,
         ..Default::default()
     };
     assert!(embassy_futures::block_on(wired(&mut bad, &[0; 256])).is_err());
+    assert!(embassy_futures::block_on(wired(&mut bad, &scanner())).is_err());
     assert!(bad.calls.is_empty());
     for (name, reply) in [
         ("hardware.version", "Defy-wireless"),
-        ("version", "v2.5.0"),
         ("hardware.chip_id", "0000000000000000"),
         ("hardware.chip_id", "E661640843123424"),
         ("hardware.chip_id", "   1aBcd12345678"),
@@ -219,7 +262,7 @@ fn wired_refuses_wrong_hardware_stale_confirmation_and_invalid_scanners() {
             ..Default::default()
         };
         link.replies.insert(name, [reply.into()].into());
-        assert!(embassy_futures::block_on(wired(&mut link, &scanner())).is_err());
+        assert!(embassy_futures::block_on(wired(&mut link, &scanner_image(true))).is_err());
         assert!(link.writes.iter().all(Vec::is_empty));
     }
 }

@@ -40,7 +40,14 @@ pub struct Manifest {
     #[serde(default)]
     pub layers: Vec<Layer>,
     #[serde(default)]
-    pub unassigned: Vec<u16>,
+    pub unassigned: Vec<Assignment>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Assignment {
+    Code(u16),
+    Name(String),
 }
 
 #[derive(Deserialize)]
@@ -54,7 +61,7 @@ struct Variant {
     #[serde(default)]
     firmware: Vec<Firmware>,
     #[serde(default)]
-    unassigned: Vec<u16>,
+    unassigned: Vec<Assignment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -213,9 +220,10 @@ impl Firmware {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
-    /// Directory names under `keyboards/`, as the firmware reports them.
+    /// Directory names under `keyboards/`.
     pub vendor: String,
     pub model: String,
+    pub device_model: Option<String>,
     pub name: Option<String>,
     pub flash_instructions: String,
     #[serde(default)]
@@ -286,6 +294,7 @@ pub enum Error {
     Parse(toml::de::Error),
     Schema(u32),
     LayoutSource(String),
+    Unassigned(String),
     Empty,
     OutsideMatrix([u8; 2]),
     Duplicate([u8; 2]),
@@ -314,6 +323,7 @@ impl fmt::Display for Error {
             Self::Parse(e) => write!(f, "{e}"),
             Self::Schema(v) => write!(f, "schema {v} is not supported, expected {SCHEMA}"),
             Self::LayoutSource(model) => write!(f, "invalid or missing sibling layout {model:?}"),
+            Self::Unassigned(name) => write!(f, "unknown key in unassigned: {name:?}"),
             Self::Empty => f.write_str("the matrix or the layout is empty"),
             Self::OutsideMatrix(at) => write!(f, "key {at:?} is outside the matrix"),
             Self::Mirror => f.write_str(
@@ -401,11 +411,18 @@ impl Manifest {
             .map_or_else(|| title(vendor), str::to_owned)
     }
 
+    pub fn device_model(&self) -> &str {
+        self.keyboard
+            .device_model
+            .as_deref()
+            .unwrap_or(&self.keyboard.model)
+    }
+
     pub fn name(&self) -> String {
         self.keyboard
             .name
             .clone()
-            .unwrap_or_else(|| format!("{} {}", self.brand(), title(&self.keyboard.model)))
+            .unwrap_or_else(|| format!("{} {}", self.brand(), title(self.device_model())))
     }
 
     pub fn parse(text: &str) -> Result<Self, Error> {
@@ -542,7 +559,7 @@ impl Manifest {
         if self.matrix.rows == 0 || self.matrix.columns == 0 || self.layout.keys.is_empty() {
             return Err(Error::Empty);
         }
-        let model = format!("{}-{}", self.keyboard.vendor, self.keyboard.model);
+        let model = format!("{}-{}", self.keyboard.vendor, self.device_model());
         for firmware in &self.firmware {
             let name = firmware.artifact();
             if name.is_empty()
@@ -713,6 +730,13 @@ impl Manifest {
             }
         }
         self.palette()?;
+        for item in &self.unassigned {
+            if let Assignment::Name(name) = item
+                && self.code(name).is_none()
+            {
+                return Err(Error::Unassigned(name.clone()));
+            }
+        }
         if !self.macros.is_empty()
             && (!self.features.macros
                 || self.macros.len() > 2048
@@ -803,11 +827,33 @@ impl Manifest {
         actions
     }
 
+    fn code(&self, name: &str) -> Option<u16> {
+        hid_reports::names::code(name).or_else(|| self.preview.get(name).map(|a| a.code))
+    }
+
+    fn binding(&self, code: u16) -> u16 {
+        use hid_reports::names::{BATTERY_LEVEL, BLUETOOTH_PAIRING, NONE};
+        if (code == BLUETOOTH_PAIRING && !self.features.bluetooth)
+            || (code == BATTERY_LEVEL && !self.features.battery)
+            || self.unassigned.iter().any(|item| match item {
+                Assignment::Code(value) => *value == code,
+                Assignment::Name(name) => self.code(name) == Some(code),
+            })
+        {
+            NONE
+        } else {
+            code
+        }
+    }
+
     /// A factory layer as one key code per matrix position.
     pub fn layer_keys(&self, layer: usize) -> Result<Vec<u16>, Error> {
         let layer = &self.layers[layer];
         if layer.keys.trim() == "Trans" {
-            return Ok(vec![hid_reports::names::TRANSPARENT; self.positions()]);
+            return Ok(vec![
+                self.binding(hid_reports::names::TRANSPARENT);
+                self.positions()
+            ]);
         }
         let actions = self.multi_actions();
         let mut keyed = vec![false; self.positions()];
@@ -819,8 +865,8 @@ impl Manifest {
             .into_iter()
             .enumerate()
             .map(|(i, cell)| {
-                let code = hid_reports::names::code(cell)
-                    .or_else(|| self.preview.get(cell).map(|a| a.code))
+                let code = self
+                    .code(cell)
                     .or_else(|| {
                         let entry = multi_action(cell)?;
                         let at = actions.iter().position(|a| *a == entry)?;
@@ -841,11 +887,7 @@ impl Manifest {
                         at: [(i / columns) as u8, (i % columns) as u8],
                     });
                 }
-                Ok(if self.unassigned.contains(&code) {
-                    hid_reports::names::NONE
-                } else {
-                    code
-                })
+                Ok(self.binding(code))
             })
             .collect()
     }
@@ -984,14 +1026,43 @@ impl Key {
 mod tests {
     use super::*;
 
-    const DEFY: &str = include_str!("../../../keyboards/dygma/defy/keyboard.toml");
+    const DEFY: &str = include_str!("../../../keyboards/dygma/defy-wireless/keyboard.toml");
     const DEFY_WIRED: &str = include_str!("../../../keyboards/dygma/defy-wired/keyboard.toml");
+
+    #[test]
+    fn shared_layouts_filter_wireless_keys_by_capability_and_accept_named_exclusions() {
+        use hid_reports::names::{BATTERY_LEVEL, BLUETOOTH_PAIRING, ONESHOT_LAYER};
+        let variant = |source: &str| Manifest::parse_with_layout(source, |_| Some(DEFY.into()));
+        let base = |source: &str| variant(source).unwrap().layer_keys(0).unwrap();
+        assert_eq!(&base(DEFY_WIRED)[72..74], &[0, 0]);
+        assert_eq!(
+            &base(&DEFY_WIRED.replace("bluetooth = false", "bluetooth = true"))[72..74],
+            &[BLUETOOTH_PAIRING, 0]
+        );
+        assert_eq!(
+            &base(&DEFY_WIRED.replace("battery = false", "battery = true"))[72..74],
+            &[0, BATTERY_LEVEL]
+        );
+        let exclusions = format!("unassigned = [\"Esc\", \"OSL(1)\", 0x1e]\n{DEFY_WIRED}");
+        let keys = base(&exclusions);
+        assert_eq!((keys[0], keys[1], keys[76]), (0, 0, 0));
+        assert_eq!(base(DEFY_WIRED)[76], ONESHOT_LAYER + 1);
+        assert!(matches!(
+            variant(&exclusions.replace("Esc", "InvalidKey")),
+            Err(Error::Unassigned(_))
+        ));
+        let named = Manifest::parse(&format!(
+            "unassigned = [\"Battery\", \"Bluetooth\"]\n{DEFY}"
+        ))
+        .unwrap();
+        assert_eq!(&named.layer_keys(0).unwrap()[72..74], &[0, 0]);
+    }
 
     #[test]
     fn variants_only_resolve_a_sibling_of_the_same_vendor() {
         for model in ["", "../defy", "defy/other", "/tmp", ".."] {
             let text = DEFY_WIRED.replace(
-                "layout_from = \"defy\"",
+                "layout_from = \"defy-wireless\"",
                 &format!("layout_from = \"{model}\""),
             );
             assert!(matches!(
@@ -1002,7 +1073,7 @@ mod tests {
         for source in [
             None,
             Some(DEFY.replace("vendor = \"dygma\"", "vendor = \"other\"")),
-            Some(DEFY.replace("model = \"defy\"", "model = \"other\"")),
+            Some(DEFY.replace("model = \"defy-wireless\"", "model = \"other\"")),
             Some(DEFY_WIRED.to_owned()),
         ] {
             assert!(Manifest::parse_with_layout(DEFY_WIRED, |_| source).is_err());
@@ -1168,6 +1239,7 @@ mod tests {
     #[test]
     fn names_come_from_the_ids() {
         let mut m = Manifest::parse(DEFY).unwrap();
+        m.keyboard.device_model = None;
         m.keyboard.vendor = "foostan".into();
         m.keyboard.model = "corne-mini".into();
         m.usb.manufacturer = "ZMK Project".into();
@@ -1189,8 +1261,9 @@ mod tests {
         let m = Manifest::parse(DEFY).unwrap();
         assert_eq!(
             (m.keyboard.vendor.as_str(), m.keyboard.model.as_str()),
-            ("dygma", "defy")
+            ("dygma", "defy-wireless")
         );
+        assert_eq!(m.device_model(), "defy");
         assert_eq!((m.usb.vendor_id, m.usb.product_id), (0x35ef, 0x0012));
         assert_eq!(
             (m.usb.manufacturer.as_str(), m.name().as_str()),
@@ -1247,6 +1320,8 @@ mod tests {
     #[test]
     fn factory_macros_need_space_and_a_terminator() {
         let mut m = Manifest::parse(DEFY).unwrap();
+        m.macros = vec![8, 4, 0, 0];
+        m.validate().unwrap();
         m.features.macros = false;
         assert!(matches!(m.validate(), Err(Error::Macros)));
         m.features.macros = true;
@@ -1277,7 +1352,8 @@ mod tests {
         assert_eq!(m.layer_keys(1).unwrap()[75], 0);
         assert_eq!(m.layer_keys(2).unwrap()[1], 0x3a);
         assert_eq!(m.multi_actions(), [[262, 281, 2329, 283, 1]]);
-        assert_eq!(m.macros.len(), 34);
+        assert!(m.macros.is_empty());
+        assert_eq!(base[79], 0);
         let glow = m.layer_colors(0).unwrap();
         assert_eq!((glow[0], glow[69], glow[70], glow[177]), (10, 6, 4, 4));
         let pad = m.layer_colors(1).unwrap();
@@ -1348,7 +1424,12 @@ keys = """
 "##
             ))
         };
-        assert_eq!(parse("Trans").unwrap().layer_keys(0).unwrap(), [0xffff; 4]);
+        let mut transparent = parse("Trans").unwrap();
+        assert_eq!(transparent.layer_keys(0).unwrap(), [0xffff; 4]);
+        transparent
+            .unassigned
+            .push(Assignment::Name("Trans".into()));
+        assert_eq!(transparent.layer_keys(0).unwrap(), [0; 4]);
         let m = parse("A\nB").unwrap();
         assert_eq!(m.layer_keys(0).unwrap(), [0, 4, 5, 0]);
         assert_eq!(m.layer_colors(0).unwrap(), [1, 0]);
@@ -1369,7 +1450,7 @@ keys = """
             ))
         };
         let m = layer(
-            "A Momentary(2)\n__ __",
+            "A MO(1)\n__ __",
             "[layers.colors]\nkeys = \"\"\"\n1 0\n0 0\n\"\"\"\nstrips = [1]",
         )
         .unwrap();

@@ -31,9 +31,14 @@ async function catalogue(browser, name, images, corrupt) {
   const button = label => page.getByRole('button', { name: label, exact: true });
   await page.goto(origin);
   await button('Install firmware').click({ force: true });
+  const dygma = name.startsWith('Dygma ');
+  const brand = button(dygma ? '2 models Dygma' : '2 models ZSA');
+  await brand.waitFor();
+  assert.equal(await button('Select ' + name).count(), 0);
+  await brand.click({ force: true });
   await button('Select ' + name).waitFor();
-  assert.equal(await button('Select Dygma Defy Wired').count(), 1);
-  assert.equal(await button('Select Dygma Defy Wireless').count(), 1);
+  assert.equal(await button('Select Dygma Defy Wired').count(), Number(dygma));
+  assert.equal(await button('Select Dygma Defy Wireless').count(), Number(dygma));
   for (const label of ['Select ' + name, 'Get latest firmware']) {
     await button(label).click({ force: true });
   }

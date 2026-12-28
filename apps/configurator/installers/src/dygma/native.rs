@@ -10,18 +10,6 @@ fn wired_usb() -> (u16, u16) {
     (board.usb_vendor, board.usb_product)
 }
 
-pub fn install_wired_halves(
-    scanner: &[u8],
-    progress: impl FnMut(focus::Step),
-) -> Result<(), String> {
-    embassy_futures::block_on(super::stock::wired(scanner, progress)).map_err(|error| match error {
-        super::stock::Failure::Stopped(reason)
-        | super::stock::Failure::Recovery(reason)
-        | super::stock::Failure::RetryChooser(reason) => reason,
-        super::stock::Failure::Permission => "Serial access denied.".to_owned(),
-    })
-}
-
 fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
     let candidates = serialport::available_ports().map_err(|_| "Cannot list serial ports.")?;
     let ports = candidates

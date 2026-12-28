@@ -1,4 +1,4 @@
-//! Stock Focus bridge. Only the controller restart hands off to the N2 protocol.
+//! Stock Focus bridge for the scanner update and controller restart.
 use super::{
     Backup,
     backup::{Settings, commands, values},
@@ -36,6 +36,7 @@ pub enum Step {
 #[allow(async_fn_in_trait)]
 pub trait Bridge {
     async fn request(&mut self, packet: &[u8], seconds: u8) -> Result<String, String>;
+    async fn restart(&mut self) -> Option<String>;
     fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String>;
     fn progress(&mut self, step: Step);
     fn milliseconds(&self) -> f64;
@@ -164,6 +165,14 @@ async fn write(
     if select(link, side, size_query).await? != before {
         return Err("The scanner changed during preflight.".into());
     }
+    let word = |at| u32::from_le_bytes(scanner[at..at + 4].try_into().unwrap());
+    let expected = Seal {
+        program: word(24),
+        crc: word(20),
+    };
+    if before == expected {
+        return link.expect("upgrade.keyscanner.finish", "true").await;
+    }
     let total = scanner.len() / BLOCK;
     for (i, block) in scanner.as_chunks::<BLOCK>().0.iter().enumerate() {
         link.progress(Step::Writing(side.name, i, total));
@@ -181,11 +190,6 @@ async fn write(
             ));
         }
     }
-    let word = |at| u32::from_le_bytes(scanner[at..at + 4].try_into().unwrap());
-    let expected = Seal {
-        program: word(24),
-        crc: word(20),
-    };
     if verify(link).await? != expected {
         return Err("The new scanner program checksum does not match.".into());
     }
@@ -285,11 +289,17 @@ pub async fn prepare(link: &mut impl Bridge, target: Target, scanner: &[u8]) -> 
     program_halves(link, scanner, size_query).await
 }
 
-pub(super) async fn wired(link: &mut impl Bridge, scanner: &[u8]) -> Result<(), String> {
-    validate_image(scanner)?;
+pub(super) async fn wired(
+    link: &mut impl Bridge,
+    scanner: &[u8],
+) -> Result<Option<String>, String> {
+    validate_scanner(scanner, true)?;
+    let target = crate::targets()
+        .find(|t| t.keyboard == &keyboards::DYGMA_DEFY_WIRED)
+        .ok_or("Missing Wired Neuron installation profile.")?;
     link.progress(Step::Checking);
-    let size_query = capabilities(link, "Dygma Wired", keyboards::DYGMA_DEFY_WIRED.name).await?;
-    link.expect("version", "v2.6.0").await?;
+    let size_query =
+        capabilities(link, target.profile.hardware, target.keyboard.display_name).await?;
     let id = link.query("hardware.chip_id").await?;
     if !id.bytes().all(|b| b.is_ascii_hexdigit())
         || chip_id(&id).is_none()
@@ -297,7 +307,8 @@ pub(super) async fn wired(link: &mut impl Bridge, scanner: &[u8]) -> Result<(), 
     {
         return Err("Cannot confirm the wired Neuron identity. Nothing was written.".into());
     }
-    program_halves(link, scanner, size_query).await
+    program_halves(link, scanner, size_query).await?;
+    Ok(link.restart().await)
 }
 
 async fn program_halves(

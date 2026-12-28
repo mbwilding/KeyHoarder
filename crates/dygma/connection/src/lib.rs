@@ -59,11 +59,10 @@ impl Signals {
     }
 
     pub fn requests_ble_restart(&self, key: u16, state: u8) -> bool {
-        const BLUETOOTH_PAIRING: u16 = 0xd35d;
         self.ble == Ble::Off
             && self.wireless_board
             && self.connectors.contains(&true)
-            && key == BLUETOOTH_PAIRING
+            && key == keyboard_engine::hid::names::BLUETOOTH_PAIRING
             && state & 3 == 2
     }
 

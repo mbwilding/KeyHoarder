@@ -44,7 +44,7 @@ features = ["device", "ignition"]
 [firmware.first_install]
 driver = "stm32-dfu"
 hardware = "Voyager"
-loader_usb = [0x3297, 0x0791]
+loader_usb = [0x3297, 0x0791]  # Ignition bootloader VID, PID
 description = "Only models with the STM32 chip are supported. GD32 models aren’t supported."
 
 [layout]
@@ -88,11 +88,11 @@ palette = [
 [[layers]]
 name = "Main"
 keys = """
-Equal/Esc         1       2   3   4                   5          6                 7                   8      9    0           Minus
-CapsWord          Q       W   E   R                   T          Y                 U                   I      O    P           Backslash
-Backspace/LShift  A       S   D   F                   G          H                 J                   K      L    Semicolon   Quote/RShift
-LGui              Z/LAlt  X   C   V                   B          N                 M                   Comma  Dot  Slash/RAlt  RCtrl
-                                  Enter/Momentary(2)  Tab/LCtrl  Backspace/LShift  Space/Momentary(3)
+Equal/Esc         1       2  3  4            5          6                 7            8      9    0           Minus
+CapsWord          Q       W  E  R            T          Y                 U            I      O    P           Backslash
+Backspace/LShift  A       S  D  F            G          H                 J            K      L    Semicolon   Quote/RShift
+LGui              Z/LAlt  X  C  V            B          N                 M            Comma  Dot  Slash/RAlt  RCtrl
+                                LT(1,Enter)  Tab/LCtrl  Backspace/LShift  LT(2,Space)
 """
 
 [layers.colors]

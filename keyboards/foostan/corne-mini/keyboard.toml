@@ -67,7 +67,7 @@ keys = """
 Q       W         E       R        T    Y  U        I       O         P
 A/LGui  S/LShift  D/LAlt  F/LCtrl  G    H  J/RCtrl  K/RAlt  L/RShift  Semicolon/RGui
 Z       X         C       V        B    N  M        Comma   Dot       Slash
-LGui  Momentary(2)  Space    Enter  Tab/Momentary(3)  Backspace
+LGui  MO(1)  Space    Enter  LT(2,Tab)  Backspace
 """
 
 [[layers]]
@@ -76,7 +76,7 @@ keys = """
 Esc     Trans     Trans    End           Home        6      7        8       9         0
 A/LGui  S/LShift  Up/LAlt  Delete/LCtrl  PageUp      0      4/RCtrl  5/RAlt  6/RShift  PageUp/RGui
 Delete  Left      Down     Right         PageDown    Trans  1        2       3         Delete
-LGui  Trans  Space    Enter  Momentary(4)  Trans
+LGui  Trans  Space    Enter  MO(3)  Trans
 """
 
 [[layers]]
@@ -85,7 +85,7 @@ keys = """
 Shift+1  Shift+2  Shift+3  Shift+4      Shift+5        Shift+6      Shift+7      Shift+8         Shift+9          Shift+0
 Trans    Trans    Up/LAlt  Quote/LCtrl  Grave          Minus        Equal/RCtrl  LBracket/RAlt   RBracket/RShift  Backslash/RGui
 Trans    Left     Down     Right        Shift+Grave    Shift+Minus  Shift+Equal  Shift+LBracket  Shift+RBracket   Shift+Backslash
-LGui  Momentary(4)  Space    Enter  Trans  Trans
+LGui  MO(3)  Space    Enter  Trans  Trans
 """
 
 [[layers]]

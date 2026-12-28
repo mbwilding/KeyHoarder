@@ -110,8 +110,8 @@ pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
     pub show_details: bool,
-    pub virtual_brand: Option<&'static str>,
-    pub virtual_search: TextEdit,
+    pub model_brand: Option<&'static str>,
+    pub model_search: TextEdit,
     pub layer: u8,
     pub pressed_layer: Option<u8>,
     pub key_drag: Option<KeyDrag>,
@@ -155,8 +155,8 @@ impl Default for Ui {
             expanded: false,
             choosing_virtual: false,
             show_details: false,
-            virtual_brand: None,
-            virtual_search: TextEdit::new(""),
+            model_brand: None,
+            model_search: TextEdit::new(""),
             layer: 0,
             pressed_layer: None,
             key_drag: None,
@@ -296,8 +296,8 @@ impl State {
         }
         self.page = page;
         self.ui.choosing_virtual = false;
-        self.ui.virtual_brand = None;
-        self.ui.virtual_search = TextEdit::new("");
+        self.ui.model_brand = None;
+        self.ui.model_search = TextEdit::new("");
         self.ui.dialog = None;
         self.close_menus();
         self.close_macros();

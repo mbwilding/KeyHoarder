@@ -49,6 +49,7 @@ fn main() {
     let parts: Vec<u64> = version.split('.').map(|n| n.parse().unwrap()).collect();
     writeln!(out, "pub const VERSION_PARTS: [u64; 3] = {parts:?};").unwrap();
     let mut names = Vec::new();
+    let mut selected = None;
     let mut wired = Vec::new();
     let mut preview = std::collections::BTreeMap::new();
     let mut artifacts = std::collections::BTreeSet::new();
@@ -117,14 +118,15 @@ fn main() {
                 }
             }
             let (width, height) = m.extent();
-            let name = format!("{}_{}", m.keyboard.vendor, m.keyboard.model)
+            let name = format!("{}_{}", m.keyboard.vendor, m.device_model())
                 .to_uppercase()
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, #[cfg(not(target_os = \"none\"))] directory: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
+                m.device_model(),
                 m.keyboard.model,
                 m.name(),
                 m.keyboard.experimental,
@@ -221,14 +223,16 @@ fn main() {
                 )
                 .unwrap();
             }
+            if model == root.join(&chosen) {
+                selected = Some(name.clone());
+            }
             names.push(name);
         }
     }
-    let board = chosen.to_uppercase().replace(['/', '-'], "_");
-    assert!(
-        names.contains(&board),
-        "KEYBOARD={chosen} names no keyboards/<vendor>/<model>/keyboard.toml"
-    );
+    names.sort();
+    let board = selected.unwrap_or_else(|| {
+        panic!("KEYBOARD={chosen} names no keyboards/<vendor>/<model>/keyboard.toml")
+    });
     writeln!(
         out,
         "/// The keyboard this build is for: `KEYBOARD=<vendor>/<model>`.\npub const BOARD: Keyboard = {board};"

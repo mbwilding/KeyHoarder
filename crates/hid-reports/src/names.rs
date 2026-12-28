@@ -12,6 +12,8 @@ pub const MOMENTARY_LAYER: u16 = TOGGLE_LAYER + 42;
 pub const MOVE_TO_LAYER: u16 = MOMENTARY_LAYER + 42;
 /// Layers a layer key can name.
 pub const LAYERS: u16 = 32;
+pub const ONESHOT_LAYER: u16 = 0xc009;
+pub const ONESHOT_LAYERS: u16 = 8;
 pub const TAP_HOLD_MODIFIER: u16 = 49169;
 pub const TAP_HOLD_LAYER: u16 = 51218;
 /// Layers a tap-hold key can hold.
@@ -30,7 +32,10 @@ pub const MUSIC_TOGGLE: u16 = 0xf00a;
 pub const MUSIC_MODE: u16 = 0xf00b;
 pub const MULTI_ACTION: u16 = 53980;
 pub const BOOTLOADER: u16 = 0xf00c;
+pub const BATTERY_LEVEL: u16 = 0xd35c;
 pub const BLUETOOTH_PAIRING: u16 = 0xd35d;
+pub const MEDIA_VOLUME_UP: u16 = 0x5ce9;
+pub const MEDIA_VOLUME_DOWN: u16 = 0x5cea;
 pub const CAPS_WORD: u16 = 54371;
 const FIRST_MODIFIER: u16 = 0xe0;
 
@@ -50,6 +55,8 @@ const SHORT: &[(&str, u16)] = &[
     ("PreviousEffect", PREVIOUS_EFFECT),
     ("ToggleLeds", TOGGLE_LEDS),
     ("CapsWord", CAPS_WORD),
+    ("Bluetooth", BLUETOOTH_PAIRING),
+    ("Battery", BATTERY_LEVEL),
     ("Hyper", 0x1be1),
     ("Meh", 0x0be1),
     ("MouseUp", 0x5001),
@@ -90,6 +97,8 @@ const SHORT: &[(&str, u16)] = &[
     ("MediaPrevious", 22710),
     ("MediaNext", 22709),
     ("MediaMute", 19682),
+    ("VolUp", MEDIA_VOLUME_UP),
+    ("VolDown", MEDIA_VOLUME_DOWN),
     ("1", Key::N1 as u16),
     ("2", Key::N2 as u16),
     ("3", Key::N3 as u16),
@@ -102,11 +111,22 @@ const SHORT: &[(&str, u16)] = &[
     ("0", Key::N0 as u16),
 ];
 
-const LAYER_KEYS: &[(&str, u16)] = &[
-    ("MoveTo", MOVE_TO_LAYER),
-    ("Toggle", TOGGLE_LAYER),
-    ("Momentary", MOMENTARY_LAYER),
-];
+fn layer_action(name: &str) -> Option<u16> {
+    let (key, index) = name.strip_suffix(')')?.split_once('(')?;
+    let index = index.parse::<u16>().ok()?;
+    let (base, layer, limit) = match key {
+        "MO" => (MOMENTARY_LAYER, index, LAYERS),
+        "OSL" => (ONESHOT_LAYER, index, ONESHOT_LAYERS),
+        "TO" => (MOVE_TO_LAYER, index, LAYERS),
+        "TG" => (TOGGLE_LAYER, index, LAYERS),
+        "Momentary" => (MOMENTARY_LAYER, index.checked_sub(1)?, LAYERS),
+        "OneShot" => (ONESHOT_LAYER, index.checked_sub(1)?, ONESHOT_LAYERS),
+        "MoveTo" => (MOVE_TO_LAYER, index.checked_sub(1)?, LAYERS),
+        "Toggle" => (TOGGLE_LAYER, index.checked_sub(1)?, LAYERS),
+        _ => return None,
+    };
+    (layer < limit).then(|| base + layer)
+}
 
 fn number(text: &str) -> Option<u16> {
     match text.strip_prefix("0x") {
@@ -122,15 +142,8 @@ fn plain(name: &str) -> Option<u16> {
     if let Some(&(_, key)) = Key::ALL.iter().find(|(n, _)| *n == name) {
         return Some(key as u16);
     }
-    for &(prefix, base) in LAYER_KEYS {
-        if let Some(layer) = name
-            .strip_prefix(prefix)
-            .and_then(|rest| rest.strip_prefix('('))
-            .and_then(|rest| rest.strip_suffix(')'))
-        {
-            let layer = layer.parse::<u16>().ok()?;
-            return (1..=LAYERS).contains(&layer).then(|| base + layer - 1);
-        }
+    if name.ends_with(')') {
+        return layer_action(name);
     }
     name.starts_with("0x").then(|| number(name)).flatten()
 }
@@ -139,12 +152,14 @@ fn usage(name: &str) -> Option<u16> {
     plain(name).filter(|code| (1..FIRST_MODIFIER).contains(code))
 }
 
-/// The key code a layer cell names: a [`Key`] variant such as `Esc`, a digit, `__` for no
-/// key, `Trans`, a lighting or media key, `CapsWord`, `MoveTo(n)`, `Toggle(n)` or
-/// `Momentary(n)` with a layer counted from one, or a raw code such as `0x4300`. `Shift+1`
-/// holds modifiers with a key, and `Enter/LShift` or `Space/Momentary(2)` is a key when
-/// tapped and a modifier or layer when held.
+/// QMK layer indices start at zero. The original long names count from one.
 pub fn code(name: &str) -> Option<u16> {
+    if let Some(args) = name.strip_prefix("LT(").and_then(|s| s.strip_suffix(')')) {
+        let (layer, tap) = args.split_once(',')?;
+        let layer = layer.parse::<u16>().ok()?;
+        let tap = usage(tap)?;
+        return (layer < TAP_HOLD_LAYERS).then(|| TAP_HOLD_LAYER + (layer << 8) + tap);
+    }
     if let Some((tap, hold)) = name.split_once('/') {
         let tap = usage(tap)?;
         let hold = plain(hold)?;
@@ -179,12 +194,49 @@ mod tests {
         assert_eq!(code("NextEffect"), Some(0x4300));
         assert_eq!(code("MoveTo(1)"), Some(0x4454));
         assert_eq!(code("Momentary(2)"), Some(0x442b));
+        assert_eq!(code("OneShot(2)"), Some(0xc00a));
+        assert_eq!(code("OneShot(8)"), Some(0xc010));
+        assert_eq!(code("OneShot(0)"), None);
+        assert_eq!(code("OneShot(9)"), None);
+        assert_eq!(code("Bluetooth"), Some(0xd35d));
+        assert_eq!(code("Battery"), Some(0xd35c));
+        assert_eq!(code("VolUp"), Some(0x5ce9));
+        assert_eq!(code("VolDown"), Some(0x5cea));
+        assert_eq!(code("VolumeUp"), Some(0x48e9));
         assert_eq!(code("Toggle(10)"), Some(0x4409));
         assert_eq!(code("0x4302"), Some(0x4302));
         assert_eq!(code("MoveTo(0)"), None);
         assert_eq!(code("MoveTo(33)"), None);
         assert_eq!(code("Escape"), None);
         assert_eq!(code("12"), None);
+    }
+
+    #[test]
+    fn qmk_layer_indices_start_at_zero() {
+        for (short, long) in [
+            ("MO(0)", "Momentary(1)"),
+            ("MO(2)", "Momentary(3)"),
+            ("OSL(1)", "OneShot(2)"),
+            ("OSL(7)", "OneShot(8)"),
+            ("TO(0)", "MoveTo(1)"),
+            ("TG(31)", "Toggle(32)"),
+            ("LT(1,Enter)", "Enter/Momentary(2)"),
+            ("Space/MO(2)", "Space/Momentary(3)"),
+        ] {
+            assert_eq!(code(short), Some(code(long).unwrap()), "{short}");
+        }
+        for invalid in [
+            "MO(32)",
+            "OSL(8)",
+            "TG(-1)",
+            "TO(65535)",
+            "LT(8,A)",
+            "LT(1,LCtrl)",
+            "LT(1,)",
+            "LT(1,A,B)",
+        ] {
+            assert_eq!(code(invalid), None, "{invalid}");
+        }
     }
 
     #[test]

@@ -1,8 +1,8 @@
 use super::{bar, stage};
 use crate::app::{Flash, Page, State, install::Stage as Install};
-use crate::ui::components::{controls, keyboard, surface};
+use crate::ui::components::{catalogue, controls, keyboard, surface};
 use crate::ui::theme::{self, Palette};
-use firmware_installer::{Driver, Package, Target, dfu, dygma, targets};
+use firmware_installer::{Driver, Package, Target, dfu, dygma};
 use rune::{El, col, el, row, text};
 
 pub fn first_install(s: &State, p: &Palette) -> El {
@@ -35,7 +35,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
             |s| {
                 if s.install.target.is_some() {
                     s.cancel_install();
-                } else {
+                } else if !catalogue::back(s) {
                     s.go(Page::Devices);
                 }
             },
@@ -82,17 +82,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
             p,
             "This installer is experimental. Connect one keyboard and close other keyboard apps.",
         ));
-        for target in targets() {
-            content = content.child(surface::keyboard_entry(
-                p,
-                &format!("stock-{}", target.firmware.artifact),
-                Some(target.keyboard),
-                target.keyboard.display_name,
-                target.profile.description,
-                "Select",
-                move |s| s.select_install(target, false),
-            ));
-        }
+        content = catalogue::choices(s, p, content, catalogue::Mode::Install);
     }
     super::super::body(p, content)
 }
@@ -104,7 +94,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     }
     let wired = target.profile.driver == Driver::FocusUf2;
     if wired {
-        content = content.child(caution(p,"Only for the Y-shaped Wired Neuron on Dygma 2.6.0. Installation and recovery are untested on hardware. Back up your layout in Bazecor first."))
+        content = content.child(caution(p,"Only for the Y-shaped Wired Neuron running Dygma firmware. Installation and recovery are untested on hardware. Back up your layout in Bazecor first."))
             .child(super::wired_guide(p));
     }
     let scanner = s.picking_scanner();
@@ -312,15 +302,15 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 return content.child(surface::note(p,"Save the UF2 to your computer. Leave the Neuron on stock firmware until both halves are verified."))
                     .child(row().child(save_uf2(p, s)));
             }
-            content.child(caution(p, "This replaces both scanners. Keep USB connected until both halves are verified."))
+            content.child(caution(p, "This updates both halves if needed, then restarts the Neuron. Keep USB connected."))
                 .child(row().child(action(p,"Install both halves")))
         }
         Install::Done(error) if wired => {
             if let Some(why) = error {
-                content = content.child(surface::alert(p, "Keyboard not connected", why));
+                content = content.child(surface::alert(p, "Check the Neuron connection", why));
             }
             content.child(title(p,"Both halves verified. Now install the Neuron."))
-                .child(surface::note(p,"Unplug the Neuron. Hold the recessed button on the back while reconnecting USB, then release it."))
+                .child(surface::note(p,"Wait for the RPI-RP2 drive. If it doesn’t appear, unplug the Neuron and hold its recessed button while reconnecting USB, then release it."))
                 .child(surface::note(p,"Copy the saved Neuron UF2 to RPI-RP2. Wait for the drive to disappear and the keyboard to restart."))
                 .child(super::wired_guide(p))
                 .child(super::actions().child(save_uf2(p, s)).child(controls::primary(p, "wired-connect", "Connect Defy Wired", !s.flash.busy(), State::connect_installed)))

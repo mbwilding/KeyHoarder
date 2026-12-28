@@ -28,7 +28,6 @@ const USAGE: &str = "cargo xtask keyboards
 cargo xtask screenshots
 cargo xtask package-desktop [version]
 cargo xtask release
-cargo xtask flash-defy-wired-halves (--check | --install | --restore) <stock-2.6.0-directory>
 cargo xtask flash-moonlander <backup> [--image FILE] [--install SHA256]
 cargo xtask web-firmware [previous-manifest.json]
 cargo xtask scanner-test [--budget | --cold-cable DIR | --service-loader ZIP IMAGE...]
@@ -91,11 +90,6 @@ fn run(args: &[String]) -> Result<()> {
     let root = root();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        [
-            "flash-defy-wired-halves",
-            mode @ ("--check" | "--install" | "--restore"),
-            folder,
-        ] => firmware::wired_halves(&root, mode, folder.as_ref()),
         ["scanner-test", rest @ ..] => scanner::test(&root, rest),
         ["release"] => release::prepare(&root),
         ["package-desktop"] => desktop::package(&root, None),

@@ -45,10 +45,10 @@ fn home_centres_the_list_and_switches_to_the_virtual_chooser() {
 }
 
 #[test]
-fn virtual_search_matches_brand_and_model_and_resets() {
+fn model_search_matches_brand_and_model_and_resets() {
     let mut rt = runtime(State::new());
     click(&mut rt, "add-virtual");
-    click(&mut rt, "virtual-search");
+    click(&mut rt, "model-search");
     rt.paste("zSa");
     settle(&mut rt);
     assert!(rt.find("virtual/zsa/voyager").is_some());
@@ -60,11 +60,11 @@ fn virtual_search_matches_brand_and_model_and_resets() {
     assert!(rt.find("virtual/zsa/moonlander").is_some());
     rt.paste("xyz");
     settle(&mut rt);
-    assert!(rt.find("virtual-empty").is_some());
+    assert!(rt.find("model-empty").is_some());
     click(&mut rt, "virtual-back");
     click(&mut rt, "add-virtual");
     assert!(rt.find("brand/foostan").is_some());
-    click(&mut rt, "virtual-search");
+    click(&mut rt, "model-search");
     rt.paste("corne");
     settle(&mut rt);
     click(&mut rt, "virtual/foostan/corne-mini");
@@ -72,6 +72,24 @@ fn virtual_search_matches_brand_and_model_and_resets() {
         rt.state.ready().unwrap().layout,
         Some(&keyboards::FOOSTAN_CORNE_MINI)
     );
+}
+
+#[test]
+fn firmware_search_includes_only_installable_models_and_keeps_the_filter_on_back() {
+    let mut rt = runtime(State::new());
+    click(&mut rt, "nav/Firmware");
+    assert!(rt.find("brand/foostan").is_none());
+    click(&mut rt, "model-search");
+    rt.paste("defy wired");
+    settle(&mut rt);
+    let wired = "stock-dygma-defy-wired-neuron";
+    assert!(rt.find("stock-dygma-defy-neuron-wireless").is_none());
+    click(&mut rt, wired);
+    click(&mut rt, "stock-back");
+    assert!(rt.find(wired).is_some());
+    click(&mut rt, "stock-back");
+    click(&mut rt, "add-virtual");
+    assert!(rt.find("brand/foostan").is_some());
 }
 
 #[test]

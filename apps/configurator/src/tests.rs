@@ -38,17 +38,11 @@ fn connected() -> State {
 fn without_factory_actions() -> State {
     let mut s = connected();
     s.set_key(0, 64, 0);
-    s.set_key(0, 79, 0);
-    for (table, len) in [
-        (Table::Macros, keyboards::DYGMA_DEFY.macros.len()),
-        (Table::MultiActions, 12),
-    ] {
-        s.write(&Request::WriteTable {
-            table,
-            offset: 0,
-            data: &vec![0; len],
-        });
-    }
+    s.write(&Request::WriteTable {
+        table: Table::MultiActions,
+        offset: 0,
+        data: &[0; 12],
+    });
     s.reload();
     s
 }
@@ -307,6 +301,9 @@ fn editor_pages_need_a_keyboard() {
     assert_eq!(rt.state.page, Page::Firmware);
     for target in firmware_installer::targets() {
         let key = format!("stock-{}", target.firmware.artifact);
+        assert!(rt.find("brand/foostan").is_none());
+        assert!(rt.find(&key).is_none());
+        click_visible(&mut rt, &format!("brand/{}", target.keyboard.vendor));
         assert_eq!(
             rt.find(&format!("experimental/{key}")).is_some(),
             target.keyboard.experimental
@@ -321,6 +318,8 @@ fn editor_pages_need_a_keyboard() {
             cfg!(feature = "hosted-firmware")
         );
         assert!(rt.find("local-firmware").is_some());
+        click(&mut rt, "stock-back");
+        assert!(rt.find(&key).is_some());
         click(&mut rt, "stock-back");
     }
     click(&mut rt, "stock-back");
@@ -766,11 +765,9 @@ fn restoring_defy_base_keeps_custom_actions_and_reuses_the_factory_ones() {
         s.reload();
         let kb = s.ready().unwrap();
         assert_eq!(kb.key(0, 64), kc::MULTI_ACTION + 1);
-        assert_eq!(kb.key(0, 79), kc::MACRO + 1);
+        assert_eq!(kb.key(0, 79), 0);
         assert_eq!(kb.multi_actions, [custom, [262, 281, 2329, 283, 1]]);
-        assert_eq!(kb.macros.len(), 2);
-        assert_eq!(kb.macros[0], [macros::Step::Tap(4)]);
-        assert_eq!(kb.macros[1], macros::parse(keyboards::DYGMA_DEFY.macros)[0]);
+        assert_eq!(kb.macros, [vec![macros::Step::Tap(4)]]);
     }
 }
 
@@ -2518,10 +2515,10 @@ fn corne_mini_previews_the_keyboard_hoarders_zmk_layout() {
         (0, 21, "L/RShift"),
         (0, 22, "Semicolon/RGui"),
         (0, 39, "LGui"),
-        (0, 40, "Momentary(2)"),
+        (0, 40, "MO(1)"),
         (0, 41, "Space"),
         (0, 42, "Enter"),
-        (0, 43, "Tab/Momentary(3)"),
+        (0, 43, "LT(2,Tab)"),
         (0, 44, "Backspace"),
         (1, 1, "Esc"),
         (1, 19, "4/RCtrl"),

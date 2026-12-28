@@ -48,7 +48,6 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 | `cargo xtask package-desktop VERSION` | Package existing release binaries for the current platform in `target/desktop` |
 | `cargo xtask release` | Verify the catalogue and stage all firmware files in `target/downloads` when a release is due |
 | `cargo xtask firmware dygma/defy-wired` | Build the experimental [Wired Neuron UF2 and scanner BIN](docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) without touching hardware |
-| `cargo xtask flash-defy-wired-halves --check STOCK` | Verify both Dygma 2.6.0 recovery files in `STOCK` offline. `--install` builds and writes KeyHoarder scanners and `--restore` writes stock scanners. Both need a stock Wired Neuron and a physical key press. |
 | `cargo xtask screenshots` | Replace the generated PNGs in `docs/images` with the selected virtual Defy views |
 | `cargo xtask links` | Check local Markdown links and headings |
 | `cargo xtask all --list` | List [offline hardware replays](docs/harness.md) |
@@ -75,7 +74,7 @@ Check shared code against different layouts. The standalone fixture lives outsid
 
 ```sh
 KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
-for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander dygma/defy; do
+for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander dygma/defy-wireless; do
   KEYBOARD="$board" cargo test --locked --lib -p keyboards -p keyboard-engine -p keyboard-settings -p keyboard-lighting -p usb-composite -p split-matrix -p hid-reports
 done
 ```
@@ -118,9 +117,9 @@ The [release workflow](.github/workflows/release.yml) runs on pull requests and 
 
 Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). A change to a firmware image or desktop app inputs triggers a GitHub release. A website change alone can deploy without creating a release.
 
-Every GitHub release includes all firmware downloads, including the experimental Defy Wired scanner BIN and Neuron UF2. The catalogue lists UF2 files separately so existing desktop clients can still read the BIN entries. The first release and releases with desktop changes also include all three desktop apps. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons.
+Every GitHub release includes all firmware downloads, including the experimental Defy Wired scanner BIN and Neuron UF2. The catalogue lists UF2 files separately so existing desktop clients can still read the BIN entries. The first release and releases with desktop changes also include all three desktop apps. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons. The build generates the checksums from the files it produces. The installer uses the catalogue to verify downloads.
 
-On pushes, the workflow checks desktop inputs against the last published release before starting the Linux, Windows and macOS jobs. A firmware change alone can ship without waiting for a Mac runner. Pull requests and manual runs still build and verify all three apps. Use a manual run on a branch to check changes to the packaging workflow without publishing.
+On pushes, the workflow checks desktop inputs against the last published release before starting the Linux, Windows and macOS jobs. Cancelling a run before deployment leaves the comparison unchanged. The next run includes changes since the last release, even across several commits. A firmware change alone can ship without waiting for a Mac runner. Pull requests and manual runs still build and verify all three apps. Use a manual run on a branch to check changes to the packaging workflow without publishing.
 
 The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
 

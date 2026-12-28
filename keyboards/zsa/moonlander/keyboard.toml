@@ -39,7 +39,7 @@ features = ["device", "rom-dfu", "expander-a7-high"]
 [firmware.first_install]
 driver = "stm32-dfu"
 hardware = "Moonlander Mark I"
-loader_usb = [0x0483, 0xdf11]
+loader_usb = [0x0483, 0xdf11]  # STM32 ROM DFU bootloader VID, PID
 description = "Revision A only. Revision B isn’t supported."
 
 [shapes]
@@ -96,11 +96,11 @@ palette = [
 [[layers]]
 name = "Main"
 keys = """
-Equal               1         2   3     4      5      Left                          Right      6      7   8      9         0                       Minus
-Delete              Q         W   E     R      T      Toggle(2)                     Toggle(2)  Y      U   I      O         P                       Backslash
-Backspace           A         S   D     F      G      Hyper                         Meh        H      J   K      L         Semicolon/Momentary(3)  Quote/LGui
-LShift              Z/LCtrl   X   C     V      B      Application/LAlt              Esc/LCtrl  N      M   Comma  Dot       Slash                   RShift
-Grave/Momentary(2)  CapsWord  No  Left  Right  Space  Backspace         LGui  LAlt  Tab        Enter  Up  Down   LBracket  RBracket/RCtrl          Momentary(2)
+Equal        1         2   3     4      5      Left                          Right      6      7   8      9         0                Minus
+Delete       Q         W   E     R      T      TG(1)                         TG(1)      Y      U   I      O         P                Backslash
+Backspace    A         S   D     F      G      Hyper                         Meh        H      J   K      L         LT(2,Semicolon)  Quote/LGui
+LShift       Z/LCtrl   X   C     V      B      Application/LAlt              Esc/LCtrl  N      M   Comma  Dot       Slash            RShift
+LT(1,Grave)  CapsWord  No  Left  Right  Space  Backspace         LGui  LAlt  Tab        Enter  Up  Down   LBracket  RBracket/RCtrl   MO(1)
 """
 
 [layers.colors]

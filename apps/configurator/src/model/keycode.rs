@@ -29,7 +29,7 @@ pub const LAYER_TOGGLE: u16 = 0x4400;
 pub const LAYER_SHIFT: u16 = 17450;
 pub const LAYER_LOCK: u16 = 17492;
 pub const ONESHOT_MODIFIER: u16 = 49153;
-pub const ONESHOT_LAYER: u16 = 49161;
+pub const ONESHOT_LAYER: u16 = hid_reports::names::ONESHOT_LAYER;
 pub const TAP_HOLD_MODIFIER: u16 = 49169;
 pub const TAP_HOLD_LAYER: u16 = 51218;
 pub const MACRO: u16 = 53852;
@@ -38,7 +38,7 @@ pub const AUTOSHIFT: u16 = 54115;
 pub const CAPS_WORD: u16 = 54371;
 
 pub const MACROS: u16 = 128;
-pub const ONESHOT_LAYERS: u8 = 8;
+pub const ONESHOT_LAYERS: u8 = hid_reports::names::ONESHOT_LAYERS as u8;
 pub const TAP_HOLD_LAYERS: u8 = 8;
 pub const FIRST_MODIFIER: u8 = 224;
 
@@ -100,8 +100,18 @@ pub const MEDIA: &[Special] = &[
     special(22709, "Media", "Next", "Next track"),
     special(22713, "Media", "Shuf", "Shuffle"),
     special(19682, "Media", "Mute", "Mute"),
-    special(23786, "Media", "Vol-", "Volume down"),
-    special(23785, "Media", "Vol+", "Volume up"),
+    special(
+        hid_reports::names::MEDIA_VOLUME_DOWN,
+        "Media",
+        "Vol-",
+        "Volume down",
+    ),
+    special(
+        hid_reports::names::MEDIA_VOLUME_UP,
+        "Media",
+        "Vol+",
+        "Volume up",
+    ),
 ];
 
 pub const LED: &[Special] = &[
@@ -165,7 +175,7 @@ pub const MOUSE_WHEEL: &[Special] = &[
 ];
 
 pub const BATTERY: &[Special] = &[special(
-    54108,
+    hid_reports::names::BATTERY_LEVEL,
     "Batt",
     "Level",
     "Battery shortcut inactive. Check the level on Home.",

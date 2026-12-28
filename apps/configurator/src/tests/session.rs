@@ -44,7 +44,7 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
-    assert_eq!(kb.macros.len(), 1);
+    assert!(kb.macros.is_empty());
     assert_eq!(kb.multi_actions, [[262, 281, 2329, 283, 1]]);
     assert!(kb.chords.is_empty());
 }

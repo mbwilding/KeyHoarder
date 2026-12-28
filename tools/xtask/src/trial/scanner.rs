@@ -80,7 +80,7 @@ pub(super) fn run(
             "--bin",
             "scanner-guest",
         ],
-        "dygma/defy",
+        "dygma/defy-wireless",
     )?;
     let kernel = work
         .join("target")

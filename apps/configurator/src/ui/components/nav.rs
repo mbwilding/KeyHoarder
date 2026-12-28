@@ -76,7 +76,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .and_then(|kb| kb.layout)
         .is_some_and(|b| b.experimental);
     let mut label = col().grow(1.).shrink();
-    let name = if touch {
+    let name = if touch || s.simulated() {
         if !experimental && (tight || s.simulated()) {
             label = label.child(
                 row()
@@ -112,7 +112,16 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         s.session_name()
     };
     if experimental {
-        label = label.child(super::controls::experimental(p).key("editor-experimental"));
+        label = label.child(
+            row()
+                .items_center()
+                .gap(6.)
+                .child(super::controls::experimental(p).key("editor-experimental"))
+                .children(
+                    (!touch && s.simulated())
+                        .then(|| text(s.connection_label()).font(theme::TINY).color(p.muted)),
+                ),
+        );
     }
     let label = label.child(text(name).font(font).color(p.text).truncate());
     let trigger = p

@@ -458,7 +458,7 @@ impl State {
                         })
                         .await
                         {
-                            Ok(()) => Stage::Done(None),
+                            Ok(warning) => Stage::Done(warning),
                             Err(why) => why.into(),
                         }
                     } else {

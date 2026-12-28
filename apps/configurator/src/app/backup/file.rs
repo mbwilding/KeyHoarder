@@ -330,7 +330,7 @@ mod tests {
         let kb = state.ready().unwrap();
         let mut file: Backup = toml::from_slice(&encode(kb).unwrap()).unwrap();
         assert_eq!(file.tables.multi_actions, [262, 281, 2329, 283, 1]);
-        assert_eq!(file.tables.macros, &keyboards::DYGMA_DEFY.macros[..32]);
+        assert!(file.tables.macros.is_empty());
         file.tables.multi_actions.clear();
         file.tables.macros = vec![8, 4];
         let model = decode(kb, toml::to_string(&file).unwrap().as_bytes()).unwrap();

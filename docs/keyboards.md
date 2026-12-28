@@ -13,7 +13,9 @@ schema = 1
 
 [keyboard]
 vendor = "dygma"
-model = "defy"
+model = "defy-wireless"
+device_model = "defy"
+display_name = "Dygma Defy Wireless"
 flash_instructions = "Tap the top left key on the left half."
 
 [usb]
@@ -39,7 +41,7 @@ multi = true
 rf = true
 split = true
 
-# One entry per controller. `cargo xtask firmware dygma/defy` builds them.
+# One entry per controller. `cargo xtask firmware dygma/defy-wireless` builds them.
 
 [[firmware]]
 board = "neuron-wireless"
@@ -51,7 +53,7 @@ features = ["device"]
 [firmware.first_install]
 driver = "focus-n2"
 hardware = "Defy-wireless"
-loader_usb = [0x35ef, 0x0013]
+loader_usb = [0x35ef, 0x0013]  # Wireless Neuron N2 bootloader VID, PID
 description = "Wireless Neuron and both halves. Works by cable, wirelessly and docked."
 
 [layout]
@@ -61,16 +63,17 @@ keys = [
 ]
 ```
 
-* `vendor` and `model` must match the directory names and what the firmware reports in `Describe`. KeyHoarder uses them to find the drawing.
+* `vendor` and `model` match the directory names. If an existing keyboard changes directory, set `device_model` to its original model ID. Defy Wireless keeps `defy` in device reports and backups, and retains its USB name and firmware filenames.
 * The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
 * `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
 * `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Set `rf`, `bluetooth`, `battery` and `split` independently. The registry derives wireless lighting support from RF or Bluetooth. The flags describe capabilities. Actual transport drivers belong in the controller package.
 * Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
 * Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
-* To share a physical layout with another model from the same vendor, use the top level `layout_from` and list any unavailable action codes in `unassigned`. The [wired Defy](../keyboards/dygma/defy-wired/keyboard.toml) uses `layout_from = "defy"` and omits battery and Bluetooth bindings. USB identity, features and firmware stay specific to the controller.
+* To reuse a sibling model’s layout, set `layout_from` at the top of the file. The [wired Defy](../keyboards/dygma/defy-wired/keyboard.toml) uses `layout_from = "defy-wireless"`. At build time, `bluetooth = false` clears the `Bluetooth` binding and `battery = false` clears `Battery`. These are the only two automatic exclusions. They apply to factory keys and leave saved layouts alone. See the [Defy defaults](devices/dygma/defy.md#default-layout).
+* Use `unassigned` for other keys to leave blank. It accepts a mix of names and numeric codes, for example `unassigned = ["Bluetooth", "Battery", "OSL(1)", 0x4300]`. Unknown names fail the build.
 * Set `experimental = true` under `[keyboard]` to show the Experimental badge. Use `display_name` for a Configurator label that differs from the advertised USB or Bluetooth name.
-* Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build, `focus-uf2` for the experimental wired Defy with manual UF2 copying, or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
+* Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build, `focus-uf2` for the experimental wired Defy with manual UF2 copying, or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. The two values in `loader_usb` are the USB vendor ID and product ID reported in bootloader mode. These can differ from the IDs in `[usb]` during normal use. The RP2040 ROM bootloader uses `2e8a:0003` on many boards, so those IDs alone cannot identify a Wired Neuron. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
 ### Mirrored layouts
@@ -161,7 +164,7 @@ For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to 
 
 Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows allow `__` or `Trans` in the gaps. Set `keys = "Trans"` to make every position transparent.
 
-The [Defy](../keyboards/dygma/defy/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/9ec3931d1bb28e31dc90676f351f2d5bcf2933af/src/api/hardware-virtual/DefyWireless.ts). The right thumb can select Navigation for one key. Hold the left layer key for FKeys. The other seven slots start unnamed with their lights off. Existing saved settings take precedence.
+The [Defy](../keyboards/dygma/defy-wireless/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/hardware-virtual/DefyWireless.ts). Defy Wireless keeps the Bluetooth and battery bindings. [Defy Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) leaves those positions blank. Both start with an empty macro list and the last right thumb key unassigned. The right thumb can select Navigation for one key. Hold the left layer key for FKeys. Only these three layers are defined. The remaining slots are available for your own layers. Existing saved settings take precedence.
 
 The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#virtual-keyboards) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
@@ -170,7 +173,7 @@ The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 t
 name = "Qwerty"
 keys = """
 Esc   1     2    __    __   9     0      Backspace
-LCtrl LGui  Space LShift    Right Enter  MoveTo(2) End
+LCtrl LGui  Space LShift    Right Enter  TO(1) End
 """
 
 [layers.colors]
@@ -178,7 +181,19 @@ keys = 0
 strips = [7, 7, 7]
 ```
 
-A name is a key from [`hid-reports`](../crates/hid-reports/src/key.rs) such as `Esc` or `VolumeUp`, a digit, `__` for no key, `Trans`, `NextEffect`, `PreviousEffect`, `ToggleLeds`, `MoveTo(n)`, `Toggle(n)` or `Momentary(n)` with layers counted from one, `CapsWord`, a media key (`MediaPlay`, `MediaStop`, `MediaPrevious`, `MediaNext`, `MediaMute`), or a raw code such as `0x4300`. `Shift+1` or `Ctrl+Shift+Tab` holds modifiers (`Ctrl`, `Alt`, `AltGr`, `Shift`, `Gui`) with a key. `Enter/LShift` or `Space/Momentary(2)` is a tap-hold key: the key when tapped, a modifier or one of the first eight layers when held. [`hid_reports::names::code`](../crates/hid-reports/src/names.rs) resolves them.
+Use a [key name](../crates/hid-reports/src/key.rs) such as `Esc`, a digit, `No` for an unassigned key or `Trans` to pass through to a lower layer. [Named actions](../crates/hid-reports/src/names.rs) include `Bluetooth`, `Battery`, `VolUp`, `VolDown`, `MediaPlay`, `CapsWord` and `NextEffect`. Hexadecimal codes such as `0x4300` also work.
+
+The short [QMK layer names](https://docs.qmk.fm/feature_layers) count from zero. The Defy’s Base, Navigation and FKeys layers are 0, 1 and 2. The Configurator displays them as 1, 2 and 3.
+
+| Binding | Behaviour |
+| --- | --- |
+| `MO(2)` | Hold for FKeys |
+| `OSL(1)` | Use Navigation for the next key |
+| `TG(1)` | Toggle Navigation |
+| `TO(0)` | Switch to Base |
+| `LT(1,Enter)` | Tap for Enter, hold for Navigation |
+
+`OSL` and `LT` support the first eight layers. Use no spaces inside a binding. Existing `Momentary(n)`, `OneShot(n)`, `Toggle(n)` and `MoveTo(n)` names still count from one. `Shift+1` and `Ctrl+Shift+Tab` hold modifiers with a key. `Enter/LShift` taps Enter or holds Shift.
 
 With `multi = true`, separate up to five assignments with slashes in the order tap, hold, tap then hold, double tap and double tap then hold. The Defy uses `Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X` on its left thumb. Identical entries reuse one of the 70 slots. With `audio = true`, use `AudioToggle`, `MusicToggle` and `MusicMode` for the onboard speaker.
 
@@ -203,22 +218,23 @@ Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its descrip
 
 ## Registry
 
-The [`keyboards`](../crates/keyboards/src/lib.rs) crate reads the full catalogue on the host and just the selected manifest on embedded targets and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` on the host. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
+The [`keyboards`](../crates/keyboards/src/lib.rs) crate reads the full catalogue on the host and just the selected manifest on embedded targets and generates one constant per keyboard, such as `keyboards::DYGMA_DEFY`, and `keyboards::ALL`, a `no_std` table of them. Use `keyboards::find(vendor, model)` with the ID reported by the device. For example, `keyboards::find("dygma", "defy")` resolves to Defy Wireless, whose build directory is `dygma/defy-wireless`. Firmware reads fields of its own constant so the key layout stays out of the image: the Neuron takes its `Describe` vendor, model and matrix size from `DYGMA_DEFY`, and `dygma-device` takes the USB vendor and product IDs from it. Nothing is parsed at run time.
 
 ```sh
 cargo xtask keyboards
 cargo xtask firmware
-cargo xtask firmware dygma/defy
-cargo xtask firmware dygma/defy/neuron-wireless
+cargo xtask firmware dygma/defy-wireless
+cargo xtask firmware dygma/defy-wireless/neuron-wireless
+cargo xtask firmware dygma/defy-wired
 ```
 
-`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](devices/zsa/voyager.md#firmware-crate). See the [device guides](devices/README.md) for installation and recovery.
+`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy-wireless`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](devices/zsa/voyager.md#firmware-crate). See the [device guides](devices/README.md) for installation and recovery.
 
 ## Add a keyboard
 
 1. Create `keyboards/<vendor>/<model>/keyboard.toml` with the identity, USB IDs, matrix, features, one layout entry per key, the LEDs and the factory layers.
 2. Select a compatible controller in `[[firmware]]`. Keep the model directory limited to `keyboard.toml`. An editor only layout can omit firmware.
-3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](architecture.md#firmware-and-installers), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. A Focus scanner inherits the controller name with a `-keyscanner` suffix. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
+3. Give each controller image a unique `artifact` name. It defaults to the package name. For the [browser installer](architecture.md#firmware-and-installers), use `<vendor>-<model>-<board>`. A single STM32 profile can use `<vendor>-<model>`. For existing devices, use `device_model` in place of the directory name when it is set. A `focus-n2` scanner adds `-keyscanner` to the controller name. A `focus-uf2` scanner replaces the controller’s `-neuron` suffix with `-halves`. The build rejects duplicate web filenames across all targets. For new hardware, put the controller under `firmware/` and report the manifest identity in `Describe`.
 4. Add a guide under `docs/devices/<vendor>/<model>.md` and link it from the [device index](devices/README.md). Document supported revisions, installation and recovery, or state that the layout is virtual only.
 5. If you need a device specific utility, put it in `tools/<vendor>/<model>/` and expose it through [xtask](../tools/xtask/src/main.rs). Reuse the [shared firmware checks](../tools/firmware) where possible.
 6. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.

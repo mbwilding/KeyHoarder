@@ -2,7 +2,7 @@
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{Icon, battery, controls, keyboard, surface};
+use crate::ui::components::{Icon, battery, catalogue, controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
@@ -174,8 +174,7 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
 fn tools(s: &State, p: &Palette) -> El {
     if s.ui.choosing_virtual {
         return controls::outline(p, "virtual-back", "Back", true, |s| {
-            s.ui.virtual_search = rune::TextEdit::new("");
-            if s.ui.virtual_brand.take().is_none() {
+            if !catalogue::back(s) {
                 s.ui.choosing_virtual = false;
             }
         });
@@ -219,99 +218,6 @@ fn tools(s: &State, p: &Palette) -> El {
         .children(connect)
         .child(install)
         .child(add)
-}
-
-fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
-    let vendor = s.ui.virtual_brand;
-    let query = s.ui.virtual_search.text.trim().to_lowercase();
-    let search = controls::field(
-        p,
-        "virtual-search",
-        if vendor.is_some() {
-            "Search models"
-        } else {
-            "Search brands or models"
-        },
-        &s.ui.virtual_search,
-        (crate::ui::room() - 2. * controls::GUTTER).min(960.),
-        |s| &mut s.ui.virtual_search,
-        |_| {},
-    );
-    let mut list = list.child(if crate::ui::narrow() {
-        search.h(42.)
-    } else {
-        search
-    });
-    if vendor.is_none() && query.is_empty() {
-        list = list.child(text("Choose a brand").font(theme::STRONG).color(p.soft));
-        for models in keyboards::ALL.chunk_by(|a, b| a.vendor == b.vendor) {
-            let first = &models[0];
-            let names = models
-                .iter()
-                .take(3)
-                .map(|b| {
-                    b.display_name
-                        .strip_prefix(b.brand)
-                        .unwrap_or(b.display_name)
-                        .trim_start()
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let count = models.len();
-            let button = if count == 1 {
-                "1 model".into()
-            } else {
-                format!("{count} models")
-            };
-            list = list.child(surface::keyboard_entry(
-                p,
-                &format!("brand/{}", first.vendor),
-                Some(first),
-                first.brand,
-                &names,
-                &button,
-                move |s| s.ui.virtual_brand = Some(first.vendor),
-            ));
-        }
-        return list;
-    }
-    let mut found = false;
-    for board in keyboards::ALL {
-        if vendor.is_some_and(|v| v != board.vendor) {
-            continue;
-        }
-        let terms = format!(
-            "{} {} {} {}",
-            board.vendor, board.brand, board.display_name, board.model
-        )
-        .to_lowercase();
-        if !query.split_whitespace().all(|word| terms.contains(word)) {
-            continue;
-        }
-        if !found {
-            let title = if vendor.is_some() {
-                format!("{} models", board.brand)
-            } else {
-                "Search results".into()
-            };
-            list = list.child(text(title).font(theme::STRONG).color(p.soft));
-        }
-        found = true;
-        list = list.child(surface::keyboard_entry(
-            p,
-            &format!("virtual/{}/{}", board.vendor, board.model),
-            Some(board),
-            board.display_name,
-            &format!("{} keys", board.keys.len()),
-            "Add",
-            move |s| s.add_virtual(board),
-        ));
-    }
-    if found {
-        list
-    } else {
-        list.child(surface::note(p, "No matching keyboards.").key("virtual-empty"))
-    }
 }
 
 fn choices(s: &State, p: &Palette, height: f32) -> El {
@@ -376,7 +282,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         );
     }
     if choosing {
-        return virtual_choices(s, p, list);
+        return catalogue::choices(s, p, list, catalogue::Mode::Virtual);
     }
     if let Link::Failed(why) = &s.link {
         list = list.child(surface::note(p, why.clone()).color(p.bad));

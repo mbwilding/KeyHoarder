@@ -31,6 +31,13 @@ impl Bridge for Focus<'_> {
         self.link.request(packet, seconds).await
     }
 
+    async fn restart(&mut self) -> Option<String> {
+        self.link.write(b"upgrade.neuron\n").await.err().map(|_| {
+            "We couldn’t confirm the restart. Continue only if your Neuron is ready to update."
+                .into()
+        })
+    }
+
     fn milliseconds(&self) -> f64 {
         self.link.milliseconds()
     }
@@ -57,7 +64,10 @@ impl Bridge for Focus<'_> {
     }
 }
 
-pub async fn wired(scanner: &[u8], mut progress: impl FnMut(Step)) -> Result<(), Failure> {
+pub async fn wired(
+    scanner: &[u8],
+    mut progress: impl FnMut(Step),
+) -> Result<Option<String>, Failure> {
     let board = &keyboards::DYGMA_DEFY_WIRED;
     let mut link = open((board.usb_vendor, board.usb_product), Port::Focus)
         .await
@@ -119,7 +129,7 @@ pub async fn scanners(
             pending: Some(mut pending),
             checkpoint,
             ..
-        }) = focus.migration
+        }) = focus.migration.take()
         else {
             return Err(Failure::Recovery(
                 "The temporary settings are unavailable.".into(),
@@ -127,11 +137,7 @@ pub async fn scanners(
         };
         pending.phase = Phase::Loader;
         checkpoint(&pending).map_err(Failure::Recovery)?;
-        let restart = focus.link.write(b"upgrade.neuron\n").await;
-        Ok(restart.err().map(|_| {
-            "We couldn’t confirm the restart. Continue only if your Neuron is ready to update."
-                .into()
-        }))
+        Ok(focus.restart().await)
     }
     .await;
     link.close().await;

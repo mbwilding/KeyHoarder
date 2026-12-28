@@ -2,18 +2,12 @@
 # Key positions are in key units from the top left of the layout. `at` is the matrix
 # position as [row, column]. `w` and `h` default to 1 and `r` is degrees clockwise
 # about the key centre. `led` is the key's LED in a layer's color map.
-
 schema = 1
-
-# Bazecor 9ec3931, Defy-wireless-backup.json. Macro 1 types "Hey, Dygmate".
-macros = [
-  6, 229, 8, 11, 7, 229, 8, 8, 8, 28, 8, 54, 8, 44,
-  6, 229, 8, 7, 7, 229, 8, 28, 8, 10, 8, 16, 8, 4, 8, 23, 8, 8, 0, 0,
-]
 
 [keyboard]
 vendor = "dygma"
-model = "defy"
+model = "defy-wireless"
+device_model = "defy"
 display_name = "Dygma Defy Wireless"
 flash_instructions = "Tap the top left key on the left half."
 
@@ -41,7 +35,7 @@ multi = true
 rf = true
 split = true
 
-# One entry per controller. `cargo xtask firmware dygma/defy` builds them.
+# One entry per controller. `cargo xtask firmware dygma/defy-wireless` builds them.
 [[firmware]]
 board = "neuron-wireless"
 package = "dygma-neuron-wireless"
@@ -52,7 +46,7 @@ features = ["device"]
 [firmware.first_install]
 driver = "focus-n2"
 hardware = "Defy-wireless"
-loader_usb = [0x35ef, 0x0013]
+loader_usb = [0x35ef, 0x0013]  # Wireless Neuron N2 bootloader VID, PID
 description = "Wireless Neuron and both halves. Works by cable, wirelessly and docked."
 
 # Keycap outlines for keys that are not rectangles. Points are in key units from the top
@@ -186,16 +180,14 @@ name = "Neuron"
 first = 176
 count = 2
 
-# The right thumbs include Bluetooth (0xd35d), battery (0xd35c),
-# one shot Navigation (0xc00a) and Macro 1 (0xd25c).
 [[layers]]
 name = "Base"
 keys = """
-Esc                                N1            N2     N3               N4          N5    Minus                   Equal      N6           N7           N8      N9     N0         Backspace
-Tab                                Q             W      E                R           T     LBracket                RBracket   Y            U            I       O      P          Delete
-CapsLock                           A             S      D                F           G     NextEffect              Backslash  H            J            K       L      Semicolon  Quote
-LShift                             Z             X      C                V           B                                        N            M            Comma   Dot    Slash      RShift
-Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  Momentary(3)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No          No  0xd35d  0xd35c     Application  Enter/LCtrl  0xc00a  Space  RAlt       0xd25c
+Esc       N1  N2  N3  N4  N5  Minus       Equal      N6  N7  N8     N9   N0         Backspace
+Tab       Q   W   E   R   T   LBracket    RBracket   Y   U   I      O    P          Delete
+CapsLock  A   S   D   F   G   NextEffect  Backslash  H   J   K      L    Semicolon  Quote
+LShift    Z   X   C   V   B                          N   M   Comma  Dot  Slash      RShift
+Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  MO(2)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No  No    Bluetooth  Battery  Application  Enter/LCtrl  OSL(1)  Space  RAlt  No
 """
 
 [layers.colors]
@@ -232,8 +224,8 @@ strips = [3, 3, "37"]
 name = "FKeys"
 keys = """
 Grave  F1     F2            F3             F4         F5         F6     Trans  Trans  F7     F8  F9            F10          F11          F12    No
-No     No     No            MediaPrevious  MediaNext  0x5ce9     No     Trans  Trans  No     No  ScreenBright  No           No           Trans  No
-No     No     MediaShuffle  MediaStop      MediaPlay  0x5cea     No     Trans  Trans  No     No  ScreenDim     SystemSleep  SystemPower  No     No
+No     No     No            MediaPrevious  MediaNext  VolUp      No     Trans  Trans  No     No  ScreenBright  No           No           Trans  No
+No     No     MediaShuffle  MediaStop      MediaPlay  VolDown    No     Trans  Trans  No     No  ScreenDim     SystemSleep  SystemPower  No     No
 No     No     No            No             No         MediaMute  Trans  Trans  Trans  Trans  No  No            No           No           No     No
 No     Trans  No            No             No         No         No     No     No     No     No  No            No           No           No     No
 """

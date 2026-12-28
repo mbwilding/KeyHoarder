@@ -4,69 +4,13 @@ use crate::Result;
 use keyboards::{ALL, Firmware, Keyboard};
 use std::{fs, path::Path, process::Command};
 
-fn wired_stock(folder: &Path) -> Result<Vec<u8>> {
-    let read = |file: &str, expected: &str| -> Result<Vec<u8>> {
-        let bytes = fs::read(folder.join(file))?;
-        if firmware_tools::sha256(&bytes) != expected {
-            return Err(
-                format!("Expected Dygma Defy Wired 2.6.0 {file}. Nothing was written.").into(),
-            );
-        }
-        Ok(bytes)
-    };
-    read(
-        "Wired_neuron.uf2",
-        "6f2fb5ec0e791b9bab43fa0e700f4f51fe0531d7c5f9d2a4fbf5eeec636f4e76",
-    )?;
-    let stock = read(
-        "keyscanner.bin",
-        "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d",
-    )?;
-    firmware_installer::dygma::focus::validate(&stock)?;
-    Ok(stock)
-}
-
-pub fn wired_halves(root: &Path, mode: &str, folder: &Path) -> Result<()> {
-    use firmware_installer::dygma::{Step, native::install_wired_halves};
-    let stock = wired_stock(folder)?;
-    println!("Verified both Defy Wired 2.6.0 recovery files.");
-    let scanner = match mode {
-        "--restore" => stock,
-        "--install" => {
-            build(root, Some("dygma/defy-wired"), &[])?;
-            let target =
-                root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
-            fs::read(target.join("thumbv6m-none-eabi/release/dygma-defy-wired-halves.bin"))?
-        }
-        "--check" => return Ok(()),
-        _ => return Err("Unknown wired operation".into()),
-    };
-    install_wired_halves(&scanner, |step| match step {
-        Step::Key => println!(
-            "Tap the top left key on the left half to replace BOTH scanners. Keep USB connected."
-        ),
-        Step::CheckingHalves => println!("Checking both scanners before writing."),
-        Step::Writing(side, index, total) if index < total && index % 32 == 0 => {
-            println!("Writing {side} block {} of {total}", index + 1)
-        }
-        _ => {}
-    })?;
-    println!("Both scanners verified.");
-    if mode == "--install" {
-        println!(
-            "Install the matching KeyHoarder Wired Neuron UF2 following docs/devices/dygma/defy.md."
-        );
-    }
-    Ok(())
-}
-
 pub fn list() -> Result<()> {
     for keyboard in ALL {
         println!(
             "{}/{}  {}  {} keys, {} by {}",
             keyboard.vendor,
-            keyboard.model,
-            keyboard.name,
+            keyboard.directory,
+            keyboard.display_name,
             keyboard.keys.len(),
             keyboard.rows,
             keyboard.columns
@@ -114,7 +58,7 @@ fn selected(filter: Option<&str>) -> Result<Vec<(&'static Keyboard, &'static Fir
     let matches = |want: Option<&str>, have: &str| want.is_none_or(|w| w == have);
     let builds: Vec<_> = ALL
         .iter()
-        .filter(|k| matches(vendor, k.vendor) && matches(model, k.model))
+        .filter(|k| matches(vendor, k.vendor) && matches(model, k.directory))
         .flat_map(|k| k.firmware.iter().map(move |f| (k, f)))
         .filter(|(_, f)| matches(board, f.board))
         .collect();
@@ -139,7 +83,7 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
             let scanner = build_scanner(
                 root,
                 &target.join("controllers").join(firmware.artifact),
-                &format!("{}/{}", keyboard.vendor, keyboard.model),
+                &format!("{}/{}", keyboard.vendor, keyboard.directory),
                 None,
             )?;
             let halves = target
@@ -162,7 +106,7 @@ fn build_version(
     for (keyboard, firmware) in selected(filter)? {
         println!(
             "Building {}/{}/{}",
-            keyboard.vendor, keyboard.model, firmware.board
+            keyboard.vendor, keyboard.directory, firmware.board
         );
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map_or_else(|| root.join("target"), |dir| root.join(dir));
@@ -172,7 +116,7 @@ fn build_version(
         cargo
             .env(
                 "KEYBOARD",
-                format!("{}/{}", keyboard.vendor, keyboard.model),
+                format!("{}/{}", keyboard.vendor, keyboard.directory),
             )
             .args(arguments(firmware))
             .args(extra);
@@ -275,7 +219,7 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
         let Some(install) = firmware.first_install else {
             continue;
         };
-        let id = format!("{}/{}", keyboard.vendor, keyboard.model);
+        let id = format!("{}/{}", keyboard.vendor, keyboard.directory);
         let artifact = firmware.artifact;
         match install.driver {
             keyboards::InstallDriver::Stm32Dfu => {
@@ -366,7 +310,7 @@ mod tests {
 
     #[test]
     fn controller_builds_rebuild_core_in_release_mode() {
-        let builds = selected(Some("dygma/defy")).unwrap();
+        let builds = selected(Some("dygma/defy-wireless")).unwrap();
         assert_eq!(builds.len(), 1);
         let mut command = controller_command(Path::new("."));
         command.args(arguments(builds[0].1));
@@ -387,7 +331,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            selected(Some("dygma/defy/neuron-wireless")).unwrap(),
+            selected(Some("dygma/defy-wireless/neuron-wireless")).unwrap(),
             builds
         );
         assert_eq!(

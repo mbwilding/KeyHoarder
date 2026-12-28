@@ -574,7 +574,7 @@ impl Trial {
     }
 
     fn build_neuron(&self, target: &Path, args: &[&str]) -> Result<()> {
-        self.build_neuron_for(target, args, "dygma/defy")
+        self.build_neuron_for(target, args, "dygma/defy-wireless")
     }
 
     fn build_neuron_for(&self, target: &Path, args: &[&str], keyboard: &str) -> Result<()> {
@@ -1049,7 +1049,7 @@ impl Trial {
 
     /// Builds the Defy controller with time limits on clock startup.
     fn bounded_build(&self, rc: bool) -> Result<()> {
-        self.bounded_controller(rc, "dygma/defy")
+        self.bounded_controller(rc, "dygma/defy-wireless")
     }
 
     fn bounded_controller(&self, rc: bool, keyboard: &str) -> Result<()> {
@@ -1465,7 +1465,7 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
         },
         None,
     )?;
-    trial.bounded_controller(false, "dygma/defy")?;
+    trial.bounded_controller(false, "dygma/defy-wireless")?;
     let work = trial.p("clock-build");
     let measure = |elf: &Path| -> Result<(usize, u64)> {
         let bytes = crate::image::application_image(&fs::read(elf)?)?.len();
@@ -1480,7 +1480,7 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
         ScannerCheck::Size | ScannerCheck::Replay => catalogue::Source::Budget,
     };
     catalogue::prepare(root, &work, source)?;
-    let elf = trial.link_controller(&work, false, "dygma/defy", true)?;
+    let elf = trial.link_controller(&work, false, "dygma/defy-wireless", true)?;
     let verify_catalogue = |elf: &Path| {
         verify_recovery_catalogue(
             &work,
@@ -1514,7 +1514,7 @@ pub fn scanner_budget(root: &Path, mode: ScannerCheck) -> Result<()> {
     if mode == ScannerCheck::Monitor || dock {
         fs::copy(&elf, work.join("scanner-radio-measurement.elf"))?;
         trial.o.half = Some(HalfDiagnostic::Recovery);
-        let recovery = trial.link_controller(&work, false, "dygma/defy", true)?;
+        let recovery = trial.link_controller(&work, false, "dygma/defy-wireless", true)?;
         verify_catalogue(&recovery)?;
         let size = measure(&recovery)?;
         let available = 0x52000usize - 0x2e000;

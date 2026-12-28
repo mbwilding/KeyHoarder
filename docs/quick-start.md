@@ -31,7 +31,7 @@ If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) 
 1. Find your exact model and hardware revision in the [device guides](devices/README.md). Read the recovery steps and keep another keyboard handy.
 2. **Back up your current layout.** Installing firmware can erase settings. Use your keyboard's existing software to export a backup or save a copy you can restore.
 3. Follow the preparation steps in your guide. Close other keyboard tools and connect only the keyboard you want to install, directly over USB with a data cable.
-4. On Home, choose **Install firmware**, select your model and choose **Get latest firmware**. Follow the guide for your keyboard's buttons and permission prompts.
+4. On Home, choose **Install firmware**. Select your brand and model, or search for the model directly. Choose **Get latest firmware**. Follow the guide for your keyboard's buttons and permission prompts.
 5. Keep the app open and USB connected until verification finishes. Reconnect when prompted and test typing and layer changes.
 
 ![Choosing the first installation package for the Defy](images/install-source.png)

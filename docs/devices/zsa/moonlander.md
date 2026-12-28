@@ -1,5 +1,8 @@
 # ZSA Moonlander
 
+> [!WARNING]
+> Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../../DISCLAIMER.md) before installing or updating.
+
 KeyHoarder supports the **Moonlander Mark I revision A**. Revision B uses a different loader and needs different firmware. Check the revision before resetting the keyboard. A running Moonlander uses USB ID `3297:1969`.
 
 ## First installation
@@ -9,7 +12,7 @@ The browser uses WebUSB to access the STM32 loader. On Windows the loader needs 
 1. Keep your [Oryx layout](https://configure.zsa.io/) so you can [return to stock](#return-to-stock). KeyHoarder starts with its factory layout and does not back up your original firmware.
 2. Close other keyboard apps. Connect only the Moonlander over USB. On [KeyHoarder](https://keyhoarder.com/) Home, choose **Install firmware → ZSA → ZSA Moonlander → Get latest firmware**.
 3. Press the recessed reset button on the left half. Choose **Check keyboard** and grant access to the USB loader if prompted. Stop if the model, revision or memory check fails.
-4. Choose **Install KeyHoarder**. Keep the keyboard connected and the app open until verification and restart finish.
+4. For a first installation, tick **I accept the risks of flashing firmware**. Choose **Install KeyHoarder**. Keep the keyboard connected and the app open until verification and restart finish.
 5. Choose **Connect ZSA Moonlander** and approve access to the running keyboard. If you cancel the browser prompt, use the same button to retry. Check typing on both halves, layers and lighting.
 
 ## Update KeyHoarder

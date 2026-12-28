@@ -64,6 +64,59 @@ fn wired_guide(p: &Palette) -> El {
         .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates")
 }
 
+fn risk_notice(s: &State, p: &Palette) -> El {
+    let mut notice = col()
+        .key("firmware-risk")
+        .w_full()
+        .gap(7.)
+        .padding(14.)
+        .radius(theme::CARD_RADIUS)
+        .fill(p.card.mix(p.warn, 0.06))
+        .border(1., p.card.mix(p.warn, 0.45));
+    if s.experimental_firmware() {
+        notice = notice.child(
+            text("Experimental firmware. Installation and recovery have not been tested on this hardware.")
+                .font(theme::STRONG).color(p.warn).wrap().w_full(),
+        );
+    }
+    notice = notice
+        .child(text("Flashing can erase settings or permanently damage your keyboard. The manufacturer’s warranty may not cover damage caused by custom firmware. Check your model and back up your layout.")
+            .font(theme::BODY).color(p.text).wrap().w_full())
+        .child(text("Read the disclaimer").key("firmware-disclaimer")
+            .font(theme::STRONG).color(if p.dark {p.accent_soft} else {p.accent})
+            .focusable(true).hover_brightness(1.15).self_start()
+            .href("https://github.com/mbwilding/KeyHoarder/blob/main/DISCLAIMER.md"));
+    if s.needs_acknowledgement() {
+        let label = "I accept the risks of flashing firmware";
+        notice.child(
+            controls::check_with(
+                p,
+                "accept-firmware-risk",
+                label,
+                text(label)
+                    .font(theme::STRONG)
+                    .color(p.text)
+                    .wrap()
+                    .grow(1.)
+                    .shrink(),
+                s.install.risk_accepted,
+                !s.flash.busy(),
+                |s| s.install.risk_accepted = !s.install.risk_accepted,
+            )
+            .role("checkbox")
+            .w_full(),
+        )
+    } else {
+        notice.child(
+            text("By continuing, you accept these risks.")
+                .font(theme::STRONG)
+                .color(p.text)
+                .wrap()
+                .w_full(),
+        )
+    }
+}
+
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
     if s.ready().and_then(|kb| kb.layout).is_some_and(|board| {
@@ -74,7 +127,8 @@ fn update(s: &State, p: &Palette) -> El {
     }) {
         return col().gap(10.)
             .child(controls::experimental(p))
-            .child(note("Update the Wired Neuron by copying its UF2 to RPI-RP2. Updating the halves requires the stock Neuron firmware. Back up your layout first.").key("flash-instructions"))
+            .child(risk_notice(s, p))
+            .children(s.risk_cleared().then(|| note("Update the Wired Neuron by copying its UF2 to RPI-RP2. Updating the halves requires the stock Neuron firmware. Back up your layout first.").key("flash-instructions")))
             .child(wired_guide(p));
     }
     if s.dfu_target().is_some() {
@@ -111,7 +165,8 @@ fn update(s: &State, p: &Palette) -> El {
             Some(words) => col()
                 .gap(8.0)
                 .child(note("Use an external tool to install the firmware."))
-                .child(note(words).key("flash-instructions")),
+                .child(note(words).key("flash-instructions"))
+                .child(risk_notice(s, p)),
         };
     }
     let mut card = col().gap(12.);
@@ -242,7 +297,7 @@ fn update(s: &State, p: &Palette) -> El {
                     note(&format!("Wait for the prompt. {words}")).key("flash-instructions"),
                 );
             }
-            card.child(
+            card.child(risk_notice(s, p)).child(
                 row()
                     .gap(10.)
                     .flex_wrap()

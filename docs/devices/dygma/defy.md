@@ -1,5 +1,10 @@
 # Dygma Defy
 
+> [!WARNING]
+> Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../../DISCLAIMER.md) before installing or updating.
+
+[Dygma’s warranty](https://dygma.com/pages/warranty) remains valid when you replace or update firmware. Dygma excludes damage if faulty custom firmware destroys your keyboard.
+
 Choose by controller, even if both halves are plugged in.
 
 * **Wireless Neuron** uses the guided installer below, including when connected by USB. An update has succeeded on hardware. First installation from stock still needs a full hardware test.
@@ -24,7 +29,7 @@ The following installation, update and wireless features apply to the **Wireless
 
 1. Export a **Bazecor JSON backup** and keep it. Check that you can reach the [Neuron recovery button](#return-to-stock). You need desktop Bazecor for recovery. Keep another keyboard handy.
 2. Use a custom layout in Bazecor. Quit Bazecor, switch off both batteries, connect both halves to the Neuron with their short cables, then connect the Neuron directly to the computer.
-3. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wireless → Get latest firmware**. Choose **Start installation** and grant serial access if prompted. The app checks the stock settings twice. Tap the top left key on the left half when asked.
+3. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wireless → Get latest firmware**. Tick **I accept the risks of flashing firmware**, choose **Start installation** and grant serial access if prompted. The app checks the stock settings twice. Tap the top left key on the left half when asked.
 4. Keep the app open and USB connected. The installer writes and checks the right scanner, then the left, then the Neuron. If prompted, choose **Connect Neuron** and select the same Neuron. Stop if the expected loader is missing or another keyboard appears.
 5. Choose **Connect and restore** when prompted. The app checks the keyboard's identity, restores the converted settings, saves them and reads them back. After verification, reconnect power and test both halves, lighting and layers.
 
@@ -100,7 +105,7 @@ Choose **Dygma Defy Wired** only for the **Y-shaped Wired Neuron** (`35ef:0010`)
 **Before you start**, export a Bazecor JSON backup and have another keyboard handy. Settings do not migrate automatically. Save both stock recovery files, **Wired_neuron.uf2** and **keyscanner.bin**, from [Dygma’s Wired Neuron 2.6.0 folder](https://github.com/Dygmalab/Firmware-release/tree/main/Defy/Wired%20Neuron/2.6.0). Keep these separate from the KeyHoarder downloads.
 
 1. Quit Bazecor. Connect both halves by cable to the **stock** Wired Neuron and connect it directly to the computer. Disconnect other Dygma keyboards and RP2040 boards.
-2. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wired → Get latest firmware**. Choose **Save Neuron UF2** and save `dygma-defy-wired-neuron.uf2` to your computer. Leave the Neuron on Dygma firmware for now.
+2. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wired → Get latest firmware**. Review the experimental warning, tick **I accept the risks of flashing firmware**, choose **Save Neuron UF2** and save `dygma-defy-wired-neuron.uf2` to your computer. Leave the Neuron on Dygma firmware for now.
 3. Choose **Install both halves**. Grant serial access to the wired Defy if prompted. Tap the top left key on the left half only when asked. Keep USB connected. The installer checks both halves, skips matching firmware and verifies each write. **If verification fails, stop before copying the UF2.**
 4. Once both halves pass verification, the installer asks the Neuron to restart. Wait for **RPI-RP2** to appear. If it doesn’t, follow steps 1 to 3 under [Wired Neuron recovery](#wired-neuron). Copy the saved **KeyHoarder** UF2 to the Neuron’s drive. Wait for the drive to disappear and the keyboard to restart.
 5. Choose **Connect Defy Wired**. Test typing, layer changes and lighting on both halves. Save a change and check it after reconnecting power.

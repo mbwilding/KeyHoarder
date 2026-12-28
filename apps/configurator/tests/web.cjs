@@ -49,6 +49,16 @@ async function catalogue(browser, name, images, corrupt) {
     assert.equal(await start.count(), 0);
   } else {
     await start.waitFor();
+    const risk = page.getByRole('checkbox', { name: 'I accept the risks of flashing firmware' });
+    if (dygma) {
+      assert.ok(await start.isDisabled());
+      assert.equal(await page.getByRole('link', { name: 'Read the disclaimer' }).getAttribute('href'),
+        'https://github.com/mbwilding/KeyHoarder/blob/main/DISCLAIMER.md');
+      await risk.click({ force: true });
+      await start.and(page.getByRole('button', { disabled: false })).waitFor();
+    } else {
+      assert.equal(await risk.count(), 0);
+    }
     assert.ok(await start.isEnabled());
     if (wired) {
       assert.equal(await button('Install both halves').count(), 0);
@@ -69,7 +79,12 @@ async function catalogue(browser, name, images, corrupt) {
         });
       });
       await start.click({ force: true });
-      await button('Install both halves').waitFor();
+      const halves = button('Install both halves');
+      await halves.waitFor();
+      assert.ok(await halves.isEnabled());
+      await risk.click({ force: true });
+      await halves.and(page.getByRole('button', { disabled: true })).waitFor();
+      assert.ok(await halves.isDisabled());
       const digest = require('node:crypto').createHash('sha256')
         .update(fs.readFileSync(path.join(root, 'firmware', images[0]))).digest();
       assert.deepEqual(await page.evaluate(() => window.saved), [images[0], [...digest]]);
@@ -141,7 +156,9 @@ async function test(browser, hid) {
   } else {
     assert.deepEqual(await page.evaluate(() => window.requests), []);
   }
-  assert.match(await page.getByRole('link', { name: 'Quick start' }).getAttribute('href'), /quick-start\.md$/);
+  assert.equal(await page.getByRole('link', { name: 'Quick start' }).count(), 0);
+  assert.equal(await page.getByRole('link', { name: 'Discord' }).getAttribute('href'), 'https://discord.gg/Eu6tPhn8TH');
+  assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/mbwilding/KeyHoarder');
   await click(button('Try a virtual Defy Wireless'));
   await click(button('Key 17'));
   await click(button('A'));

@@ -91,6 +91,7 @@ pub(crate) struct Install {
     pub source: Option<String>,
     pub resume: bool,
     pub uf2_saved: bool,
+    pub risk_accepted: bool,
     controller: Option<Vec<u8>>,
     request: usize,
 }
@@ -149,6 +150,33 @@ impl State {
         self.select_install(target, false);
     }
 
+    pub fn experimental_firmware(&self) -> bool {
+        if let Some(kb) = self.ready() {
+            kb.layout.is_some_and(|board| board.experimental)
+        } else {
+            self.install
+                .target
+                .is_some_and(|target| target.keyboard.experimental)
+        }
+    }
+
+    pub fn needs_acknowledgement(&self) -> bool {
+        self.experimental_firmware()
+            || match &self.install.stage {
+                Stage::Confirm(data) => !data.is_update(),
+                Stage::Start | Stage::Stopped(_) => self
+                    .install
+                    .target
+                    .is_some_and(|t| t.profile.driver != Driver::Stm32Dfu),
+                Stage::Loader(_) => true,
+                _ => false,
+            }
+    }
+
+    pub fn risk_cleared(&self) -> bool {
+        !self.needs_acknowledgement() || self.install.risk_accepted
+    }
+
     pub fn select_install(&mut self, target: Target, resume: bool) {
         self.install = Install {
             target: Some(target),
@@ -168,6 +196,7 @@ impl State {
             self.install.source = None;
             return;
         }
+        self.install.risk_accepted = false;
         self.install.uf2_saved =
             package.local() && package.target().profile.driver == Driver::FocusUf2;
         self.install.package = Some(Arc::new(package));
@@ -254,14 +283,14 @@ impl State {
         ) else {
             return;
         };
-        if self.flash.busy() || target.profile.driver != Driver::FocusUf2 {
+        if self.flash.busy() || target.profile.driver != Driver::FocusUf2 || !self.risk_cleared() {
             return;
         }
         let id = self.install.request;
         let mut options = FileDialogOptions::new().filter("Wired Neuron", &["uf2"]);
         options.file_name = Some(firmware_installer::filename(target.firmware.artifact));
         tx.pick_save_file(options, move |s: &mut State, file, _| {
-            if s.install.request != id || s.flash.busy() {
+            if s.install.request != id || s.flash.busy() || !s.risk_cleared() {
                 return;
             }
             let file = match file {
@@ -378,6 +407,12 @@ impl State {
             clear();
         }
         self.flash = Flash::Idle;
+        if matches!(
+            state,
+            Stage::Stopped(_) | Stage::Loader(Some(_)) | Stage::Confirm(_)
+        ) {
+            self.install.risk_accepted = false;
+        }
         self.install.stage = state;
     }
 
@@ -435,6 +470,9 @@ impl State {
             self.flash = Flash::Entering;
             self.install.stage = Stage::Reconnecting;
             transport::restore_settings(handle, pending, true);
+            return;
+        }
+        if !self.risk_cleared() {
             return;
         }
         let Some(package) = self.install.package.clone() else {

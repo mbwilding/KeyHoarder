@@ -2,6 +2,9 @@
 
 [Open KeyHoarder](https://keyhoarder.com/) · [Install or update firmware](../../docs/quick-start.md) · [Build the app](../../CONTRIBUTING.md)
 
+> [!WARNING]
+> Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../DISCLAIMER.md) before installing or updating.
+
 ## Home
 
 The logo takes you Home. The keyboard menu switches between open layouts. Each keyboard keeps its own pending edits. Use **Details** to check its identity and connection before editing or updating it. The screenshots show a virtual Dygma Defy. The controls you see depend on your keyboard.

@@ -351,6 +351,7 @@ impl State {
     }
 
     fn offer(&mut self, firmware: Firmware) {
+        self.install.risk_accepted = false;
         self.firmware = Some(firmware);
         self.flash = Flash::Confirm;
     }
@@ -496,7 +497,8 @@ impl State {
     }
 
     pub fn can_flash(&self) -> bool {
-        self.firmware.is_some()
+        self.risk_cleared()
+            && self.firmware.is_some()
             && self.flash_blocker().is_none()
             && !self.flash.busy()
             && self.supports_flash()
@@ -506,6 +508,7 @@ impl State {
     }
 
     pub fn cancel_flash(&mut self) {
+        self.install.risk_accepted = false;
         if matches!(self.flash, Flash::Confirm | Flash::Done) {
             self.firmware = None;
             self.next_halves = None;

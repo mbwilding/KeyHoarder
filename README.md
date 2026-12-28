@@ -2,6 +2,9 @@
 
 [Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Configurator guide](apps/configurator/README.md) · [Desktop downloads](https://github.com/mbwilding/KeyHoarder/releases)
 
+> [!WARNING]
+> Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](DISCLAIMER.md) before installing or updating.
+
 KeyHoarder is open source keyboard firmware and a live layout editor. Try a virtual keyboard in your browser without plugging anything in. On a keyboard running KeyHoarder, each edit takes effect as you make it. Choose **Discard changes** to go back or **Save changes** to keep the layout on your keyboard.
 
 [![Editing RGBW colours and the underglow on a virtual Defy](docs/images/paint.png)](https://keyhoarder.com/)

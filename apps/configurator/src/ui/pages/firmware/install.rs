@@ -240,8 +240,14 @@ fn caution(p: &Palette, message: &str) -> El {
         )
 }
 
-fn action(p: &Palette, label: &str) -> El {
-    controls::primary(p, "install-action", label, true, State::install_stock)
+fn action(s: &State, p: &Palette, label: &str) -> El {
+    controls::primary(
+        p,
+        "install-action",
+        label,
+        s.risk_cleared(),
+        State::install_stock,
+    )
 }
 
 fn progress(p: &Palette, label: &str, done: usize, total: usize) -> El {
@@ -263,14 +269,15 @@ fn progress(p: &Palette, label: &str, done: usize, total: usize) -> El {
 }
 
 fn save_uf2(p: &Palette, s: &State) -> El {
+    let enabled = !s.flash.busy() && s.risk_cleared();
     let button = controls::button(
         p,
         "save-uf2",
         "Save Neuron UF2",
-        !s.flash.busy(),
+        enabled,
         !s.install.uf2_saved,
     );
-    if s.flash.busy() {
+    if !enabled {
         button
     } else {
         button.on_press(State::save_uf2)
@@ -289,6 +296,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
     }
     let web = cfg!(target_arch = "wasm32");
     let wired = target.profile.driver == Driver::FocusUf2;
+    let notice = || super::risk_notice(s, p);
     let mut content = panel();
     match &s.install.stage {
         Install::Start | Install::Stopped(_) if wired => {
@@ -300,10 +308,12 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 .child(super::wired_guide(p));
             if !s.install.uf2_saved {
                 return content.child(surface::note(p,"Save the UF2 to your computer. Leave the Neuron on stock firmware until both halves are verified."))
+                    .child(notice())
                     .child(row().child(save_uf2(p, s)));
             }
             content.child(caution(p, "This updates both halves if needed, then restarts the Neuron. Keep USB connected."))
-                .child(row().child(action(p,"Install both halves")))
+                .child(notice())
+                .child(row().child(action(s, p,"Install both halves")))
         }
         Install::Done(error) if wired => {
             if let Some(why) = error {
@@ -328,12 +338,13 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             content
                 .child(title(p, "Cable both halves and switch both batteries off."))
                 .child(surface::note(p, "Close Bazecor. We’ll read your layout, update both halves and the Neuron, then restore supported settings automatically."))
-                .child(caution(p, if web {
-                    "Installation can erase settings. Keep this tab open and USB connected until the restore finishes."
+                .child(surface::note(p, if web {
+                    "Keep this tab open and USB connected until the restore finishes."
                 } else {
-                    "Installation can erase settings. Keep the app open and USB connected until the restore finishes."
+                    "Keep the app open and USB connected until the restore finishes."
                 }))
-                .child(row().child(action(p, label)))
+                .child(notice())
+                .child(row().child(action(s, p, label)))
         }
         Install::Progress(step) => match step {
             Step::Checking => content.child(title(p, if web {"Select your Defy in the browser"} else {"Checking keyboard…"}))
@@ -354,7 +365,8 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 content.child(title(p, "Both halves verified"))
             };
             content.child(surface::note(p, if web {super::CONNECT_HINT}else{"Keep only this keyboard connected."}))
-                .child(row().child(action(p, if web {"Connect Neuron"} else {"Continue installation"})))
+                .child(notice())
+                .child(row().child(action(s, p, if web {"Connect Neuron"} else {"Continue installation"})))
         }
         Install::Programming => match s.flash {
             Flash::Running {stage: current, done, total} => progress(p, stage(current), done, total),
@@ -371,7 +383,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             }
             content.child(title(p, "Reconnect the same keyboard to restore settings."))
                 .child(surface::note(p, "Canceling clears the settings waiting to be restored."))
-                .child(row().child(action(p, "Connect and restore")))
+                .child(row().child(action(s, p, "Connect and restore")))
         }
         _ => content,
     }
@@ -393,7 +405,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
             if let Install::Stopped(why) = &s.install.stage {
                 return content
                     .child(surface::alert(p, "Could not read the keyboard", why))
-                    .child(row().child(action(p, "Retry connection")));
+                    .child(row().child(action(s, p, "Retry connection")));
             }
             content
                 .child(title(p, target.keyboard.flash_instructions))
@@ -401,7 +413,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                     p,
                     "Keep your Oryx layout if you plan to return to stock.",
                 ))
-                .child(row().child(action(p, "Check keyboard")))
+                .child(row().child(action(s, p, "Check keyboard")))
         }
         Install::Dfu(step, done, total) => {
             let label = match step {
@@ -427,7 +439,9 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 p,
                 "Keep USB connected until the keyboard restarts.",
             ))
+            .child(super::risk_notice(s, p))
             .child(row().child(action(
+                s,
                 p,
                 if data.is_update() {
                     "Update KeyHoarder"

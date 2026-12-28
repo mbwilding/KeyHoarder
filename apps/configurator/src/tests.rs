@@ -251,6 +251,11 @@ fn defy_install_and_retry_go_directly_to_the_keyboard() {
     for stage in [Stage::Start, Stage::Stopped("Disconnected".into())] {
         change(&mut rt, |s| s.install.stage = stage);
         assert!(rt.find("stock-backup").is_none());
+        assert!(!rt.state.risk_cleared());
+        click_visible(&mut rt, "accept-firmware-risk");
+        assert!(rt.state.risk_cleared());
+        click_visible(&mut rt, "accept-firmware-risk");
+        assert!(!rt.state.risk_cleared());
         assert_eq!(
             rt.find("install-action").is_some(),
             crate::device::supported()
@@ -2045,6 +2050,8 @@ fn firmware_update_installs_on_the_simulated_keyboard_and_checks_settings() {
         s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)))
     });
     assert!(rt.find("firmware-file").is_some() && rt.state.can_flash());
+    assert!(rt.find("firmware-disclaimer").is_some());
+    assert!(rt.find("accept-firmware-risk").is_none());
 
     assert_eq!(rt.state.flash, crate::app::Flash::Confirm);
     assert!(rt.find("firmware-hosted").is_none());

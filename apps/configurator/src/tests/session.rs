@@ -188,7 +188,12 @@ fn wired_defy_has_rgbw_lighting_without_wireless_controls_or_a_wireless_installe
     }
     click(&mut rt, "nav/Layout");
     click(&mut rt, "nav/Firmware");
+    assert!(rt.find("flash-instructions").is_none());
+    click(&mut rt, "accept-firmware-risk");
     assert!(rt.find("flash-instructions").is_some());
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "nav/Firmware");
+    assert!(rt.find("flash-instructions").is_none());
     for button in [
         "firmware-choose",
         "firmware-hosted",

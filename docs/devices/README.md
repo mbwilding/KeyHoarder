@@ -1,5 +1,8 @@
 # Device guides
 
+> [!WARNING]
+> Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../DISCLAIMER.md) before installing or updating.
+
 Choose your model and check the hardware revision before installation. A matching USB ID alone cannot identify every supported controller. See the [compatibility matrix](../verification.md) for physical testing and known limits.
 
 | Brand | Model | Hardware | Restore original firmware |

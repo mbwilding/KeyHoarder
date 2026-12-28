@@ -18,6 +18,7 @@ on:
       - .cargo/config.toml
       - .github/workflows/release.yml
       - COPYING
+      - DISCLAIMER.md
       - Cargo.lock
       - Cargo.toml
   pull_request:
@@ -261,7 +262,9 @@ jobs:
             [[ "$draft" == true ]] || exit 0
           else
             gh release create "$TAG" --draft --verify-tag --title "KeyHoarder $TAG" --generate-notes \
-              --notes "This release includes firmware for every supported keyboard. Unchanged firmware keeps its existing version. Open [KeyHoarder](https://keyhoarder.com/) for guided installation. **Defy Wired is experimental and untested on hardware.** [Read the wired installation and recovery guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) before flashing. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation."
+              --notes "**Flashing firmware can permanently damage your keyboard or erase settings.** Verify your model, back up your layout and [read the disclaimer](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/DISCLAIMER.md).
+
+          This release includes firmware for every supported keyboard. Unchanged firmware keeps its existing version. Open [KeyHoarder](https://keyhoarder.com/) for guided installation. **Defy Wired is experimental and untested on hardware.** [Read the wired installation and recovery guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) before flashing. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation."
           fi
           gh release upload "$TAG" downloads/* --clobber
           gh release edit "$TAG" --draft=false

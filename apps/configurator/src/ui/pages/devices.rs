@@ -260,25 +260,15 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             .child(tools(s, p)),
     );
     if !choosing {
-        let theme_row = row().flex_wrap();
         list = list.child(
-            theme_row
+            row()
+                .flex_wrap()
                 .gap(10.)
                 .items_center()
                 .children((crate::ui::room() >= 420.).then(|| surface::heading(p, "Theme")))
                 .child(controls::appearance(s, p, if narrow { 148. } else { 172. }))
                 .child(el().grow(1.))
-                .child(
-                    text("Quick start")
-                        .key("quick-start")
-                        .font(theme::STRONG)
-                        .color(if p.dark { p.accent_soft } else { p.accent })
-                        .hover_brightness(1.15)
-                        .focusable(true)
-                        .href(
-                            "https://github.com/mbwilding/KeyHoarder/blob/main/docs/quick-start.md",
-                        ),
-                ),
+                .child(project_links(p)),
         );
     }
     if choosing {
@@ -332,6 +322,64 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         return list;
     }
     list.child(welcome(p, width))
+}
+
+fn project_links(p: &Palette) -> El {
+    if !cfg!(target_arch = "wasm32") {
+        return text("Quick start")
+            .key("quick-start")
+            .font(theme::STRONG)
+            .color(if p.dark { p.accent_soft } else { p.accent })
+            .hover_brightness(1.15)
+            .focusable(true)
+            .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/quick-start.md");
+    }
+    let link = |key: &'static str, label: &'static str, url: &str, icon: El| {
+        el().key(key)
+            .size(36., 36.)
+            .center()
+            .radius(theme::RADIUS)
+            .fill(p.card)
+            .border(1., p.line)
+            .hover_brightness(if p.dark { 1.25 } else { 0.94 })
+            .label(label)
+            .help(label)
+            .focusable(true)
+            .href(url)
+            .child(icon)
+    };
+    let logo = |path: &str, width: f32, height: f32, ink| {
+        el().size(height * width / 512., height)
+            .shape(rune::Shape::new().fill_svg(path, ink).view_box(width, 512.))
+    };
+    row()
+        .gap(6.)
+        .child(link(
+            "discord",
+            "Discord",
+            "https://discord.gg/Eu6tPhn8TH",
+            logo(
+                include_str!("../../../assets/icons/discord.path"),
+                640.,
+                18.,
+                if p.dark {
+                    rune::Color::srgb(0x97a1ff)
+                } else {
+                    rune::Color::srgb(0x5865f2)
+                },
+            ),
+        ))
+        .child(link(
+            "github",
+            "GitHub",
+            "https://github.com/mbwilding/KeyHoarder",
+            logo(
+                include_str!("../../../assets/icons/github.path"),
+                496.,
+                20.,
+                p.text,
+            ),
+        ))
 }
 
 fn welcome(p: &Palette, width: f32) -> El {

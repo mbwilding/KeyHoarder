@@ -111,7 +111,7 @@ jobs:
           cmp squashfs-root/packaging/linux/70-keyhoarder.rules "$RUNNER_TEMP/70-keyhoarder.rules"
           "$APPIMAGE" --appimage-extract
           test -x squashfs-root/AppRun
-          cmp squashfs-root/AppRun "$GITHUB_WORKSPACE/target/release/configurator"
+          cmp squashfs-root/AppRun "$GITHUB_WORKSPACE/target/release/KeyHoarder"
           cmp squashfs-root/.DirIcon squashfs-root/KeyHoarder.png
           desktop-file-validate squashfs-root/KeyHoarder.desktop
       - name: Verify the mounted disk image

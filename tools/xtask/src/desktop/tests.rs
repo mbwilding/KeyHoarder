@@ -36,7 +36,7 @@ fn release_version_uses_the_run_number_and_rejects_paths() {
 fn linux_appdir_has_a_launcher_matching_the_window_icon_and_bundled_rules() -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let target = fixture();
-    let binary = target.0.join("release/configurator");
+    let binary = target.0.join("release/KeyHoarder");
     fs::write(&binary, b"linux binary")?;
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
     let out = target.0.join("release/build/configurator/hash/out");
@@ -105,7 +105,7 @@ fn windows_executable() -> Vec<u8> {
 #[test]
 fn windows_packages_one_executable_with_icon_and_licences() -> Result<()> {
     let target = fixture();
-    let exe = target.0.join("release/configurator.exe");
+    let exe = target.0.join("release/KeyHoarder.exe");
     let binary = windows_executable();
     fs::write(&exe, &binary)?;
     let mut checked = false;
@@ -138,7 +138,7 @@ fn windows_packages_one_executable_with_icon_and_licences() -> Result<()> {
 #[test]
 fn windows_rejects_missing_or_stale_embedded_resources() -> Result<()> {
     let target = fixture();
-    let exe = target.0.join("release/configurator.exe");
+    let exe = target.0.join("release/KeyHoarder.exe");
     let out = target.0.join("package.exe");
     let mut binary = windows_executable();
     fs::write(&exe, &binary)?;
@@ -204,9 +204,9 @@ fn macos_bundle_verifies_architectures_and_signs_before_packaging() -> Result<()
             match calls.len() {
                 0 => {
                     assert_eq!(args[0], "-create");
-                    assert_eq!(Path::new(args[1]), arm.join("configurator"));
+                    assert_eq!(Path::new(args[1]), arm.join("KeyHoarder"));
                     assert!(
-                        Path::new(args[2]).ends_with("x86_64-apple-darwin/release/configurator")
+                        Path::new(args[2]).ends_with("x86_64-apple-darwin/release/KeyHoarder")
                     );
                     assert_eq!(args[3], "-output");
                     assert!(

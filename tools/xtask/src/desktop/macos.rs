@@ -76,8 +76,8 @@ pub(super) fn package(
     let intel = target.join("x86_64-apple-darwin/release");
     run(Command::new("lipo")
         .arg("-create")
-        .arg(arm.join("configurator"))
-        .arg(intel.join("configurator"))
+        .arg(arm.join(NAME))
+        .arg(intel.join(NAME))
         .arg("-output")
         .arg(&executable))?;
     run(Command::new("lipo")

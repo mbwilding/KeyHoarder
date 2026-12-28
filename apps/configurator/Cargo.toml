@@ -6,7 +6,7 @@ publish = false
 description = "KeyHoarder configurator for desktop and browser."
 
 [[bin]]
-name = "configurator"
+name = "KeyHoarder"
 path = "src/main.rs"
 
 [features]

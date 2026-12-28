@@ -6,7 +6,7 @@ check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --b
 xtask = "run --locked --quiet -p xtask --"
 desktop = "run --locked -p configurator --"
 build-desktop = [
-    "build", "--locked", "--release", "-p", "configurator", "--bin", "configurator",
+    "build", "--locked", "--release", "-p", "configurator", "--bin", "KeyHoarder",
     "--config", 'profile.release.lto="thin"',
     "--config", 'profile.release.strip="symbols"',
 ]

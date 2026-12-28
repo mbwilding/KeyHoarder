@@ -26,7 +26,7 @@ pub(super) fn appdir(root: &Path, target: &Path, app: &Path, version: &str) -> R
     fs::copy(root.join("docs/linux.md"), app.join("docs/linux.md"))?;
     fs::create_dir_all(app.join("usr/bin"))?;
     fs::copy(
-        target.join("release/configurator"),
+        target.join("release").join(NAME),
         app.join("usr/bin/KeyHoarder"),
     )?;
     link(app, "usr/bin/KeyHoarder", "AppRun")?;

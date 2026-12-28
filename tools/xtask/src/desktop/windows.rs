@@ -1,4 +1,4 @@
-use super::{Result, Run};
+use super::{NAME, Result, Run};
 use std::{fs, path::Path, process::Command};
 
 pub(super) const LICENCES: [(&str, &[u8]); 3] = [
@@ -14,7 +14,7 @@ pub(super) const LICENCES: [(&str, &[u8]); 3] = [
 ];
 
 pub(super) fn package(target: &Path, archive: &Path, run: &mut Run<'_>) -> Result<()> {
-    let exe = target.join("release/configurator.exe");
+    let exe = target.join("release").join(format!("{NAME}.exe"));
     let info = run(Command::new("llvm-readobj")
         .args(["--coff-imports", "--coff-resources"])
         .arg(&exe))?;

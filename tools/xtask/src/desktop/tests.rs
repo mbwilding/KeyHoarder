@@ -59,10 +59,7 @@ fn linux_appdir_has_a_launcher_matching_the_window_icon_and_bundled_rules() -> R
         assert!(desktop.lines().any(|entry| entry == line));
     }
     let rule = "packaging/linux/70-keyhoarder.rules";
-    assert_eq!(
-        fs::read(folder.join(rule))?,
-        fs::read(crate::root().join(rule))?
-    );
+    assert_eq!(fs::read(folder.join(rule))?, udev::rules()?.as_bytes());
     assert!(fs::read_to_string(folder.join("docs/linux.md"))?.contains(rule));
     for file in ["COPYING", "OFL.txt", "icons.md"] {
         assert!(!fs::read(folder.join(file))?.is_empty());

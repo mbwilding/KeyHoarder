@@ -1,6 +1,6 @@
 # Linux keyboard access
 
-Install the [KeyHoarder udev rules](../packaging/linux/70-keyhoarder.rules) once on a desktop using systemd and logind. The active local user gets access when a matching device appears, including after a Bluetooth reconnect or a change into loader mode. Keep the filename starting with `70` so the rules run before `73-seat-late.rules`.
+Install the [KeyHoarder udev rules](https://keyhoarder.com/70-keyhoarder.rules) once on a desktop using systemd and logind. The active local user gets access when a matching device appears, including after a Bluetooth reconnect or a change into loader mode. Keep the filename starting with `70` so the rules run before `73-seat-late.rules`.
 
 ## Install
 
@@ -15,7 +15,7 @@ chmod +x "$app"
 rules=squashfs-root/packaging/linux/70-keyhoarder.rules
 ```
 
-**Browser only.** Download [70-keyhoarder.rules](../packaging/linux/70-keyhoarder.rules) and run `rules=70-keyhoarder.rules` in the terminal.
+**Browser only.** Download [70-keyhoarder.rules](https://keyhoarder.com/70-keyhoarder.rules) and run `rules=70-keyhoarder.rules` in the terminal.
 
 **For either option**, install the rules in the same terminal.
 
@@ -28,7 +28,7 @@ Reconnect the keyboard once. For Bluetooth, disconnect and reconnect the saved s
 
 ## NixOS
 
-Download [70-keyhoarder.rules](../packaging/linux/70-keyhoarder.rules) beside your NixOS module and include both files in the flake source. Use the following module, then rebuild and reconnect. If your host already includes the KeyHoarder feature, just rebuild. Open the downloaded AppImage with `appimage-run` or use the browser.
+Download [70-keyhoarder.rules](https://keyhoarder.com/70-keyhoarder.rules) beside your NixOS module and include both files in the flake source. Use the following module, then rebuild and reconnect. If your host already includes the KeyHoarder feature, just rebuild. Open the downloaded AppImage with `appimage-run` or use the browser.
 
 ```nix
 { pkgs, ... }:
@@ -46,14 +46,14 @@ Download [70-keyhoarder.rules](../packaging/linux/70-keyhoarder.rules) beside yo
 
 ## Coverage
 
-| Device | Access |
-| --- | --- |
-| Dygma USB | All products under `35ef`, including Defy Wired and Wireless, Raise 2, Sonsei and loaders. Also the original Raise on `1209:2200` and `1209:2201`. Covers USB, HID and serial. |
-| Defy Bluetooth | Configuration with BlueZ reporting `0005:00000000:00000000` and `Dygma Defy 1` through `Dygma Defy 5`. Pair and connect before opening the Configurator. Firmware installation still requires USB. |
-| ZSA | All USB, HID and serial devices under `3297`, plus STM32 DFU `0483:df11` and Teensy IDs `16c0:047x`, `048x`, `049x`, `04ax` and `04bx`. These shared loader IDs can also match other hardware. |
-| Corne Mini | USB HID and serial on `1d50:615e` when the USB product name matches `Corne*Mini*` ignoring case. Other ZMK boards share this ID. KeyHoarder currently offers a virtual layout. |
+The AppImage and website use the same rules generated from the [keyboard definitions](../keyboards). Reinstall the file when adding a newly supported model. Package maintainers can generate it with `cargo xtask udev-rules > 70-keyhoarder.rules`.
 
-Device permissions do not add firmware support. Raw HID access can expose keystrokes to applications running under your desktop account. Remove unused device rules if you want narrower access.
+* USB and HID access matches the vendor and product IDs of keyboards with KeyHoarder firmware. Virtual layouts do not add permissions.
+* The Defy installer also needs serial access. The Wireless Neuron uses its N2 loader. The Wired Neuron uses the normal mounted UF2 drive.
+* ZSA installation uses the USB ID of each board’s DFU loader. Other devices can share the STM32 ROM DFU ID.
+* Defy Bluetooth uses the advertised name of each saved slot. Pair and connect before opening KeyHoarder. Firmware installation still requires USB.
+
+Raw HID access can expose keystrokes to applications running under your desktop account. Remove unused device rules if you want narrower access.
 
 ## Verify access
 

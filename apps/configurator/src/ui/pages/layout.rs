@@ -275,6 +275,17 @@ fn badges_match_the_chord_list_and_show_overlaps_on_their_layer() {
     assert_eq!(chord_badge(kb, 0, 21, Some(3)).unwrap().label, "#4");
 }
 
+pub(crate) fn key_face(kb: &Keyboard, layer: u8, index: usize, editing: Option<usize>) -> Face {
+    let chord = chord_badge(kb, layer, index, editing);
+    Face {
+        legend: kb.legend(kb.key(layer, index)),
+        marked: kb.is_held(index) || chord.as_ref().is_some_and(|b| b.editing),
+        chord,
+        led: kb.led_color(layer, index),
+        ..Face::default()
+    }
+}
+
 /// The Layout Editor's keyboard with its underglow. A click selects a key, or paints it while
 /// the colors are open, and dragging a key onto another swaps them.
 fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
@@ -292,15 +303,8 @@ fn lit_board(s: &State, p: &Palette, kb: &Keyboard, unit: f32) -> El {
     let editing =
         (!s.ui.expanded && (s.editing_chord() || s.picking_result())).then_some(s.ui.chord);
     let face = |index: usize| {
-        let chord = chord_badge(kb, layer, index, editing);
-        let mut face = Face {
-            legend: kb.legend(kb.key(layer, index)),
-            ring: (!s.ui.expanded && selected == Some(index)).then_some(p.selection),
-            marked: kb.is_held(index) || chord.as_ref().is_some_and(|b| b.editing),
-            chord,
-            led: kb.led_color(layer, index),
-            ..Face::default()
-        };
+        let mut face = key_face(kb, layer, index, editing);
+        face.ring = (!s.ui.expanded && selected == Some(index)).then_some(p.selection);
         if let Some(drag) = &s.ui.key_drag {
             drag.preview_swap(kb, p, layer, index, &mut face);
         }

@@ -121,6 +121,7 @@ pub struct Events {
     layer_events: RefCell<heapless::Deque<u8, 8>>,
     config_wake: Signal<NoopRawMutex, ()>,
     watching_keys: Cell<bool>,
+    overlay: Cell<Option<(bool, bool)>>,
     keys_changed: Cell<bool>,
 }
 
@@ -171,6 +172,7 @@ impl Default for Events {
             layer_events: RefCell::default(),
             config_wake: Signal::new(),
             watching_keys: Cell::new(false),
+            overlay: Cell::new(None),
             keys_changed: Cell::new(false),
         }
     }
@@ -220,6 +222,14 @@ impl Events {
             }
             Output::Consumer(data) => self.reports.try_send(Report::new(&data)),
             Output::System(control) => self.reports.try_send(Report::new(&control.report())),
+            Output::Overlay { toggle, held } => {
+                if self.watching_keys.get() {
+                    let pending = self.overlay.get().is_some_and(|(tap, _)| tap);
+                    self.overlay.set(Some((pending ^ toggle, held)));
+                    self.config_wake.signal(());
+                }
+                return;
+            }
             Output::Layer(layer) => {
                 if keyboard_engine::geometry::LIGHTING {
                     self.change_display().layer_changed();
@@ -315,6 +325,9 @@ impl Events {
         if let Some(layer) = self.layer_events.borrow_mut().pop_front() {
             return Some(config_protocol::Event::Layer(layer));
         }
+        if let Some((toggle, held)) = self.overlay.take() {
+            return Some(config_protocol::Event::Overlay { toggle, held });
+        }
         #[cfg(has_battery)]
         if self.telemetry_changed.replace(false) {
             let t = self.telemetry.get();
@@ -343,6 +356,7 @@ impl Events {
 
     /// Starts or stops reporting the held keys to the configuration client.
     pub(crate) fn watch_keys(&self, on: bool) {
+        self.overlay.set(None);
         self.watching_keys.set(on);
         self.keys_changed.set(on);
         if on {

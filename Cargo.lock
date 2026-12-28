@@ -4758,6 +4758,7 @@ dependencies = [
  "firmware-installer",
  "firmware-manifest",
  "firmware-tools",
+ "keyboard-bluetooth",
  "keyboards",
  "moonlander-tools",
  "neuron-inspect",

@@ -3,6 +3,7 @@
 use crate::app::{FirmwareStatus, Flash, Keyboard, State, flash::HalvesStatus};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
+use config_protocol::{Link, Side};
 use dygma_neuron_loader::Stage;
 use firmware_installer::dygma::halves;
 use rune::{El, col, row, text};
@@ -419,17 +420,27 @@ fn status(p: &Palette, status: &FirmwareStatus) -> Option<El> {
     )
 }
 
+fn missing_version(side: Option<&Side>) -> &'static str {
+    match side.and_then(Side::link) {
+        Some(Link::Radio) => "Unavailable over RF",
+        Some(Link::Bluetooth) => "Unavailable over Bluetooth",
+        Some(Link::Cable) => "Version not reported",
+        None if side.is_some_and(|s| !s.connected) => "Disconnected",
+        None => "Unavailable",
+    }
+}
+
 fn scanners(kb: &Keyboard, p: &Palette) -> Option<El> {
     let versions = kb.scanner_versions();
     if kb.scanner_release.is_none() && versions == [None, None] {
         return None;
     }
-    let [left, right] = versions.each_ref().map(|v| {
-        v.as_ref()
-            .map_or_else(|| "Unknown".to_owned(), ToString::to_string)
+    let [left, right] = [0, 1].map(|i| match &versions[i] {
+        Some(version) => version.to_string(),
+        None => missing_version(kb.sides.as_ref().map(|sides| &sides[i])).to_owned(),
     });
     let mut body = col().gap(6.).child(
-        text(format!("Left · {left}    Right · {right}"))
+        text(format!("Left · {left}\nRight · {right}"))
             .key("scanner-versions")
             .font(theme::STRONG)
             .color(p.text)
@@ -468,10 +479,15 @@ fn scanners(kb: &Keyboard, p: &Palette) -> Option<El> {
             .w_full(),
     );
     if state == HalvesStatus::Unknown {
-        body = body.child(surface::note(
-            p,
-            "Connect both halves by cable to read their versions. Older halves can only be checked in the installer.",
-        ));
+        let cabled = kb
+            .sides
+            .is_some_and(|sides| sides.iter().all(|side| side.link() == Some(Link::Cable)));
+        let hint = if cabled {
+            "Older firmware may not report a version. The installer can check both halves."
+        } else {
+            "Connect both halves to the Neuron by cable to read their versions."
+        };
+        body = body.child(surface::note(p, hint));
     }
     Some(surface::card(p, "Keyboard halves", body))
 }
@@ -510,3 +526,22 @@ pub fn view(s: &State, p: &Palette) -> El {
 
 mod install;
 pub use install::first_install;
+
+#[test]
+fn missing_versions_explain_the_half_connection() {
+    let mut side = Side {
+        connected: true,
+        ..Side::default()
+    };
+    for (device, expected) in [
+        (3, "Unavailable over RF"),
+        (10, "Unavailable over Bluetooth"),
+        (1, "Version not reported"),
+    ] {
+        side.device = device;
+        assert_eq!(missing_version(Some(&side)), expected);
+    }
+    side.connected = false;
+    assert_eq!(missing_version(Some(&side)), "Disconnected");
+    assert_eq!(missing_version(None), "Unavailable");
+}

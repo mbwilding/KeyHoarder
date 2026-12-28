@@ -18,6 +18,7 @@ pub const RADIUS: f32 = 6.0;
 pub const CARD_RADIUS: f32 = 6.0;
 
 pub struct Palette {
+    pub cpu: bool,
     pub gradient: Gradient,
     pub tool: Color,
     pub tool_hover: Color,
@@ -116,6 +117,12 @@ impl Theme {
         } else {
             bazecor::light()
         }
+    }
+
+    pub fn for_window<S: 'static>(self, cx: &rune::Cx<S>) -> Palette {
+        let mut palette = self.palette(cx.system_dark());
+        palette.cpu = cx.render_tier() == Some(rune::RenderTier::SoftwareCpu);
+        palette
     }
 }
 

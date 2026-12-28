@@ -7,7 +7,7 @@ mod hosted;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-pub use firmware_manifest::filename;
+pub use firmware_manifest::{desktop_filename, filename};
 pub use hosted::{Hosted, Versions};
 pub use keyboards::InstallDriver as Driver;
 

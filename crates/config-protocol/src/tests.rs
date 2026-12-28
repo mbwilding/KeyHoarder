@@ -179,6 +179,13 @@ fn live_event_numbers_survive_retiring_event_one() {
         (Event::Battery([absent; 2]), 4),
         (Event::Telemetry([Side::default(); 2]), 5),
         (Event::Voltage([3972, 3984]), 6),
+        (
+            Event::Overlay {
+                toggle: true,
+                held: false,
+            },
+            7,
+        ),
     ] {
         let bytes = encode(&event, &mut buf).unwrap();
         assert_eq!(bytes[0], number);

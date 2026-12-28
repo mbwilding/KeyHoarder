@@ -11,13 +11,14 @@ use crate::ui::theme::Palette;
 use keycap_geometry as outline;
 use rune::{Color, El, Shape, TextStyle, col, el};
 
+#[derive(Clone)]
 pub struct ChordBadge {
     pub label: String,
     pub help: String,
     pub editing: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Face {
     pub legend: Legend,
     pub preview: bool,
@@ -77,13 +78,23 @@ fn cap(
     let (w, h) = outline_pts.iter().fold((0.0f32, 0.0f32), |(w, h), q| {
         (w.max(q[0] * unit), h.max(q[1] * unit))
     });
-    let scaled: Vec<[f32; 2]> = outline_pts
+    let mut scaled: Vec<[f32; 2]> = outline_pts
         .iter()
         .map(|q| [q[0] * unit, q[1] * unit])
         .collect();
-    let base = outline::inset(&scaled, unit * outline::GAP / 2.0);
     let (sin, cos) = turn.to_radians().sin_cos();
-    let lift = [-sin * 4.0 * px, -cos * 4.0 * px];
+    // Rune's CPU painter cannot rotate a subtree containing text.
+    let (lift, legend_angle) = if p.cpu {
+        for [x, y] in &mut scaled {
+            let (dx, dy) = (*x - w / 2., *y - h / 2.);
+            *x = w / 2. + dx * cos - dy * sin;
+            *y = h / 2. + dx * sin + dy * cos;
+        }
+        ([0., -4. * px], 0.)
+    } else {
+        ([-sin * 4.0 * px, -cos * 4.0 * px], legend_angle)
+    };
+    let base = outline::inset(&scaled, unit * outline::GAP / 2.0);
     let top: Vec<[f32; 2]> = outline::inset(&base, 4.0 * px)
         .iter()
         .map(|q| [q[0] + lift[0], q[1] + lift[1]])
@@ -286,7 +297,7 @@ pub fn thumbnail_with(
         board = board.child(
             keycap(p, key, &face(layout.index(key)), unit)
                 .absolute(key.x * unit, key.y * unit)
-                .rotate(key.r.to_radians()),
+                .rotate(if p.cpu { 0. } else { key.r.to_radians() }),
         );
     }
     board
@@ -400,8 +411,14 @@ fn board(
         let index = layout.index(key);
         let face = face(index);
         let press = press.clone();
-        let mut cap = key_button(keycap(p, key, &face, unit), &face, index)
-            .absolute((key.x - bounds[0]) * unit, (key.y - bounds[1]) * unit)
+        let (x, y) = ((key.x - bounds[0]) * unit, (key.y - bounds[1]) * unit);
+        let mut visual = keycap(p, key, &face, unit);
+        if p.cpu && key.r != 0. {
+            board = board.child(visual.absolute(x, y).inert());
+            visual = el().size(key.w * unit, key.h * unit);
+        }
+        let mut cap = key_button(visual, &face, index)
+            .absolute(x, y)
             .rotate(key.r.to_radians())
             .on_press(move |s: &mut State| press(s, index));
         if swaps {

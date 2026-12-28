@@ -18,6 +18,8 @@ pub const TAP_HOLD_MODIFIER: u16 = 49169;
 pub const TAP_HOLD_LAYER: u16 = 51218;
 /// Layers a tap-hold key can hold.
 pub const TAP_HOLD_LAYERS: u16 = 8;
+pub const DESKTOP_ACTIONS: core::ops::RangeInclusive<u16> = 0xef00..=0xefff;
+pub const OVERLAY: u16 = 0xef00;
 pub const LAYER_RED: u16 = 0xf000;
 pub const LAYER_GREEN: u16 = 0xf001;
 pub const LAYER_BLUE: u16 = 0xf002;
@@ -84,6 +86,7 @@ const SHORT: &[(&str, u16)] = &[
     ("MusicToggle", MUSIC_TOGGLE),
     ("MusicMode", MUSIC_MODE),
     ("Bootloader", BOOTLOADER),
+    ("Overlay", OVERLAY),
     ("MediaPlay", 22733),
     ("MediaShuffle", 22713),
     ("MediaEject", 22712),
@@ -186,6 +189,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_desktop_actions_can_claim_a_reserved_code() {
+        let mut actions = SHORT
+            .iter()
+            .copied()
+            .filter(|(_, code)| DESKTOP_ACTIONS.contains(code));
+        assert_eq!(actions.next(), Some(("Overlay", OVERLAY)));
+        assert_eq!(actions.next(), None);
+    }
+
+    #[test]
     fn cells_name_keys_layers_and_raw_codes() {
         assert_eq!(code("Esc"), Some(0x29));
         assert_eq!(code("1"), Some(0x1e));
@@ -200,6 +213,7 @@ mod tests {
         assert_eq!(code("OneShot(9)"), None);
         assert_eq!(code("Bluetooth"), Some(0xd35d));
         assert_eq!(code("Battery"), Some(0xd35c));
+        assert_eq!(code("Overlay"), Some(0xef00));
         assert_eq!(code("VolUp"), Some(0x5ce9));
         assert_eq!(code("VolDown"), Some(0x5cea));
         assert_eq!(code("VolumeUp"), Some(0x48e9));

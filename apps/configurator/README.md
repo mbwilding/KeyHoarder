@@ -34,6 +34,31 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 
 ![Held keys highlighted on the active layer](../../docs/images/live.png)
 
+## Desktop downloads and updates
+
+On the web, **Home** offers the desktop download for your operating system. If the browser cannot identify a supported system, **Desktop downloads** opens the release page.
+
+The official desktop app checks for a newer app when it starts and once a day while running. An arrow on the Home logo means a download is available. Open Home to see the version and download it. KeyHoarder never installs an app update automatically.
+
+On **Home**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
+
+## Overlay
+
+You can assign **Overlay** in the web or desktop Layout Editor. Select a key, then choose **Media & LED → System → Overlay**. For a key that already types a letter, select its **Hold** action first to keep the letter on tap. Save the layout to keep your change.
+
+The key needs updated controller firmware and the desktop app running with the keyboard connected. On a Defy the controller is the Neuron. The browser cannot show Overlay over other apps.
+
+In the desktop app, open a keyboard and choose **Settings → Overlay**. Use **Preview for 3s** to check the position, width and opacity. Overlay hides while you use KeyHoarder so you can reach the controls.
+
+* **Always** shows the active layer and highlights held keys over other apps.
+* **Other layers** shows the layout until you return to your default layer.
+* **On key** is the default. Tap a dedicated Overlay key to show or hide it. Hold for a quick look and release to return to the previous state. A key with Overlay assigned only to **Hold** shows it temporarily.
+* **Off** disables Overlay for this keyboard.
+
+Switch to another app, minimise KeyHoarder or choose **Hide to tray**. Clicks pass through Overlay. If several keyboards have Overlay enabled, the most recently used keyboard with a visible layout takes priority. Quit KeyHoarder to stop it.
+
+Settings are saved on this computer by keyboard model. You can try Overlay with a virtual keyboard for the current session. Overlay uses the keyboard’s own reports and needs no global keyboard monitoring permission. Anyone who can see your screen can see highlighted keys, so turn Overlay off before typing sensitive information.
+
 ## Create a macro
 
 This example types `()` and moves the cursor between the brackets. It assumes your computer uses a US keyboard layout.

@@ -255,6 +255,7 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
         }
     }
     if let Some(previous) = previous {
+        release.desktop = previous.desktop.clone();
         release.check_release(&previous)?;
     }
     println!("Firmware release {}", release.version);

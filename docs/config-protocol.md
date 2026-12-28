@@ -25,7 +25,7 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadDefaultLayer`, `WriteDefaultLayer` | The layer the keyboard starts on |
 | `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
-| `WatchKeys` | Starts or stops the `Keys` event. Off at the start of every session |
+| `WatchKeys` | Starts or stops the `Keys` and `Overlay` events. Off at the start of every session |
 | `WatchTelemetry` | Subscribe to changes in each side’s link, battery, voltage and optional firmware version |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
@@ -44,7 +44,9 @@ The colour table uses one byte per LED over HID. Offsets and lengths must be eve
 
 The [settings schema](../crates/keyboard-settings/src/settings.rs) supplies names such as `caps_word.idle_timeout_ms` and `lighting.wired.key_brightness`. Match the firmware and Configurator builds. Read the advertised fields on connection and use their indices only for that session. A board without strips omits both underglow fields. A board without animations omits the speed control and rejects those effects.
 
-Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. Telemetry uses ID 5 and voltage uses ID 6. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+Events are frames with the event flag and ID 0. The firmware queues up to eight layer changes for the editor and drops the oldest on overflow. Event 1 is reserved. Layer, save, held keys and battery retain IDs 0, 2, 3 and 4. Telemetry uses ID 5, voltage uses ID 6 and Overlay uses ID 7. Controllers without voltage reporting still reserve ID 6. The queue clears when the host configures the device again, and the current layer follows as a fresh event.
+
+The `Overlay { toggle, held }` event reports a resolved action to a `WatchKeys` subscriber. In **On key** mode, invert the pinned state when `toggle` is true. Show Overlay when pinned or while `held` is true. Pending taps combine by parity and the most recent held state wins. The browser ignores this event.
 
 While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
 

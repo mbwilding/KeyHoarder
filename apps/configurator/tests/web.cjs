@@ -96,7 +96,10 @@ async function catalogue(browser, name, images, corrupt) {
 }
 
 async function test(browser, hid) {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const page = await browser.newPage({
+    viewport: { width: 1360, height: 900 },
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36',
+  });
   page.setDefaultTimeout(20000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -159,8 +162,22 @@ async function test(browser, hid) {
   assert.equal(await page.getByRole('link', { name: 'Quick start' }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Discord' }).getAttribute('href'), 'https://discord.gg/Eu6tPhn8TH');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/mbwilding/KeyHoarder');
+  const manifestPath = path.join(root, 'firmware', 'manifest.json');
+  const desktop = fs.existsSync(manifestPath) && JSON.parse(fs.readFileSync(manifestPath)).desktop;
+  const download = page.getByRole('link', { name: 'Download for Linux' });
+  const href = 'https://github.com/mbwilding/KeyHoarder/releases/download/v' + desktop +
+    '/KeyHoarder-' + desktop + '-linux-x86_64.AppImage';
+  if (desktop) assert.equal(await download.getAttribute('href'), href);
   await click(button('Try a virtual Defy Wireless'));
   await click(button('Key 17'));
+  await click(page.getByRole('tab', { name: 'Media & LED' }));
+  await button('Overlay').waitFor();
+  if (desktop) {
+    assert.equal(await download.getAttribute('href'), href);
+    const link = await download.boundingBox();
+    assert.ok(link.y + link.height <= page.viewportSize().height);
+  }
+  await click(page.getByRole('tab', { name: 'Keys & Shortcuts' }));
   await click(button('A'));
   await page.getByRole('button', { name: 'Save changes', disabled: false }).waitFor();
   await click(home);

@@ -17,6 +17,11 @@ pub fn is_tap_hold(code: u16) -> bool {
 }
 
 pub(crate) fn registered([tap, hold, a, b, c]: [u16; 5]) -> Option<u16> {
+    if hid_reports::names::DESKTOP_ACTIONS.contains(&tap)
+        || hid_reports::names::DESKTOP_ACTIONS.contains(&hold)
+    {
+        return None;
+    }
     if tap == 1 || hold == 1 || [a, b, c] != [1; 3] || (MOVE..MOVE + 10).contains(&tap) {
         return None;
     }
@@ -61,6 +66,15 @@ pub(crate) fn decode(code: u16, flags: [u8; 2]) -> Option<[u16; 2]> {
 mod tests {
     use super::*;
     use Key::*;
+
+    #[test]
+    fn desktop_codes_cannot_alias_packed_taps_or_modifiers() {
+        for code in hid_reports::names::DESKTOP_ACTIONS {
+            assert!(!is_tap_hold(code));
+            assert_eq!(registered([code, LCtrl as u16, 1, 1, 1]), None);
+            assert_eq!(registered([A as u16, code, 1, 1, 1]), None);
+        }
+    }
 
     #[test]
     fn modifier_holds_preserve_both_sides_and_the_ninth_bit() {

@@ -2,6 +2,8 @@
 //! in [`components`].
 
 pub mod components;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod overlay;
 pub mod pages;
 pub mod theme;
 
@@ -89,11 +91,7 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
                 size(controls::primary(
                     p,
                     "save",
-                    match (s.saving, short_labels) {
-                        (true, _) => "Saving",
-                        (false, true) => "Save",
-                        (false, false) => "Save changes",
-                    },
+                    if short_labels { "Save" } else { "Save changes" },
                     kb.dirty && !s.saving && !s.discarding && !s.pending_chord_result(),
                     State::save,
                 ))
@@ -208,7 +206,8 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
         return None;
     }
     let (max_w, max_h) = match s.page {
-        Page::Layout | Page::Devices => return None,
+        Page::Devices => return pages::devices::details(s, p, space.height),
+        Page::Layout => return None,
         Page::Preferences if s.ready().is_some() => (1030., 1200.),
         Page::Preferences => return None,
         Page::Firmware => (800., 620.),
@@ -290,7 +289,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
-    let p = s.manager.appearance.palette(cx.system_dark());
+    let p = s.manager.appearance.for_window(cx);
     #[cfg(target_arch = "wasm32")]
     p.update_browser();
     let side = if s.ui.expanded || cx.window_width() < 1024. {

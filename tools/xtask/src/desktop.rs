@@ -12,6 +12,7 @@ const NAME: &str = "KeyHoarder";
 mod linux;
 #[cfg(unix)]
 mod macos;
+pub mod udev;
 mod windows;
 
 type Run<'a> = dyn FnMut(&mut Command) -> Result<String> + 'a;
@@ -109,18 +110,10 @@ fn build(
     arch: &str,
     run: &mut Run<'_>,
 ) -> Result<PathBuf> {
-    let suffix = match (os, arch) {
-        ("macos", _) => "macos-universal.dmg",
-        ("windows", "x86_64") => "windows-x86_64.exe",
-        ("linux", "x86_64") => "linux-x86_64.AppImage",
-        ("windows" | "linux", _) => {
-            return Err("Windows and Linux packages require an x86_64 host".into());
-        }
-        _ => return Err(format!("Unsupported desktop platform {os}").into()),
-    };
+    let filename = firmware_manifest::desktop_filename(os, arch, version)
+        .ok_or_else(|| format!("Unsupported desktop platform {os}/{arch}"))?;
     let output = target.join("desktop");
     let work = Staging::new(&output)?;
-    let filename = format!("{NAME}-{version}-{suffix}");
     let archive = work.0.join(&filename);
     match os {
         #[cfg(unix)]

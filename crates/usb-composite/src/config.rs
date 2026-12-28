@@ -911,6 +911,47 @@ fn battery_subscription_matches_the_compiled_manifest() {
 }
 
 #[test]
+fn overlay_reports_coalesce_taps_and_hold_state_only_for_active_subscribers() {
+    use keyboard_engine::keyboard::Output;
+    let events = Events::new();
+    let tap = Output::Overlay {
+        toggle: true,
+        held: false,
+    };
+    events.output(tap);
+    assert_eq!(events.take_config_event(), None);
+    events.watch_keys(true);
+    assert!(matches!(
+        events.take_config_event(),
+        Some(protocol::Event::Keys(_))
+    ));
+    events.output(tap);
+    events.output(Output::Overlay {
+        toggle: false,
+        held: true,
+    });
+    assert_eq!(
+        events.take_config_event(),
+        Some(protocol::Event::Overlay {
+            toggle: true,
+            held: true
+        })
+    );
+    events.output(tap);
+    events.output(tap);
+    assert_eq!(
+        events.take_config_event(),
+        Some(protocol::Event::Overlay {
+            toggle: false,
+            held: false
+        })
+    );
+    events.output(tap);
+    events.watch_keys(false);
+    assert_eq!(events.take_config_event(), None);
+}
+
+#[test]
 fn live_reports_match_every_switch_on_the_compiled_board() {
     let board = &keyboards::BOARD;
     let events = Events::new();

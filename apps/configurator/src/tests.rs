@@ -4,6 +4,7 @@
 mod hardware;
 mod home;
 mod macro_drag;
+mod overlay;
 mod session;
 
 use crate::app::{Link, Page, State, Tone};
@@ -2461,6 +2462,34 @@ fn layer_actions_wrap_inside_the_picker_and_chord_editor() {
 }
 
 #[test]
+fn overlay_is_a_layout_action_and_can_share_a_key_with_a_normal_tap() {
+    use hid_reports::names::OVERLAY;
+    for board in keyboards::ALL {
+        let mut state = State::new();
+        state.connect_virtual(board);
+        let mut rt = sized(state, (1500., 1200.));
+        let pos = board.index(&board.keys[1]);
+        click(&mut rt, &format!("key/{pos}"));
+        click(&mut rt, "picker-tab/Media");
+        click(&mut rt, &format!("pick/code/{OVERLAY}"));
+        assert_eq!(kc::describe(OVERLAY).label, "Overlay");
+        rt.state.save();
+        rt.state.reload();
+        assert_eq!(rt.state.ready().unwrap().key(0, pos), OVERLAY);
+        if board.features.multi {
+            rt.state.set_key(0, pos, 4);
+            rt.state.ui.selected = Some(pos);
+            rt.state.ui.slot = 1;
+            rt.state.pick(OVERLAY);
+            rt.state.save();
+            rt.state.reload();
+            let kb = rt.state.ready().unwrap();
+            assert_eq!(kb.slots(kb.key(0, pos)), [4, OVERLAY, 0, 0, 0]);
+        }
+    }
+}
+
+#[test]
 fn flash_is_a_key_assignment_on_each_keyboard() {
     use hid_reports::names::BOOTLOADER;
     for board in keyboards::ALL {
@@ -3134,6 +3163,29 @@ fn scrolling_the_editor_keeps_the_whole_keyboard_in_view() {
 }
 
 #[test]
+fn saving_and_discarding_keep_the_keyboard_header_in_place() {
+    for width in [390., 768., 1260., 1600.] {
+        let mut s = connected();
+        s.kb.as_mut().unwrap().dirty = true;
+        let mut rt = sized(s, (width, 800.));
+        let positions = |rt: &Runtime<State>| {
+            ["layer-select", "battery-status", "discard", "save"]
+                .map(|key| rt.presented(key).unwrap().0)
+        };
+        let before = positions(&rt);
+        for (saving, discarding) in [(true, false), (false, true), (false, false)] {
+            change(&mut rt, |s| {
+                s.saving = saving;
+                s.discarding = discarding;
+                s.pending = usize::from(saving || discarding);
+                s.kb.as_mut().unwrap().dirty = saving || discarding;
+            });
+            assert_eq!(positions(&rt), before, "width {width}");
+        }
+    }
+}
+
+#[test]
 fn both_full_battery_readings_fit_beside_save_while_saving() {
     let reading = protocol::Battery {
         connected: true,
@@ -3254,6 +3306,34 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
             }
         }
     }
+}
+
+#[test]
+#[cfg(feature = "hosted-firmware")]
+fn desktop_updates_follow_the_global_preference_across_keyboards() {
+    let mut s = connected();
+    let [major, minor, patch] = keyboards::VERSION_PARTS;
+    s.manager.updates.enabled = true;
+    s.manager.updates.latest = Some(semver::Version::new(major, minor, patch));
+    assert!(s.manager.updates.available().is_none());
+    s.manager.updates.latest = Some(semver::Version::new(major, minor, patch + 1));
+    let mut rt = runtime(s);
+    assert!(rt.find("desktop-badge").is_some());
+    assert!(rt.find("firmware-badge").is_none());
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("desktop-updates").is_none());
+    assert!(rt.find("appearance").is_none());
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "nav/Home");
+    assert!(rt.find("desktop-download").is_some());
+    click(&mut rt, "desktop-updates");
+    assert!(!rt.state.manager.updates.enabled);
+    assert!(rt.find("desktop-download").is_none());
+    change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER));
+    assert!(rt.find("desktop-badge").is_none());
+    click(&mut rt, "nav/Home");
+    click(&mut rt, "desktop-updates");
+    assert!(rt.state.manager.updates.enabled);
 }
 
 #[test]
@@ -3585,7 +3665,8 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
     use crate::ui::theme::Theme;
     let mut rt = runtime(connected());
     let original = rt.state.record().unwrap();
-    click(&mut rt, "nav/Preferences");
+    let edit = format!("edit-device/{}", rt.state.id);
+    click(&mut rt, "nav/Home");
     assert_eq!(rt.state.manager.appearance, Theme::System);
     rt.set_system_dark(false);
     settle(&mut rt);
@@ -3610,6 +3691,7 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
             assert_eq!(rt.clear_color(), rune::Color::srgb(page).premul_srgb(1.));
         }
     }
+    click(&mut rt, &edit);
     assert_eq!(rt.state.record().unwrap(), original);
     assert!(!rt.state.ready().unwrap().dirty);
 }
@@ -3628,7 +3710,7 @@ fn theme_picker_works_before_connecting() {
 }
 
 #[test]
-fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
+fn home_preferences_and_theme_menu_stay_on_screen() {
     for size in [
         (1888., 654.),
         (1024., 700.),
@@ -3636,22 +3718,14 @@ fn theme_menu_escapes_the_sidebar_and_stays_on_screen() {
         (412., 760.),
         (320., 640.),
     ] {
-        let mut rt = sized(connected(), size);
-        click(&mut rt, "nav/Preferences");
+        let mut rt = sized(State::new(), size);
         let ([left, _, width, _], _) = rt.presented("appearance").unwrap();
-        let right = rt
-            .elements()
-            .into_iter()
-            .filter(|e| {
-                e.key
-                    .as_deref()
-                    .is_some_and(|k| k.starts_with("prefs-tab/"))
-            })
-            .map(|e| e.rect[0] + e.rect[2])
-            .fold(0.0_f32, f32::max);
-        assert!((left + width - right).abs() < 1.);
-        let ([start, ..], _) = rt.presented("prefs-tab/Keys").unwrap();
-        assert!((start..=start + 60.).contains(&left));
+        if firmware_installer::Package::hosted() {
+            let ([x, y, w, h], _) = rt.presented("desktop-updates").unwrap();
+            assert!(x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1);
+            click(&mut rt, "desktop-updates");
+            assert!(rt.state.manager.updates.enabled);
+        }
         click(&mut rt, "appearance");
         let ([x, y, w, h], _) = rt.presented("theme-list").unwrap();
         assert_eq!((x, w), (left, width));

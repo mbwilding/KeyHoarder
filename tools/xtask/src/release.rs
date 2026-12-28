@@ -126,6 +126,7 @@ fn desktop_changed(file: &str, roots: &[String]) -> bool {
             | "docs/linux.md"
             | "apps/configurator/assets/icons/README.md"
             | "tools/xtask/src/desktop.rs"
+            | "crates/keyboard-bluetooth/src/bonds.rs"
     ) {
         return true;
     }
@@ -143,15 +144,18 @@ fn desktop_changed(file: &str, roots: &[String]) -> bool {
     {
         return false;
     }
-    [
-        "packaging/linux/",
-        "keyboards/",
-        "fixtures/",
-        "tools/xtask/src/desktop/",
-    ]
-    .iter()
-    .any(|p| file.starts_with(p))
+    ["keyboards/", "fixtures/", "tools/xtask/src/desktop/"]
+        .iter()
+        .any(|p| file.starts_with(p))
         || roots.iter().any(|p| file.starts_with(p))
+}
+
+fn set_desktop(manifest: &mut Manifest, published: Option<&Manifest>, desktop: bool) {
+    manifest.desktop = if desktop {
+        Some(manifest.version.clone())
+    } else {
+        published.and_then(|m| m.desktop.clone())
+    };
 }
 
 fn downloads<'a>(
@@ -178,7 +182,7 @@ pub fn prepare(root: &Path) -> Result<()> {
     let roots = desktop_inputs(root)?;
     let target = root.join(env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
     let source = target.join("web-firmware");
-    let manifest = Manifest::verify_directory(&source)?;
+    let mut manifest = Manifest::verify_directory(&source)?;
     let tag = format!("v{}", manifest.version);
     let listings: Vec<Value> = serde_json::from_str(&command(
         root,
@@ -233,6 +237,10 @@ pub fn prepare(root: &Path) -> Result<()> {
     } else {
         (None, true)
     };
+    set_desktop(&mut manifest, published.as_ref(), desktop);
+    for (name, contents) in manifest.metadata() {
+        fs::write(source.join(name), contents)?;
+    }
     let images = downloads(&manifest, published.as_ref(), desktop);
     let output = target.join("downloads");
     if output.try_exists()? {
@@ -324,7 +332,7 @@ mod tests {
             "crates/config-client/src/lib.rs",
             "keyboards/zsa/voyager/keyboard.toml",
             "tools/xtask/src/desktop.rs",
-            "packaging/linux/70-keyhoarder.rules",
+            "tools/xtask/src/desktop/udev.rs",
             "docs/linux.md",
         ] {
             assert!(desktop_changed(path, &roots), "{path}");
@@ -338,6 +346,22 @@ mod tests {
                 .unwrap()
                 .contains(&"apps/configurator/".to_owned())
         );
+    }
+
+    #[test]
+    fn firmware_only_releases_keep_the_last_downloadable_desktop() {
+        let mut first = Manifest::current();
+        first.version = "0.1.50".parse().unwrap();
+        set_desktop(&mut first, None, true);
+        let mut firmware = Manifest::current();
+        firmware.version = "0.1.52".parse().unwrap();
+        set_desktop(&mut firmware, Some(&first), false);
+        let mut site = Manifest::current();
+        site.version = "0.1.55".parse().unwrap();
+        set_desktop(&mut site, Some(&firmware), false);
+        assert_eq!(site.desktop, Some(first.version));
+        set_desktop(&mut site, Some(&firmware), true);
+        assert_eq!(site.desktop, Some(site.version));
     }
 
     #[test]

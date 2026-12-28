@@ -2,13 +2,13 @@
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{Icon, battery, catalogue, controls, keyboard, surface};
+use crate::ui::components::{battery, catalogue, controls, keyboard, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
 fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
-    let narrow = crate::ui::narrow();
+    let narrow = crate::ui::room() < 440.;
     (if narrow { col() } else { row() })
         .gap(if narrow { 3. } else { 12. })
         .child(
@@ -137,37 +137,34 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
             .map(|sides| battery::cards(p, session, sides)),
     )
     .child(
-        row()
-            .gap(6.)
-            .items_center()
-            .flex_wrap()
-            .child(controls::danger(
-                p,
-                key("disconnect"),
-                if virtual_board {
-                    "Remove"
-                } else {
-                    "Disconnect"
-                },
-                !session.saving,
-                move |s| s.remove_session(id),
-            ))
-            .child(el().grow(1.))
-            .child(
-                controls::outline(p, key("details"), "Details", true, move |s| {
-                    s.route(id, |s| s.ui.show_details = !s.ui.show_details)
-                })
-                .expanded(session.ui.show_details),
-            )
-            .child(controls::edit(p, key("edit-device"), move |s| {
-                s.edit_session(id)
-            })),
-    )
-    .children(
-        session
-            .ui
-            .show_details
-            .then(|| details(session, p, width >= 630.)),
+        col().grow(1.).justify_end().child(
+            row()
+                .gap(6.)
+                .items_center()
+                .flex_wrap()
+                .child(controls::danger(
+                    p,
+                    key("disconnect"),
+                    if virtual_board {
+                        "Remove"
+                    } else {
+                        "Disconnect"
+                    },
+                    !session.saving,
+                    move |s| s.remove_session(id),
+                ))
+                .child(el().grow(1.))
+                .child(controls::outline(
+                    p,
+                    key("details"),
+                    "Details",
+                    true,
+                    move |s| s.ui.details = Some(id),
+                ))
+                .child(controls::edit(p, key("edit-device"), move |s| {
+                    s.edit_session(id)
+                })),
+        ),
     )
 }
 
@@ -267,7 +264,9 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                 .items_center()
                 .children((crate::ui::room() >= 420.).then(|| surface::heading(p, "Theme")))
                 .child(controls::appearance(s, p, if narrow { 148. } else { 172. }))
+                .children(update_preference(s, p))
                 .child(el().grow(1.))
+                .children(controls::desktop_release(s, p))
                 .child(project_links(p)),
         );
     }
@@ -324,16 +323,30 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     list.child(welcome(p, width))
 }
 
-fn project_links(p: &Palette) -> El {
-    if !cfg!(target_arch = "wasm32") {
-        return text("Quick start")
-            .key("quick-start")
-            .font(theme::STRONG)
-            .color(if p.dark { p.accent_soft } else { p.accent })
-            .hover_brightness(1.15)
-            .focusable(true)
-            .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/quick-start.md");
+fn update_preference(s: &State, p: &Palette) -> Option<El> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (s, p);
+        None
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    firmware_installer::Package::hosted().then(|| {
+        controls::check(
+            p,
+            "desktop-updates",
+            "Check for app updates",
+            s.manager.updates.enabled,
+            true,
+            State::toggle_updates,
+        )
+        .help(format!(
+            "KeyHoarder {}. Check at startup and daily. Turn this off if your package manager handles updates.",
+            keyboards::VERSION
+        ))
+    })
+}
+
+fn project_links(p: &Palette) -> El {
     let link = |key: &'static str, label: &'static str, url: &str, icon: El| {
         el().key(key)
             .size(36., 36.)
@@ -448,13 +461,25 @@ fn welcome(p: &Palette, width: f32) -> El {
         .border(1., p.line)
 }
 
-fn details(s: &State, p: &Palette, split: bool) -> El {
-    let id = s.id;
-    let Some(kb) = s.ready() else {
-        return surface::note(p, "Nothing connected.");
-    };
+fn close_details(s: &mut State) {
+    s.ui.details = None;
+}
+
+pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
+    let id = home.ui.details?;
+    let s = home.manager.others.iter().find(|s| s.id == id)?;
+    if s.is_reading() {
+        return Some(surface::dialog(
+            p,
+            height,
+            "Keyboard details",
+            surface::reading(p, s),
+            close_details,
+        ));
+    }
+    let kb = s.ready()?;
     let d = &kb.device;
-    let first = col()
+    let mut facts = col()
         .gap(8.)
         .children(
             kb.layout
@@ -481,9 +506,7 @@ fn details(s: &State, p: &Palette, split: bool) -> El {
             },
             d.version.clone(),
         ))
-        .child(fact(p, "Protocol", d.protocol.to_string()));
-    let second = col()
-        .gap(8.)
+        .child(fact(p, "Protocol", d.protocol.to_string()))
         .child(fact(
             p,
             "Matrix",
@@ -504,44 +527,37 @@ fn details(s: &State, p: &Palette, split: bool) -> El {
             kb.active_layer
                 .map_or("Unknown".into(), |l| kb.layer_title(l)),
         ));
-    let mut facts = if split {
-        col().gap(8.).child(
-            row()
-                .gap(18.)
-                .child(first.flex_basis(0.).grow(1.))
-                .child(second.flex_basis(0.).grow(1.)),
-        )
-    } else {
-        col().gap(8.).child(first).child(second)
-    };
     if kb.layout.is_none() {
         facts = facts.child(surface::note(
             p,
             "KeyHoarder has no manifest for this model, so it shows the keys as a plain matrix.",
         ));
     }
-    let header = if !split {
-        col()
-    } else {
-        row().items_center().justify_between()
-    };
-    let heading = header
+    let actions = row()
         .gap(8.)
-        .child(
-            row()
-                .items_center()
-                .gap(8.)
-                .child(Icon::Keyboard.badge(p, 28.))
-                .child(text("Keyboard details").font(theme::HEADING).color(p.soft)),
-        )
+        .flex_wrap()
+        .justify_end()
         .child(controls::outline(
             p,
             format!("reload/{id}"),
             "Read settings again",
             !s.loading && !s.saving && !s.discarding,
             move |s| s.route(id, State::reload),
+        ))
+        .child(controls::outline(
+            p,
+            "close-details",
+            "Close",
+            true,
+            close_details,
         ));
-    col().gap(10.).child(heading).child(facts)
+    Some(surface::dialog(
+        p,
+        height,
+        "Keyboard details",
+        col().gap(16.).child(facts).child(actions),
+        close_details,
+    ))
 }
 
 pub fn view(s: &State, p: &Palette, height: f32) -> El {

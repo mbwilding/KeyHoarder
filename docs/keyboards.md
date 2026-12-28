@@ -148,6 +148,12 @@ Choose exactly one loader. `rom-dfu` links at `0x08000000` and enters the STM32 
 
 The build isolates shared package outputs in `target/controllers/<artifact>` and publishes each ELF at `target/<target>/release/<artifact>`. The [Voyager](../keyboards/zsa/voyager/keyboard.toml) and [Moonlander](../keyboards/zsa/moonlander/keyboard.toml) use different loader profiles. Their installation tools are specific to those devices.
 
+### Overlay key
+
+Use `Overlay` in a layout or a multi action entry. A dedicated key toggles the desktop Overlay on tap and shows it temporarily on hold. Set only the hold action to `Overlay` to keep the current tap. The controller resolves gestures before sending the [Overlay event](config-protocol.md) to the desktop app.
+
+The [key names](../crates/hid-reports/src/names.rs) reserve `0xef00..=0xefff` for desktop actions. `Overlay` is `0xef00`. Keep the full code when storing multi actions. Board preview codes start at `0xf00d` and cannot use this range.
+
 ### Flash key
 
 Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyHoarder calls it **Flash (enter bootloader)**. The factory Voyager and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.

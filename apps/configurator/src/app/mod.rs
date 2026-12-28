@@ -11,8 +11,11 @@ pub(crate) mod manager;
 #[cfg(test)]
 mod migration;
 mod notice;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod overlay;
 pub(crate) mod panel;
 mod session;
+pub(crate) mod updates;
 
 pub use flash::{Firmware, FirmwareStatus, Flash};
 pub use keyboard::Keyboard;
@@ -77,6 +80,8 @@ pub enum PrefsTab {
     Mouse,
     Lighting,
     Battery,
+    #[cfg(not(target_arch = "wasm32"))]
+    Overlay,
     Backups,
 }
 
@@ -109,7 +114,7 @@ pub struct ChordDraft {
 pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
-    pub show_details: bool,
+    pub details: Option<usize>,
     pub model_brand: Option<&'static str>,
     pub model_search: TextEdit,
     pub layer: u8,
@@ -154,7 +159,7 @@ impl Default for Ui {
         Self {
             expanded: false,
             choosing_virtual: false,
-            show_details: false,
+            details: None,
             model_brand: None,
             model_search: TextEdit::new(""),
             layer: 0,
@@ -222,6 +227,8 @@ pub struct State {
     pub next_halves: Option<Firmware>,
     pub half_steps: [Option<firmware_installer::dygma::halves::Step>; 2],
     pub manager: manager::Manager,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) overlay: overlay::Session,
     pub id: usize,
     pub device: Option<crate::device::Found>,
 }
@@ -260,6 +267,8 @@ impl State {
             next_halves: None,
             half_steps: [None; 2],
             manager: manager::Manager::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            overlay: Default::default(),
             id: manager::next_id(),
             device: None,
         }

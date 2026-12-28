@@ -142,6 +142,7 @@ pub const SYSTEM: &[Special] = &[
         "Flash",
         "Flash (enter bootloader)",
     ),
+    special(keys::OVERLAY, "", "Overlay", "Overlay"),
     special(0x4a24, "Browser", "Back", "Browser back"),
     special(22712, "Media", "Eject", "Eject"),
     special(18834, "App", "Calc", "Calculator"),
@@ -582,6 +583,25 @@ pub fn name(code: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_actions_have_a_distinct_range() {
+        let desktop: Vec<_> = GROUPS
+            .iter()
+            .copied()
+            .flatten()
+            .filter(|s| keys::DESKTOP_ACTIONS.contains(&s.code))
+            .map(|s| (s.name, s.code))
+            .collect();
+        assert_eq!(desktop, [("Overlay", keys::OVERLAY)]);
+        for code in keys::DESKTOP_ACTIONS {
+            if code == keys::OVERLAY {
+                assert!(matches!(decode(code), Action::Special(s) if s.code == code));
+            } else {
+                assert_eq!(decode(code), Action::Unknown(code));
+            }
+        }
+    }
 
     #[test]
     fn decodes_each_range() {

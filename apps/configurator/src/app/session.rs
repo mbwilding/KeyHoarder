@@ -168,6 +168,8 @@ impl State {
 
     /// Sends a write and reports anything but success.
     pub fn write(&mut self, request: &Request<'_>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.overlay.edited();
         if let Some(kb) = &mut self.kb {
             kb.dirty = true;
         }
@@ -183,6 +185,10 @@ impl State {
     }
 
     pub(super) fn close(&mut self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.overlay = Default::default();
+        }
         self.cancel_flash();
         if matches!(
             self.flash,
@@ -344,6 +350,8 @@ impl State {
                     return;
                 }
                 kb.active_layer = Some(layer);
+                #[cfg(not(target_arch = "wasm32"))]
+                self.overlay.activity();
                 if self.ui.layer != layer {
                     self.show_layer(layer);
                 }
@@ -380,8 +388,16 @@ impl State {
                     self.refresh_links();
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Event::Overlay { toggle, held } => self.overlay.action(toggle, held),
+            #[cfg(target_arch = "wasm32")]
+            Event::Overlay { .. } => {}
             Event::Keys(held) => {
                 if let Some(kb) = &mut self.kb {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if kb.held != held {
+                        self.overlay.activity();
+                    }
                     kb.held = held;
                 }
             }
@@ -578,6 +594,8 @@ impl State {
     fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.overlay.loaded(kb, matches!(self.port, Port::Sim(_)));
         let layer = kb.active_layer.unwrap_or_default();
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(

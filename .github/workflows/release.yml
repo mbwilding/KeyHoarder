@@ -87,6 +87,8 @@ jobs:
         if: runner.os != 'Linux'
         run: cargo --config 'profile.dev.package."*".opt-level=0' test --locked --lib -p config-client -p firmware-installer
       - name: Compile desktop app
+        env:
+          KEYHOARDER_DESKTOP_RELEASE: "1"
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
             cargo build-desktop --target x86_64-apple-darwin --target aarch64-apple-darwin
@@ -103,9 +105,10 @@ jobs:
         env:
           APPIMAGE: ${{ steps.package.outputs.path }}
         run: |
+          cargo --config 'profile.dev.package."*".opt-level=0' xtask udev-rules > "$RUNNER_TEMP/70-keyhoarder.rules"
           cd "$(mktemp -d)"
           "$APPIMAGE" --appimage-extract packaging/linux/70-keyhoarder.rules
-          cmp squashfs-root/packaging/linux/70-keyhoarder.rules "$GITHUB_WORKSPACE/packaging/linux/70-keyhoarder.rules"
+          cmp squashfs-root/packaging/linux/70-keyhoarder.rules "$RUNNER_TEMP/70-keyhoarder.rules"
           "$APPIMAGE" --appimage-extract
           test -x squashfs-root/AppRun
           cmp squashfs-root/AppRun "$GITHUB_WORKSPACE/target/release/configurator"
@@ -165,13 +168,14 @@ jobs:
             [[ "$(git rev-parse "$previous^{commit}")" == "$GITHUB_SHA" ]]
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "manifest=$(jq -c . target/web-firmware/manifest.json)" >> "$GITHUB_OUTPUT"
           echo "KEYHOARDER_WEB_FIRMWARE=$GITHUB_WORKSPACE/target/web-firmware" >> "$GITHUB_ENV"
           cargo xtask release
+          echo "manifest=$(jq -c . target/web-firmware/manifest.json)" >> "$GITHUB_OUTPUT"
       - name: Verify packages, install drivers and web assets
         run: |
           cargo test --locked -p firmware-manifest -p firmware-bundle -p firmware-installer -p dygma-neuron-loader
           cargo web build
+          cargo xtask udev-rules > target/web/70-keyhoarder.rules
           cd target/web/firmware
           sha256sum --check ../../web-firmware/SHA256SUMS
       - name: Check browser startup, Home, editing and device selection in Chrome

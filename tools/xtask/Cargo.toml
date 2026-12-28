@@ -16,4 +16,5 @@ sha2.workspace = true
 firmware-tools.workspace = true
 moonlander-tools.workspace = true
 neuron-inspect.workspace = true
+keyboard-bluetooth.workspace = true
 keyboards.workspace = true

@@ -216,7 +216,7 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
 
 fn icon(title: &str) -> Option<Icon> {
     Some(match title {
-        "Layers" => Icon::Layers,
+        "Layers" | "Overlay" => Icon::Layers,
         "Tap and hold" => Icon::TapHold,
         "Auto shift" => Icon::Shift,
         "Chords" => Icon::Chords,

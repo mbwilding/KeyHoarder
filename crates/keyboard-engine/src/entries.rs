@@ -80,9 +80,11 @@ impl Entries {
         }
     }
 
-    /// The five actions a key code stands for; a plain code has only its tap.
+    /// Actions passed to the gesture resolver, including the implicit hold on Overlay.
     pub(crate) fn entry(&self, code: u16) -> crate::gestures::Entry {
+        use hid_reports::names::OVERLAY;
         match self.kind(code) {
+            Kind::Plain(OVERLAY) => [OVERLAY, OVERLAY, 1, 1, 1],
             Kind::Plain(action) => [action, 1, 1, 1, 1],
             Kind::TapHold(tap, hold) => [tap, hold, 1, 1, 1],
             Kind::MultiAction => self.map[usize::from(code - MULTI_ACTION)],

@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn keyboard_details_leave_home_actions_aligned() {
+    let mut s = connected();
+    let defy = s.id;
+    s.add_virtual(&keyboards::ZSA_MOONLANDER);
+    let moonlander = s.id;
+    s.go_home();
+    let mut rt = sized(s, (1024., 700.));
+    let card = format!("session/{defy}");
+    let before = rt.presented(&card).unwrap().0;
+    for action in ["disconnect", "details", "edit-device"] {
+        let y = |id| rt.find(&format!("{action}/{id}")).unwrap().1;
+        assert!((y(defy) - y(moonlander)).abs() < 1., "{action}");
+    }
+    click(&mut rt, &format!("details/{defy}"));
+    assert!(rt.find("dialog").is_some());
+    assert!(rt.find(&format!("reload/{defy}")).is_some());
+    assert!(rt.find(&format!("reload/{moonlander}")).is_none());
+    assert_eq!(rt.presented(&card).unwrap().0, before);
+    press(&mut rt, rune::Key::Escape, Default::default());
+    assert!(rt.find("dialog").is_none());
+}
+
+#[test]
 fn disconnecting_returns_to_empty_home() {
     let mut rt = runtime(connected());
     let id = rt.state.id;
@@ -180,15 +203,15 @@ fn light_keyboard_selector_and_home_highlight_actions_on_hover() {
         hovered(&mut rt, &format!("disconnect/{id}")),
         Some(p.bad.alpha(0.09))
     );
-    click(&mut rt, &format!("details/{id}"));
-    for key in [
-        "add-virtual",
-        &format!("reload/{id}"),
-        &format!("details/{id}"),
-    ] {
+    for key in ["add-virtual", &format!("details/{id}")] {
         assert_eq!(fill(&rt, key), Some(p.card));
         hovered(&mut rt, key);
     }
+    click(&mut rt, &format!("details/{id}"));
+    let reload = format!("reload/{id}");
+    assert_eq!(fill(&rt, &reload), Some(p.card));
+    hovered(&mut rt, &reload);
+    click(&mut rt, "close-details");
     let edit = &format!("edit-device/{id}");
     assert_eq!(fill(&rt, edit), Some(p.primary));
     hovered(&mut rt, edit);
@@ -360,15 +383,17 @@ fn overflowing_home_keeps_the_scrollbar_outside_cards() {
 }
 
 #[test]
-fn empty_home_offers_a_virtual_defy_and_quick_start() {
+fn empty_home_offers_a_virtual_defy() {
     for width in [320., 390., 740., 1360.] {
         let mut rt = sized(State::new(), (width, 700.));
+        assert!(rt.find("quick-start").is_none());
         for key in [
             "try-defy",
-            "quick-start",
             "appearance",
             "add-virtual",
             "nav/Firmware",
+            "github",
+            "discord",
         ] {
             let [left, top, w, h] = rt.presented(key).unwrap().0;
             assert!(

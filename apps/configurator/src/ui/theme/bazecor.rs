@@ -10,6 +10,7 @@ pub(super) fn dark() -> Palette {
     let primary = rgb(0x6c5ce7);
     let soft = rgb(0xc4c9d5);
     Palette {
+        cpu: false,
         dark: true,
         gradient: Gradient {
             start: rgb(0xfe007c),
@@ -64,6 +65,7 @@ pub(super) fn light() -> Palette {
     let chip = rgb(0xe9e8f5);
     let hover = rgb(0xdad6f5);
     Palette {
+        cpu: false,
         dark: false,
         gradient: Gradient {
             start: rgb(0xd90069),

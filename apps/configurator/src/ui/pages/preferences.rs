@@ -301,6 +301,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let narrow = crate::ui::narrow() || height < 510.;
     let options = [
         (PrefsTab::Keys, "Keyboard", true),
+        #[cfg(not(target_arch = "wasm32"))]
+        (PrefsTab::Overlay, "Overlay", kb.layout.is_some()),
         (PrefsTab::Mouse, Section::Mouse.title(), features.mouse),
         (PrefsTab::Lighting, "Lighting", features.lighting),
         (PrefsTab::Battery, "Battery", kb.has_battery()),
@@ -310,14 +312,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         .iter()
         .find(|&&(tab, _, enabled)| enabled && tab == s.ui.prefs)
         .map_or(PrefsTab::Keys, |item| item.0);
-    let caption = |line: &str| {
-        col()
-            .w_full()
-            .gap(8.0)
-            .pt(14.0)
-            .child(text(line.to_owned()).font(theme::SMALL).color(p.muted))
-            .child(el().w_full().h(1.0).fill(p.line))
-    };
     let count = options.iter().filter(|item| item.2).count();
     let columns = if crate::ui::room() >= 104. * count as f32 {
         count
@@ -356,7 +350,14 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                     .color(p.soft),
                 );
         }
-        tabs = tabs.child(caption("Keyboard settings"));
+        tabs = tabs.child(
+            col()
+                .w_full()
+                .gap(8.0)
+                .pt(14.0)
+                .child(text("Keyboard settings").font(theme::SMALL).color(p.muted))
+                .child(el().w_full().h(1.0).fill(p.line)),
+        );
     }
     for (tab, title, offered) in options {
         if !offered {
@@ -365,6 +366,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         let active = selected == tab;
         let icon = match tab {
             PrefsTab::Keys => Icon::Keyboard,
+            #[cfg(not(target_arch = "wasm32"))]
+            PrefsTab::Overlay => Icon::Layers,
             PrefsTab::Lighting => Icon::Lighting,
             PrefsTab::Battery => Icon::Battery,
             PrefsTab::Mouse => Icon::Mouse,
@@ -394,20 +397,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
             }
         }));
     }
-    tabs = if narrow {
-        let width = (crate::ui::room() - 56.).max(1.);
-        col().gap(8.).child(tabs).child(
-            row()
-                .items_center()
-                .justify_between()
-                .child(surface::heading(p, "Theme"))
-                .child(controls::appearance(s, p, width)),
-        )
-    } else {
-        let width = SIDEBAR_WIDTH - controls::GUTTER - 2. * SIDEBAR_PADDING;
-        tabs.child(caption("Theme"))
-            .child(controls::appearance(s, p, width))
-    };
     let content = match selected {
         PrefsTab::Keys => col().gap(16.0).child(layers(p, kb)).child(sections(
             p,
@@ -447,6 +436,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 .children(section(p, kb, Section::Battery))
         }
         PrefsTab::Backups => backups(s, p),
+        #[cfg(not(target_arch = "wasm32"))]
+        PrefsTab::Overlay => crate::ui::overlay::settings(s, p, kb),
     };
     let card = content.key(format!("prefs/{selected:?}")).w_full();
     col().grow(1.0).min_h(0.0).gap(16.0).child(if narrow {

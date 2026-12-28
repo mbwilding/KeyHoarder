@@ -27,6 +27,7 @@ pub enum Output {
     LightingEnabled(bool),
     Sleep(bool),
     Layer(u8),
+    Overlay { toggle: bool, held: bool },
 }
 
 #[derive(Default)]
@@ -35,6 +36,7 @@ pub struct Keyboard {
     /// The matrix as last scanned; `previous` is what the gestures have let through.
     target: [u16; ROWS],
     resolved: Option<u16>,
+    overlay_held: bool,
     #[cfg(feature = "loader-key")]
     loader_press: Option<u8>,
     #[cfg(feature = "pairing-key")]
@@ -727,7 +729,16 @@ impl Keyboard {
                             service();
                         }
                         visible[row] |= mask;
-                        self.resolved = Some(code);
+                        self.resolved =
+                            Some(if times != 0 && code == hid_reports::names::OVERLAY {
+                                emit(Output::Overlay {
+                                    toggle: true,
+                                    held: self.overlay_held,
+                                });
+                                0
+                            } else {
+                                code
+                            });
                         self.process(*visible, chord, &mut *service, &mut *emit);
                         if times != 0 {
                             visible[row] &= !mask;
@@ -752,6 +763,7 @@ impl Keyboard {
         let mut media = consumer.iter_mut();
         let mut processed = 0;
         let mut requested = 0;
+        let mut overlay_held = false;
         self.injected_modifiers = 0;
         for (row, &now) in rows.iter().enumerate() {
             let mut released = self.previous[row] & !now;
@@ -802,6 +814,7 @@ impl Keyboard {
                     }
                     self.hold(position, code, &mut emit);
                 }
+                overlay_held |= self.held[row][column] == hid_reports::names::OVERLAY;
                 if self.oneshot.armed() {
                     self.oneshot.ordinary(self.held[row][column]);
                 }
@@ -817,6 +830,13 @@ impl Keyboard {
                     processed = 0;
                 }
             }
+        }
+        if self.overlay_held != overlay_held {
+            self.overlay_held = overlay_held;
+            emit(Output::Overlay {
+                toggle: false,
+                held: overlay_held,
+            });
         }
         if self.chord != chord {
             if let Some(old) = self.chord
@@ -1233,6 +1253,58 @@ mod tests {
         reports(&mut k, 330, 0);
         assert_eq!(k.keys, [0; 29]);
         assert_eq!(k.shift.auto_state()[3], 0);
+    }
+
+    #[test]
+    fn overlay_taps_toggle_and_holds_follow_the_resolved_action() {
+        use hid_reports::names::OVERLAY;
+        fn outputs(k: &mut Keyboard, time: u32, bits: u16) -> std::vec::Vec<Output> {
+            let mut events = std::vec::Vec::new();
+            k.tick(time);
+            k.scan_rows(first_row(bits), || {}, |event| events.push(event));
+            events
+        }
+        let tap = Output::Overlay {
+            toggle: true,
+            held: false,
+        };
+        let down = Output::Overlay {
+            toggle: false,
+            held: true,
+        };
+        let up = Output::Overlay {
+            toggle: false,
+            held: false,
+        };
+        let mut k = Keyboard::default();
+        let mut map = [0; KEYS];
+        map[..3].copy_from_slice(&[OVERLAY, OVERLAY, 4]);
+        k.configure_keymap(&map);
+        reports(&mut k, 0, 4);
+        reports(&mut k, 20, 0);
+        assert!(outputs(&mut k, 30, 1).is_empty());
+        assert_eq!(outputs(&mut k, 60, 0), [tap]);
+        assert!(outputs(&mut k, 500, 1).is_empty());
+        assert_eq!(outputs(&mut k, 700, 1), [down]);
+        assert!(outputs(&mut k, 800, 3).is_empty());
+        assert!(outputs(&mut k, 1050, 3).is_empty());
+        assert!(outputs(&mut k, 1100, 2).is_empty());
+        assert_eq!(outputs(&mut k, 1200, 0), [up]);
+
+        let mut k = entry_keyboard([4, OVERLAY, 1, 1, 1]);
+        assert!(outputs(&mut k, 0, 1).is_empty());
+        assert!(
+            matches!(&outputs(&mut k, 20, 0)[..], [Output::Keyboard(a), Output::Keyboard(b)] if a[2] == 1 << 4 && b[2] == 0)
+        );
+        assert!(outputs(&mut k, 500, 1).is_empty());
+        assert_eq!(outputs(&mut k, 700, 1), [down]);
+        assert_eq!(outputs(&mut k, 725, 0), [up]);
+
+        let mut k = entry_keyboard([OVERLAY, 0xe1, 1, 1, 1]);
+        assert!(outputs(&mut k, 0, 1).is_empty());
+        assert_eq!(outputs(&mut k, 20, 0), [tap]);
+        assert!(outputs(&mut k, 500, 1).is_empty());
+        assert_eq!(reports(&mut k, 700, 1), [[2, 0]]);
     }
 
     #[test]

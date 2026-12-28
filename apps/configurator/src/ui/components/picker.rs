@@ -1053,6 +1053,7 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
         ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
         ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
         ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
+        (_, "Overlay") => Icon::Layers.path(),
         (_, "Flash") => "M14 2 4 14h7l-1 8 10-13h-7z",
         ("Browser", "Back") => "M10 6l-6 6 6 6M5 12h15",
         ("Media", "Eject") => "M4 14l8-10 8 10zM4 18h16",
@@ -1090,8 +1091,13 @@ fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
     super::icons::line(path, ink, 18.)
 }
 
-fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16>) -> El {
-    let grid = super::controls::tile_grid(list.iter().map(|special| {
+fn specials(
+    p: &Palette,
+    title: &str,
+    list: impl IntoIterator<Item = &'static Special>,
+    code: Option<u16>,
+) -> El {
+    let grid = super::controls::tile_grid(list.into_iter().map(|special| {
         let target = special.code;
         let selected = code.is_some_and(|key| kc::same_action(key, target));
         let label = match (special.top, special.label) {
@@ -1112,7 +1118,11 @@ fn specials(p: &Palette, title: &str, list: &'static [Special], code: Option<u16
             move |s| s.pick(target),
         )
         .label(special.name)
-        .help(special.name)
+        .help(if target == hid_reports::names::OVERLAY {
+            "Tap to toggle Overlay in the desktop app or hold for a quick look. Requires updated firmware."
+        } else {
+            special.name
+        })
     }));
     if crate::ui::room() >= 920. {
         row()
@@ -1362,11 +1372,15 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             }
         }));
     }
-    let system = if layout && !picking && !s.ui.macro_open {
-        kc::SYSTEM
-    } else {
-        &kc::SYSTEM[1..]
-    };
+    let assigning_key = layout && !picking && !s.ui.macro_open;
+    let show_download = assigning_key && cfg!(target_arch = "wasm32");
+    let system = kc::SYSTEM.iter().filter(|special| {
+        assigning_key
+            || !matches!(
+                special.code,
+                hid_reports::names::BOOTLOADER | hid_reports::names::OVERLAY
+            )
+    });
     let content = match shown {
         PickerTab::Keys => keys_tab(s, p, code),
         PickerTab::Layers => layers_tab(kb, p, code, !layout && features.multi),
@@ -1414,7 +1428,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 }))
         }
         PickerTab::Media => col()
-            .gap(12.0)
+            .gap(if show_download { 6. } else { 12. })
             .child(specials(p, "Media", kc::MEDIA, code))
             .children(
                 features
@@ -1426,6 +1440,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                     .audio
                     .then(|| specials(p, "Audio", kc::AUDIO, code)),
             )
+            .children(show_download.then(|| super::controls::overlay_hint(s, p)))
             .child(specials(p, "System", system, code)),
         PickerTab::Mouse => col()
             .gap(12.0)

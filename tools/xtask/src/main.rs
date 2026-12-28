@@ -27,6 +27,7 @@ pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const USAGE: &str = "cargo xtask keyboards
 cargo xtask screenshots
 cargo xtask package-desktop [version]
+cargo xtask udev-rules
 cargo xtask release
 cargo xtask flash-moonlander <backup> [--image FILE] [--install SHA256]
 cargo xtask web-firmware [previous-manifest.json]
@@ -91,6 +92,10 @@ fn run(args: &[String]) -> Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["scanner-test", rest @ ..] => scanner::test(&root, rest),
+        ["udev-rules"] => {
+            print!("{}", desktop::udev::rules()?);
+            Ok(())
+        }
         ["release"] => release::prepare(&root),
         ["package-desktop"] => desktop::package(&root, None),
         ["package-desktop", version] => desktop::package(&root, Some(version)),

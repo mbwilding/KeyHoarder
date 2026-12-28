@@ -6,6 +6,59 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
 use rune_kit::{ScrollBar, ScrollBarStyle};
 
+fn download_link(s: &State, p: &Palette, key: &str) -> El {
+    let (label, url) = s.manager.updates.download();
+    text(label.clone())
+        .key(key.to_owned())
+        .font(theme::STRONG)
+        .color(if p.dark { p.accent_soft } else { p.accent })
+        .hover_brightness(1.15)
+        .label(label)
+        .focusable(true)
+        .href(url)
+}
+
+pub fn desktop_release(s: &State, p: &Palette) -> Option<El> {
+    #[cfg(target_arch = "wasm32")]
+    return Some(download_link(s, p, "desktop-download"));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if !firmware_installer::Package::hosted() {
+            return None;
+        }
+        let version = s.manager.updates.available()?;
+        Some(
+            row()
+                .items_center()
+                .gap(8.)
+                .flex_wrap()
+                .child(
+                    text(format!("KeyHoarder {version} available"))
+                        .font(theme::STRONG)
+                        .color(p.text),
+                )
+                .child(download_link(s, p, "desktop-download")),
+        )
+    }
+}
+
+pub fn overlay_hint(s: &State, p: &Palette) -> El {
+    row()
+        .key("overlay-requirements")
+        .items_center()
+        .gap(8.)
+        .pl(if crate::ui::room() >= 920. { 64. } else { 0. })
+        .flex_wrap()
+        .child(
+            text("Overlay needs the desktop app running and updated keyboard firmware.")
+                .font(theme::SMALL)
+                .color(p.soft)
+                .wrap()
+                .shrink(),
+        )
+        .child(download_link(s, p, "overlay-download"))
+}
+
 pub fn experimental(p: &Palette) -> El {
     row()
         .self_start()
@@ -33,15 +86,19 @@ pub fn badge(p: &Palette, size: f32) -> El {
         .border(1.5, p.page)
 }
 
+pub fn update_badge(p: &Palette, size: f32) -> El {
+    let arrow = super::LabelInk::from(p.gradient.ink).icon(
+        "M12 20V4M5 11L12 4L19 11",
+        [24., 24.],
+        size * 0.72,
+        Some(3.),
+    );
+    badge(p, size).child(arrow)
+}
+
 pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)> {
     if let Some(title) = s.available_update() {
-        let arrow = super::LabelInk::from(p.gradient.ink).icon(
-            "M12 20V4M5 11L12 4L19 11",
-            [24., 24.],
-            size * 0.72,
-            Some(3.),
-        );
-        return Some((title, badge(p, size).child(arrow)));
+        return Some((title, update_badge(p, size)));
     }
     let kb = s.ready()?;
     let release = kb.scanner_release.as_ref()?;

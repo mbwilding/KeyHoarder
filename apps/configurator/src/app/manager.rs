@@ -13,6 +13,9 @@ pub struct Manager {
     pub found: Vec<Found>,
     pub picker_layout: super::panel::PickerLayout,
     pub appearance: crate::ui::theme::Theme,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) desktop: super::overlay::Desktop,
+    pub(crate) updates: super::updates::Updates,
     pub menu: bool,
 }
 
@@ -54,6 +57,8 @@ impl State {
                 s.port.is_open() || matches!(s.link, Link::Connecting | Link::Failed(_))
             });
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_overlay();
     }
 
     fn new_session(&self) -> State {
@@ -167,6 +172,8 @@ impl State {
             true
         });
         self.manager.found = found;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_overlay();
         if self.handle.is_none() {
             return;
         }

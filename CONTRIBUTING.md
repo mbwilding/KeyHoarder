@@ -44,6 +44,7 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 | `cargo xtask keyboards` | List registered keyboards and controllers |
 | `cargo xtask firmware zsa/voyager` | Build the selected controller without flashing it |
 | `cargo neuron` | Build the Wireless Defy controller target. Use `web-firmware` for the full distribution |
+| `cargo xtask udev-rules` | Print the Linux device rules generated from the keyboard catalogue |
 | `cargo xtask web-firmware` | Build the complete install catalogue under `target/web-firmware` |
 | `cargo xtask package-desktop VERSION` | Package existing release binaries for the current platform in `target/desktop` |
 | `cargo xtask release` | Verify the catalogue and stage all firmware files in `target/downloads` when a release is due |
@@ -129,7 +130,11 @@ Cargo supplies the major and minor version. The workflow run number supplies the
 
 For example, changing one Voyager key assignment can update only the Voyager firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
 
+The website’s `firmware/manifest.json` records the desktop configurator version in `desktop`. The release task carries it forward from the last published release when the desktop build is skipped. The website and the desktop app use that version and the same filenames as the packaging task.
+
 ### Desktop packages
+
+Official desktop builds set `KEYHOARDER_DESKTOP_RELEASE=1` when compiling to enable app update notices by default. Source and package manager builds default to off. The user’s choice on Home takes precedence. Set `GITHUB_RUN_NUMBER` when compiling a numbered release so the app version matches the download.
 
 Run `cargo build-desktop` on Linux or Windows x86_64. On macOS use `cargo build-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin`. Then run `cargo xtask package-desktop 0.1.0` with the desired version. The [packaging task](tools/xtask/src/desktop.rs) writes one download for the current platform to `target/desktop`. All three packages include the same [icon](apps/configurator/assets/icon.svg) and licences. They have no publisher signature or notarisation.
 

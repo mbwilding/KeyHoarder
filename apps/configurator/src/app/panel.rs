@@ -61,7 +61,7 @@ const LAYOUT: &str = "picker-layout";
 #[cfg(target_arch = "wasm32")]
 const LAYOUT: &str = "configurator.pickerLayout";
 
-fn load(name: &str) -> Option<String> {
+pub(super) fn load(name: &str) -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     return std::fs::read_to_string(path(name)?).ok();
     #[cfg(target_arch = "wasm32")]
@@ -72,7 +72,7 @@ pub fn load_layout() -> PickerLayout {
     PickerLayout::from_name(&load(LAYOUT).unwrap_or_default())
 }
 
-fn store(name: &str, value: &str) -> Option<()> {
+pub(super) fn store(name: &str, value: &str) -> Option<()> {
     #[cfg(target_arch = "wasm32")]
     return storage()?.set_item(name, value).ok();
     #[cfg(not(target_arch = "wasm32"))]

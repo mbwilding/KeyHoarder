@@ -313,6 +313,19 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
 }
 
 pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
+    let home = logo(p, LOGO, true);
+    #[cfg(not(target_arch = "wasm32"))]
+    let home = if let Some(version) = s.manager.updates.available() {
+        let title = format!("KeyHoarder {version} available. Open Home to download.");
+        home.label(title.clone()).help(title).child(
+            super::controls::update_badge(p, 18.)
+                .key("desktop-badge")
+                .absolute(21., -2.)
+                .inert(),
+        )
+    } else {
+        home
+    };
     let mut firmware = item(p, Page::Firmware);
     if let Some((title, badge)) = super::controls::firmware_badge(s, p, 18.) {
         firmware = firmware
@@ -333,7 +346,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     row()
         .items_center()
         .gap(gap)
-        .child(logo(p, LOGO, true))
+        .child(home)
         .child(selector(s, p, height, selector_width))
         .child(item(p, Page::Preferences))
         .child(firmware)

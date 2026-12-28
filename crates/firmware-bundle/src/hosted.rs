@@ -50,6 +50,13 @@ impl Catalogue {
 }
 
 impl Hosted {
+    pub async fn desktop_version() -> Option<Version> {
+        match Catalogue::load().await.ok()? {
+            Catalogue::Release(release) => release.desktop,
+            Catalogue::Checksums(_) => None,
+        }
+    }
+
     pub async fn load(target: Target) -> Result<Self, String> {
         Ok(Self {
             target,

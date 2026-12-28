@@ -206,7 +206,11 @@ impl Gestures {
                     let recent = self.typed.is_some_and(|time| {
                         head.time.wrapping_sub(time) <= u32::from(self.timing.typing_protection_ms)
                     });
-                    let entry = if gesture(&entry) && recent && !modifier(entry[0]) {
+                    let entry = if gesture(&entry)
+                        && recent
+                        && !modifier(entry[0])
+                        && entry[0] != hid_reports::names::OVERLAY
+                    {
                         [entry[0], NONE, NONE, NONE, NONE]
                     } else {
                         entry

@@ -17,11 +17,13 @@ fn link(app: &Path, path: &str, alias: &str) -> Result<()> {
 
 pub(super) fn appdir(root: &Path, target: &Path, app: &Path, version: &str) -> Result<()> {
     licences(root, app)?;
-    for path in ["packaging/linux/70-keyhoarder.rules", "docs/linux.md"] {
-        let file = app.join(path);
-        fs::create_dir_all(file.parent().unwrap())?;
-        fs::copy(root.join(path), file)?;
-    }
+    fs::create_dir_all(app.join("packaging/linux"))?;
+    fs::write(
+        app.join("packaging/linux/70-keyhoarder.rules"),
+        super::udev::rules()?,
+    )?;
+    fs::create_dir_all(app.join("docs"))?;
+    fs::copy(root.join("docs/linux.md"), app.join("docs/linux.md"))?;
     fs::create_dir_all(app.join("usr/bin"))?;
     fs::copy(
         target.join("release/configurator"),

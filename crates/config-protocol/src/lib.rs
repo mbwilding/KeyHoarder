@@ -455,6 +455,14 @@ pub enum Event {
     /// Last measured millivolts per side. Zero means unavailable.
     #[cfg(any(not(target_os = "none"), feature = "voltage"))]
     Voltage([u16; 2]),
+    #[cfg(all(target_os = "none", not(feature = "voltage")))]
+    #[doc(hidden)]
+    ReservedVoltage,
+    /// Toggle the desktop overlay on a tap. A hold temporarily shows it.
+    Overlay {
+        toggle: bool,
+        held: bool,
+    },
 }
 
 /// Bytes of the [`Event::Keys`] bitmap.

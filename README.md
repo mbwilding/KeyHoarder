@@ -29,6 +29,7 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 ### See changes as you type
 
 * **Follow the active layer** and see held keys light up in the editor. Expand the keyboard to practise a layout or turn off layer following to edit a different layer.
+* **[Overlay](apps/configurator/README.md#overlay)** shows your active layer and held keys over other desktop apps. Keep it visible, show it away from the default layer or assign **Overlay** to a key or hold action. The key needs updated controller firmware and the desktop app running.
 * **Paint keys and underglow** individually or in groups on each layer. Edit a shared palette in RGB, HSL or hex. On RGBW hardware you can set the white channel independently.
 * **Choose a lighting effect.** Use layer colours, a solid colour, a rainbow, a moving wave or a trail behind each key press. Adjust animation speed, brightness and idle timers. The Defy has separate wired and wireless settings.
 * **Tune typing and mouse controls.** Turn on Auto Shift to type a shifted character by holding its key, or use Caps Word to capitalise a single word. Adjust pointer speed, acceleration and scrolling.
@@ -48,7 +49,7 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 | --- | --- | --- |
 | Moving keys | [Select a key](https://support.dygma.com/hc/en-us/articles/22652578889501-How-to-customize-the-layout) to change its action. Set its colour in the colour editor. | Drag one key onto another to swap their actions and colours. Hold a layer key during the drag to swap across layers. |
 | Trying edits | [Save the layout](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/LayoutEditor.tsx#L685-L695) to send keys and colours using Focus over USB serial. | Try edits immediately over HID, then save or discard them together. |
-| Seeing the active layer | [Layer Lens](https://dygma.com/blogs/product-development/never-forget-your-keyboard-layers-again-with-layer-lens) can show the layout in a desktop overlay when you change layers. | The editor follows layer changes and highlights held keys. Pause following to edit another layer. |
+| Seeing the active layer | [Layer Lens](https://dygma.com/blogs/product-development/never-forget-your-keyboard-layers-again-with-layer-lens) can show the layout in a desktop overlay when you change layers. | The editor and desktop [Overlay](apps/configurator/README.md#overlay) show live layers and held keys using the keyboard's HID reports. |
 | White LEDs | [Calculates white from RGB](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/LayoutEditor.tsx#L298-L311) when saving the palette. | Adjust white independently, including pure white with RGB set to zero. |
 | Key assignments | Uses **Superkeys** for multiple actions and **Combos** for keys pressed together. | Assign up to five actions directly on a key. Open **Chords** to combine keys. |
 | Auto Shift | [Enable it on individual keys](https://dygma.com/blogs/product-development/3-new-features-for-your-dygma-keyboard). | One setting covers letters, numbers and punctuation. Assigned hold actions take priority. |

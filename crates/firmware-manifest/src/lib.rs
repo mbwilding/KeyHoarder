@@ -8,6 +8,8 @@ use std::{fmt::Write, fs, path::Path};
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Manifest {
     pub version: Version,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<Version>,
     pub images: Vec<Image>,
     // Older desktop clients reject any entry in images without a .bin extension.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -42,6 +44,16 @@ impl Image {
     }
 }
 
+pub fn desktop_filename(os: &str, arch: &str, version: &str) -> Option<String> {
+    let suffix = match (os, arch) {
+        ("macos", "x86_64" | "aarch64") => "macos-universal.dmg",
+        ("windows", "x86_64") => "windows-x86_64.exe",
+        ("linux", "x86_64") => "linux-x86_64.AppImage",
+        _ => return None,
+    };
+    Some(format!("KeyHoarder-{version}-{suffix}"))
+}
+
 pub fn filename(artifact: &str) -> String {
     let uf2 = keyboards::ALL.iter().flat_map(|k| k.firmware).any(|f| {
         f.artifact == artifact
@@ -59,6 +71,7 @@ impl Manifest {
     pub fn current() -> Self {
         Self {
             version: Version::parse(keyboards::VERSION).unwrap(),
+            desktop: None,
             images: Vec::new(),
             uf2: Vec::new(),
         }
@@ -67,6 +80,13 @@ impl Manifest {
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let release: Self =
             serde_json::from_slice(bytes).map_err(|_| "Invalid firmware manifest.")?;
+        if release
+            .desktop
+            .as_ref()
+            .is_some_and(|v| v > &release.version || !v.pre.is_empty() || !v.build.is_empty())
+        {
+            return Err("Invalid desktop version.".into());
+        }
         if release.all_images().next().is_none() {
             return Err("Empty firmware manifest.".into());
         }
@@ -202,6 +222,7 @@ mod tests {
         let version = Version::parse(version).unwrap();
         let mut result = Manifest {
             version: version.clone(),
+            desktop: None,
             images: Vec::new(),
             uf2: Vec::new(),
         };
@@ -257,6 +278,21 @@ mod tests {
         })
         .unwrap();
         assert_eq!(old.uf2, next.uf2);
+    }
+
+    #[test]
+    fn an_optional_desktop_version_is_independent_of_the_firmware_versions() {
+        let mut m = build("0.1.57", None, ["controller", "scanner"]);
+        assert_eq!(
+            Manifest::parse(m.metadata()[0].1.as_bytes())
+                .unwrap()
+                .desktop,
+            None
+        );
+        m.desktop = Some(Version::new(0, 1, 55));
+        assert_eq!(Manifest::parse(m.metadata()[0].1.as_bytes()).unwrap(), m);
+        m.desktop = Some(Version::new(0, 1, 58));
+        assert!(Manifest::parse(m.metadata()[0].1.as_bytes()).is_err());
     }
 
     #[test]

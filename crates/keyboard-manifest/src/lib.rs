@@ -1390,7 +1390,7 @@ keys = "Custom __\n__ __"
             Manifest::parse(&source).unwrap().layer_keys(0).unwrap(),
             [0xf123, 0, 0, 0]
         );
-        for invalid in ["0xf000", "0xf00c", "0xffff", "0x04"] {
+        for invalid in ["0xef00", "0xefff", "0xf000", "0xf00c", "0xffff", "0x04"] {
             assert!(matches!(
                 Manifest::parse(&source.replace("0xf123", invalid)),
                 Err(Error::Preview(_))

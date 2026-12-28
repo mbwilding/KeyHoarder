@@ -42,6 +42,9 @@ fn demo_colors(s: &mut State) {
 
 /// Everything the app does on a frame apart from drawing.
 pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    s.poll_overlay(t, tx);
+    s.poll_updates(t, tx);
     let (changed, again) = s.notice_tick(t);
     if let Some(at) = again {
         tx.wake_at(at.min(t + 1.0 / 30.0));
@@ -378,12 +381,17 @@ pub fn start() {
             });
         })
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let (app, desktop) = app::overlay::attach(app);
     app.init(move || {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = State {
             manager: app::manager::Manager {
                 picker_layout: app::panel::load_layout(),
+                updates: app::updates::Updates::load(),
                 appearance,
+                #[cfg(not(target_arch = "wasm32"))]
+                desktop,
                 ..Default::default()
             },
             handle: Some(handle.clone()),

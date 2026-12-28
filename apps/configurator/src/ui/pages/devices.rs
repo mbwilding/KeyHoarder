@@ -29,9 +29,11 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
     let id = session.id;
     let virtual_board = session.simulated();
     let key = |name: &str| format!("{name}/{id}");
-    let label = kb.layout.map_or("Keyboard", |l| l.display_name);
+    let label = kb
+        .layout
+        .map_or(tr!("manager.keyboard"), |l| l.display_name);
     let layer = kb.active_layer.map_or_else(
-        || "Unknown layer".into(),
+        || tr!("devices.unknown_layer").into(),
         |l| format!("#{}  {}", l + 1, kb.layer_title(l)),
     );
     let mut card = col()
@@ -82,7 +84,10 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                     text(if virtual_board {
                         session.connection_label().to_owned()
                     } else {
-                        format!("Host · {}", session.connection_label())
+                        tr!(
+                            "devices.host_connection",
+                            connection = session.connection_label()
+                        )
                     })
                     .font(theme::SMALL)
                     .color(if virtual_board { p.accent_soft } else { p.good }),
@@ -104,11 +109,14 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
         );
     }
     let sub = if kb.dirty {
-        "Unsaved changes".into()
+        tr!("devices.unsaved_changes").into()
     } else if virtual_board {
-        format!("{} keys", kb.layout.map_or(0, |l| l.keys.len()))
+        tr!(
+            "catalogue.count_keys",
+            count = kb.layout.map_or(0, |l| l.keys.len())
+        )
     } else if session.focus_target().is_some() {
-        format!("Neuron {}", kb.device.version)
+        tr!("devices.neuron_version", version = kb.device.version)
     } else {
         kb.device.version.clone()
     };
@@ -146,9 +154,9 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                     p,
                     key("disconnect"),
                     if virtual_board {
-                        "Remove"
+                        tr!("devices.remove")
                     } else {
-                        "Disconnect"
+                        tr!("devices.disconnect")
                     },
                     !session.saving,
                     move |s| s.remove_session(id),
@@ -157,7 +165,7 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                 .child(controls::outline(
                     p,
                     key("details"),
-                    "Details",
+                    tr!("devices.details"),
                     true,
                     move |s| s.ui.details = Some(id),
                 ))
@@ -170,101 +178,130 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
 
 fn tools(s: &State, p: &Palette) -> El {
     if s.ui.choosing_virtual {
-        return controls::outline(p, "virtual-back", "Back", true, |s| {
+        return controls::outline(p, "virtual-back", tr!("devices.back"), true, |s| {
             if !catalogue::back(s) {
                 s.ui.choosing_virtual = false;
             }
         });
     }
-    let usb = device::supported();
-    let connect = usb.then(|| {
-        controls::primary(
+    let install: fn(&mut State) = |s| s.go(crate::app::Page::Firmware);
+    let add = |s: &mut State| s.ui.choosing_virtual = true;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let usb = device::supported();
+        let connect = usb.then(|| {
+            controls::primary(
+                p,
+                "connect-keyboard",
+                tr!("devices.connect_usb"),
+                true,
+                State::connect,
+            )
+        });
+        let install = controls::outline(
             p,
-            "connect-keyboard",
-            if cfg!(target_arch = "wasm32") {
-                "Connect USB"
-            } else {
-                "Rescan"
-            },
+            "nav/Firmware",
+            tr!("devices.install_firmware"),
             true,
-            State::connect,
-        )
-    });
-    let install = controls::outline(p, "nav/Firmware", "Install firmware", true, |s| {
-        s.go(crate::app::Page::Firmware)
-    });
-    let add = controls::button(p, "add-virtual", "Add virtual", true, !usb)
-        .on_press(|s: &mut State| s.ui.choosing_virtual = true);
-    if crate::ui::narrow() {
-        let pair = |first: El, add: El| {
-            el().w_full()
-                .equal_columns(2)
-                .gap(8.)
-                .child(first.px(4.))
-                .child(add.px(4.))
-        };
-        return col()
-            .w_full()
-            .gap(8.)
+            install,
+        );
+        let add = controls::button(p, "add-virtual", tr!("devices.add_virtual"), true, !usb)
+            .on_press(add);
+        if crate::ui::narrow() {
+            return col().w_full().gap(8.).children(connect).child(
+                el().w_full()
+                    .equal_columns(2)
+                    .gap(8.)
+                    .child(install.px(4.))
+                    .child(add.px(4.)),
+            );
+        }
+        row()
+            .items_center()
+            .gap(10.)
             .children(connect)
-            .child(pair(install, add));
+            .child(install)
+            .child(add)
     }
-    row()
-        .items_center()
-        .gap(10.)
-        .children(connect)
-        .child(install)
-        .child(add)
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let settings = |s: &mut State| {
+            s.ui.app_settings = true;
+            s.overlay_displays(rune::displays());
+            s.load_startup(false);
+        };
+        let compact = crate::ui::room() < 790.;
+        let action = if compact {
+            controls::tool
+        } else {
+            controls::outline
+        };
+        row()
+            .items_center()
+            .gap(if compact { 6. } else { 10. })
+            .child(action(
+                p,
+                "nav/Firmware",
+                tr!("devices.install_firmware"),
+                true,
+                install,
+            ))
+            .child(action(
+                p,
+                "add-virtual",
+                tr!("devices.add_virtual"),
+                true,
+                add,
+            ))
+            .child(action(
+                p,
+                "app-settings",
+                tr!("app.settings"),
+                true,
+                settings,
+            ))
+            .child(el().size(1., 24.).fill(p.line))
+            .child(project_links(p))
+    }
 }
 
 fn choices(s: &State, p: &Palette, height: f32) -> El {
     let compact = height < 760.;
     let choosing = s.ui.choosing_virtual;
     let narrow = crate::ui::narrow();
+    #[cfg(not(target_arch = "wasm32"))]
+    if s.ui.app_settings {
+        return settings(s, p);
+    }
     let mut list = col().w_full().gap(12.);
-    let heading = if narrow && !choosing {
-        col()
-    } else {
-        row().items_center()
-    };
-    list = list.child(
-        heading
-            .w_full()
-            .gap(12.)
-            .child(
-                row()
-                    .items_center()
-                    .gap(10.)
-                    .grow(1.)
-                    .children(
-                        (!choosing || crate::ui::room() >= 350.)
-                            .then(|| crate::ui::components::nav::logo(p, 36., choosing)),
-                    )
-                    .child(
-                        text(if choosing {
-                            "Virtual keyboards"
-                        } else {
-                            "KeyHoarder"
-                        })
-                        .font(if choosing && narrow {
-                            theme::HEADING
-                        } else {
-                            theme::BIG
-                        })
-                        .color(p.text),
-                    ),
-            )
-            .child(tools(s, p)),
-    );
+    let stacked = cfg!(target_arch = "wasm32") && narrow && !choosing;
+    let heading = if stacked { col() } else { row().items_center() };
+    let mut brand = row().items_center().gap(10.).grow(1.);
+    if !choosing || crate::ui::room() >= 350. {
+        brand = brand.child(crate::ui::components::nav::logo(p, 36., choosing));
+    }
+    if choosing || cfg!(target_arch = "wasm32") || crate::ui::room() >= 470. {
+        let title = if choosing {
+            tr!("devices.virtual_keyboards")
+        } else {
+            "KeyHoarder"
+        };
+        let font = if choosing && narrow {
+            theme::HEADING
+        } else {
+            theme::BIG
+        };
+        brand = brand.child(text(title).font(font).color(p.text));
+    }
+    list = list.child(heading.w_full().gap(12.).child(brand).child(tools(s, p)));
+    #[cfg(target_arch = "wasm32")]
     if !choosing {
         list = list.child(
             row()
                 .flex_wrap()
                 .gap(10.)
                 .items_center()
-                .children((crate::ui::room() >= 420.).then(|| surface::heading(p, "Theme")))
-                .child(controls::appearance(s, p, if narrow { 148. } else { 172. }))
-                .children(update_preference(s, p))
+                .child(home_preferences(s, p))
                 .child(el().grow(1.))
                 .children(controls::desktop_release(s, p))
                 .child(project_links(p)),
@@ -272,6 +309,10 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     }
     if choosing {
         return catalogue::choices(s, p, list, catalogue::Mode::Virtual);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(update) = controls::desktop_release(s, p) {
+        list = list.child(update);
     }
     if let Link::Failed(why) = &s.link {
         list = list.child(surface::note(p, why.clone()).color(p.bad));
@@ -313,36 +354,174 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             board,
             &title,
             &hint,
-            "Connect",
+            tr!("devices.connect"),
             move |s| s.open_found(&found, true),
         ));
     }
-    if total > 0 || extra {
-        return list;
-    }
-    list.child(welcome(p, width))
-}
-
-fn update_preference(s: &State, p: &Palette) -> Option<El> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = (s, p);
-        None
+    if total == 0 && !extra {
+        list = list.child(welcome(p, width));
     }
     #[cfg(not(target_arch = "wasm32"))]
+    {
+        let info = surface::note(p, tr!("devices.see_your_active_layer_and_held_keys"));
+        list = list.child(surface::card(p, tr!("overlay.overlay"), info));
+    }
+    list
+}
+
+#[cfg(target_arch = "wasm32")]
+fn home_preferences(s: &State, p: &Palette) -> El {
+    row()
+        .gap(10.)
+        .items_center()
+        .children((crate::ui::room() >= 420.).then(|| surface::heading(p, tr!("actions.theme"))))
+        .child(controls::appearance(
+            s,
+            p,
+            if crate::ui::narrow() { 148. } else { 172. },
+        ))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn settings(s: &State, p: &Palette) -> El {
+    let title = row()
+        .w_full()
+        .items_center()
+        .gap(12.)
+        .child(controls::outline(
+            p,
+            "settings-back",
+            tr!("devices.back"),
+            true,
+            State::go_home,
+        ))
+        .child(text(tr!("app.settings")).font(theme::BIG).color(p.text));
+    let theme = row()
+        .items_center()
+        .gap(12.)
+        .child(surface::setting_name(
+            p,
+            tr!("actions.theme"),
+            tr!("devices.follow_the_system_appearance_or_choose_a"),
+            p.text,
+        ))
+        .child(controls::appearance(s, p, 148.));
+    let editor = controls::check(
+        p,
+        "open-single-keyboard",
+        tr!("devices.open_editor_for_one_keyboard"),
+        tr!("devices.open_the_layout_automatically_when_only_one"),
+        s.manager.startup.open_editor,
+        true,
+        State::toggle_open_editor,
+    );
+    let general = row()
+        .w_full()
+        .items_center()
+        .flex_wrap()
+        .gap(16.)
+        .child(theme)
+        .child(editor)
+        .children(update_preference(s, p))
+        .children(controls::desktop_release(s, p));
+    let hide = controls::outline(
+        p,
+        "overlay/tray",
+        tr!("devices.hide_to_tray"),
+        true,
+        State::hide_to_tray,
+    );
+    let startup = col()
+        .gap(10.)
+        .child(
+            row()
+                .w_full()
+                .items_center()
+                .flex_wrap()
+                .gap(10.)
+                .children(startup_preferences(s, p))
+                .child(controls::check(
+                    p,
+                    "close-to-tray",
+                    tr!("devices.close_to_tray"),
+                    tr!("devices.keep_keyhoarder_running_when_you_close_the"),
+                    s.manager.startup.close_to_tray,
+                    true,
+                    State::toggle_close_to_tray,
+                ))
+                .child(el().grow(1.))
+                .child(hide),
+        )
+        .child(surface::note(
+            p,
+            tr!("devices.use_start_in_tray_to_start_hidden"),
+        ));
+    col()
+        .w_full()
+        .gap(16.)
+        .child(title)
+        .child(surface::card(p, tr!("devices.general"), general))
+        .child(surface::card(p, tr!("devices.startup_and_tray"), startup))
+        .child(crate::ui::overlay::settings(s, p))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn startup_preferences(s: &State, p: &Palette) -> Option<El> {
+    use rune::LoginItemStatus as Status;
+    let startup = &s.manager.startup;
+    let status = startup.status?;
+    let enabled = status.is_enabled();
+    let (available, hint) = match status {
+        Status::Unsupported | Status::NotFound => {
+            (false, tr!("devices.start_at_login_is_unavailable_on_this"))
+        }
+        Status::RequiresApproval => (
+            false,
+            tr!("devices.allow_keyhoarder_in_your_system_startup_settings"),
+        ),
+        _ => (true, tr!("devices.open_keyhoarder_when_you_sign_in_to")),
+    };
+    let choices = if crate::ui::room() < 340. {
+        col().w_full()
+    } else {
+        row().items_center().flex_wrap()
+    };
+    Some(
+        choices
+            .gap(10.)
+            .child(controls::check(
+                p,
+                "start-at-login",
+                tr!("devices.start_at_login"),
+                hint,
+                enabled,
+                available && !startup.busy,
+                State::toggle_login,
+            ))
+            .child(controls::check(
+                p,
+                "login-tray",
+                tr!("devices.start_in_tray"),
+                tr!("devices.enable_start_at_login_to_launch_with"),
+                enabled && startup.tray,
+                enabled && !startup.busy,
+                State::toggle_login_tray,
+            )),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn update_preference(s: &State, p: &Palette) -> Option<El> {
     firmware_installer::Package::hosted().then(|| {
         controls::check(
             p,
             "desktop-updates",
-            "Check for app updates",
+            tr!("devices.check_for_app_updates"),
+            &tr!("devices.updates_help", version = keyboards::VERSION),
             s.manager.updates.enabled,
             true,
             State::toggle_updates,
         )
-        .help(format!(
-            "KeyHoarder {}. Check at startup and daily. Turn this off if your package manager handles updates.",
-            keyboards::VERSION
-        ))
     })
 }
 
@@ -397,11 +576,11 @@ fn project_links(p: &Palette) -> El {
 
 fn welcome(p: &Palette, width: f32) -> El {
     let hint = if !device::supported() {
-        "To connect a real keyboard, open this page in desktop Chrome or Edge over HTTPS. You can still try a virtual keyboard here."
+        tr!("devices.to_connect_a_real_keyboard_open_this")
     } else if cfg!(target_arch = "wasm32") {
-        "Choose Install firmware for a first install. If your keyboard already runs KeyHoarder, plug it in and choose Connect USB."
+        tr!("devices.choose_install_firmware_for_a_first_install")
     } else {
-        "Plug in a keyboard running KeyHoarder, then choose Rescan. For a first install, choose Install firmware."
+        tr!("devices.plug_in_a_keyboard_running_keyhoarder_to")
     };
     let stacked = width < 680.;
     let w = if stacked {
@@ -428,20 +607,24 @@ fn welcome(p: &Palette, width: f32) -> El {
     let message = col()
         .gap(12.)
         .child(
-            text("Set up your keyboard")
+            text(tr!("devices.set_up_your_keyboard"))
                 .font(theme::TITLE)
                 .color(p.text)
                 .wrap(),
         )
         .child(surface::note(
             p,
-            "Remap keys, set up chords and preview lighting as you edit.",
+            tr!("devices.remap_keys_build_layers_record_macros_and"),
         ))
         .child(surface::note(p, hint))
         .child(
-            controls::primary(p, "try-defy", "Try a virtual Defy Wireless", true, |s| {
-                s.add_virtual(&keyboards::DYGMA_DEFY)
-            })
+            controls::primary(
+                p,
+                "try-defy",
+                tr!("devices.try_a_virtual_defy_wireless"),
+                true,
+                |s| s.add_virtual(&keyboards::DYGMA_DEFY),
+            )
             .self_start(),
         );
     let card = if stacked {
@@ -472,7 +655,7 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
         return Some(surface::dialog(
             p,
             height,
-            "Keyboard details",
+            tr!("devices.keyboard_details"),
             surface::reading(p, s),
             close_details,
         ));
@@ -488,49 +671,52 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
         )
         .child(fact(
             p,
-            "Keyboard",
-            kb.layout.map_or("Unknown model", |l| l.display_name),
+            tr!("manager.keyboard"),
+            kb.layout
+                .map_or(tr!("devices.unknown_model"), |l| l.display_name),
         ))
         .child(fact(
             p,
-            "Identity",
+            tr!("devices.identity"),
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
-        .child(fact(p, "Host link", s.connection_label()))
+        .child(fact(p, tr!("devices.host_link"), s.connection_label()))
         .child(fact(
             p,
             if s.focus_target().is_some() {
-                "Neuron firmware"
+                tr!("devices.neuron_firmware")
             } else {
-                "Firmware"
+                tr!("devices.firmware")
             },
             d.version.clone(),
         ))
-        .child(fact(p, "Protocol", d.protocol.to_string()))
+        .child(fact(p, tr!("devices.protocol"), d.protocol.to_string()))
         .child(fact(
             p,
-            "Matrix",
-            format!(
-                "{} rows, {} columns, {} layers",
-                d.rows, d.columns, d.layers
+            tr!("devices.matrix"),
+            tr!(
+                "devices.rows_rows_columns_columns_layers_layers",
+                rows = d.rows,
+                columns = d.columns,
+                layers = d.layers
             ),
         ))
         .child(fact(
             p,
-            "Settings store",
+            tr!("devices.settings_store"),
             kb.save
-                .map_or("Unknown".into(), |state| format!("{state:?}")),
+                .map_or(tr!("manager.unknown").into(), |state| format!("{state:?}")),
         ))
         .child(fact(
             p,
-            "Active layer",
+            tr!("devices.active_layer"),
             kb.active_layer
-                .map_or("Unknown".into(), |l| kb.layer_title(l)),
+                .map_or(tr!("manager.unknown").into(), |l| kb.layer_title(l)),
         ));
     if kb.layout.is_none() {
         facts = facts.child(surface::note(
             p,
-            "KeyHoarder has no manifest for this model, so it shows the keys as a plain matrix.",
+            tr!("devices.keyhoarder_has_no_manifest_for_this_model"),
         ));
     }
     let actions = row()
@@ -540,21 +726,21 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
         .child(controls::outline(
             p,
             format!("reload/{id}"),
-            "Read settings again",
+            tr!("devices.read_settings_again"),
             !s.loading && !s.saving && !s.discarding,
             move |s| s.route(id, State::reload),
         ))
         .child(controls::outline(
             p,
             "close-details",
-            "Close",
+            tr!("ui.close"),
             true,
             close_details,
         ));
     Some(surface::dialog(
         p,
         height,
-        "Keyboard details",
+        tr!("devices.keyboard_details"),
         col().gap(16.).child(facts).child(actions),
         close_details,
     ))

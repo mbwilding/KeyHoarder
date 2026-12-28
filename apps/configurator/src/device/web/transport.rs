@@ -125,9 +125,11 @@ impl Device {
 
 pub(super) async fn choose(usb: Option<(u16, u16)>) -> Result<Device, String> {
     if !supported() {
-        return Err("Use a desktop browser with WebHID, such as Chrome or Edge.".into());
+        return Err(tr!("transport.use_a_desktop_browser_with_webhid_such").into());
     }
-    let hid = navigator().ok_or("This browser has no navigator.")?.hid();
+    let hid = navigator()
+        .ok_or(tr!("transport.this_browser_has_no_navigator"))?
+        .hid();
     let filter = HidDeviceFilter::new();
     if let Some((vendor, product)) = usb {
         filter.set_vendor_id(vendor.into());
@@ -143,15 +145,18 @@ pub(super) async fn choose(usb: Option<(u16, u16)>) -> Result<Device, String> {
     let device: HidDevice = picked
         .get(0)
         .dyn_into()
-        .map_err(|_| "No keyboard was chosen.".to_string())?;
-    Device::keyboard(device).ok_or_else(|| "Choose a supported keyboard running KeyHoarder.".into())
+        .map_err(|_| tr!("transport.no_keyboard_was_chosen").to_string())?;
+    Device::keyboard(device)
+        .ok_or_else(|| tr!("transport.choose_a_supported_keyboard_running_keyhoarder").into())
 }
 
 pub(super) async fn granted() -> Result<Vec<Device>, String> {
     if !supported() {
         return Ok(Vec::new());
     }
-    let hid = navigator().ok_or("This browser has no navigator.")?.hid();
+    let hid = navigator()
+        .ok_or(tr!("transport.this_browser_has_no_navigator"))?
+        .hid();
     let known: Array = JsFuture::from(hid.get_devices())
         .await
         .map_err(message)?

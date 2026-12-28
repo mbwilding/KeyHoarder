@@ -42,7 +42,7 @@ impl Default for PickerLayout {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn path(name: &str) -> Option<std::path::PathBuf> {
+pub(super) fn path(name: &str) -> Option<std::path::PathBuf> {
     use std::{env::var_os, path::PathBuf};
     var_os("XDG_CONFIG_HOME")
         .or_else(|| var_os("APPDATA"))
@@ -103,7 +103,7 @@ impl State {
         if self.handle.is_some() && store(APPEARANCE, choice.name()).is_none() {
             self.notify(
                 Tone::Info,
-                "Appearance will only be remembered for this session.",
+                tr!("panel.appearance_will_only_be_remembered_for_this"),
             );
         }
     }
@@ -114,7 +114,7 @@ impl State {
         if self.handle.is_some() && store(LAYOUT, layout.name).is_none() {
             self.notify(
                 Tone::Info,
-                "Picker layout will only be remembered for this session.",
+                tr!("panel.picker_layout_will_only_be_remembered_for"),
             );
         }
     }

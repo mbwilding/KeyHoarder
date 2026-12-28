@@ -282,10 +282,10 @@ impl State {
             }
         }
         if actions.len() > kb.multi_action_capacity() {
-            return self.notify(Tone::Bad, "All multi-action keys are in use.");
+            return self.notify(Tone::Bad, tr!("edit.all_multi_action_keys_are_in_use"));
         }
         if programs.len() > usize::from(keycode::MACROS) {
-            return self.notify(Tone::Bad, "All 128 macros are in use.");
+            return self.notify(Tone::Bad, tr!("edit.all_128_macros_are_in_use"));
         }
         let update_actions = actions != kb.multi_actions;
         if programs != kb.macros && !self.edit_macros(|current| *current = programs) {
@@ -342,7 +342,10 @@ impl State {
         let Some(kb) = &mut self.kb else { return };
         let limit = usize::from(kb.device.layer_name_bytes);
         if name.len() > limit {
-            return self.notify(Tone::Bad, format!("Layer names fit {limit} bytes."));
+            return self.notify(
+                Tone::Bad,
+                tr!("edit.layer_names_fit_limit_bytes", limit = limit),
+            );
         }
         let Some(slot) = kb.layer_names.get_mut(usize::from(layer)) else {
             return;
@@ -417,10 +420,7 @@ impl State {
         };
         match parsed {
             Ok(code) => self.pick(code),
-            Err(_) => self.notify(
-                Tone::Bad,
-                "Enter a key code from 0 to 65535, or hex as 0x1234.",
-            ),
+            Err(_) => self.notify(Tone::Bad, tr!("edit.enter_a_key_code_from_0_to")),
         }
     }
 
@@ -431,7 +431,7 @@ impl State {
         let mut next = kb.macros.clone();
         change(&mut next);
         let Some(data) = macros::encode(&next, kb.macro_capacity()) else {
-            self.notify(Tone::Bad, "The macro memory is full.");
+            self.notify(Tone::Bad, tr!("edit.the_macro_memory_is_full"));
             return false;
         };
         kb.macros = next;
@@ -443,7 +443,7 @@ impl State {
     pub fn add_macro(&mut self) {
         let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
         if count >= usize::from(keycode::MACROS) {
-            return self.notify(Tone::Bad, "All 128 macros are in use.");
+            return self.notify(Tone::Bad, tr!("edit.all_128_macros_are_in_use"));
         }
         if self.edit_macros(|m| m.push(Vec::new())) {
             self.select_macro(count);
@@ -488,7 +488,7 @@ impl State {
     pub fn clone_macro(&mut self, index: usize) {
         let count = self.kb.as_ref().map_or(0, |kb| kb.macros.len());
         if count >= usize::from(keycode::MACROS) {
-            return self.notify(Tone::Bad, "All 128 macros are in use.");
+            return self.notify(Tone::Bad, tr!("edit.all_128_macros_are_in_use"));
         }
         if index < count && self.edit_macros(|m| m.push(m[index].clone())) {
             self.select_macro(count);
@@ -514,7 +514,7 @@ impl State {
     pub fn add_steps(&mut self, steps: Vec<Step>) {
         let index = self.ui.macro_index;
         if !self.kb.as_ref().is_some_and(|kb| index < kb.macros.len()) {
-            return self.notify(Tone::Info, "Create a macro first.");
+            return self.notify(Tone::Info, tr!("edit.create_a_macro_first"));
         }
         let at = self.ui.macro_step;
         let count = steps.len();
@@ -543,7 +543,10 @@ impl State {
             let list: String = skipped.into_iter().collect();
             self.notify(
                 Tone::Info,
-                format!("Skipped characters outside the US layout: {list}"),
+                tr!(
+                    "edit.skipped_characters_outside_the_us_layout_list",
+                    list = list
+                ),
             );
         }
     }
@@ -639,7 +642,7 @@ impl State {
     pub fn add_delay(&mut self) {
         match self.ui.macro_delay.text.trim().parse::<u16>() {
             Ok(ms) if ms > 0 => self.add_steps(vec![Step::Delay(ms)]),
-            _ => self.notify(Tone::Bad, "Enter a delay from 1 to 65535 ms."),
+            _ => self.notify(Tone::Bad, tr!("edit.enter_a_delay_from_1_to_65535")),
         }
     }
 
@@ -715,7 +718,7 @@ impl State {
             .then(|| multi_actions::encode(&next, words))
             .flatten();
         let Some(encoded) = encoded else {
-            self.notify(Tone::Bad, "All multi-action keys are in use.");
+            self.notify(Tone::Bad, tr!("edit.all_multi_action_keys_are_in_use"));
             return false;
         };
         kb.multi_actions = next;
@@ -759,7 +762,7 @@ impl State {
         let mut slots = kb.slots(code);
         let shared = old.is_some() && kb.uses(code) > 1;
         if whole && slot > 0 {
-            return self.notify(Tone::Bad, "That choice only fits the tap action.");
+            return self.notify(Tone::Bad, tr!("edit.that_choice_only_fits_the_tap_action"));
         }
         slots[slot] = picked;
         let plain = slots[1..].iter().all(|&c| c == keycode::NO_KEY);
@@ -813,7 +816,7 @@ impl State {
         change(&mut next);
         let words = kb.tables[Table::Chords as usize].len() / 2;
         let Some(encoded) = chords::encode(&next, words) else {
-            self.notify(Tone::Bad, "All chords are in use.");
+            self.notify(Tone::Bad, tr!("edit.all_chords_are_in_use"));
             return false;
         };
         kb.chords = next;
@@ -939,7 +942,7 @@ impl State {
             .and_then(|kb| kb.chords.get(self.ui.chord))
             .is_some_and(|c| c.keys.len() >= chords::KEYS && !c.keys.contains(&position));
         if full {
-            return self.notify(Tone::Bad, "A chord has at most six keys.");
+            return self.notify(Tone::Bad, tr!("edit.a_chord_has_at_most_six_keys"));
         }
         self.edit_chord(|c| match c.keys.iter().position(|&k| k == position) {
             Some(i) => {
@@ -1070,7 +1073,7 @@ impl State {
             return;
         }
         self.saving = true;
-        self.working("Saving to the keyboard");
+        self.working(tr!("edit.saving_to_the_keyboard"));
         self.verify_keys(Table::MultiActions, 0);
     }
 
@@ -1096,10 +1099,15 @@ impl State {
             if !s.saving {
                 return;
             }
-            let expected = s.ready().and_then(|kb| kb.tables[table as usize].get(offset..offset + len));
+            let expected = s
+                .ready()
+                .and_then(|kb| kb.tables[table as usize].get(offset..offset + len));
             if !matches!(response, Response::Table(data) if Some(data) == expected) {
                 s.saving = false;
-                return s.notify(Tone::Bad, "Save stopped. The keyboard reported different key assignments. Reconnect and check your changes.");
+                return s.notify(
+                    Tone::Bad,
+                    tr!("edit.save_stopped_the_keyboard_reported_different_key"),
+                );
             }
             s.verify_keys(table, offset + len);
         });
@@ -1112,7 +1120,7 @@ impl State {
             let Response::Save(state) = response else {
                 return s.notify(
                     Tone::Bad,
-                    "The keyboard gave an unexpected reply to the save.",
+                    tr!("edit.the_keyboard_gave_an_unexpected_reply_to"),
                 );
             };
             let changed = s.record().ok() != baseline;
@@ -1125,18 +1133,23 @@ impl State {
             }
             match state {
                 SaveState::Saved if changed => {
-                    s.notify(Tone::Good, "Saved. Newer edits still need saving.")
+                    s.notify(Tone::Good, tr!("edit.saved_newer_edits_still_need_saving"))
                 }
-                SaveState::Saved => s.notify(Tone::Good, "Saved to the keyboard."),
+                SaveState::Saved => s.notify(Tone::Good, tr!("edit.saved_to_the_keyboard")),
                 SaveState::Disabled => s.notify(
                     Tone::Bad,
-                    "This firmware cannot save. Edits stay live until the keyboard restarts.",
+                    tr!("edit.this_firmware_cannot_save_edits_stay_live"),
                 ),
-                SaveState::Failed => s.notify(
+                SaveState::Failed => {
+                    s.notify(Tone::Bad, tr!("edit.the_keyboard_couldn_t_save_your_edits"))
+                }
+                other => s.notify(
                     Tone::Bad,
-                    "The keyboard couldn't save your edits. Keep it connected. Open Settings and choose Backups to save a copy before restarting.",
+                    tr!(
+                        "edit.the_save_did_not_complete_error",
+                        error = format!("{other:?}")
+                    ),
                 ),
-                other => s.notify(Tone::Bad, format!("The save did not complete: {other:?}.")),
             }
         });
     }

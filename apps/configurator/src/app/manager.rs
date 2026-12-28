@@ -15,6 +15,8 @@ pub struct Manager {
     pub appearance: crate::ui::theme::Theme,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) desktop: super::overlay::Desktop,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) startup: super::startup::Startup,
     pub(crate) updates: super::updates::Updates,
     pub menu: bool,
 }
@@ -28,11 +30,11 @@ impl State {
 
     pub fn connection_label(&self) -> &'static str {
         if self.simulated() {
-            "Virtual"
+            tr!("manager.virtual")
         } else {
             self.device
                 .as_ref()
-                .map_or("Unknown", Found::connection_label)
+                .map_or(tr!("manager.unknown"), Found::connection_label)
         }
     }
 
@@ -40,9 +42,9 @@ impl State {
         let name = self
             .ready()
             .and_then(|k| k.layout)
-            .map_or("Keyboard", |l| l.display_name);
+            .map_or(tr!("manager.keyboard"), |l| l.display_name);
         if matches!(self.port, Port::Sim(_)) {
-            format!("{name} (virtual)")
+            tr!("manager.name_virtual", name = name)
         } else {
             name.into()
         }
@@ -177,15 +179,23 @@ impl State {
         if self.handle.is_none() {
             return;
         }
-        let edit = auto_connect
-            && self.manager.found.len() == 1
-            && self.manager.others.is_empty()
-            && !self.port.is_open()
-            && self.page == Page::Devices
-            && !self.ui.choosing_virtual;
+        let edit = auto_connect && self.should_open_editor();
         for device in new {
             self.open_found(&device, edit);
         }
+    }
+
+    pub(crate) fn should_open_editor(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.manager.startup.open_editor {
+            return false;
+        }
+        self.manager.found.len() == 1
+            && self.manager.others.is_empty()
+            && !self.port.is_open()
+            && self.page == Page::Devices
+            && !self.ui.choosing_virtual
+            && !self.ui.app_settings
     }
 
     pub fn scanned(&mut self, found: Vec<Found>) {
@@ -199,7 +209,7 @@ impl State {
         if !self.port.is_open()
             && let [only] = self.manager.found.as_slice()
         {
-            self.open_found(&only.clone(), true);
+            self.open_found(&only.clone(), self.should_open_editor());
         }
     }
 }

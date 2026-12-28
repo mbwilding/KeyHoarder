@@ -7,13 +7,15 @@ const SLOT: usize = ACTIONS + 1;
 
 pub type MultiAction = [u16; ACTIONS];
 
-pub const ACTION_NAMES: [&str; ACTIONS] = [
-    "Tap",
-    "Hold",
-    "Tap and hold",
-    "Double tap",
-    "Double tap and hold",
-];
+pub fn action_names() -> [&'static str; ACTIONS] {
+    [
+        tr!("actions.tap"),
+        tr!("actions.hold"),
+        tr!("actions.tap_and_hold"),
+        tr!("actions.double_tap"),
+        tr!("actions.double_tap_and_hold"),
+    ]
+}
 
 pub fn capacity(words: usize) -> usize {
     words / SLOT

@@ -46,7 +46,7 @@ fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
     let field = controls::field(
         p,
         "layer-name",
-        &format!("Layer {number}"),
+        &tr!("layout.layer_number", number = number),
         &s.ui.layer_name,
         0.,
         |s: &mut State| &mut s.ui.layer_name,
@@ -75,15 +75,15 @@ fn rename_row(s: &State, p: &Palette, kb: &Keyboard, number: u8) -> El {
         .child(controls::row_tool(
             p,
             "layer-name-apply",
-            "Apply name",
-            "Apply name",
+            tr!("layout.apply_name"),
+            tr!("layout.apply_name"),
             State::rename_layer,
         ))
         .child(controls::row_tool(
             p,
             "layer-name-cancel",
-            "Cancel rename",
-            "Cancel rename",
+            tr!("layout.cancel_rename"),
+            tr!("layout.cancel_rename"),
             |s| s.ui.renaming = None,
         ))
 }
@@ -119,22 +119,25 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     .child(controls::row_tool(
                         p,
                         format!("layer-rename/{layer}"),
-                        "Rename",
-                        &format!("Rename layer {number}"),
+                        tr!("layout.rename"),
+                        &tr!("layout.rename_layer_number", number = number),
                         move |s| s.begin_rename(layer),
                     ))
                     .child(controls::row_tool(
                         p,
                         format!("layer-copy/{layer}"),
-                        "Copy from",
-                        &format!("Copy another layer into layer {number}"),
+                        tr!("layout.copy_from"),
+                        &tr!(
+                            "layout.copy_another_layer_into_layer_number",
+                            number = number
+                        ),
                         move |s| s.open_dialog(Dialog::CopyLayer(layer)),
                     ))
                     .child(controls::row_tool(
                         p,
                         format!("layer-clear/{layer}"),
-                        "Clear",
-                        &format!("Clear layer {number}"),
+                        tr!("dialogs.clear"),
+                        &tr!("layout.clear_layer_number", number = number),
                         move |s| s.open_dialog(Dialog::ClearLayer(layer)),
                     ))
             };
@@ -145,7 +148,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                 controls::chip(
                     p,
                     "show-unused-layers",
-                    "Show unused layers",
+                    tr!("layout.show_unused_layers"),
                     false,
                     true,
                     |s| s.ui.show_unused_layers = true,
@@ -164,7 +167,7 @@ fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
     select::selector(
         p,
         "layer-select",
-        "Layers",
+        tr!("picker.layers"),
         (usize::from(active) + 1, &kb.layer_title(active)),
         items,
     )
@@ -178,7 +181,7 @@ fn stack() -> El {
 fn member_name(kb: &Keyboard, layer: u8, position: u8) -> String {
     let legend = kb.legend(kb.key(layer, position.into()));
     if legend.label.is_empty() {
-        format!("Key {position}")
+        tr!("layout.key_position", position = position)
     } else {
         legend.compact()
     }
@@ -223,18 +226,24 @@ fn chord_badge(
                 .collect::<Vec<_>>()
                 .join(" + ");
             let result = if chord.action == kc::NO_KEY {
-                "Not set".into()
+                tr!("actions.not_set").into()
             } else {
                 kc::action_label(chord.action)
             };
             let status = if !chord.enabled {
-                " (disabled)"
+                tr!("layout.disabled")
             } else if !chord.complete() {
-                " (incomplete)"
+                tr!("layout.incomplete")
             } else {
                 ""
             };
-            format!("Chord #{}{}   {keys} sends {result}", i + 1, status)
+            tr!(
+                "layout.chord_number_status_keys_sends_result",
+                number = i + 1,
+                status = status,
+                keys = keys,
+                result = result
+            )
         })
         .collect::<Vec<_>>()
         .join("\n");
@@ -328,14 +337,19 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .gap(6.0);
     for (i, chord) in kb.chords.iter().enumerate() {
         let what = if chord.action == 0 {
-            "no result".to_owned()
+            tr!("layout.no_result").to_owned()
         } else {
             kc::action_label(chord.action)
         };
         list = list.child(controls::chip(
             p,
             format!("chord/{i}"),
-            &format!("#{}  layer {}  {what}", i + 1, chord.layer + 1),
+            &tr!(
+                "layout.number_layer_layer_what",
+                number = i + 1,
+                layer = chord.layer + 1,
+                what = what
+            ),
             i == s.ui.chord,
             true,
             move |s: &mut State| s.choose_chord(i),
@@ -349,14 +363,14 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(controls::primary(
                 p,
                 "chord-new",
-                "New chord",
+                tr!("layout.new_chord"),
                 true,
                 State::add_chord,
             ))
             .child(controls::danger(
                 p,
                 "chord-delete".into(),
-                "Delete",
+                tr!("layout.delete"),
                 can_delete,
                 State::delete_chord,
             ))
@@ -366,21 +380,21 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(controls::tool(
                 p,
                 "chord-new",
-                "New",
+                tr!("actions.new"),
                 true,
                 State::add_chord,
             ))
             .child(controls::tool(
                 p,
                 "chord-delete",
-                "Delete",
+                tr!("layout.delete"),
                 can_delete,
                 State::delete_chord,
             ))
     });
     let Some(chord) = kb.chords.get(s.ui.chord) else {
         return stack().key("chords").gap(28.0).px(10.0).child(list).child(
-            rune::text("Choose New, select two or more keys, then choose a result.")
+            rune::text(tr!("layout.choose_new_select_two_or_more_keys"))
                 .font(crate::ui::theme::BODY)
                 .color(p.soft)
                 .wrap(),
@@ -411,12 +425,12 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         line = line.child(slot(member_name(kb, chord.layer, position), true));
     }
     if chord.keys.is_empty() {
-        line = line.child(slot("Select keys".into(), false));
+        line = line.child(slot(tr!("layout.select_keys").into(), false));
     }
     line = line.child(sign("=")).child(
         slot(
             if chord.action == 0 {
-                "Pick a result".into()
+                tr!("layout.pick_a_result").into()
             } else {
                 kc::action_label(chord.action)
             },
@@ -424,7 +438,7 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         )
         .key("chord-result")
         .role("button")
-        .label("Pick the result")
+        .label(tr!("layout.pick_the_result"))
         .focusable(true)
         .hover_brightness(1.2)
         .on_press(State::pick_chord_result),
@@ -436,15 +450,15 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let enabled = row()
         .gap(8.)
         .items_center()
-        .child(surface::heading(p, "Enabled"))
+        .child(surface::heading(p, tr!("layout.enabled")))
         .child(controls::switch(
             p,
             "chord-enabled",
-            "Enabled",
+            tr!("layout.enabled"),
             chord.enabled,
             State::toggle_chord,
         ));
-    let label = surface::heading(p, "On layer");
+    let label = surface::heading(p, tr!("layout.on_layer"));
     let settings = if ui::narrow() {
         col()
             .gap(8.)
@@ -473,7 +487,7 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         .child(settings);
     if !chord.complete() {
         detail = detail.child(
-            rune::text("A chord needs at least two keys and a result.")
+            rune::text(tr!("layout.a_chord_needs_at_least_two_keys"))
                 .key("chord-warning")
                 .font(crate::ui::theme::SMALL)
                 .color(p.warn)
@@ -481,7 +495,7 @@ fn chords(s: &State, p: &Palette, kb: &Keyboard) -> El {
         );
     }
     detail = detail.child(
-        rune::text(format!("Press the keys marked #{} together. Select a key to add or remove it, or select the result to change it.", s.ui.chord + 1))
+        rune::text(tr!("layout.chord_help", chord = s.ui.chord + 1))
             .font(crate::ui::theme::SMALL)
             .color(p.soft)
             .wrap(),
@@ -522,11 +536,11 @@ pub fn view(s: &State, p: &Palette, space: &Space) -> El {
                 controls::tool(
                     p,
                     "collapse",
-                    "Exit keyboard view",
+                    tr!("layout.exit_keyboard_view"),
                     true,
                     State::toggle_expanded,
                 )
-                .help("Exit keyboard view (Esc)")
+                .help(tr!("layout.exit_keyboard_view_esc"))
                 .absolute(space.width - 36., 0.),
             );
     }

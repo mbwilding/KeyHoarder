@@ -88,7 +88,7 @@ pub fn connect(handle: AppHandle<State>) {
 
 pub(crate) async fn choose_installed(usb: (u16, u16)) -> Result<Found, String> {
     if !supported() {
-        return Err("Open this page in a desktop browser with WebHID.".into());
+        return Err(tr!("web.open_this_page_in_a_desktop_browser").into());
     }
     choose(Some(usb)).await
 }
@@ -97,7 +97,7 @@ async fn choose(usb: Option<(u16, u16)>) -> Result<Found, String> {
     let device = transport::choose(usb).await?;
     let found = identify(&device);
     if usb.is_some() && found.id != usb {
-        return Err("Choose the keyboard used for installation.".into());
+        return Err(tr!("web.choose_the_keyboard_used_for_installation").into());
     }
     Ok(found)
 }
@@ -118,7 +118,7 @@ pub fn connect_known(handle: AppHandle<State>, id: usize, slot: usize) {
     spawn_local(async move {
         let result = match device {
             Some(device) => attach(handle.clone(), id, device).await,
-            None => Err("The keyboard is no longer available.".into()),
+            None => Err(tr!("web.the_keyboard_is_no_longer_available").into()),
         };
         handle.update(move |s, _| {
             if s.id != id && !s.manager.others.iter().any(|session| session.id == id) {
@@ -201,7 +201,7 @@ pub fn close(key: usize) {
         link.queue.borrow_mut().clear();
         link.inbox
             .reply
-            .signal(Err("Keyboard disconnected.".into()));
+            .signal(Err(tr!("web.keyboard_disconnected").into()));
         link.device.close();
     }
 }
@@ -230,7 +230,7 @@ async fn call(link: &Connection, message_bytes: &[u8], timeout_ms: u32) -> Resul
     link.inbox.expected.set(None);
     match result {
         Either::First(reply) => reply,
-        Either::Second(_) => Err("The keyboard did not answer in time.".into()),
+        Either::Second(_) => Err(tr!("web.the_keyboard_did_not_answer_in_time").into()),
     }
 }
 
@@ -239,7 +239,7 @@ pub fn send(handle: AppHandle<State>, key: usize, job: Job) {
     let Some(link) = CONNECTIONS.with(|all| all.borrow().get(&key).cloned()) else {
         handle.update(move |s, _| {
             s.route(key, move |s| {
-                (job.then)(s, Err("Keyboard disconnected.".into()))
+                (job.then)(s, Err(tr!("web.keyboard_disconnected").into()))
             })
         });
         return;
@@ -271,7 +271,9 @@ pub fn watch(handle: AppHandle<State>) {
             });
             if let Some(key) = key {
                 handle.update(move |s, _| {
-                    s.route(key, |s| s.disconnected("The keyboard was disconnected."))
+                    s.route(key, |s| {
+                        s.disconnected(tr!("session.the_keyboard_was_disconnected"))
+                    })
                 });
             }
             scan(handle.clone(), false);
@@ -306,18 +308,21 @@ pub(crate) fn restore_settings(
     spawn_local(async move {
         let id = crate::app::manager::next_id();
         let result: Result<_, String> = async {
-            let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
+            let usb = pending
+                .target()
+                .ok_or(tr!("native.unknown_keyboard"))?
+                .usb();
             let Some(device) = restore_device(usb, ask).await? else {
                 return Ok(None);
             };
             if device.opened() {
-                return Err("This keyboard is in use. Disconnect it and try again.".into());
+                return Err(tr!("web.this_keyboard_is_in_use_disconnect_it").into());
             }
             let found = identify(&device);
             let name = attach(handle.clone(), id, device).await?;
             let link = CONNECTIONS
                 .with(|all| all.borrow().get(&id).cloned())
-                .ok_or("Keyboard disconnected.")?;
+                .ok_or(tr!("web.keyboard_disconnected"))?;
             handle.update(|s, _| s.install.stage = Stage::Restoring);
             firmware_installer::restore::restore(&pending, async |bytes, timeout| {
                 call(&link, &bytes, timeout).await
@@ -338,7 +343,10 @@ pub(crate) fn restore_settings(
                     s.id = id;
                     s.device = Some(found);
                     s.opened(Port::Web, name);
-                    s.notify(Tone::Good, "Settings restored, saved and verified.");
+                    s.notify(
+                        Tone::Good,
+                        tr!("native.settings_restored_saved_and_verified"),
+                    );
                 }
                 other => {
                     close(id);

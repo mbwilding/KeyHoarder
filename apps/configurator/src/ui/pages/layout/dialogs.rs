@@ -43,8 +43,8 @@ fn clear_options(s: &State, p: &Palette) -> El {
         .child(
             option(
                 "clear/none",
-                "No key",
-                "Disable every key on this layer.",
+                tr!("keycode.no_key"),
+                tr!("dialogs.disable_every_key_on_this_layer"),
                 Icon::Disabled,
             )
             .on_press(|s: &mut State| s.clear_layer(kc::NO_KEY)),
@@ -52,8 +52,8 @@ fn clear_options(s: &State, p: &Palette) -> El {
         .child(
             option(
                 "clear/transparent",
-                "Transparent",
-                "Use keys from lower layers when available.",
+                tr!("keycode.transparent"),
+                tr!("dialogs.use_keys_from_lower_layers_when_available"),
                 Icon::Layers,
             )
             .on_press(|s: &mut State| s.clear_layer(kc::TRANSPARENT)),
@@ -61,8 +61,11 @@ fn clear_options(s: &State, p: &Palette) -> El {
         .children(s.factory_layer().map(|factory| {
             option(
                 "clear/factory",
-                "Restore factory keys",
-                &format!("Use the original {} layout.", factory.name),
+                tr!("dialogs.restore_factory_keys"),
+                &tr!(
+                    "dialogs.use_the_original_factory_name_layout",
+                    factory_name = factory.name
+                ),
                 Icon::Reset,
             )
             .on_press(State::restore_factory_layer)
@@ -76,7 +79,7 @@ fn copy_options(kb: &Keyboard, p: &Palette, target: u8, padding: f32) -> (f32, E
     if sources.is_empty() {
         return (
             440.,
-            surface::note(p, "There are no other layers to copy from."),
+            surface::note(p, tr!("dialogs.there_are_no_other_layers_to_copy")),
         );
     }
     let preview = kb.layout.filter(|_| !ui::narrow());
@@ -112,7 +115,11 @@ fn copy_options(kb: &Keyboard, p: &Palette, target: u8, padding: f32) -> (f32, E
             p,
             col(),
             &format!("copy-from/{layer}"),
-            &format!("Copy keys from {number} {name}"),
+            &tr!(
+                "dialogs.copy_keys_from_number_name",
+                number = number,
+                name = name
+            ),
         )
         .gap(12.)
         .child(heading)
@@ -142,7 +149,7 @@ pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
     let kb = s.ready()?;
     let dialog = s.ui.dialog?;
     let close: fn(&mut State) = |s| s.ui.dialog = None;
-    let cancel = controls::outline(p, "dialog-cancel", "Cancel", true, close);
+    let cancel = controls::outline(p, "dialog-cancel", tr!("picker.cancel"), true, close);
     let padding = if ui::room() < 480. || height < 450. {
         14.
     } else {
@@ -152,10 +159,18 @@ pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
         Dialog::RestoreDefaults => {
             return Some(preferences::defaults_dialog(s, p, height, cancel, close));
         }
-        Dialog::CopyLayer(layer) => ("Copy keys to", layer, copy_options(kb, p, layer, padding)),
-        Dialog::ClearLayer(layer) => ("Clear", layer, (460., clear_options(s, p))),
+        Dialog::CopyLayer(layer) => (
+            tr!("dialogs.copy_keys_to"),
+            layer,
+            copy_options(kb, p, layer, padding),
+        ),
+        Dialog::ClearLayer(layer) => (tr!("dialogs.clear"), layer, (460., clear_options(s, p))),
     };
-    let mut title = format!("{verb} layer {}", target + 1);
+    let mut title = tr!(
+        "dialogs.verb_layer_number",
+        verb = verb,
+        number = target + 1
+    );
     if let Some(name) = kb
         .layer_names
         .get(usize::from(target))
@@ -190,9 +205,9 @@ pub fn dialog(s: &State, p: &Palette, height: f32) -> Option<El> {
                 .gap(12.)
                 .child(
                     text(if kb.features().lighting {
-                        "Colors stay the same."
+                        tr!("dialogs.colors_stay_the_same")
                     } else {
-                        "Only key assignments change."
+                        tr!("dialogs.only_key_assignments_change")
                     })
                     .font(theme::BODY)
                     .color(p.muted)

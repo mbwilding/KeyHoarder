@@ -3,6 +3,8 @@ use std::{collections::HashSet, fs, path::Path};
 
 const GALLERY: &[&str] = &[
     "welcome",
+    "overlay",
+    "app-settings",
     "home",
     "defy",
     "live",
@@ -68,8 +70,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if file.exists() {
             fs::remove_file(&file)?;
         }
-        app_spec()
-            .with_state(state)
+        let mut spec = app_spec();
+        match name {
+            "overlay" => configurator::ui::overlay_snapshot(&mut spec, &keyboards::DYGMA_DEFY),
+            "welcome" => spec.size = (1080., 464.),
+            "home" => spec.size = (1080., 520.),
+            "app-settings" => spec.size = (1080., 1254.),
+            _ => {}
+        }
+        spec.with_state(state)
             .args([
                 "--snap".into(),
                 file.display().to_string(),

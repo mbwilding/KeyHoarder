@@ -79,6 +79,14 @@ pub enum Theme {
 impl Theme {
     pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::System => tr!("picker.system"),
+            Self::Dark => tr!("theme.dark"),
+            Self::Light => tr!("theme.light"),
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::System => "System",

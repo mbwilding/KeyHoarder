@@ -21,6 +21,43 @@ Hover over a battery on Home, in the editor header or under **Settings → Batte
 
 The editor updates when the keyboard reports a change. Older firmware can report battery changes without reporting a change of connection. If you see **Refresh status**, use it after moving a cable to check the latest readings.
 
+## Settings help
+
+Hover over a circled **i** for a description. Tap it or activate it with the keyboard to show the same help as a notification.
+
+The desktop app and web configurator use your system or browser language preferences. English is currently the only translation and the fallback for unsupported languages.
+
+## Fine adjustments
+
+Hold **Shift** while dragging a slider or colour picker to move at 1/50 of the normal speed. Start with Shift held to adjust from the current value. You can also press or release Shift during a drag. For the smallest adjustment, focus a slider and use **Shift + Arrow**. This works in keyboard settings, the lighting editor and desktop Overlay settings.
+
+## Desktop settings
+
+In the desktop app, choose **Home → Settings**. These preferences apply to every keyboard. In the browser, Theme and desktop downloads are available directly on Home. **Open editor for one keyboard** is on by default. Turn it off to stay on Home while the keyboard connects in the background. KeyHoarder detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder.
+
+On a fresh desktop setup the theme follows the system, **Open editor for one keyboard** is on and **Start at login**, **Start in tray**, **Close to tray** and **Overlay** are off. Official desktop releases check for app updates by default. Local development builds leave those checks off.
+
+Enable **Start at login** to open KeyHoarder when you sign in. Enable **Start in tray** to keep the window hidden at login. Open it from the tray icon. If no tray is available, KeyHoarder opens a window. Launching the app normally still opens a window.
+
+**Close to tray** keeps KeyHoarder and Overlay running when you close the window. It works independently of **Start at login**. Choose **Quit KeyHoarder** from the tray menu to exit.
+
+Keep the executable in a permanent location. After downloading a new AppImage or Windows release, open it once before removing the old file. KeyHoarder updates its login entry to use the new path.
+
+* Linux uses XDG Autostart or a systemd user service for graphical sessions without the XDG autostart target. If your window manager runs neither, leave **Start at login** off and add the executable with `--start-in-tray` to its startup commands.
+* Windows uses the current user's Run entry.
+* macOS 13 and later use a login agent bundled in the app. Move KeyHoarder to Applications before enabling it and approve it in System Settings if prompted.
+
+### Launch flags
+
+Opening KeyHoarder again brings the running window forward. Quit the running copy before switching versions. To pass a flag, add it after the executable name. From source, run `cargo desktop --start-in-tray`. The Cargo alias already includes the `--` separator. Run `cargo desktop --help` to list the available flags.
+
+| Flag | Effect |
+| --- | --- |
+| `--start-in-tray` | Start hidden for this launch. This leaves your login preferences unchanged. |
+| `--allow-multiple` | Open another copy for testing. Both copies share preferences and can access the same keyboards. Use only one copy to edit or flash a keyboard. |
+
+For a separate copy of the bundled macOS app, use `open -n -a KeyHoarder --args --allow-multiple`.
+
 ## Edit a key
 
 Select a key on the top keyboard and pick an action below. The lower keyboard can use QWERTY, Dvorak, Colemak or Workman. This changes the picker, leaving the connected keyboard alone. Use the action slots for **Tap**, **Hold**, **Tap then hold**, **Double tap** and **Double tap hold** where supported.
@@ -40,24 +77,13 @@ On the web, **Home** offers the desktop download for your operating system. If t
 
 The official desktop app checks for a newer app when it starts and once a day while running. An arrow on the Home logo means a download is available. Open Home to see the version and download it. KeyHoarder never installs an app update automatically.
 
-On **Home**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
+In **Home → Settings**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
 
 ## Overlay
 
-You can assign **Overlay** in the web or desktop Layout Editor. Select a key, then choose **Media & LED → System → Overlay**. For a key that already types a letter, select its **Hold** action first to keep the letter on tap. Save the layout to keep your change.
+In the desktop app, choose **Home → Settings → Overlay**. Overlay starts **Off**. Try **Always** with **Preview for 3s**, then switch apps or hide KeyHoarder in the tray. Choose **Other layers** to skip the default layer and persistent gaming layers, or **On key** to toggle the layout with a keyboard shortcut.
 
-The key needs updated controller firmware and the desktop app running with the keyboard connected. On a Defy the controller is the Neuron. The browser cannot show Overlay over other apps.
-
-In the desktop app, open a keyboard and choose **Settings → Overlay**. Use **Preview for 3s** to check the position, width and opacity. Overlay hides while you use KeyHoarder so you can reach the controls.
-
-* **Always** shows the active layer and highlights held keys over other apps.
-* **Other layers** shows the layout until you return to your default layer.
-* **On key** is the default. Tap a dedicated Overlay key to show or hide it. Hold for a quick look and release to return to the previous state. A key with Overlay assigned only to **Hold** shows it temporarily.
-* **Off** disables Overlay for this keyboard.
-
-Switch to another app, minimise KeyHoarder or choose **Hide to tray**. Clicks pass through Overlay. If several keyboards have Overlay enabled, the most recently used keyboard with a visible layout takes priority. Quit KeyHoarder to stop it.
-
-Settings are saved on this computer by keyboard model. You can try Overlay with a virtual keyboard for the current session. Overlay uses the keyboard’s own reports and needs no global keyboard monitoring permission. Anyone who can see your screen can see highlighted keys, so turn Overlay off before typing sensitive information.
+See the [overlay guide](../../docs/overlay.md) for key assignment, firmware compatibility, multiple displays, background colour and timing. The browser can assign the Overlay action but cannot display the layout.
 
 ## Create a macro
 

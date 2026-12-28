@@ -30,7 +30,9 @@ pub use super::Found;
 
 fn identify(endpoint: hid::Endpoint) -> Option<Found> {
     let name = if endpoint.bluetooth {
-        endpoint.name.unwrap_or_else(|| "Keyboard".into())
+        endpoint
+            .name
+            .unwrap_or_else(|| tr!("manager.keyboard").into())
     } else {
         keyboards::find_usb(endpoint.usb?)?.display_name.to_owned()
     };
@@ -43,7 +45,8 @@ fn identify(endpoint: hid::Endpoint) -> Option<Found> {
 }
 
 pub fn scan() -> Result<Vec<Found>, String> {
-    let endpoints = hid::devices().map_err(|e| format!("Could not list HID keyboards. {e}"))?;
+    let endpoints =
+        hid::devices().map_err(|e| tr!("native.could_not_list_hid_keyboards_e", e = e))?;
     Ok(endpoints.into_iter().filter_map(identify).collect())
 }
 
@@ -57,7 +60,7 @@ fn installed(found: Vec<Found>, usb: (u16, u16)) -> Result<Option<Found>, String
         .filter(|d| !d.bluetooth && d.id == Some(usb));
     let first = matches.next();
     if matches.next().is_some() {
-        return Err("Connect only the keyboard you just installed.".into());
+        return Err(tr!("native.connect_only_the_keyboard_you_just_installed").into());
     }
     Ok(first)
 }
@@ -71,24 +74,32 @@ pub(super) fn wait_for_keyboard(usb: (u16, u16), attempts: u8) -> Result<Found, 
             return Ok(device);
         }
     }
-    Err("Keyboard not found. Check the USB connection and try again.".into())
+    Err(tr!("native.keyboard_not_found_check_the_usb_connection").into())
 }
 
 fn connect(found: &Found) -> Result<hid::Connection, String> {
     let device = hid::Connection::open(&found.path).map_err(|error| {
         #[cfg(target_os = "linux")]
         if error.kind() == std::io::ErrorKind::PermissionDenied {
-            return format!("No permission to open {}. Install the KeyHoarder udev rules and reconnect the keyboard.", found.path.display());
+            return tr!(
+                "native.no_permission_to_open_found_path_display",
+                path = found.path.display()
+            );
         }
         let advice = if cfg!(target_os = "macos") {
-            "Check Input Monitoring in System Settings under Privacy & Security, then reopen KeyHoarder."
+            tr!("native.check_input_monitoring_in_system_settings_under")
         } else {
-            "Close other configurators and reconnect the keyboard."
+            tr!("native.close_other_configurators_and_reconnect_the_keyboard")
         };
-        format!("Cannot open {}. {advice} {error}", found.name)
+        tr!(
+            "native.cannot_open_found_name_advice_error",
+            found_name = found.name,
+            advice = advice,
+            error = error
+        )
     })?;
     if config_client::Transport::bluetooth(&device) != found.bluetooth {
-        return Err("The keyboard connection changed. Rescan and try again.".into());
+        return Err(tr!("native.the_keyboard_connection_changed_reconnect_it_and").into());
     }
     Ok(device)
 }
@@ -130,60 +141,73 @@ fn run<T: config_client::Transport>(
         }
         if lost {
             post(Box::new(|s| {
-                s.disconnected("The keyboard was disconnected.")
+                s.disconnected(tr!("session.the_keyboard_was_disconnected"))
             }));
             return;
         }
     }
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
-    use futures_lite::StreamExt;
-    let backend = async_hid::HidBackend::default();
-    let mut changes = backend
-        .watch()
-        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let first = subscribe();
     std::thread::Builder::new()
         .name("HID discovery".into())
         .spawn(move || {
-            while pollster::block_on(changes.next()).is_some() {
-                std::thread::sleep(Duration::from_millis(150));
-                while let Some(Some(_)) =
-                    pollster::block_on(futures_lite::future::poll_once(changes.next()))
-                {
+            let mut subscription = first;
+            loop {
+                if let Ok(listen) = subscription {
+                    listen(&handle);
                 }
-                if let Ok(found) = scan() {
-                    handle.update(move |s, _| s.discovery_changed(found, true));
-                }
+                std::thread::sleep(Duration::from_secs(5));
+                subscription = subscribe();
+                refresh(&handle);
             }
         })?;
     Ok(())
 }
 
+fn refresh(handle: &rune::AppHandle<State>) {
+    if let Ok(found) = scan() {
+        handle.update(move |s, _| s.discovery_changed(found, true));
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn subscribe() -> std::io::Result<impl FnOnce(&rune::AppHandle<State>) + Send + 'static> {
+    use futures_lite::StreamExt;
+    let backend = async_hid::HidBackend::default();
+    let mut changes = backend
+        .watch()
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(move |handle: &rune::AppHandle<State>| {
+        while pollster::block_on(changes.next()).is_some() {
+            std::thread::sleep(Duration::from_millis(150));
+            while let Some(Some(_)) =
+                pollster::block_on(futures_lite::future::poll_once(changes.next()))
+            {}
+            refresh(handle);
+        }
+    })
+}
+
 #[cfg(target_os = "linux")]
-pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
+fn subscribe() -> std::io::Result<impl FnOnce(&rune::AppHandle<State>) + Send + 'static> {
     let fd = watch_directory(Path::new("/dev"))?;
-    std::thread::Builder::new()
-        .name("hidraw discovery".into())
-        .spawn(move || {
-            let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
-            let mut reader = rustix::fs::inotify::Reader::new(fd, &mut buf);
-            let mut changed = false;
-            while let Ok(event) = reader.next() {
-                changed |= is_hidraw_event(&event);
-                if !changed || !reader.is_buffer_empty() {
-                    continue;
-                }
-                changed = false;
-                // Let udev apply access permissions before opening a new node.
-                std::thread::sleep(Duration::from_millis(150));
-                if let Ok(found) = scan() {
-                    handle.update(move |s, _| s.discovery_changed(found, true));
-                }
+    Ok(move |handle: &rune::AppHandle<State>| {
+        let mut buf = [std::mem::MaybeUninit::uninit(); 4096];
+        let mut reader = rustix::fs::inotify::Reader::new(fd, &mut buf);
+        let mut changed = false;
+        while let Ok(event) = reader.next() {
+            changed |= is_hidraw_event(&event);
+            if !changed || !reader.is_buffer_empty() {
+                continue;
             }
-        })?;
-    Ok(())
+            changed = false;
+            // Let udev apply access permissions before opening a new node.
+            std::thread::sleep(Duration::from_millis(150));
+            refresh(handle);
+        }
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -243,7 +267,10 @@ pub(crate) fn restore_settings(
                     s.cancel_install();
                     s.go(Page::Devices);
                     s.connect_to(&found);
-                    s.notify(Tone::Good, "Settings restored, saved and verified.");
+                    s.notify(
+                        Tone::Good,
+                        tr!("native.settings_restored_saved_and_verified"),
+                    );
                 }
                 Err(why) => s.install.stage = Stage::Reconnect(Some(why)),
             }
@@ -256,7 +283,10 @@ fn restore_device(
     pending: &firmware_installer::restore::Pending,
     retry: bool,
 ) -> Result<Found, String> {
-    let usb = pending.target().ok_or("Unknown keyboard.")?.usb();
+    let usb = pending
+        .target()
+        .ok_or(tr!("native.unknown_keyboard"))?
+        .usb();
     let found = wait_for_keyboard(usb, if retry { 1 } else { 30 })?;
     std::thread::sleep(Duration::from_millis(300));
     let device = connect(&found)?;

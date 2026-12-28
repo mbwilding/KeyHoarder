@@ -88,6 +88,12 @@ fn main() {
     println!("cargo:rerun-if-changed=artwork.rs");
     let out = std::env::var("OUT_DIR").unwrap();
     let out = Path::new(&out);
+    rune_i18n::codegen::generate_with(
+        Path::new("locales"),
+        out,
+        rune_i18n::codegen::Options::new().with_later(false),
+    )
+    .expect("valid configurator translations");
     scenes(out);
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(

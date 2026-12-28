@@ -27,19 +27,20 @@ pub(super) fn run<F: Future<Output = ()> + 'static>(task: impl FnOnce() -> F + S
 mod session {
     use super::Pending;
     const SESSION: &str = "keyhoarder.install";
-    pub(super) const STORAGE_ERROR: &str =
-        "Cannot keep the converted settings in this tab. Enable session storage and try again.";
+    pub(super) fn storage_error() -> &'static str {
+        tr!("install.storage_web")
+    }
 
     fn storage() -> Result<web_sys::Storage, String> {
         web_sys::window()
             .and_then(|w| w.session_storage().ok().flatten())
-            .ok_or_else(|| STORAGE_ERROR.into())
+            .ok_or_else(|| storage_error().into())
     }
 
     pub(super) fn store(json: String) -> Result<(), String> {
         storage()?
             .set_item(SESSION, &json)
-            .map_err(|_| STORAGE_ERROR.into())
+            .map_err(|_| storage_error().into())
     }
 
     pub(super) fn read() -> Option<Pending> {
@@ -58,10 +59,12 @@ mod session {
     use super::Pending;
     use std::sync::Mutex;
 
-    pub(super) const STORAGE_ERROR: &str = "The temporary installation data is unavailable.";
+    pub(super) fn storage_error() -> &'static str {
+        tr!("install.storage_desktop")
+    }
     static PENDING: Mutex<Option<String>> = Mutex::new(None);
     pub(super) fn store(json: String) -> Result<(), String> {
-        *PENDING.lock().map_err(|_| STORAGE_ERROR)? = Some(json);
+        *PENDING.lock().map_err(|_| storage_error())? = Some(json);
         Ok(())
     }
     pub(super) fn read() -> Option<Pending> {
@@ -73,12 +76,12 @@ mod session {
         }
     }
 }
-use session::{STORAGE_ERROR, clear, read};
+use session::{clear, read, storage_error};
 
 fn checkpoint(pending: &Pending) -> Result<(), String> {
-    session::store(serde_json::to_string(pending).map_err(|_| STORAGE_ERROR)?)?;
+    session::store(serde_json::to_string(pending).map_err(|_| storage_error())?)?;
     if read().as_ref() != Some(pending) {
-        return Err("Could not verify the temporary restore data. Installation stopped.".into());
+        return Err(tr!("install.could_not_verify_the_temporary_restore_data").into());
     }
     Ok(())
 }
@@ -190,7 +193,7 @@ impl State {
     fn accept_package(&mut self, package: Package, source: String) {
         if self.install.resume && !read().is_some_and(|p| p.matches(&package)) {
             self.install.stage = Stage::Source(Some(
-                "Choose the same firmware files used for both halves.".into(),
+                tr!("install.choose_the_same_firmware_files_used_for").into(),
             ));
             self.install.controller = None;
             self.install.source = None;
@@ -226,7 +229,9 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(package) => s.accept_package(package, "Latest KeyHoarder firmware".into()),
+                    Ok(package) => {
+                        s.accept_package(package, tr!("install.latest_keyhoarder_firmware").into())
+                    }
                     Err(why) => s.install.stage = Stage::Source(Some(why)),
                 }
             });
@@ -287,7 +292,7 @@ impl State {
             return;
         }
         let id = self.install.request;
-        let mut options = FileDialogOptions::new().filter("Wired Neuron", &["uf2"]);
+        let mut options = FileDialogOptions::new().filter(tr!("install.wired_neuron"), &["uf2"]);
         options.file_name = Some(firmware_installer::filename(target.firmware.artifact));
         tx.pick_save_file(options, move |s: &mut State, file, _| {
             if s.install.request != id || s.flash.busy() || !s.risk_cleared() {
@@ -296,7 +301,7 @@ impl State {
             let file = match file {
                 Ok(Some(file)) if file.name().to_ascii_lowercase().ends_with(".uf2") => file,
                 Ok(None) => return,
-                _ => return s.notify(super::Tone::Bad, "Choose a file ending in .uf2."),
+                _ => return s.notify(super::Tone::Bad, tr!("install.choose_a_file_ending_in_uf2")),
             };
             let Ok(firmware_installer::Payload::Wired { uf2, .. }) = package.payload(target) else {
                 return;
@@ -314,7 +319,7 @@ impl State {
                         Ok(()) => s.install.uf2_saved = true,
                         Err(e) => s.notify(
                             super::Tone::Bad,
-                            format!("Could not save the Neuron UF2. {e}"),
+                            tr!("install.could_not_save_the_neuron_uf2_e", e = e),
                         ),
                     }
                 });
@@ -332,7 +337,7 @@ impl State {
         } else {
             "bin"
         };
-        let options = FileDialogOptions::new().filter("KeyHoarder firmware", &[ext]);
+        let options = FileDialogOptions::new().filter(tr!("install.keyhoarder_firmware"), &[ext]);
         tx.pick_file(options, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.request == id => {
                 s.install.stage = Stage::Fetching;
@@ -341,7 +346,7 @@ impl State {
                     let result = file
                         .read()
                         .await
-                        .map_err(|_| "Could not read this firmware file.".to_string());
+                        .map_err(|_| tr!("install.could_not_read_this_firmware_file").to_string());
                     handle.update(move |s, _| {
                         if s.install.request != id || !matches!(s.install.stage, Stage::Fetching) {
                             return;
@@ -355,7 +360,8 @@ impl State {
                 });
             }
             Err(_) if s.install.request == id => {
-                s.install.stage = Stage::Source(Some("Could not open the file chooser.".into()))
+                s.install.stage =
+                    Stage::Source(Some(tr!("install.could_not_open_the_file_chooser").into()))
             }
             _ => {}
         });
@@ -372,10 +378,7 @@ impl State {
         self.install.stage = match pending.phase {
             Phase::Scanners => {
                 clear();
-                Stage::Recovery(
-                    "The scanner update was interrupted. Check both halves before proceeding."
-                        .into(),
-                )
+                Stage::Recovery(tr!("install.the_scanner_update_was_interrupted_check_both").into())
             }
             Phase::Loader => {
                 if let Some(target) = self.install.target {
@@ -389,8 +392,7 @@ impl State {
             Phase::Programming => {
                 clear();
                 Stage::Recovery(
-                    "Controller installation was interrupted. Check the loader before recovery."
-                        .into(),
+                    tr!("install.controller_installation_was_interrupted_check_the_loader").into(),
                 )
             }
             Phase::Restore => Stage::Reconnect(None),
@@ -465,7 +467,7 @@ impl State {
             let Some(pending) =
                 read().filter(|p| p.target() == Some(target) && p.phase == Phase::Restore)
             else {
-                return self.install_result(Stage::Recovery(STORAGE_ERROR.into()));
+                return self.install_result(Stage::Recovery(storage_error().into()));
             };
             self.flash = Flash::Entering;
             self.install.stage = Stage::Reconnecting;
@@ -500,7 +502,9 @@ impl State {
                             Err(why) => why.into(),
                         }
                     } else {
-                        Stage::Stopped("Choose the matching Wired Neuron and scanner files.".into())
+                        Stage::Stopped(
+                            tr!("install.choose_the_matching_wired_neuron_and_scanner").into(),
+                        )
                     };
                     handle.update(move |s, _| s.install_result(next));
                 });
@@ -559,7 +563,7 @@ impl State {
                 let Some(mut pending) =
                     read().filter(|p| p.target() == Some(target) && p.phase == Phase::Loader)
                 else {
-                    return self.install_result(Stage::Recovery(STORAGE_ERROR.into()));
+                    return self.install_result(Stage::Recovery(storage_error().into()));
                 };
                 self.install.stage = Stage::Programming;
                 run(move || async move {

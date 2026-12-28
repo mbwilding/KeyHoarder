@@ -57,9 +57,16 @@ fn control(
                 format!("setting/{name}"),
                 label,
                 settings::fraction(&shown, range, value),
-                move |s: &mut State, f| s.set_setting(field, settings::at(&shown, range, f)),
-                move |s: &mut State, by| {
-                    let next = i32::from(value) + by * i32::from(step.max(1));
+                move |s: &mut State, f, fine| {
+                    let mut control = shown;
+                    if fine && let Control::Slider { step, .. } = &mut control {
+                        *step = 1;
+                    }
+                    s.set_setting(field, settings::at(&control, range, f));
+                },
+                move |s: &mut State, by, fine| {
+                    let increment = if fine { 1 } else { i32::from(step.max(1)) };
+                    let next = i32::from(value) + by * increment;
                     let lo = i32::from(min.max(range.0));
                     let hi = i32::from(max.min(range.1)).max(lo);
                     s.set_setting(field, next.clamp(lo, hi) as u16);
@@ -93,14 +100,7 @@ fn setting_row(p: &Palette, kb: &Keyboard, setting: &Setting) -> Option<El> {
             .w_full()
             .items_center()
             .gap(12.)
-            .child(
-                col()
-                    .grow(1.)
-                    .shrink()
-                    .gap(4.)
-                    .child(text(setting.label).font(theme::STRONG).color(p.text))
-                    .child(surface::note(p, setting.hint)),
-            )
+            .child(surface::setting_name(p, setting.label, setting.hint, p.text).grow(1.))
             .child(control),
         _ => surface::setting_row(p, setting.label, setting.hint, &value, control),
     })
@@ -128,10 +128,13 @@ fn section(p: &Palette, kb: &Keyboard, section: Section) -> Option<El> {
     {
         let idle = kb.settings.lighting.wireless.idle_timeout_s;
         let note = if idle == 0 {
-            "Wireless lights stay on when idle. Set an idle timeout in Lighting for automatic sleep.".into()
+            tr!("preferences.wireless_lights_stay_on_when_idle_set").into()
         } else {
             let time = settings::display(&settings::setting(Field::WirelessIdle).control, idle);
-            format!("Wireless lights turn off after {time} of inactivity. Change this in Lighting.")
+            tr!(
+                "preferences.wireless_lights_turn_off_after_time_of",
+                time = time
+            )
         };
         rows = rows.child(surface::note(p, note).key("sleep-summary"));
     }
@@ -152,11 +155,11 @@ fn layers(p: &Palette, kb: &Keyboard) -> El {
     let default = kb.default_layer;
     surface::card(
         p,
-        "Layers",
+        tr!("picker.layers"),
         col().gap(16.0).child(surface::setting_row(
             p,
-            "Default layer",
-            "The layer the keyboard starts on.",
+            tr!("preferences.default_layer"),
+            tr!("preferences.the_layer_the_keyboard_starts_on"),
             "",
             layer_chips(
                 p,
@@ -172,6 +175,17 @@ fn layers(p: &Palette, kb: &Keyboard) -> El {
 fn lighting(p: &Palette, kb: &Keyboard) -> El {
     use keyboard_lighting::Effect;
     use rune::Color;
+    let names: [&str; EFFECTS.len()] = [
+        tr!("preferences.layer_colors"),
+        tr!("preferences.rainbow_wave"),
+        tr!("preferences.rainbow"),
+        tr!("preferences.key_trail"),
+        tr!("preferences.red"),
+        tr!("preferences.green"),
+        tr!("preferences.blue"),
+        tr!("preferences.white"),
+        tr!("overlay.off"),
+    ];
     let modes = (0..EFFECTS.len()).filter(|&i| kb.supports_effect(i as u8));
     let effects = controls::tile_grid(modes.map(|i| {
         let mode = i as u8;
@@ -179,20 +193,23 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
         let stroke = |path: &str| controls::line_icon(p, path, selected);
         let (name, icon) = match Effect::standard(mode, 0) {
             Effect::Layer(_) => (
-                "Layer colors",
+                tr!("preferences.layer_colors"),
                 stroke("M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"),
             ),
             Effect::Rainbow { wave: true } => (
-                EFFECTS[i],
+                names[i],
                 stroke("M2 11Q7 2 12 11T22 11M2 17Q7 8 12 17T22 17"),
             ),
             Effect::Rainbow { wave: false } => (
-                EFFECTS[i],
+                names[i],
                 stroke("M2 17a10 10 0 0 1 20 0M6 17a6 6 0 0 1 12 0M10 17a2 2 0 0 1 4 0"),
             ),
-            Effect::Stalker(_) => ("Key trail", stroke("M2 12h4l3-8 5 16 3-8h5")),
+            Effect::Stalker(_) => (
+                tr!("preferences.key_trail"),
+                stroke("M2 12h4l3-8 5 16 3-8h5"),
+            ),
             Effect::Solid([r, g, b, w]) => (
-                EFFECTS[i],
+                names[i],
                 el().size(18., 18.).center().child(
                     el().size(13., 13.)
                         .radius(7.)
@@ -200,7 +217,7 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
                         .fill(Color::srgb_u8(r.max(w), g.max(w), b.max(w))),
                 ),
             ),
-            Effect::Off => (EFFECTS[i], stroke("M12 2v10M7 5a9 9 0 1 0 10 0")),
+            Effect::Off => (names[i], stroke("M12 2v10M7 5a9 9 0 1 0 10 0")),
         };
         controls::tile(
             p,
@@ -223,22 +240,34 @@ fn lighting(p: &Palette, kb: &Keyboard) -> El {
             body = body.child(line);
         }
     }
-    surface::card(p, "Lighting effect", body)
+    surface::card(p, tr!("preferences.lighting_effect"), body)
 }
 
 fn battery(s: &State, p: &Palette, kb: &Keyboard) -> El {
     let status = match kb.battery_sides() {
         Some(sides) => battery::cards(p, s, sides),
-        None => surface::note(p, "No reading yet."),
+        None => surface::note(p, tr!("preferences.no_reading_yet")),
     };
-    surface::card(p, "Battery level", status)
+    surface::card(p, tr!("picker.battery_level"), status)
 }
 
 fn backups(s: &State, p: &Palette) -> El {
-    let save = controls::button(p, "backup-save", "Save a backup", true, true)
-        .on_press(State::save_backup);
-    let restore = controls::button(p, "backup-restore", "Restore a backup", true, false)
-        .on_press(State::open_backup);
+    let save = controls::button(
+        p,
+        "backup-save",
+        tr!("preferences.save_a_backup"),
+        true,
+        true,
+    )
+    .on_press(State::save_backup);
+    let restore = controls::button(
+        p,
+        "backup-restore",
+        tr!("preferences.restore_a_backup"),
+        true,
+        false,
+    )
+    .on_press(State::open_backup);
     let card = |title: &str, description: &str, action: El| {
         surface::card(
             p,
@@ -249,23 +278,39 @@ fn backups(s: &State, p: &Palette) -> El {
                 .child(row().child(action)),
         )
     };
-    col().gap(14.)
-        .child(card("Save a backup", "Export the layout, macros, colors and settings to a TOML file. This includes unsaved edits.", save))
-        .child(card("Restore a backup", if s.supports_flash() {
-            "Choose a KeyHoarder TOML or a Bazecor JSON backup for this keyboard. Restoring replaces live edits. Review the layout, then select Save changes to keep it."
-        } else {
-            "Choose a TOML backup for this model. Restoring replaces your current edits immediately. Select Save changes to keep them after a restart."
-        }, restore))
+    col()
+        .gap(14.)
+        .child(card(
+            tr!("preferences.save_a_backup"),
+            tr!("preferences.export_the_layout_macros_colors_and_settings"),
+            save,
+        ))
+        .child(card(
+            tr!("preferences.restore_a_backup"),
+            if s.supports_flash() {
+                tr!("preferences.choose_a_keyhoarder_toml_or_a_bazecor")
+            } else {
+                tr!("preferences.choose_a_toml_backup_for_this_model")
+            },
+            restore,
+        ))
         .children(s.factory_board().map(|board| {
             let description = if board.features.lighting {
-                "Reset all layers, keys, colors, macros, chords and keyboard settings."
+                tr!("preferences.reset_all_layers_keys_colors_macros_chords")
             } else {
-                "Reset all layers, keys, macros, chords and keyboard settings."
+                tr!("preferences.reset_all_layers_keys_macros_chords_and")
             };
-            card("Factory defaults", description, controls::outline(
-                p, "backup-defaults", "Restore defaults", !s.saving && !s.discarding,
-                |s| s.open_dialog(Dialog::RestoreDefaults),
-            ))
+            card(
+                tr!("preferences.factory_defaults"),
+                description,
+                controls::outline(
+                    p,
+                    "backup-defaults",
+                    tr!("preferences.restore_defaults"),
+                    !s.saving && !s.discarding,
+                    |s| s.open_dialog(Dialog::RestoreDefaults),
+                ),
+            )
         }))
 }
 
@@ -279,16 +324,35 @@ pub(super) fn defaults_dialog(
     let confirm = controls::danger(
         p,
         "defaults-confirm".into(),
-        "Restore defaults",
+        tr!("preferences.restore_defaults"),
         !s.saving && !s.discarding && s.factory_board().is_some(),
         State::restore_defaults,
     );
     surface::dialog(
-        p, height, &format!("Reset {}?", s.session_name()),
-        col().gap(14.)
-            .child(surface::note(p, "This replaces every layer and all keyboard settings, including custom macros, chords and unsaved edits."))
-            .child(surface::note(p, "Review the defaults in the editor. Choose Save changes to keep them or Discard to return to your saved setup."))
-            .child(row().justify_end().gap(8.).flex_wrap().child(cancel).child(confirm)),
+        p,
+        height,
+        &tr!(
+            "preferences.reset_s_session_name",
+            s_session_name = s.session_name()
+        ),
+        col()
+            .gap(14.)
+            .child(surface::note(
+                p,
+                tr!("preferences.this_replaces_every_layer_and_all_keyboard"),
+            ))
+            .child(surface::note(
+                p,
+                tr!("preferences.review_the_defaults_in_the_editor_choose"),
+            ))
+            .child(
+                row()
+                    .justify_end()
+                    .gap(8.)
+                    .flex_wrap()
+                    .child(cancel)
+                    .child(confirm),
+            ),
         close,
     )
 }
@@ -300,13 +364,15 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let features = kb.features();
     let narrow = crate::ui::narrow() || height < 510.;
     let options = [
-        (PrefsTab::Keys, "Keyboard", true),
-        #[cfg(not(target_arch = "wasm32"))]
-        (PrefsTab::Overlay, "Overlay", kb.layout.is_some()),
+        (PrefsTab::Keys, tr!("manager.keyboard"), true),
         (PrefsTab::Mouse, Section::Mouse.title(), features.mouse),
-        (PrefsTab::Lighting, "Lighting", features.lighting),
-        (PrefsTab::Battery, "Battery", kb.has_battery()),
-        (PrefsTab::Backups, "Backups", true),
+        (
+            PrefsTab::Lighting,
+            tr!("settings.lighting"),
+            features.lighting,
+        ),
+        (PrefsTab::Battery, tr!("settings.battery"), kb.has_battery()),
+        (PrefsTab::Backups, tr!("preferences.backups"), true),
     ];
     let selected = options
         .iter()
@@ -341,10 +407,10 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 .child(text(layout.display_name).font(theme::HEADING).color(p.text))
                 .children(layout.experimental.then(|| controls::experimental(p)))
                 .child(
-                    text(format!(
-                        "{} keys · {} layers",
-                        layout.keys.len(),
-                        kb.layers()
+                    text(tr!(
+                        "preferences.count_keys_kb_layers_layers",
+                        count = layout.keys.len(),
+                        kb_layers = kb.layers()
                     ))
                     .font(theme::SMALL)
                     .color(p.soft),
@@ -355,7 +421,11 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 .w_full()
                 .gap(8.0)
                 .pt(14.0)
-                .child(text("Keyboard settings").font(theme::SMALL).color(p.muted))
+                .child(
+                    text(tr!("preferences.keyboard_settings"))
+                        .font(theme::SMALL)
+                        .color(p.muted),
+                )
                 .child(el().w_full().h(1.0).fill(p.line)),
         );
     }
@@ -366,8 +436,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
         let active = selected == tab;
         let icon = match tab {
             PrefsTab::Keys => Icon::Keyboard,
-            #[cfg(not(target_arch = "wasm32"))]
-            PrefsTab::Overlay => Icon::Layers,
             PrefsTab::Lighting => Icon::Lighting,
             PrefsTab::Battery => Icon::Battery,
             PrefsTab::Mouse => Icon::Mouse,
@@ -436,8 +504,6 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                 .children(section(p, kb, Section::Battery))
         }
         PrefsTab::Backups => backups(s, p),
-        #[cfg(not(target_arch = "wasm32"))]
-        PrefsTab::Overlay => crate::ui::overlay::settings(s, p, kb),
     };
     let card = content.key(format!("prefs/{selected:?}")).w_full();
     col().grow(1.0).min_h(0.0).gap(16.0).child(if narrow {

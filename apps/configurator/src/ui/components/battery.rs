@@ -7,35 +7,41 @@ use rune::{Color, El, col, el, row, text};
 
 pub fn status(side: &Side, simulated: bool) -> &'static str {
     if !side.connected {
-        return "Disconnected";
+        return tr!("battery.disconnected");
     }
     if simulated {
-        return "Virtual";
+        return tr!("manager.virtual");
     }
     match side.link() {
-        Some(Link::Cable) => "Cable",
+        Some(Link::Cable) => tr!("battery.cable"),
         Some(Link::Radio) => "RF",
         Some(Link::Bluetooth) => "Bluetooth",
-        None => "Connected",
+        None => tr!("battery.connected"),
     }
 }
 
 pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
-    let names: &[&str] = if sides.len() == 1 {
-        &["Keyboard"]
+    let names: &[(&str, &str)] = if sides.len() == 1 {
+        &[("Keyboard", tr!("manager.keyboard"))]
     } else {
-        &["Left half", "Right half"]
+        &[
+            ("Left half", tr!("battery.left_half")),
+            ("Right half", tr!("battery.right_half")),
+        ]
     };
     let sides = names.iter().zip(sides).enumerate();
     let cards = row()
         .gap(10.)
         .w_full()
-        .children(sides.map(|(index, (name, side))| {
+        .children(sides.map(|(index, ((id, name), side))| {
             let battery = Gauge::new(p, side);
             let link = status(side, session.simulated());
             let charging = battery.level.is_some() && side.status == Some(1);
             let label = if charging {
-                format!("{} · Charging", battery.label())
+                tr!(
+                    "battery.battery_label_charging",
+                    battery_label = battery.label()
+                )
             } else {
                 battery.label()
             };
@@ -54,7 +60,7 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
                     })
                 }));
             col()
-                .key(format!("side/{}/{name}", session.id))
+                .key(format!("side/{}/{id}", session.id))
                 .label(detail.clone())
                 .help(battery.hint(session, index, detail))
                 .gap(6.)
@@ -81,13 +87,15 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
         controls::outline(
             p,
             format!("refresh-links/{id}"),
-            "Refresh status",
+            tr!("battery.refresh_status"),
             !session.flash.busy(),
             move |s| {
                 s.route(id, |session| session.refresh_links());
             },
         )
-        .help("This firmware only sends battery changes. Refresh after changing cables."),
+        .help(tr!(
+            "battery.this_firmware_only_sends_battery_changes_refresh"
+        )),
     )
 }
 
@@ -125,13 +133,15 @@ impl Gauge {
 
     pub fn label(&self) -> String {
         if self.switch_off {
-            return "Check battery switch".into();
+            return tr!("battery.check_battery_switch").into();
         }
         if self.full {
-            return "Full".into();
+            return tr!("battery.full").into();
         }
-        self.level
-            .map_or_else(|| "No battery reading".into(), |n| format!("{n}%"))
+        self.level.map_or_else(
+            || tr!("battery.no_battery_reading").into(),
+            |n| format!("{n}%"),
+        )
     }
 
     pub fn hint(&self, session: &crate::app::State, index: usize, label: String) -> String {

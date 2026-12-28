@@ -71,23 +71,47 @@ impl Palette {
             (14., TOOL)
         };
         let icon = match label {
-            "Edit" => Some(Icon::Edit),
-            "Run" if ui::room() >= 1000. => Some(Icon::Play),
-            "Clear" if ui::room() >= 1000. => Some(Icon::Delete),
-            "Remove" | "Delete" => Some(Icon::Delete),
-            "Disconnect" => Some(Icon::Close),
-            "Add virtual" | "New macro" | "New chord" | "Add to timeline" => Some(Icon::Add),
-            "Install firmware" if ui::room() >= 340. => Some(Icon::Firmware),
-            "Get latest firmware" | "Get matching firmware" => Some(Icon::Backup),
-            "Choose a file" | "Choose Neuron file" | "Choose file for both halves" => {
+            v if v == tr!("app.settings") => Some(Icon::Settings),
+            v if v == tr!("actions.edit") => Some(Icon::Edit),
+            v if v == tr!("macros.run") && ui::room() >= 1000. => Some(Icon::Play),
+            v if v == tr!("dialogs.clear") && ui::room() >= 1000. => Some(Icon::Delete),
+            v if v == tr!("devices.remove") || v == tr!("layout.delete") => Some(Icon::Delete),
+            v if v == tr!("devices.disconnect") => Some(Icon::Close),
+            v if v == tr!("devices.add_virtual")
+                || v == tr!("picker.new_macro")
+                || v == tr!("layout.new_chord")
+                || v == tr!("macros.add_to_timeline") =>
+            {
+                Some(Icon::Add)
+            }
+            v if v == tr!("devices.install_firmware") && ui::room() >= 340. => Some(Icon::Firmware),
+            v if v == tr!("firmware.get_latest_firmware")
+                || v == tr!("install.get_matching_firmware") =>
+            {
+                Some(Icon::Backup)
+            }
+            v if v == tr!("firmware.choose_a_file")
+                || v == tr!("install.choose_neuron_file")
+                || v == tr!("install.choose_file_for_both_halves") =>
+            {
                 Some(Icon::Folder)
             }
-            "Rescan" | "Read settings again" | "Retry connection" => Some(Icon::Refresh),
-            "Connect USB" | "Connect Neuron" => Some(Icon::Wired),
-            "Start recording" | "Stop recording" => Some(Icon::Record),
-            "Save changes" if ui::room() >= ui::TOOLS_INLINE => Some(Icon::Save),
-            "Discard changes" if ui::room() >= ui::TOOLS_INLINE => Some(Icon::Undo),
-            "Back to keyboard" => Some(Icon::Back),
+            v if v == tr!("devices.read_settings_again")
+                || v == tr!("install.retry_connection") =>
+            {
+                Some(Icon::Refresh)
+            }
+            v if v == tr!("devices.connect_usb") || v == tr!("install.connect_neuron") => {
+                Some(Icon::Wired)
+            }
+            v if v == tr!("macros.start_recording") || v == tr!("macros.stop_recording") => {
+                Some(Icon::Record)
+            }
+            v if v == tr!("ui.save_changes") && ui::room() >= ui::TOOLS_INLINE => Some(Icon::Save),
+            v if v == tr!("ui.discard_changes") && ui::room() >= ui::TOOLS_INLINE => {
+                Some(Icon::Undo)
+            }
+            v if v == tr!("firmware.back_to_keyboard") => Some(Icon::Back),
             _ => None,
         };
         let label = text(label).font(font).color(ink);

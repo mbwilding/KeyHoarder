@@ -27,11 +27,11 @@ pub const PREFERRED_HEIGHT: f32 = TIMELINE + 16. + 1. + 240.;
 fn step_text(step: &Step) -> (&'static str, String) {
     let key = |code: u16| kc::describe(code).compact();
     match step {
-        Step::Delay(ms) => ("WAIT", format!("{ms} ms")),
-        Step::Tap(code) => ("TAP", key(*code)),
-        Step::Down(code) => ("PRESS", key(*code)),
-        Step::Up(code) => ("RELEASE", key(*code)),
-        Step::Other(_) => ("OTHER", "Kept as is".into()),
+        Step::Delay(ms) => (tr!("macros.step_wait"), tr!("units.milliseconds", ms = ms)),
+        Step::Tap(code) => (tr!("macros.step_tap"), key(*code)),
+        Step::Down(code) => (tr!("macros.step_press"), key(*code)),
+        Step::Up(code) => (tr!("macros.step_release"), key(*code)),
+        Step::Other(_) => (tr!("macros.step_other"), tr!("macros.kept_as_is").into()),
     }
 }
 
@@ -72,7 +72,11 @@ pub fn summary(program: &Macro) -> String {
             break;
         }
     }
-    if out.is_empty() { "Empty".into() } else { out }
+    if out.is_empty() {
+        tr!("picker.empty").into()
+    } else {
+        out
+    }
 }
 
 pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
@@ -94,8 +98,8 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     .child(controls::row_tool(
                         p,
                         format!("macro-clone/{i}"),
-                        "Clone",
-                        &format!("Clone macro {number}"),
+                        tr!("macros.clone"),
+                        &tr!("macros.clone_macro_number", number = number),
                         move |s| {
                             s.close_selector();
                             s.clone_macro(i);
@@ -104,8 +108,8 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     .child(controls::row_tool(
                         p,
                         format!("macro-delete/{i}"),
-                        "Delete",
-                        &format!("Delete macro {number}"),
+                        tr!("layout.delete"),
+                        &tr!("macros.delete_macro_number", number = number),
                         move |s| {
                             s.close_selector();
                             s.delete_macro(i);
@@ -116,7 +120,7 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
         let new = controls::primary(
             p,
             "macro-new",
-            "New macro",
+            tr!("picker.new_macro"),
             kb.macros.len() < usize::from(kc::MACROS),
             |s| {
                 s.close_selector();
@@ -132,7 +136,7 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
                     .child(new.grow(1.))
                     .child(controls::meter(
                         p,
-                        "Memory",
+                        tr!("macros.memory"),
                         macros::used(&kb.macros),
                         kb.macro_capacity(),
                     )),
@@ -147,17 +151,17 @@ pub fn tools(s: &State, p: &Palette, kb: &Keyboard, height: f32) -> El {
     select::selector(
         p,
         "macro-select",
-        "Macros",
-        (number, selected.as_deref().unwrap_or("None")),
+        tr!("picker.macros"),
+        (number, selected.as_deref().unwrap_or(tr!("overlay.none"))),
         items,
     )
 }
 
 fn back(p: &Palette) -> El {
     let label = if picker::compact() {
-        "Back"
+        tr!("devices.back")
     } else {
-        "Back to keys"
+        tr!("macros.back_to_keys")
     };
     let arrow = Icon::Back.draw(p.gradient.ink, 18.);
     p.button(
@@ -168,7 +172,7 @@ fn back(p: &Palette) -> El {
     )
     .key("macro-back")
     .role("button")
-    .label("Back to keyboard")
+    .label(tr!("firmware.back_to_keyboard"))
     .focusable(true)
     .h(38.)
     .on_press(State::close_macros)
@@ -331,7 +335,7 @@ fn step_tile(p: &Palette, step: &Step, i: usize, chosen: bool, draggable: bool) 
         .child(el().grow(1.0))
         .child(tile_tool(
             format!("step-delete/{i}"),
-            "Delete step",
+            tr!("macros.delete_step"),
             "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
             ink,
             true,
@@ -339,13 +343,18 @@ fn step_tile(p: &Palette, step: &Step, i: usize, chosen: bool, draggable: bool) 
         ))
         .child(tile_tool(
             format!("step-cycle/{i}"),
-            "Tap, press or release",
+            tr!("macros.tap_press_or_release"),
             "M5 12h.01M12 12h.01M19 12h.01",
             ink,
             is_key,
             move |s: &mut State| s.cycle_step(i),
         ));
-    let description = format!("Step {}: {kind} {what}", i + 1);
+    let description = tr!(
+        "macros.step_number_kind_what",
+        number = i + 1,
+        kind = kind,
+        what = what
+    );
     let tile = face(p, (kind, what), &colours, tools)
         .key(format!("step/{i}"))
         .role("button")
@@ -390,7 +399,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
     } else {
         steps = steps.padding(8.).child(surface::note(
             p,
-            "Choose an action below to add the first step.",
+            tr!("macros.choose_an_action_below_to_add_the"),
         ));
     }
     let chosen = s.ui.macro_step.filter(|&i| i < program.len());
@@ -400,7 +409,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         .child(mover(
             p,
             "step-left",
-            "Move the selected step left",
+            tr!("macros.move_the_selected_step_left"),
             "M15 5 8 12l7 7",
             chosen.filter(|&i| i > 0).map(|i| (i, i - 1)),
         ))
@@ -408,7 +417,7 @@ fn timeline(s: &State, p: &Palette, program: &Macro) -> El {
         .child(mover(
             p,
             "step-right",
-            "Move the selected step right",
+            tr!("macros.move_the_selected_step_right"),
             "M9 5l7 7-7 7",
             chosen
                 .filter(|&i| i + 1 < program.len())
@@ -433,11 +442,11 @@ fn actions(s: &State, p: &Palette) -> El {
     }
     .gap(4.);
     for (action, title) in [
-        (MacroAction::Record, "Record macro"),
-        (MacroAction::Text, "Text"),
-        (MacroAction::Keys, "Keys"),
-        (MacroAction::Special, "Special"),
-        (MacroAction::Delay, "Delay"),
+        (MacroAction::Record, tr!("macros.record_macro")),
+        (MacroAction::Text, tr!("macros.text")),
+        (MacroAction::Keys, tr!("picker.keys")),
+        (MacroAction::Special, tr!("macros.special")),
+        (MacroAction::Delay, tr!("overlay.delay")),
     ] {
         let on = s.ui.macro_action == action;
         let key = format!("macro-action/{action:?}");
@@ -450,7 +459,7 @@ fn actions(s: &State, p: &Palette) -> El {
         };
         let tab = if narrow {
             let label = if action == MacroAction::Record {
-                "Record"
+                tr!("macros.record")
             } else {
                 title
             };
@@ -499,16 +508,17 @@ fn configure(s: &State, p: &Palette) -> El {
             .h(p.button_height())
             .py((p.button_height() - 16.) / 2.)
     };
-    let add =
-        |key: &str, run: fn(&mut State)| controls::primary(p, key, "Add to timeline", true, run);
+    let add = |key: &str, run: fn(&mut State)| {
+        controls::primary(p, key, tr!("macros.add_to_timeline"), true, run)
+    };
     let (hint, pane) = match s.ui.macro_action {
         MacroAction::Record => (
-            "Record taps and modifiers from a keyboard. Timing and separate presses are skipped. Escape stops recording.",
+            tr!("macros.record_taps_and_modifiers_from_a_keyboard"),
             group(
                 text(if s.ui.macro_recording {
-                    "Recording. Press keys now."
+                    tr!("macros.recording_press_keys_now")
                 } else {
-                    "Not recording"
+                    tr!("macros.not_recording")
                 })
                 .key("record-state")
                 .font(theme::HEADING)
@@ -521,9 +531,9 @@ fn configure(s: &State, p: &Palette) -> El {
                     p,
                     "macro-record",
                     if s.ui.macro_recording {
-                        "Stop recording"
+                        tr!("macros.stop_recording")
                     } else {
-                        "Start recording"
+                        tr!("macros.start_recording")
                     },
                     true,
                     State::toggle_recording,
@@ -532,15 +542,15 @@ fn configure(s: &State, p: &Palette) -> El {
             ),
         ),
         MacroAction::Text => (
-            "The macro types this text one key at a time.",
+            tr!("macros.the_macro_types_this_text_one_key"),
             col()
                 .gap(8.)
-                .child(text("Text").font(theme::HEADING).color(p.soft))
+                .child(text(tr!("macros.text")).font(theme::HEADING).color(p.soft))
                 .child(group(
                     field(controls::field(
                         p,
                         "macro-text",
-                        "Enter text",
+                        tr!("macros.enter_text"),
                         &s.ui.macro_text,
                         0.,
                         |s: &mut State| &mut s.ui.macro_text,
@@ -552,15 +562,19 @@ fn configure(s: &State, p: &Palette) -> El {
                 )),
         ),
         MacroAction::Delay => (
-            "Pause before the next step.",
+            tr!("macros.pause_before_the_next_step"),
             col()
                 .gap(8.)
-                .child(text("Delay (ms)").font(theme::HEADING).color(p.soft))
+                .child(
+                    text(tr!("macros.delay_ms"))
+                        .font(theme::HEADING)
+                        .color(p.soft),
+                )
                 .child(group(
                     field(controls::field(
                         p,
                         "macro-delay",
-                        "Delay",
+                        tr!("overlay.delay"),
                         &s.ui.macro_delay,
                         160.0,
                         |s: &mut State| &mut s.ui.macro_delay,
@@ -570,13 +584,11 @@ fn configure(s: &State, p: &Palette) -> El {
                 )),
         ),
         MacroAction::Keys => (
-            "Pick a key to add it as a tap. Select the step above to make it a press or a release.",
-            picker::macro_keys(s, p).help(
-                "Pick a key to add a tap. Use the step menu to change it to a press or release.",
-            ),
+            tr!("macros.pick_a_key_to_add_it_as"),
+            picker::macro_keys(s, p).help(tr!("macros.pick_a_key_to_add_a_tap")),
         ),
         MacroAction::Special => (
-            "Choose an action to add it to the timeline.",
+            tr!("macros.choose_an_action_to_add_it_to"),
             picker::scoped(s, p, Some(kc::NO_KEY), Scope::Special),
         ),
     };
@@ -616,27 +628,27 @@ fn editor(s: &State, p: &Palette, program: &Macro) -> El {
                 controls::outline(
                     p,
                     "macro-clear",
-                    "Clear",
+                    tr!("dialogs.clear"),
                     !program.is_empty(),
                     State::clear_macro,
                 )
                 .px(4.)
                 .h(if phone { 38. } else { 34. })
                 .grow(1.)
-                .help("Clear macro"),
+                .help(tr!("macros.clear_macro")),
             )
             .child(
                 controls::outline(
                     p,
                     "macro-play",
-                    "Run",
+                    tr!("macros.run"),
                     !program.is_empty(),
                     State::play_macro,
                 )
                 .px(4.)
                 .h(if phone { 38. } else { 34. })
                 .grow(1.)
-                .help("Run on keyboard"),
+                .help(tr!("macros.run_on_keyboard")),
             ),
     );
     col()
@@ -678,8 +690,8 @@ pub fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
             .child(surface::empty(
                 p,
                 Icon::Macros,
-                "No macros yet",
-                "Open Macros and choose New macro to add one.",
+                tr!("macros.no_macros_yet"),
+                tr!("macros.open_macros_and_choose_new_macro_to"),
             )),
         Some(program) => editor(s, p, program),
     };

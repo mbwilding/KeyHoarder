@@ -51,14 +51,18 @@ pub fn view(s: &State, p: &Palette, room: f32) -> El {
             row()
                 .key("notice-dismiss")
                 .role("button")
-                .label("Dismiss")
+                .label(tr!("notice.dismiss"))
                 .focusable(true)
                 .px(8.0)
                 .py(if crate::ui::narrow() { 10. } else { 4. })
                 .radius(4.0)
                 .hover_fill(p.chip_hover)
                 .on_press(State::dismiss_notice)
-                .child(text("Dismiss").font(theme::SMALL).color(p.muted)),
+                .child(
+                    text(tr!("notice.dismiss"))
+                        .font(theme::SMALL)
+                        .color(p.muted),
+                ),
         );
     }
     el().key("notice")

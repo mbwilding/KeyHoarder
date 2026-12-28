@@ -18,7 +18,7 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: firmware_instal
                         report.update(move |s, _| s.halves_progress(side, step));
                     }))
                     .map_err(|failure| match failure {
-                        Failure::Permission => "Could not open the keyboard.".into(),
+                        Failure::Permission => tr!("native.could_not_open_the_keyboard").into(),
                         Failure::Stopped(why)
                         | Failure::RetryChooser(why)
                         | Failure::Recovery(why) => why,
@@ -36,12 +36,15 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: firmware_instal
                     handle.update(move |s, _| s.connect_to(&found));
                 }
                 Err(why) => handle.update(move |s, _| {
-                    s.fail_flash(&format!("The image was installed and started. {why}"))
+                    s.fail_flash(&tr!(
+                        "native.the_image_was_installed_and_started_why",
+                        why = why
+                    ))
                 }),
             }
         }
     });
     if spawned.is_err() {
-        handle.update(|s, _| s.fail_flash("No thread for the install. Nothing was erased."));
+        handle.update(|s, _| s.fail_flash(tr!("native.no_thread_for_the_install_nothing_was")));
     }
 }

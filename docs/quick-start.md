@@ -15,7 +15,7 @@ The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy Wireless*
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../DISCLAIMER.md) before installing or updating.
 
-Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. See [what has been tested](verification.md) before installing.
+Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. Choose the desktop app for the [live keyboard overlay](overlay.md) and [system tray and login options](../apps/configurator/README.md#desktop-settings). See [what has been tested](verification.md) before installing.
 
 For a local file, open the [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest). It includes firmware for every supported model. Unchanged components keep their previous version number, so a file can be current even if its version is lower than the release number.
 
@@ -43,7 +43,7 @@ If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) 
 
 ### Connect and edit
 
-With KeyHoarder firmware installed, select **Connect USB** in the browser and approve the keyboard. Desktop scans automatically and has **Rescan** on Home. With one available keyboard the editor opens directly. With several, select **Edit** on the keyboard you want. Use the keyboard name to switch or the logo to go Home.
+With KeyHoarder firmware installed, select **Connect USB** in the browser and approve the keyboard. The desktop app detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder. With one available keyboard the editor opens directly by default. With several, select **Edit** on the keyboard you want. Use the keyboard name to switch or the logo to go Home.
 
 Try a change and test it by typing. **Save changes** writes it to the keyboard. **Discard changes** restores the previous values. Closing the tab can leave unsaved edits active until the keyboard restarts. [Learn the editor controls](../apps/configurator/README.md).
 

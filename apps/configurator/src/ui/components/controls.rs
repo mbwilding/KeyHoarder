@@ -33,9 +33,12 @@ pub fn desktop_release(s: &State, p: &Palette) -> Option<El> {
                 .gap(8.)
                 .flex_wrap()
                 .child(
-                    text(format!("KeyHoarder {version} available"))
-                        .font(theme::STRONG)
-                        .color(p.text),
+                    text(tr!(
+                        "actions.keyhoarder_version_available",
+                        version = version
+                    ))
+                    .font(theme::STRONG)
+                    .color(p.text),
                 )
                 .child(download_link(s, p, "desktop-download")),
         )
@@ -50,7 +53,7 @@ pub fn overlay_hint(s: &State, p: &Palette) -> El {
         .pl(if crate::ui::room() >= 920. { 64. } else { 0. })
         .flex_wrap()
         .child(
-            text("Overlay needs the desktop app running and updated keyboard firmware.")
+            text(tr!("actions.overlay_needs_the_desktop_app_running_and"))
                 .font(theme::SMALL)
                 .color(p.soft)
                 .wrap()
@@ -68,9 +71,15 @@ pub fn experimental(p: &Palette) -> El {
         .radius(9.)
         .fill(p.warn.alpha(if p.dark { 0.14 } else { 0.10 }))
         .border(1., p.warn.alpha(0.4))
-        .label("Experimental")
-        .help("Experimental support. Installation and recovery have not been tested on hardware.")
-        .child(text("Experimental").font(theme::TINY).color(p.warn))
+        .label(tr!("actions.experimental"))
+        .help(tr!(
+            "actions.experimental_support_installation_and_recovery_have_not"
+        ))
+        .child(
+            text(tr!("actions.experimental"))
+                .font(theme::TINY)
+                .color(p.warn),
+        )
 }
 
 pub fn badge(p: &Palette, size: f32) -> El {
@@ -118,7 +127,13 @@ pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)>
         .fill(p.card)
         .border(1., p.soft)
         .child(text("?").font(theme::STRONG).color(p.soft));
-    Some((format!("Check halves against firmware {release}"), check))
+    Some((
+        tr!(
+            "actions.check_halves_against_firmware_release",
+            release = release
+        ),
+        check,
+    ))
 }
 
 fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
@@ -183,15 +198,16 @@ pub fn danger(
 
 pub fn edit(p: &Palette, key: String, action: impl Fn(&mut State) + 'static) -> El {
     if p.dark {
-        return primary(p, key, "Edit", true, action);
+        return primary(p, key, tr!("actions.edit"), true, action);
     }
-    let base = pressable(row(), key, "Edit", true)
+    let base = pressable(row(), key, tr!("actions.edit"), true)
         .center()
         .gap(6.)
         .radius(theme::RADIUS)
         .fill(p.primary)
         .hover_fill(p.accent_soft);
-    p.button_label(base, "Edit", p.on_dark).on_press(action)
+    p.button_label(base, tr!("actions.edit"), p.on_dark)
+        .on_press(action)
 }
 
 pub fn button(
@@ -226,7 +242,7 @@ fn theme_icon(choice: theme::Theme, ink: rune::Color) -> El {
 
 pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
     let current = s.manager.appearance;
-    let trigger = pressable(row(), "appearance".into(), "Theme", true)
+    let trigger = pressable(row(), "appearance".into(), tr!("actions.theme"), true)
         .w(width)
         .h(36.)
         .px(9.)
@@ -239,7 +255,7 @@ pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
         .child(theme_icon(current, p.accent_soft))
         .child(
             el().grow(1.).shrink().child(
-                text(current.name())
+                text(current.label())
                     .font(theme::SMALL)
                     .color(p.text)
                     .truncate(),
@@ -263,7 +279,7 @@ pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
                 row()
                     .key(format!("appearance/{choice:?}"))
                     .role("option")
-                    .label(choice.name())
+                    .label(choice.label())
                     .focusable(true)
                     .checked(active)
                     .px(8.)
@@ -280,7 +296,7 @@ pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
                     ))
                     .child(
                         el().grow(1.).shrink().child(
-                            text(choice.name())
+                            text(choice.label())
                                 .font(theme::TOOL)
                                 .color(if active { p.on_selected } else { p.text })
                                 .truncate(),
@@ -368,14 +384,17 @@ pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: Icon) -> E
 
 fn tool_icon(label: &str) -> Option<Icon> {
     Some(match label {
-        "Exit keyboard view" => Icon::Collapse,
-        "Back to keyboard" => Icon::Back,
-        "Rename" => Icon::Edit,
-        "Apply name" => Icon::Check,
-        "Cancel rename" => Icon::Close,
-        "Copy from" | "Clone" => Icon::Copy,
-        "Clear" | "Delete" => Icon::Delete,
-        "New" => Icon::Add,
+        v if v == tr!("devices.install_firmware") => Icon::Firmware,
+        v if v == tr!("devices.add_virtual") => Icon::Add,
+        v if v == tr!("app.settings") => Icon::Settings,
+        v if v == tr!("layout.exit_keyboard_view") => Icon::Collapse,
+        v if v == tr!("firmware.back_to_keyboard") => Icon::Back,
+        v if v == tr!("layout.rename") => Icon::Edit,
+        v if v == tr!("layout.apply_name") => Icon::Check,
+        v if v == tr!("layout.cancel_rename") => Icon::Close,
+        v if v == tr!("layout.copy_from") || v == tr!("macros.clone") => Icon::Copy,
+        v if v == tr!("dialogs.clear") || v == tr!("layout.delete") => Icon::Delete,
+        v if v == tr!("actions.new") => Icon::Add,
         _ => return None,
     })
 }
@@ -416,7 +435,7 @@ pub fn tool(
             } else {
                 icon.draw(p.faint, 18.)
             });
-            if label == "New" && enabled {
+            if label == tr!("actions.new") && enabled {
                 b.fill(p.sidebar.alpha(0.5))
                     .border_gradient(2., p.gradient.start, p.gradient.end)
             } else {
@@ -456,18 +475,27 @@ pub fn row_tool(
 }
 
 /// A label with a tick box, as in the shortcut row of the key picker.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn check(
     p: &Palette,
-    key: impl Into<String>,
+    key: &str,
     label: &str,
+    hint: &str,
     on: bool,
     enabled: bool,
     action: impl Fn(&mut State) + 'static,
 ) -> El {
     let name = text(label)
+        .wrap()
+        .shrink()
         .font(theme::STRONG)
         .color(if enabled { p.text } else { p.faint });
-    check_with(p, key, label, name, on, enabled, action)
+    row()
+        .items_center()
+        .gap(4.)
+        .shrink()
+        .child(super::surface::info(p, hint))
+        .child(check_with(p, key, label, name, on, enabled, action).shrink())
 }
 
 /// A tick box whose visible label is `shown`, such as an icon; `label` names it for readers.
@@ -601,14 +629,93 @@ pub fn switch(
         .child(knob)
 }
 
+pub(crate) const FINE_DRAG_SCALE: f32 = 1. / 50.;
+
+pub fn drag_position(d: &mut rune::Drag, fine: bool, start: [f32; 2]) -> [f32; 2] {
+    let [last_x, last_y, x, y] = d.data_rect();
+    let [x, y] = if matches!(d.phase, Phase::Down) {
+        if fine {
+            [start[0] * d.w, start[1] * d.h]
+        } else {
+            [d.x, d.y]
+        }
+    } else {
+        let speed = if fine { FINE_DRAG_SCALE } else { 1. };
+        [x + (d.x - last_x) * speed, y + (d.y - last_y) * speed]
+    };
+    let point = [x.clamp(0., d.w), y.clamp(0., d.h)];
+    d.set_data_rect([d.x, d.y, point[0], point[1]]);
+    point
+}
+
+pub fn fine_arrows(control: El, adjust: impl Fn(&mut State, i32, i32) + 'static) -> El {
+    control.on_key_preview(move |s: &mut State, event, _| {
+        if !event.mods.shift
+            || event.mods.cmd
+            || event.mods.alt
+            || event.mods.ctrl
+            || event.mods.logo
+        {
+            return false;
+        }
+        let (x, y) = match event.key {
+            rune::Key::Left => (-1, 0),
+            rune::Key::Right => (1, 0),
+            rune::Key::Down => (0, -1),
+            rune::Key::Up => (0, 1),
+            _ => return false,
+        };
+        adjust(s, x, y);
+        true
+    })
+}
+
+pub fn colour_picker(
+    mut picker: El,
+    hsv: rune_kit::Hsv,
+    apply: fn(&mut State, rune_kit::Hsv),
+) -> El {
+    fn wire(el: &mut El, hsv: rune_kit::Hsv, apply: fn(&mut State, rune_kit::Hsv)) {
+        let start = match el.key_ref() {
+            Some("square") => [hsv.s, 1. - hsv.v],
+            Some("hue") => [hsv.h / 360., 0.],
+            _ => {
+                for child in &mut el.children {
+                    wire(child, hsv, apply);
+                }
+                return;
+            }
+        };
+        let hue = el.key_ref() == Some("hue");
+        *el = fine_arrows(std::mem::replace(el, rune::el()), move |s, x, y| {
+            let mut colour = hsv;
+            if hue {
+                colour.h = (colour.h + (x + y) as f32).clamp(0., 360.);
+            } else {
+                colour.s = (colour.s + x as f32 / 255.).clamp(0., 1.);
+                colour.v = (colour.v + y as f32 / 255.).clamp(0., 1.);
+            }
+            apply(s, colour);
+        });
+        if let Some(handler) = el.handlers.on_drag.take() {
+            el.handlers.on_drag = Some(std::rc::Rc::new(move |s, drag, tx| {
+                [drag.x, drag.y] = drag_position(drag, tx.mods().shift, start);
+                handler(s, drag, tx);
+            }));
+        }
+    }
+    wire(&mut picker, hsv, apply);
+    picker
+}
+
 /// A slider. `set` receives the position in `0.0..=1.0` while dragging.
 pub fn slider(
     p: &Palette,
     key: impl Into<String>,
     label: &str,
     fraction: f32,
-    set: impl Fn(&mut State, f32) + 'static,
-    step: impl Fn(&mut State, i32) + 'static,
+    set: impl Fn(&mut State, f32, bool) + 'static,
+    step: impl Fn(&mut State, i32, bool) + Copy + 'static,
 ) -> El {
     let fraction = fraction.clamp(0.0, 1.0);
     let track = row()
@@ -625,7 +732,7 @@ pub fn slider(
                 .fill(p.card)
                 .border(2.5, p.accent_soft),
         );
-    row()
+    let slider = row()
         .key(key.into())
         .role("slider")
         .label(label)
@@ -636,14 +743,20 @@ pub fn slider(
         .h(if crate::ui::room() < 960. { 34. } else { 22. })
         .items_center()
         .on_drag(
-            move |s: &mut State, drag: &mut rune::Drag, _: &mut rune::Tx| {
-                if matches!(drag.phase, Phase::Down | Phase::Move | Phase::Up) && drag.w > 0.0 {
-                    set(s, (drag.x / drag.w).clamp(0.0, 1.0));
+            move |s: &mut State, drag: &mut rune::Drag, tx: &mut rune::Tx| {
+                if drag.w > 0. && !drag.cancelled() {
+                    let fine = tx.mods().shift;
+                    let [x, _] = drag_position(drag, fine, [fraction, 0.]);
+                    if fine {
+                        drag.data = 1.;
+                    }
+                    set(s, x / drag.w, drag.data == 1.);
                 }
             },
         )
-        .on_step(move |s: &mut State, by: i32, _: &mut rune::Tx| step(s, by))
-        .child(track)
+        .on_step(move |s: &mut State, by: i32, _: &mut rune::Tx| step(s, by, false))
+        .child(track);
+    fine_arrows(slider, move |s, x, y| step(s, x + y, true))
 }
 
 pub fn field(
@@ -709,7 +822,7 @@ pub fn meter(p: &Palette, label: &str, used: usize, total: usize) -> El {
         .justify_center()
         .radius(4.0)
         .border(1.0, p.line)
-        .help(format!("{used} of {total}"))
+        .help(tr!("actions.used_of_total", used = used, total = total))
         .child(text(label).font(theme::TINY).color(p.text))
         .child(
             row().gap(8.0).items_center().child(ticks).child(

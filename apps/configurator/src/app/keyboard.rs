@@ -230,7 +230,7 @@ impl Keyboard {
     pub fn layer_title(&self, layer: u8) -> String {
         match self.layer_names.get(usize::from(layer)) {
             Some(name) if !name.is_empty() => name.clone(),
-            _ => format!("Layer {}", u16::from(layer) + 1),
+            _ => tr!("keyboard.layer_layer", layer = u16::from(layer) + 1),
         }
     }
 

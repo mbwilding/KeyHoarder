@@ -33,7 +33,11 @@ impl Found {
         #[cfg(any(windows, target_os = "macos"))]
         return self.connection_label().to_owned();
         #[cfg(target_arch = "wasm32")]
-        format!("{} keyboard {}", self.connection_label(), self.slot + 1)
+        tr!(
+            "device.connection_keyboard_slot",
+            connection = self.connection_label(),
+            slot = self.slot + 1
+        )
     }
 }
 

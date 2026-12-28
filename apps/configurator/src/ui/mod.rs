@@ -4,6 +4,8 @@
 pub mod components;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod overlay;
+#[cfg(not(target_arch = "wasm32"))]
+pub use overlay::overlay_snapshot;
 pub mod pages;
 pub mod theme;
 
@@ -54,11 +56,13 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
         .max_w(room() - 2. * inset);
     // Reserve space for the progress label while idle.
     right = right.children((!touch).then(|| {
-        text("Working").font(theme::SMALL).color(if s.pending > 0 {
-            p.muted
-        } else {
-            p.muted.alpha(0.0)
-        })
+        text(tr!("ui.working"))
+            .font(theme::SMALL)
+            .color(if s.pending > 0 {
+                p.muted
+            } else {
+                p.muted.alpha(0.0)
+            })
     }));
     right = right.child(nav::status(s, p));
     let separate = touch && room() < INLINE_HEADER && tools.is_some();
@@ -80,9 +84,9 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
                 p,
                 "discard",
                 if short_labels {
-                    "Discard"
+                    tr!("ui.discard")
                 } else {
-                    "Discard changes"
+                    tr!("ui.discard_changes")
                 },
                 kb.dirty && s.baseline.is_some() && !s.saving && !s.discarding,
                 State::discard,
@@ -91,15 +95,19 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
                 size(controls::primary(
                     p,
                     "save",
-                    if short_labels { "Save" } else { "Save changes" },
+                    if short_labels {
+                        tr!("ui.save")
+                    } else {
+                        tr!("ui.save_changes")
+                    },
                     kb.dirty && !s.saving && !s.discarding && !s.pending_chord_result(),
                     State::save,
                 ))
                 .min_w(if touch { 60. } else { 0. })
                 .help(if s.pending_chord_result() {
-                    "Apply or cancel the chord result before saving."
+                    tr!("ui.apply_or_cancel_the_chord_result_before")
                 } else {
-                    "Save changes to the keyboard."
+                    tr!("ui.save_changes_to_the_keyboard")
                 }),
             );
     }
@@ -279,7 +287,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                     .child(header.child(controls::outline(
                         p,
                         close,
-                        "Close",
+                        tr!("ui.close"),
                         !s.flash.busy(),
                         dismiss,
                     )))

@@ -15,6 +15,8 @@ mod notice;
 pub(crate) mod overlay;
 pub(crate) mod panel;
 mod session;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod startup;
 pub(crate) mod updates;
 
 pub use flash::{Firmware, FirmwareStatus, Flash};
@@ -44,10 +46,10 @@ impl Page {
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Devices => "Home",
-            Page::Layout => "Layout Editor",
-            Page::Preferences => "Settings",
-            Page::Firmware => "Firmware Update",
+            Page::Devices => tr!("app.home"),
+            Page::Layout => tr!("app.layout_editor"),
+            Page::Preferences => tr!("app.settings"),
+            Page::Firmware => tr!("app.firmware_update"),
         }
     }
 
@@ -80,8 +82,6 @@ pub enum PrefsTab {
     Mouse,
     Lighting,
     Battery,
-    #[cfg(not(target_arch = "wasm32"))]
-    Overlay,
     Backups,
 }
 
@@ -114,6 +114,7 @@ pub struct ChordDraft {
 pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
+    pub app_settings: bool,
     pub details: Option<usize>,
     pub model_brand: Option<&'static str>,
     pub model_search: TextEdit,
@@ -159,6 +160,7 @@ impl Default for Ui {
         Self {
             expanded: false,
             choosing_virtual: false,
+            app_settings: false,
             details: None,
             model_brand: None,
             model_search: TextEdit::new(""),
@@ -305,6 +307,7 @@ impl State {
         }
         self.page = page;
         self.ui.choosing_virtual = false;
+        self.ui.app_settings = false;
         self.ui.model_brand = None;
         self.ui.model_search = TextEdit::new("");
         self.ui.dialog = None;

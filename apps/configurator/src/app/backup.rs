@@ -11,7 +11,7 @@ use keyboard_settings::{MAX_RECORD, Model};
 use rune::{FileDialogOptions, FileHandle, Tx};
 
 fn options(title: &str, extensions: &[&str]) -> FileDialogOptions {
-    let mut options = FileDialogOptions::new().filter("Keyboard backup", extensions);
+    let mut options = FileDialogOptions::new().filter(tr!("backup.keyboard_backup"), extensions);
     options.title = title.into();
     options
 }
@@ -26,9 +26,9 @@ enum Restore {
 impl State {
     /// The loaded settings as a record.
     pub fn record(&self) -> Result<Vec<u8>, String> {
-        let kb = self.ready().ok_or("No keyboard is connected.")?;
+        let kb = self.ready().ok_or(tr!("backup.no_keyboard_is_connected"))?;
         let mut model = Model::default();
-        let reject = |what: &str| format!("The keyboard's {what} do not fit this backup format.");
+        let reject = |what: &str| tr!("backup.the_keyboard_s_what_do_not_fit", what = what);
         for table in TABLES {
             let data = &kb.tables[table as usize];
             match table {
@@ -39,18 +39,20 @@ impl State {
                 Table::Palette => model.set_palette(0, data),
                 Table::Colors => model.set_colors(0, data),
             }
-            .map_err(|_| reject("tables"))?;
+            .map_err(|_| reject(tr!("backup.tables")))?;
         }
         for &field in kb.fields.iter().flatten() {
             model
                 .set(field, field.get(&kb.settings))
-                .map_err(|_| reject("settings"))?;
+                .map_err(|_| reject(tr!("backup.settings")))?;
         }
-        model.set_mode(kb.mode).map_err(|_| reject("lighting"))?;
+        model
+            .set_mode(kb.mode)
+            .map_err(|_| reject(tr!("backup.lighting")))?;
         for (layer, name) in kb.layer_names.iter().enumerate() {
             model
                 .set_layer_name(layer, name)
-                .map_err(|_| reject("layer names"))?;
+                .map_err(|_| reject(tr!("backup.layer_names")))?;
         }
         model.set_default_layer(kb.default_layer.into());
         model.set_keyscan(kb.keyscan);
@@ -58,7 +60,7 @@ impl State {
         let mut out = vec![0; MAX_RECORD];
         let len = model
             .encode_record(&mut out)
-            .map_err(|_| reject("settings"))?;
+            .map_err(|_| reject(tr!("backup.settings")))?;
         out.truncate(len);
         Ok(out)
     }
@@ -67,10 +69,7 @@ impl State {
     /// reaches flash until it is saved.
     pub fn restore(&mut self, record: &[u8]) {
         let Ok(model) = Model::decode_record(record) else {
-            return self.notify(
-                Tone::Bad,
-                "That file is not a settings backup for this firmware.",
-            );
+            return self.notify(Tone::Bad, tr!("backup.that_file_is_not_a_settings_backup"));
         };
         self.apply_backup(&model, Restore::Backup);
     }
@@ -91,20 +90,20 @@ impl State {
 
     pub fn restore_defaults(&mut self) {
         let Some(board) = self.factory_board() else {
-            return self.notify(Tone::Bad, "No matching defaults for this keyboard.");
+            return self.notify(
+                Tone::Bad,
+                tr!("backup.no_matching_defaults_for_this_keyboard"),
+            );
         };
         self.apply_backup(&factory::model(board), Restore::Defaults);
     }
 
     fn apply_backup(&mut self, model: &Model, source: Restore) {
         let Some(kb) = self.ready() else {
-            return self.notify(Tone::Bad, "Connect a keyboard first.");
+            return self.notify(Tone::Bad, tr!("backup.connect_a_keyboard_first"));
         };
         if self.saving || self.discarding {
-            return self.notify(
-                Tone::Bad,
-                "Wait for the keyboard to finish the current change.",
-            );
+            return self.notify(Tone::Bad, tr!("backup.wait_for_the_keyboard_to_finish_the"));
         }
         let fields = kb.fields.clone();
         let keyscan = kb.keyscan;
@@ -159,7 +158,7 @@ impl State {
                 self.reload();
                 self.notify(
                     Tone::Good,
-                    "Backup restored and live. Save changes to keep it.",
+                    tr!("backup.backup_restored_and_live_save_changes_to"),
                 );
             }
             Restore::Defaults => {
@@ -180,7 +179,7 @@ impl State {
     pub fn discard(&mut self) {
         let Some(record) = &self.baseline else { return };
         let Ok(model) = Model::decode_record(record) else {
-            return self.notify(Tone::Bad, "Could not read the saved settings.");
+            return self.notify(Tone::Bad, tr!("backup.could_not_read_the_saved_settings"));
         };
         self.apply_backup(&model, Restore::Discard);
     }
@@ -211,7 +210,10 @@ impl State {
             }
             let Response::Save(status) = response else {
                 s.cancel_discard();
-                return s.notify(Tone::Bad, "Could not confirm the keyboard changes.");
+                return s.notify(
+                    Tone::Bad,
+                    tr!("backup.could_not_confirm_the_keyboard_changes"),
+                );
             };
             s.discarding = false;
             let changed = s.record().ok() != s.baseline;
@@ -222,10 +224,12 @@ impl State {
             s.notify(
                 Tone::Good,
                 match (source, changed) {
-                    (Restore::Defaults, true) => "Defaults applied. Save changes to keep them.",
-                    (Restore::Defaults, false) => "Factory defaults are active.",
-                    (_, true) => "Changes discarded. Newer edits still need saving.",
-                    (_, false) => "Changes discarded.",
+                    (Restore::Defaults, true) => {
+                        tr!("backup.defaults_applied_save_changes_to_keep_them")
+                    }
+                    (Restore::Defaults, false) => tr!("backup.factory_defaults_are_active"),
+                    (_, true) => tr!("backup.changes_discarded_newer_edits_still_need_saving"),
+                    (_, false) => tr!("backup.changes_discarded"),
                 },
             );
         });
@@ -233,8 +237,8 @@ impl State {
 
     fn wrote(&mut self, result: std::io::Result<()>) {
         match result {
-            Ok(()) => self.notify(Tone::Good, "Backup written."),
-            Err(e) => self.notify(Tone::Bad, format!("The backup was not written: {e}")),
+            Ok(()) => self.notify(Tone::Good, tr!("backup.backup_written")),
+            Err(e) => self.notify(Tone::Bad, tr!("backup.the_backup_was_not_written_e", e = e)),
         }
     }
 
@@ -244,8 +248,10 @@ impl State {
                 let Some(kb) = self.ready() else { return };
                 let decoded = if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
                     let Some(target) = self.focus_target() else {
-                        return self
-                            .notify(Tone::Bad, "This keyboard does not support Bazecor imports.");
+                        return self.notify(
+                            Tone::Bad,
+                            tr!("backup.this_keyboard_does_not_support_bazecor_imports"),
+                        );
                     };
                     firmware_installer::dygma::Backup::parse(target, &bytes).map(|b| b.model)
                 } else {
@@ -256,7 +262,7 @@ impl State {
                     Err(why) => self.notify(Tone::Bad, why),
                 }
             }
-            Err(e) => self.notify(Tone::Bad, format!("The backup was not read: {e}")),
+            Err(e) => self.notify(Tone::Bad, tr!("backup.the_backup_was_not_read_e", e = e)),
         }
     }
 
@@ -301,12 +307,12 @@ impl State {
             Ok(record) => record,
             Err(why) => return self.notify(Tone::Bad, why),
         };
-        let mut dialog = options("Save a settings backup", &["toml"]);
+        let mut dialog = options(tr!("backup.save_a_settings_backup"), &["toml"]);
         dialog.file_name = Some(file::name(kb));
         tx.pick_save_file(dialog, move |s: &mut State, file, _| match file {
             Ok(Some(file)) => s.write_backup(file, record),
             Ok(None) => {}
-            Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+            Err(e) => s.notify(Tone::Bad, tr!("backup.no_file_dialog_e", e = e)),
         });
     }
 
@@ -315,7 +321,7 @@ impl State {
         let id = self.id;
         tx.pick_file(
             options(
-                "Restore a settings backup",
+                tr!("backup.restore_a_settings_backup"),
                 if self.supports_flash() {
                     &["toml", "json"]
                 } else {
@@ -326,7 +332,7 @@ impl State {
                 _ if s.id != id => (),
                 Ok(Some(file)) => s.read_backup(file),
                 Ok(None) => {}
-                Err(e) => s.notify(Tone::Bad, format!("No file dialog: {e}")),
+                Err(e) => s.notify(Tone::Bad, tr!("backup.no_file_dialog_e", e = e)),
             },
         );
     }

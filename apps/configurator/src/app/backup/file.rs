@@ -109,7 +109,7 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
     let count = kb.layer_names.len();
     if count == 0 || kb.keys.len() != count * kb.positions() || !colours.len().is_multiple_of(count)
     {
-        return Err("The keyboard has an incomplete layout.".into());
+        return Err(tr!("backup.the_keyboard_has_an_incomplete_layout").into());
     }
     let leds = colours.len() / count;
     let layers = kb
@@ -140,19 +140,20 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
     };
     toml::to_string(&backup)
         .map(String::into_bytes)
-        .map_err(|e| format!("Cannot create a backup. {e}"))
+        .map_err(|e| tr!("backup.cannot_create_a_backup_e", e = e))
 }
 
 pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     if bytes.len() > 256 * 1024 {
-        return Err("This file is too large for a keyboard backup.".into());
+        return Err(tr!("backup.this_file_is_too_large_for_a").into());
     }
-    let raw = std::str::from_utf8(bytes).map_err(|_| "Choose a KeyHoarder TOML backup.")?;
-    let file: Backup =
-        toml::from_str(raw).map_err(|e| format!("Invalid TOML backup. {}", e.message()))?;
+    let raw =
+        std::str::from_utf8(bytes).map_err(|_| tr!("backup.choose_a_keyhoarder_toml_backup"))?;
+    let file: Backup = toml::from_str(raw)
+        .map_err(|e| tr!("backup.invalid_toml_backup_error", error = e.message()))?;
     if file.format_version != 1 || file.vendor != kb.device.vendor || file.model != kb.device.model
     {
-        return Err("Choose a KeyHoarder backup for this keyboard model.".into());
+        return Err(tr!("backup.choose_a_keyhoarder_backup_for_this_keyboard").into());
     }
     let size = |id: Table| kb.tables[id as usize].len();
     let mut table = file.tables;
@@ -172,7 +173,7 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
             l.keys.len() != kb.positions() || l.colours.len() * file.layers.len() != colours
         })
     {
-        return Err("The backup does not match this keyboard’s layout or settings.".into());
+        return Err(tr!("backup.the_backup_does_not_match_this_keyboard").into());
     }
     table.multi_actions.resize(size(Table::MultiActions) / 2, 0);
     table.macros.resize(size(Table::Macros), 0);
@@ -190,39 +191,44 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
             _ => None,
         };
         if !raw.is_some_and(|n| model.set(field, n).is_ok()) {
-            return Err(format!("Missing or invalid setting for {name}."));
+            return Err(tr!(
+                "backup.missing_or_invalid_setting_for_name",
+                name = name
+            ));
         }
     }
     if settings_group(kb, model.settings()) != file.settings {
-        return Err("The backup contains unknown settings.".into());
+        return Err(tr!("backup.the_backup_contains_unknown_settings").into());
     }
     model.set_keyscan(kb.keyscan);
     model.set_default_layer(file.default_layer.into());
     if let (Some(mode), Some(palette)) = (file.lighting_mode, file.palette_rgbw) {
-        model.set_mode(mode).map_err(|_| "Invalid lighting mode.")?;
+        model
+            .set_mode(mode)
+            .map_err(|_| tr!("backup.invalid_lighting_mode"))?;
         model
             .set_palette(0, palette.as_flattened())
-            .map_err(|_| "Invalid palette.")?;
+            .map_err(|_| tr!("backup.invalid_palette"))?;
     }
     model
         .set_multi_actions(0, &table.multi_actions)
-        .map_err(|_| "Invalid multi actions.")?;
+        .map_err(|_| tr!("backup.invalid_multi_actions"))?;
     model
         .set_chord_words(0, &table.chords)
-        .map_err(|_| "Invalid chords.")?;
+        .map_err(|_| tr!("backup.invalid_chords"))?;
     model
         .set_macros(0, &table.macros)
-        .map_err(|_| "Invalid macros.")?;
+        .map_err(|_| tr!("backup.invalid_macros"))?;
     for (i, layer) in file.layers.iter().enumerate() {
         model
             .set_layer_name(i, &layer.name)
-            .map_err(|_| "Invalid layer name.")?;
+            .map_err(|_| tr!("backup.invalid_layer_name"))?;
         model
             .set_keys(i * kb.positions(), &layer.keys)
-            .map_err(|_| "Invalid keymap.")?;
+            .map_err(|_| tr!("backup.invalid_keymap"))?;
         model
             .set_colors(i * layer.colours.len(), &layer.colours)
-            .map_err(|_| "Invalid layer colors.")?;
+            .map_err(|_| tr!("backup.invalid_layer_colors"))?;
     }
     while model.remap_step() {}
     Ok(model)

@@ -73,7 +73,7 @@ impl State {
         self.flush_brightness_preview();
         let mut buffer = [0u8; MAX_MESSAGE];
         let Some(message) = protocol::encode(request, &mut buffer) else {
-            self.notify(Tone::Bad, "That request is too large to send.");
+            self.notify(Tone::Bad, tr!("session.that_request_is_too_large_to_send"));
             return;
         };
         let job = Job {
@@ -89,7 +89,7 @@ impl State {
         };
         self.pending += 1;
         match &mut self.port {
-            Port::Closed => (job.then)(self, Err("No keyboard is connected.".into())),
+            Port::Closed => (job.then)(self, Err(tr!("backup.no_keyboard_is_connected").into())),
             Port::Sim(sim) => {
                 let reply = sim.exchange(&job.message);
                 let events = std::mem::take(&mut sim.events);
@@ -101,7 +101,10 @@ impl State {
             #[cfg(not(target_arch = "wasm32"))]
             Port::Native(worker) => {
                 if let Err(job) = worker.send(job) {
-                    (job.then)(self, Err("The keyboard was disconnected.".into()));
+                    (job.then)(
+                        self,
+                        Err(tr!("session.the_keyboard_was_disconnected").into()),
+                    );
                 }
             }
             #[cfg(target_arch = "wasm32")]
@@ -144,10 +147,13 @@ impl State {
                     return self.send(&Request::WatchBattery { on: true }, then);
                 }
                 Some(Response::Rejected(reason)) => {
-                    format!("The keyboard rejected the request: {reason:?}.")
+                    tr!(
+                        "session.the_keyboard_rejected_the_request_error",
+                        error = format!("{reason:?}")
+                    )
                 }
                 Some(response) => return then(self, response),
-                None => "The keyboard sent a reply this version does not understand.".into(),
+                None => tr!("session.the_keyboard_sent_a_reply_this_version").into(),
             },
             // A recently reopened keyboard can miss the first report. Never replay writes.
             Err(_) if matches!(recovery, Recovery::RetryDescribe) && self.port.is_open() => {
@@ -178,7 +184,7 @@ impl State {
                 s.cancel_discard();
                 s.notify(
                     Tone::Bad,
-                    "The keyboard gave an unexpected reply to a change.",
+                    tr!("session.the_keyboard_gave_an_unexpected_reply_to"),
                 );
             }
         });
@@ -280,7 +286,7 @@ impl State {
         self.close();
         self.opened(
             Port::Sim(Box::new(Sim::new(board))),
-            "Simulated keyboard".into(),
+            tr!("session.simulated_keyboard").into(),
         );
     }
 
@@ -313,7 +319,9 @@ impl State {
             let waiting = self.flash == super::Flash::Key;
             self.disconnect();
             if waiting {
-                return self.fail_flash("Connection lost before the bootloader request was acknowledged. Check the keyboard before trying again.");
+                return self.fail_flash(tr!(
+                    "session.connection_lost_before_the_bootloader_request_was"
+                ));
             }
             self.notify(Tone::Info, why);
         }
@@ -349,9 +357,9 @@ impl State {
                 if layer >= kb.layers() || kb.active_layer == Some(layer) {
                     return;
                 }
-                kb.active_layer = Some(layer);
                 #[cfg(not(target_arch = "wasm32"))]
-                self.overlay.activity();
+                self.overlay.layer_changed(kb.active_layer);
+                kb.active_layer = Some(layer);
                 if self.ui.layer != layer {
                     self.show_layer(layer);
                 }
@@ -396,7 +404,7 @@ impl State {
                 if let Some(kb) = &mut self.kb {
                     #[cfg(not(target_arch = "wasm32"))]
                     if kb.held != held {
-                        self.overlay.activity();
+                        self.overlay.keys_changed(held);
                     }
                     kb.held = held;
                 }
@@ -435,22 +443,23 @@ impl State {
         };
         self.send_within(&Request::Describe, timeout, move |s, response| {
             let Response::Description(d) = response else {
-                return s.connect_failed("The keyboard did not describe itself.".into());
+                return s
+                    .connect_failed(tr!("session.the_keyboard_did_not_describe_itself").into());
             };
             if d.protocol != protocol::VERSION {
-                return s.connect_failed(format!(
-                    "The keyboard uses protocol {} and KeyHoarder uses {}.",
-                    d.protocol,
-                    protocol::VERSION
+                return s.connect_failed(tr!(
+                    "session.the_keyboard_uses_protocol_d_protocol_and",
+                    keyboard_protocol = d.protocol,
+                    app_protocol = protocol::VERSION
                 ));
             }
             if let Some(usb) = s.device.as_ref().and_then(|found| found.id)
                 && let Some(board) = keyboards::find_usb(usb)
                 && (board.vendor, board.model) != (d.vendor, d.model)
             {
-                return s.connect_failed(format!(
-                    "The keyboard reported a different model than its USB identity ({}). Reconnect and try again.",
-                    board.display_name
+                return s.connect_failed(tr!(
+                    "session.the_keyboard_reported_a_different_model_than",
+                    board_display_name = board.display_name
                 ));
             }
             let device = Device::from(d);
@@ -466,7 +475,7 @@ impl State {
                 } = r
                 else {
                     return s.connect_failed(
-                        "Update the keyboard firmware to load its settings.".into(),
+                        tr!("session.update_the_keyboard_firmware_to_load_its").into(),
                     );
                 };
                 let Some(kb) = s.kb.as_mut() else { return };
@@ -476,15 +485,18 @@ impl State {
                     || top >= kb.layers()
                 {
                     return s.connect_failed(
-                        "The keyboard reported an invalid settings format.".into(),
+                        tr!("session.the_keyboard_reported_an_invalid_settings_format").into(),
                     );
                 }
                 for &id in fields {
                     let Some(field) = keyboard_settings::Field::from_id(id) else {
-                        return s.connect_failed("The keyboard uses an unknown setting.".into());
+                        return s.connect_failed(
+                            tr!("session.the_keyboard_uses_an_unknown_setting").into(),
+                        );
                     };
                     if kb.fields.contains(&Some(field)) {
-                        return s.connect_failed("The keyboard repeated a setting.".into());
+                        return s
+                            .connect_failed(tr!("session.the_keyboard_repeated_a_setting").into());
                     }
                     kb.fields.push(Some(field));
                 }
@@ -514,11 +526,14 @@ impl State {
                         data,
                     } = r
                     else {
-                        return s.connect_failed("Could not read the keyboard settings.".into());
+                        return s.connect_failed(
+                            tr!("session.could_not_read_the_keyboard_settings").into(),
+                        );
                     };
                     if total != len {
                         return s.connect_failed(
-                            "Settings changed during connection. Reconnect to try again.".into(),
+                            tr!("session.settings_changed_during_connection_reconnect_to_try")
+                                .into(),
                         );
                     }
                     s.apply_record(key, data.to_vec(), name, unsaved);
@@ -536,12 +551,13 @@ impl State {
     fn apply_record(&mut self, key: CacheKey, bytes: Vec<u8>, name: String, unsaved: bool) {
         if bytes.len() != usize::from(key.len) || settings_store::crc32(&bytes) != key.checksum {
             return self.connect_failed(
-                "Settings changed or the transfer was interrupted. Reconnect to try again.".into(),
+                tr!("session.settings_changed_or_the_transfer_was_interrupted").into(),
             );
         }
         let Some(kb) = self.kb.as_mut() else { return };
         if kb.load_record(&bytes).is_err() {
-            return self.connect_failed("The keyboard settings could not be decoded.".into());
+            return self
+                .connect_failed(tr!("session.the_keyboard_settings_could_not_be_decoded").into());
         }
         self.read_progress = (bytes.len(), bytes.len());
         CACHE.with(|cache| {
@@ -554,7 +570,7 @@ impl State {
         });
         self.send(&Request::Layers, move |s, r| {
             let Response::Layers { top, .. } = r else {
-                return s.connect_failed("Could not read the active layer.".into());
+                return s.connect_failed(tr!("session.could_not_read_the_active_layer").into());
             };
             if let Some(kb) = s.kb.as_mut() {
                 kb.active_layer = (top < kb.layers()).then_some(top);
@@ -564,13 +580,14 @@ impl State {
             }
             s.send(&Request::WatchTelemetry { on: true }, move |s, reply| {
                 if reply != Response::Done {
-                    return s
-                        .connect_failed("The keyboard did not confirm battery updates.".into());
+                    return s.connect_failed(
+                        tr!("session.the_keyboard_did_not_confirm_battery_updates").into(),
+                    );
                 }
                 s.send(&Request::Telemetry, move |s, reply| {
                     let Response::Telemetry(sides) = reply else {
                         return s.connect_failed(
-                            "The keyboard did not report its battery state.".into(),
+                            tr!("session.the_keyboard_did_not_report_its_battery").into(),
                         );
                     };
                     if let Some(kb) = &mut s.kb {
@@ -595,7 +612,7 @@ impl State {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
         #[cfg(not(target_arch = "wasm32"))]
-        self.overlay.loaded(kb, matches!(self.port, Port::Sim(_)));
+        self.overlay.loaded();
         let layer = kb.active_layer.unwrap_or_default();
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(

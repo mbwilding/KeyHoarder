@@ -33,9 +33,9 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
         p,
         "model-search",
         if vendor.is_some() {
-            "Search models"
+            tr!("catalogue.search_models")
         } else {
-            "Search brands or models"
+            tr!("catalogue.search_brands_or_models")
         },
         &s.ui.model_search,
         (crate::ui::room() - 2. * controls::GUTTER).min(width),
@@ -48,7 +48,11 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
         search
     });
     if vendor.is_none() && query.is_empty() {
-        list = list.child(text("Choose a brand").font(theme::STRONG).color(p.soft));
+        list = list.child(
+            text(tr!("catalogue.choose_a_brand"))
+                .font(theme::STRONG)
+                .color(p.soft),
+        );
         for models in models.chunk_by(|a, b| a.0.vendor == b.0.vendor) {
             let first = models[0].0;
             let names = models
@@ -64,9 +68,9 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
                 .join(", ");
             let count = models.len();
             let button = if count == 1 {
-                "1 model".into()
+                tr!("catalogue.1_model").into()
             } else {
-                format!("{count} models")
+                tr!("catalogue.count_models", count = count)
             };
             list = list.child(surface::keyboard_entry(
                 p,
@@ -95,9 +99,9 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
         }
         if !found {
             let title = if vendor.is_some() {
-                format!("{} models", board.brand)
+                tr!("catalogue.board_brand_models", board_brand = board.brand)
             } else {
-                "Search results".into()
+                tr!("catalogue.search_results").into()
             };
             list = list.child(text(title).font(theme::STRONG).color(p.soft));
         }
@@ -109,7 +113,7 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
                 Some(board),
                 board.display_name,
                 target.profile.description,
-                "Select",
+                tr!("catalogue.select"),
                 move |s| s.select_install(target, false),
             )
         } else {
@@ -118,8 +122,8 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
                 &format!("virtual/{}/{}", board.vendor, board.model),
                 Some(board),
                 board.display_name,
-                &format!("{} keys", board.keys.len()),
-                "Add",
+                &tr!("catalogue.count_keys", count = board.keys.len()),
+                tr!("catalogue.add"),
                 move |s| s.add_virtual(board),
             )
         });
@@ -127,6 +131,6 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
     if found {
         list
     } else {
-        list.child(surface::note(p, "No matching keyboards.").key("model-empty"))
+        list.child(surface::note(p, tr!("catalogue.no_matching_keyboards")).key("model-empty"))
     }
 }

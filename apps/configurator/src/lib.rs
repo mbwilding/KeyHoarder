@@ -3,6 +3,8 @@
 //! KeyHoarder. `model` decodes settings, `device` moves bytes, `app` holds the state and
 //! the edits, and `ui` draws it.
 
+#[macro_use]
+mod i18n;
 pub mod app;
 pub mod device;
 pub mod model;
@@ -55,7 +57,7 @@ pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
 fn demo_notice(s: &mut State) {
     demo_colors(s);
     s.ui.selected = Some(35);
-    s.notify(crate::app::Tone::Good, "Saved to the keyboard.");
+    s.notify(crate::app::Tone::Good, tr!("edit.saved_to_the_keyboard"));
 }
 
 fn demo_paint(s: &mut State) {
@@ -313,6 +315,17 @@ const SCENES: &[Scene] = scenes!(
     }),
     ("sessions", demo_sessions),
     ("welcome", |s| s.manager.found.clear()),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("overlay", demo_live),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("app-settings", |s| {
+        demo(s);
+        s.go_home();
+        s.manager.desktop.options.mode = app::overlay::Mode::Shortcut;
+        s.manager.desktop.options.background = Some([26, 32, 56]);
+        s.ui.app_settings = true;
+        s.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
+    }),
     ("home", |s| {
         demo(s);
         s.go_home();
@@ -341,6 +354,15 @@ pub fn app_spec() -> rune::AppSpec<State> {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
+    #[cfg(not(target_arch = "wasm32"))]
+    let args = {
+        use clap::Parser;
+        let args = app::startup::Args::parse();
+        if !args.should_run() {
+            return;
+        }
+        args
+    };
     let appearance = app::panel::load_appearance();
     let app = rune::App::new(app_spec()).color_scheme(appearance.scheme());
     let handle = app.handle();
@@ -359,30 +381,27 @@ pub fn start() {
         })
     };
     #[cfg(not(target_arch = "wasm32"))]
-    let app = {
-        let startup = handle.clone();
-        app.on_ready(move |_| {
-            if let Err(err) = device::native::watch(startup.clone()) {
-                startup.update(move |s, _| {
-                    s.notify(
-                        app::Tone::Bad,
-                        format!("Automatic detection unavailable. Use Rescan. {err}"),
-                    )
-                });
+    let (app, desktop, hidden, manual) = {
+        let hidden = args.hidden() && !rune::is_headless();
+        let (app, desktop, hidden) = app::overlay::attach(app.args(args.rune), hidden);
+        let mut startup = (!hidden).then(|| handle.clone());
+        let app = app.on_ready(move |_| {
+            if let Some(handle) = startup.take() {
+                handle.update(|state, _| start_devices(state));
             }
-            startup.update(|state, _| {
-                if state.page == Page::Devices
-                    && !state.ui.choosing_virtual
-                    && !state.port.is_open()
-                {
-                    state.manager.found.clear();
-                    state.connect();
-                }
-            });
-        })
+        });
+        let app = app.on_open_args(|s, launch, _| {
+            if !launch
+                .args
+                .iter()
+                .any(|a| a == "--login" || a == "--start-in-tray")
+                && let Some(handle) = &s.handle
+            {
+                handle.open();
+            }
+        });
+        (app, desktop, hidden, !args.login && !args.allow_multiple)
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let (app, desktop) = app::overlay::attach(app);
     app.init(move || {
         #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
         let mut state = State {
@@ -400,7 +419,15 @@ pub fn start() {
         #[cfg(target_arch = "wasm32")]
         state.resume_install();
         #[cfg(not(target_arch = "wasm32"))]
-        state.scan_keyboards();
+        {
+            state.overlay_displays(rune::displays());
+            state.load_startup(manual);
+            if hidden {
+                start_devices(&mut state);
+            } else {
+                state.scan_keyboards();
+            }
+        }
         // Preloads an image for the Firmware Update page, for runs driven without dialogs.
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(path) = std::env::var_os("CONFIGURATOR_FIRMWARE") {
@@ -412,4 +439,23 @@ pub fn start() {
         state
     })
     .run();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start_devices(state: &mut State) {
+    if let Some(handle) = state.handle.clone()
+        && let Err(err) = device::native::watch(handle)
+    {
+        state.notify(
+            app::Tone::Bad,
+            tr!(
+                "lib.could_not_start_automatic_detection_restart_keyhoarder",
+                err = err
+            ),
+        );
+    }
+    if state.page == Page::Devices && !state.ui.choosing_virtual && !state.port.is_open() {
+        state.manager.found.clear();
+        state.connect();
+    }
 }

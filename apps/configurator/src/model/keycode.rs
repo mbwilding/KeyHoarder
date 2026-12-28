@@ -205,6 +205,63 @@ const GROUPS: [&[Special]; 11] = [
     OTHER,
 ];
 
+pub fn special_name(s: &Special) -> &'static str {
+    match s.name {
+        "Play or pause" => tr!("special.play_or_pause"),
+        "Stop" => tr!("special.stop"),
+        "Previous track" => tr!("special.previous_track"),
+        "Next track" => tr!("special.next_track"),
+        "Shuffle" => tr!("special.shuffle"),
+        "Mute" => tr!("special.mute"),
+        "Volume down" => tr!("special.volume_down"),
+        "Volume up" => tr!("special.volume_up"),
+        "Toggle lighting" => tr!("special.toggle_lighting"),
+        "Previous effect" => tr!("special.previous_effect"),
+        "Next effect" => tr!("special.next_effect"),
+        "Layer colors" => tr!("special.layer_colors"),
+        "Dim LEDs" => tr!("special.dim_leds"),
+        "Brighten LEDs" => tr!("special.brighten_leds"),
+        "Solid color" => tr!("special.solid_color"),
+        "Hue down" => tr!("special.hue_down"),
+        "Hue up" => tr!("special.hue_up"),
+        "Red preset" => tr!("special.red_preset"),
+        "Green preset" => tr!("special.green_preset"),
+        "Blue preset" => tr!("special.blue_preset"),
+        "Toggle audio" => tr!("special.toggle_audio"),
+        "Toggle music" => tr!("special.toggle_music"),
+        "Music mode" => tr!("special.music_mode"),
+        "Flash (enter bootloader)" => tr!("special.flash_enter_bootloader"),
+        "Overlay" => tr!("special.overlay"),
+        "Browser back" => tr!("special.browser_back"),
+        "Eject" => tr!("special.eject"),
+        "Calculator" => tr!("special.calculator"),
+        "Camera" => tr!("special.camera"),
+        "Screen brightness down" => tr!("special.screen_brightness_down"),
+        "Screen brightness up" => tr!("special.screen_brightness_up"),
+        "Sleep" => tr!("special.sleep"),
+        "Shut down" => tr!("special.shut_down"),
+        "Left click" => tr!("special.left_click"),
+        "Middle click" => tr!("special.middle_click"),
+        "Right click" => tr!("special.right_click"),
+        "Mouse back" => tr!("special.mouse_back"),
+        "Mouse forward" => tr!("special.mouse_forward"),
+        "Mouse up" => tr!("special.mouse_up"),
+        "Mouse down" => tr!("special.mouse_down"),
+        "Mouse left" => tr!("special.mouse_left"),
+        "Mouse right" => tr!("special.mouse_right"),
+        "Scroll up" => tr!("special.scroll_up"),
+        "Scroll down" => tr!("special.scroll_down"),
+        "Scroll left" => tr!("special.scroll_left"),
+        "Scroll right" => tr!("special.scroll_right"),
+        "Battery shortcut inactive. Check the level on Home." => {
+            tr!("special.battery_shortcut_inactive_check_the_level_on_home")
+        }
+        "Bluetooth" => tr!("special.bluetooth"),
+        "Caps Word" => tr!("special.caps_word"),
+        name => name,
+    }
+}
+
 pub fn same_action(a: u16, b: u16) -> bool {
     a == b || (hid_reports::is_consumer(a) && hid_reports::is_consumer(b) && (a ^ b) & 0x03ff == 0)
 }
@@ -289,58 +346,66 @@ pub fn tap_usage(code: u16) -> Option<u8> {
     }
 }
 
-const NAMED: &[(u8, &str, &str)] = &[
-    (40, "Enter", "Enter"),
-    (41, "Esc", "Escape"),
-    (42, "Backspace", "Backspace"),
-    (43, "Tab", "Tab"),
-    (44, "Space", "Space"),
-    (45, "-", "Minus"),
-    (46, "=", "Equals"),
-    (47, "[", "Left bracket"),
-    (48, "]", "Right bracket"),
-    (49, "\\", "Backslash"),
-    (50, "#~", "ISO hash"),
-    (51, ";", "Semicolon"),
-    (52, "'", "Quote"),
-    (53, "`", "Backtick"),
-    (54, ",", "Comma"),
-    (55, ".", "Period"),
-    (56, "/", "Slash"),
-    (57, "Caps", "Caps Lock"),
-    (70, "Print", "Print Screen"),
-    (71, "Scroll", "Scroll Lock"),
-    (72, "Pause", "Pause"),
-    (73, "Ins", "Insert"),
-    (74, "Home", "Home"),
-    (75, "PgUp", "Page Up"),
-    (76, "Del", "Delete"),
-    (77, "End", "End"),
-    (78, "PgDn", "Page Down"),
-    (79, "→", "Right arrow"),
-    (80, "←", "Left arrow"),
-    (81, "↓", "Down arrow"),
-    (82, "↑", "Up arrow"),
-    (83, "Num", "Num Lock"),
-    (84, "KP /", "Keypad divide"),
-    (85, "KP *", "Keypad multiply"),
-    (86, "KP -", "Keypad minus"),
-    (87, "KP +", "Keypad plus"),
-    (88, "KP Ent", "Keypad Enter"),
-    (99, "KP .", "Keypad point"),
-    (100, "<>", "ISO backslash"),
-    (101, "Menu", "Menu"),
-    (102, "Power", "Power"),
-    (103, "KP =", "Keypad equals"),
-    (127, "Mute", "Mute (keyboard page)"),
-    (128, "Vol+", "Volume up (keyboard page)"),
-    (129, "Vol-", "Volume down (keyboard page)"),
-    (224, "L Ctrl", "Left Control"),
-    (225, "L Shift", "Left Shift"),
-    (226, "L Alt", "Left Alt"),
-    (228, "R Ctrl", "Right Control"),
-    (229, "R Shift", "Right Shift"),
-    (230, RIGHT_ALT_LABEL, "Right Alt"),
+const NAMED: &[(u8, &str, rune_i18n::Key)] = &[
+    (40, "Enter", crate::i18n::key("usage.enter")),
+    (41, "Esc", crate::i18n::key("usage.escape")),
+    (42, "Backspace", crate::i18n::key("usage.backspace")),
+    (43, "Tab", crate::i18n::key("usage.tab")),
+    (44, "Space", crate::i18n::key("usage.space")),
+    (45, "-", crate::i18n::key("usage.minus")),
+    (46, "=", crate::i18n::key("usage.equals")),
+    (47, "[", crate::i18n::key("usage.left_bracket")),
+    (48, "]", crate::i18n::key("usage.right_bracket")),
+    (49, "\\", crate::i18n::key("usage.backslash")),
+    (50, "#~", crate::i18n::key("usage.iso_hash")),
+    (51, ";", crate::i18n::key("usage.semicolon")),
+    (52, "'", crate::i18n::key("usage.quote")),
+    (53, "`", crate::i18n::key("usage.backtick")),
+    (54, ",", crate::i18n::key("usage.comma")),
+    (55, ".", crate::i18n::key("usage.period")),
+    (56, "/", crate::i18n::key("usage.slash")),
+    (57, "Caps", crate::i18n::key("usage.caps_lock")),
+    (70, "Print", crate::i18n::key("usage.print_screen")),
+    (71, "Scroll", crate::i18n::key("usage.scroll_lock")),
+    (72, "Pause", crate::i18n::key("usage.pause")),
+    (73, "Ins", crate::i18n::key("usage.insert")),
+    (74, "Home", crate::i18n::key("usage.home")),
+    (75, "PgUp", crate::i18n::key("usage.page_up")),
+    (76, "Del", crate::i18n::key("usage.delete")),
+    (77, "End", crate::i18n::key("usage.end")),
+    (78, "PgDn", crate::i18n::key("usage.page_down")),
+    (79, "→", crate::i18n::key("usage.right_arrow")),
+    (80, "←", crate::i18n::key("usage.left_arrow")),
+    (81, "↓", crate::i18n::key("usage.down_arrow")),
+    (82, "↑", crate::i18n::key("usage.up_arrow")),
+    (83, "Num", crate::i18n::key("usage.num_lock")),
+    (84, "KP /", crate::i18n::key("usage.keypad_divide")),
+    (85, "KP *", crate::i18n::key("usage.keypad_multiply")),
+    (86, "KP -", crate::i18n::key("usage.keypad_minus")),
+    (87, "KP +", crate::i18n::key("usage.keypad_plus")),
+    (88, "KP Ent", crate::i18n::key("usage.keypad_enter")),
+    (99, "KP .", crate::i18n::key("usage.keypad_point")),
+    (100, "<>", crate::i18n::key("usage.iso_backslash")),
+    (101, "Menu", crate::i18n::key("usage.menu")),
+    (102, "Power", crate::i18n::key("usage.power")),
+    (103, "KP =", crate::i18n::key("usage.keypad_equals")),
+    (127, "Mute", crate::i18n::key("usage.mute_keyboard_page")),
+    (
+        128,
+        "Vol+",
+        crate::i18n::key("usage.volume_up_keyboard_page"),
+    ),
+    (
+        129,
+        "Vol-",
+        crate::i18n::key("usage.volume_down_keyboard_page"),
+    ),
+    (224, "L Ctrl", crate::i18n::key("usage.left_control")),
+    (225, "L Shift", crate::i18n::key("usage.left_shift")),
+    (226, "L Alt", crate::i18n::key("usage.left_alt")),
+    (228, "R Ctrl", crate::i18n::key("usage.right_control")),
+    (229, "R Shift", crate::i18n::key("usage.right_shift")),
+    (230, RIGHT_ALT_LABEL, crate::i18n::key("usage.right_alt")),
 ];
 
 /// Short legend of a HID keyboard usage.
@@ -363,15 +428,19 @@ pub fn usage_label(usage: u8) -> Option<String> {
 
 pub fn usage_name(usage: u8) -> String {
     if matches!(usage, 227 | 231) {
-        let side = if usage == 227 { "Left" } else { "Right" };
+        let side = if usage == 227 {
+            tr!("nav.left")
+        } else {
+            tr!("nav.right")
+        };
         return format!("{side} {}", platform::current().super_key().name);
     }
     NAMED
         .iter()
         .find(|n| n.0 == usage)
-        .map(|n| n.2.to_string())
+        .map(|n| crate::i18n::LANGUAGE.text(n.2).to_string())
         .or_else(|| usage_label(usage))
-        .unwrap_or_else(|| format!("Usage {usage}"))
+        .unwrap_or_else(|| tr!("keycode.usage_usage", usage = usage))
 }
 
 fn modifier_name(index: u8) -> String {
@@ -532,7 +601,7 @@ pub fn action_label(code: u16) -> String {
             describe(code).compact()
         }
         Action::OneShotModifier(_) | Action::TapHoldModifier { .. } => describe(code).compact(),
-        Action::Special(s) if s.code == BATTERY[0].code => "Battery (inactive)".into(),
+        Action::Special(s) if s.code == BATTERY[0].code => tr!("keycode.battery_inactive").into(),
         _ => name(code),
     }
 }
@@ -540,8 +609,8 @@ pub fn action_label(code: u16) -> String {
 /// A sentence for tooltips and lists.
 pub fn name(code: u16) -> String {
     match decode(code) {
-        Action::None => "No key".into(),
-        Action::Transparent => "Transparent".into(),
+        Action::None => tr!("keycode.no_key").into(),
+        Action::Transparent => tr!("keycode.transparent").into(),
         Action::Key { usage, mods } => {
             if let Some(label) = modified_label(usage, mods) {
                 return label.into();
@@ -557,26 +626,32 @@ pub fn name(code: u16) -> String {
                 format!("{} + {}", held.join(" + "), usage_name(usage))
             }
         }
-        Action::LayerToggle(n) => format!("Toggle layer {}", u16::from(n) + 1),
-        Action::LayerShift(n) => format!("Shift to layer {} while held", u16::from(n) + 1),
-        Action::LayerLock(n) => format!("Move to layer {}", u16::from(n) + 1),
-        Action::OneShotLayer(n) => format!("One shot layer {}", u16::from(n) + 1),
-        Action::OneShotModifier(n) => format!("One shot {}", usage_name(FIRST_MODIFIER + n)),
-        Action::TapHoldModifier { modifier, usage } => format!(
-            "{} on tap, {} on hold",
-            usage_name(usage & 0x7f),
-            usage_name(FIRST_MODIFIER + (modifier & 7))
+        Action::LayerToggle(n) => tr!("keycode.toggle_layer_number", number = u16::from(n) + 1),
+        Action::LayerShift(n) => tr!(
+            "keycode.shift_to_layer_number_while_held",
+            number = u16::from(n) + 1
         ),
-        Action::TapHoldLayer { layer, usage } => format!(
-            "{} on tap, layer {} on hold",
-            usage_name(usage & 0x7f),
-            u16::from(layer) + 1
+        Action::LayerLock(n) => tr!("keycode.move_to_layer_number", number = u16::from(n) + 1),
+        Action::OneShotLayer(n) => tr!("keycode.one_shot_layer_number", number = u16::from(n) + 1),
+        Action::OneShotModifier(n) => tr!(
+            "keycode.one_shot_modifier",
+            modifier = usage_name(FIRST_MODIFIER + n)
         ),
-        Action::Macro(n) => format!("Macro {}", u16::from(n) + 1),
-        Action::MultiAction(n) => format!("Multi-action {}", u16::from(n) + 1),
-        Action::AutoShift(usage) => format!("{} with auto shift", usage_name(usage)),
-        Action::Special(s) => s.name.into(),
-        Action::Unknown(code) => format!("Key code {code}"),
+        Action::TapHoldModifier { modifier, usage } => tr!(
+            "keycode.key_on_tap_modifier_on_hold",
+            key = usage_name(usage & 0x7f),
+            modifier = usage_name(FIRST_MODIFIER + (modifier & 7))
+        ),
+        Action::TapHoldLayer { layer, usage } => tr!(
+            "keycode.key_on_tap_layer_layer_on_hold",
+            key = usage_name(usage & 0x7f),
+            layer = u16::from(layer) + 1
+        ),
+        Action::Macro(n) => tr!("keycode.macro_number", number = u16::from(n) + 1),
+        Action::MultiAction(n) => tr!("keycode.multi_action_number", number = u16::from(n) + 1),
+        Action::AutoShift(usage) => tr!("keycode.key_with_auto_shift", key = usage_name(usage)),
+        Action::Special(s) => special_name(s).into(),
+        Action::Unknown(code) => tr!("keycode.key_code_code", code = code),
     }
 }
 

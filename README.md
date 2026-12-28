@@ -1,6 +1,6 @@
 # KeyHoarder
 
-[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Configurator guide](apps/configurator/README.md) · [Desktop downloads](https://github.com/mbwilding/KeyHoarder/releases)
+[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Desktop overlay](docs/overlay.md) · [Configurator guide](apps/configurator/README.md) · [Desktop downloads](https://github.com/mbwilding/KeyHoarder/releases)
 
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](DISCLAIMER.md) before installing or updating.
@@ -29,14 +29,25 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 ### See changes as you type
 
 * **Follow the active layer** and see held keys light up in the editor. Expand the keyboard to practise a layout or turn off layer following to edit a different layer.
-* **[Overlay](apps/configurator/README.md#overlay)** shows your active layer and held keys over other desktop apps. Keep it visible, show it away from the default layer or assign **Overlay** to a key or hold action. The key needs updated controller firmware and the desktop app running.
 * **Paint keys and underglow** individually or in groups on each layer. Edit a shared palette in RGB, HSL or hex. On RGBW hardware you can set the white channel independently.
 * **Choose a lighting effect.** Use layer colours, a solid colour, a rainbow, a moving wave or a trail behind each key press. Adjust animation speed, brightness and idle timers. The Defy has separate wired and wireless settings.
 * **Tune typing and mouse controls.** Turn on Auto Shift to type a shifted character by holding its key, or use Caps Word to capitalise a single word. Adjust pointer speed, acceleration and scrolling.
 
+### Desktop overlay and system tray
+
+The [desktop app](https://github.com/mbwilding/KeyHoarder/releases) can show your active layer and highlight held keys over other apps. Layer changes appear instantly. Clicks pass through to the app underneath.
+
+[![Desktop overlay showing the current Defy layer and held keys](docs/images/overlay.png)](docs/overlay.md)
+
+Overlay starts **Off**. Open **Home → Settings → Overlay** and choose **Always**, **Other layers** or **On key**. Set a delay to skip brief layer changes. Choose the display, position and background colour, then adjust the fade in and fade out independently.
+
+Tap an Overlay key to toggle the layout or hold it for a quick look. Each keyboard can have its own key. See the [overlay guide](docs/overlay.md) for supported firmware, setup and multiple keyboards.
+
+Choose **Hide to tray** to keep the overlay running in the background. Right click the tray icon to check its status or change modes. To start hidden at sign in, enable **Start at login** and **Start in tray** in [desktop settings](apps/configurator/README.md#desktop-settings).
+
 ### Manage your keyboards
 
-* **Connect several keyboards at once.** One keyboard opens directly. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
+* **Connect several keyboards at once.** One keyboard opens directly by default. In the desktop app, turn off **Open editor for one keyboard** in **Home → Settings** to stay on Home. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
 * **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.

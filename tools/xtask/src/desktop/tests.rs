@@ -237,6 +237,12 @@ fn macos_bundle_verifies_architectures_and_signs_before_packaging() -> Result<()
                         Path::new("/Applications")
                     );
                     let contents = volume.join("KeyHoarder.app/Contents");
+                    let agent = fs::read_to_string(
+                        contents
+                            .join("Library/LaunchAgents/com.keyhoarder.configurator.login.plist"),
+                    )?;
+                    assert!(agent.contains("Contents/MacOS/KeyHoarder"));
+                    assert!(agent.contains("<string>--login</string>"));
                     let plist = fs::read_to_string(contents.join("Info.plist"))?;
                     assert!(plist.contains("com.keyhoarder.configurator"));
                     assert!(plist.contains("NSBluetoothAlwaysUsageDescription"));

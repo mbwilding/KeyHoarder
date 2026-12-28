@@ -18,16 +18,16 @@ pub enum Section {
 impl Section {
     pub fn title(self) -> &'static str {
         match self {
-            Self::TapHold => "Tap and hold",
-            Self::AutoShift => "Auto shift",
-            Self::Chords => "Chords",
-            Self::CapsWord => "Caps word",
-            Self::Mouse => "Mouse",
-            Self::Wired => "Wired",
-            Self::Wireless => "Wireless",
-            Self::Lighting => "Lighting",
-            Self::Battery => "Battery",
-            Self::Radio => "Radio",
+            Self::TapHold => tr!("settings.tap_and_hold"),
+            Self::AutoShift => tr!("settings.auto_shift"),
+            Self::Chords => tr!("settings.chords"),
+            Self::CapsWord => tr!("settings.caps_word"),
+            Self::Mouse => tr!("settings.mouse"),
+            Self::Wired => tr!("settings.wired"),
+            Self::Wireless => tr!("settings.wireless"),
+            Self::Lighting => tr!("settings.lighting"),
+            Self::Battery => tr!("settings.battery"),
+            Self::Radio => tr!("settings.radio"),
         }
     }
 }
@@ -46,7 +46,7 @@ pub enum Control {
     },
     Stored,
     Toggle,
-    Choice(&'static [&'static str]),
+    Choice([&'static str; 3]),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -127,175 +127,199 @@ pub const ORDER: &[Field] = &[
     Field::ChannelHop,
 ];
 
-pub const fn setting(field: Field) -> Setting {
+pub fn setting(field: Field) -> Setting {
     let (section, label, hint, control) = match field {
         Field::HoldTime => (
             TapHold,
-            "Hold time",
-            "How long to press a key to trigger its hold action.",
+            tr!("settings.hold_time"),
+            tr!("settings.how_long_to_press_a_key_to"),
             slider(50, 1000, 1, "ms"),
         ),
         Field::DoubleTapWindow => (
             TapHold,
-            "Double tap window",
-            "How long a key with more than two actions waits for the next press.",
+            tr!("settings.double_tap_window"),
+            tr!("settings.how_long_a_key_with_more_than"),
             slider(1, 500, 1, "ms"),
         ),
         Field::Overlap => (
             TapHold,
-            "Key overlap",
-            "How much of the next key's press must fall inside this one for the hold action to win.",
+            tr!("settings.key_overlap"),
+            tr!("settings.how_much_of_the_next_key_s"),
             slider(0, 100, 1, "%"),
         ),
         Field::MinimumHold => (
             TapHold,
-            "Minimum hold",
-            "A shorter press always counts as a tap.",
+            tr!("settings.minimum_hold"),
+            tr!("settings.a_shorter_press_always_counts_as_a"),
             slider(0, 255, 1, "ms"),
         ),
         Field::TypingProtection => (
             TapHold,
-            "Typing protection",
-            "Treat a press within this time after another keystroke as a tap.",
+            tr!("settings.typing_protection"),
+            tr!("settings.treat_a_press_within_this_time_after"),
             slider(0, 255, 1, "ms"),
         ),
         Field::AutoShiftEnabled => (
             AutoShift,
-            "Auto shift",
-            "Hold a letter, number or punctuation key to type its shifted character. Assigned hold actions take priority.",
+            tr!("settings.auto_shift"),
+            tr!("settings.hold_a_letter_number_or_punctuation_key"),
             Control::Toggle,
         ),
         Field::AutoShiftHold => (
             AutoShift,
-            "Hold time",
-            "How long to hold before the shifted character is typed.",
+            tr!("settings.hold_time"),
+            tr!("settings.how_long_to_hold_before_the_shifted"),
             slider(50, 2000, 5, "ms"),
         ),
         Field::ChordWindow => (
             Chords,
-            "Chord window",
-            "Time allowed between the first and last key press in a chord.",
+            tr!("settings.chord_window"),
+            tr!("settings.time_allowed_between_the_first_and_last"),
             slider(5, 500, 5, "ms"),
         ),
         Field::ChordIdle => (
             Chords,
-            "Pause before a chord",
-            "How long typing must pause before a chord can start.",
-            scaled(0, 1000, 10, 1.0, "ms", Some("Off")),
+            tr!("settings.pause_before_a_chord"),
+            tr!("settings.how_long_typing_must_pause_before_a"),
+            scaled(0, 1000, 10, 1.0, "ms", Some(tr!("overlay.off"))),
         ),
         Field::CapsWordEnabled => (
             CapsWord,
-            "Caps word",
-            "Capitalize one word, then turn off by itself.",
+            tr!("settings.caps_word"),
+            tr!("settings.capitalize_one_word_then_turn_off_by"),
             Control::Toggle,
         ),
         Field::CapsWordIdleTimeout => (
             CapsWord,
-            "Turn off after inactivity",
-            "",
-            scaled(0, 30000, 500, 0.001, "s", Some("Never")),
+            tr!("settings.turn_off_after_inactivity"),
+            tr!("settings.how_long_caps_word_stays_active_after"),
+            scaled(0, 30000, 500, 0.001, "s", Some(tr!("settings.never"))),
         ),
         Field::ContinueOnDigits => (
             CapsWord,
-            "Continue on digits",
-            "Keep Caps word on when typing numbers.",
+            tr!("settings.continue_on_digits"),
+            tr!("settings.keep_caps_word_on_when_typing_numbers"),
             Control::Toggle,
         ),
         Field::ContinueOnBackspace => (
             CapsWord,
-            "Continue on Backspace",
-            "Keep Caps word on when correcting a word.",
+            tr!("settings.continue_on_backspace"),
+            tr!("settings.keep_caps_word_on_when_correcting_a"),
             Control::Toggle,
         ),
-        Field::MouseSpeed => (Mouse, "Mouse speed", "", slider(0, 127, 1, "")),
+        Field::MouseSpeed => (
+            Mouse,
+            tr!("settings.mouse_speed"),
+            tr!("settings.how_far_the_pointer_moves_with_each"),
+            slider(0, 127, 1, ""),
+        ),
         Field::MouseRepeat => (
             Mouse,
-            "Mouse repeat delay",
-            "Time between mouse movements while you hold a direction.",
+            tr!("settings.mouse_repeat_delay"),
+            tr!("settings.time_between_mouse_movements_while_you_hold"),
             slider(0, 1000, 1, "ms"),
         ),
-        Field::MouseAcceleration => (Mouse, "Acceleration", "", slider(0, 254, 1, "")),
+        Field::MouseAcceleration => (
+            Mouse,
+            tr!("settings.acceleration"),
+            tr!("settings.how_much_pointer_speed_increases_at_each"),
+            slider(0, 254, 1, ""),
+        ),
         Field::MouseAccelerationInterval => (
             Mouse,
-            "Acceleration interval",
-            "How often the mouse speeds up while you hold a direction.",
+            tr!("settings.acceleration_interval"),
+            tr!("settings.how_often_the_mouse_speeds_up_while"),
             slider(0, 1000, 1, "ms"),
         ),
-        Field::MouseMaxSpeed => (Mouse, "Maximum speed", "", slider(0, 255, 1, "")),
-        Field::ScrollSpeed => (Mouse, "Scroll speed", "", slider(1, 15, 1, "")),
+        Field::MouseMaxSpeed => (
+            Mouse,
+            tr!("settings.maximum_speed"),
+            tr!("settings.the_speed_limit_while_holding_a_mouse"),
+            slider(0, 255, 1, ""),
+        ),
+        Field::ScrollSpeed => (
+            Mouse,
+            tr!("settings.scroll_speed"),
+            tr!("settings.how_far_to_scroll_with_each_step"),
+            slider(1, 15, 1, ""),
+        ),
         Field::ScrollRepeat => (
             Mouse,
-            "Scroll repeat delay",
-            "Time between scroll steps while you hold a scroll key.",
+            tr!("settings.scroll_repeat_delay"),
+            tr!("settings.time_between_scroll_steps_while_you_hold"),
             slider(0, 1000, 1, "ms"),
         ),
         Field::WiredKeys => (
             Wired,
-            "Key brightness",
-            "",
+            tr!("settings.key_brightness"),
+            tr!("settings.adjust_the_light_behind_the_keys_for"),
             scaled(0, 255, 1, PERCENT, "%", None),
         ),
         Field::WiredUnderglow => (
             Wired,
-            "Underglow brightness",
-            "",
+            tr!("settings.underglow_brightness"),
+            tr!("settings.adjust_the_lights_around_the_keyboard_for"),
             scaled(0, 255, 1, PERCENT, "%", None),
         ),
         Field::WirelessKeys => (
             Wireless,
-            "Key brightness",
-            "",
+            tr!("settings.key_brightness"),
+            tr!("settings.adjust_the_light_behind_the_keys_for"),
             scaled(0, 255, 1, PERCENT, "%", None),
         ),
         Field::WirelessUnderglow => (
             Wireless,
-            "Underglow brightness",
-            "",
+            tr!("settings.underglow_brightness"),
+            tr!("settings.adjust_the_lights_around_the_keyboard_for"),
             scaled(0, 255, 1, PERCENT, "%", None),
         ),
         Field::WiredIdle => (
             Wired,
-            "Lights off when idle",
-            "",
-            scaled(0, 3600, 60, MINUTES, "min", Some("Never")),
+            tr!("settings.lights_off_when_idle"),
+            tr!("settings.how_long_the_lights_stay_on_after"),
+            scaled(0, 3600, 60, MINUTES, "min", Some(tr!("settings.never"))),
         ),
         Field::WirelessIdle => (
             Wireless,
-            "Lights off when idle",
-            "",
-            scaled(0, 3600, 60, MINUTES, "min", Some("Never")),
+            tr!("settings.lights_off_when_idle"),
+            tr!("settings.how_long_the_lights_stay_on_after"),
+            scaled(0, 3600, 60, MINUTES, "min", Some(tr!("settings.never"))),
         ),
         Field::AnimationSpeed => (
             Lighting,
-            "Animation speed",
-            "Applies to Rainbow wave, Rainbow and Key trail.",
+            tr!("settings.animation_speed"),
+            tr!("settings.applies_to_rainbow_wave_rainbow_and_key"),
             slider(25, 200, 5, "%"),
         ),
         Field::BatterySaving => (
             Battery,
-            "Energy saving mode",
-            "Ask the keyboard to reduce power use when the battery is low.",
+            tr!("settings.energy_saving_mode"),
+            tr!("settings.ask_the_keyboard_to_reduce_power_use"),
             Control::Toggle,
         ),
         Field::SleepEnabled => (
             Battery,
-            "True sleep",
-            "Request sleep after the wireless lights turn off. Press a key to wake.",
+            tr!("settings.true_sleep"),
+            tr!("settings.request_sleep_after_the_wireless_lights_turn"),
             Control::Toggle,
         ),
         Field::SleepDelay => (
             Battery,
-            "Delay after lights off",
-            "",
+            tr!("settings.delay_after_lights_off"),
+            tr!("settings.how_long_the_keyboard_waits_before_going"),
             scaled(60, 3600, 60, MINUTES, "min", None),
         ),
         Field::TransmitPower => (
             Radio,
-            "Transmit power",
-            "Saved preference for the RF receiver.",
-            Control::Choice(&["Low", "Medium", "High"]),
+            tr!("settings.transmit_power"),
+            tr!("settings.saved_preference_for_the_rf_receiver"),
+            Control::Choice([
+                tr!("settings.low"),
+                tr!("settings.medium"),
+                tr!("settings.high"),
+            ]),
         ),
-        Field::ChannelHop => (Radio, "Channel hopping", "", Control::Stored),
+        Field::ChannelHop => (Radio, tr!("settings.channel_hopping"), "", Control::Stored),
     };
     Setting {
         field,
@@ -310,7 +334,12 @@ pub const fn setting(field: Field) -> Setting {
 pub fn display(control: &Control, value: u16) -> String {
     match *control {
         Control::Stored => String::new(),
-        Control::Toggle => if value != 0 { "On" } else { "Off" }.into(),
+        Control::Toggle => if value != 0 {
+            tr!("settings.on")
+        } else {
+            tr!("overlay.off")
+        }
+        .into(),
         Control::Choice(names) => names
             .get(usize::from(value))
             .map_or_else(|| value.to_string(), |n| (*n).into()),
@@ -319,6 +348,12 @@ pub fn display(control: &Control, value: u16) -> String {
         } => {
             if let (0, Some(zero)) = (value, zero) {
                 return zero.into();
+            }
+            if unit == "min" && !value.is_multiple_of(60) {
+                return format!("{}:{:02} min", value / 60, value % 60);
+            }
+            if unit == "s" && !value.is_multiple_of(100) {
+                return format!("{}.{:03} s", value / 1000, value % 1000);
             }
             let shown = f32::from(value) * scale;
             let number = if (shown - shown.round()).abs() < 0.05 {
@@ -409,6 +444,8 @@ mod tests {
         assert_eq!(display(&seconds, 0), "Never");
         assert_eq!(display(&seconds, 5000), "5 s");
         assert_eq!(display(&seconds, 2500), "2.5 s");
+        assert_eq!(display(&seconds, 2501), "2.501 s");
+        assert_eq!(display(&setting(Field::WiredIdle).control, 61), "1:01 min");
         let percent = setting(Field::WiredKeys).control;
         assert_eq!(display(&percent, 255), "100%");
         assert_eq!(display(&percent, 128), "50.2%");

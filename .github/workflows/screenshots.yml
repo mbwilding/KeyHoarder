@@ -2,6 +2,18 @@ name: Documentation screenshots
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/configurator/src/**'
+      - 'apps/configurator/assets/**'
+      - 'apps/configurator/examples/screenshots.rs'
+      - 'apps/configurator/build.rs'
+      - 'apps/configurator/Cargo.toml'
+      - 'keyboards/**'
+      - 'crates/keyboards/**'
+      - 'Cargo.lock'
+      - '.github/workflows/screenshots.yml'
 
 permissions:
   contents: write

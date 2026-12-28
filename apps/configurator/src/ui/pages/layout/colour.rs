@@ -50,7 +50,7 @@ fn field(s: &State, p: &Palette, input: Input, name: &'static str, key: String, 
         })
 }
 
-fn slider(s: &State, name: &'static str, i: usize) -> El {
+fn slider(s: &State, id: &str, name: &'static str, i: usize) -> El {
     let editor = &s.ui.colour_editor;
     let max = f32::from(editor.maximum(i));
     let value = f32::from(editor.values()[i]);
@@ -74,7 +74,7 @@ fn slider(s: &State, name: &'static str, i: usize) -> El {
                 .outline(1., 0., Color::BLACK.alpha(0.55))
                 .fill(editor.gradient(i, fraction)),
         );
-    Slider::new(format!("color-{}", name.to_lowercase()), value)
+    let slider = Slider::new(format!("color-{}", id.to_lowercase()), value)
         .label(name)
         .range(0.0..=max)
         .step(1.)
@@ -92,8 +92,28 @@ fn slider(s: &State, name: &'static str, i: usize) -> El {
                 s.finish_colour_drag(false);
             }
         })
-        .on_cancel(|s: &mut State| s.finish_colour_drag(true))
         .build()
+        .on_drag(
+            move |s: &mut State, d: &mut rune::Drag, tx: &mut rune::Tx| {
+                if d.cancelled() {
+                    s.finish_colour_drag(true);
+                    return;
+                }
+                if d.w > 0. {
+                    let [x, _] = controls::drag_position(d, tx.mods().shift, [fraction, 0.]);
+                    let level = (x / d.w * max).round() as u16;
+                    s.drag_colour(|editor| editor.channel(i, level));
+                }
+                if matches!(d.phase, rune::Phase::Up) {
+                    s.finish_colour_drag(false);
+                }
+            },
+        );
+    controls::fine_arrows(slider, move |s, x, y| {
+        let level = (value + (x + y) as f32).clamp(0., max) as u16;
+        s.drag_colour(|editor| editor.channel(i, level));
+        s.finish_colour_drag(false);
+    })
 }
 
 fn picker(s: &State, p: &Palette, white: bool) -> El {
@@ -121,19 +141,36 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
     } else {
         108.
     };
-    let spectrum = ColorPicker::new(s.ui.colour_editor.hsv)
-        .size(spectrum_width, height)
-        .on_change(|s: &mut State, hsv, _| s.drag_colour(|editor| editor.spectrum(hsv)))
-        .on_commit(|s: &mut State, _, _| s.finish_colour_drag(false))
-        .on_cancel(|s: &mut State, _, _| s.finish_colour_drag(true))
-        .build(&p.kit())
-        .key("color-picker");
+    let spectrum = controls::colour_picker(
+        ColorPicker::new(s.ui.colour_editor.hsv)
+            .size(spectrum_width, height)
+            .on_change(|s: &mut State, hsv, _| s.drag_colour(|editor| editor.spectrum(hsv)))
+            .on_commit(|s: &mut State, _, _| s.finish_colour_drag(false))
+            .on_cancel(|s: &mut State, _, _| s.finish_colour_drag(true))
+            .build(&p.kit()),
+        s.ui.colour_editor.hsv,
+        |s, hsv| {
+            s.drag_colour(|editor| editor.spectrum(hsv));
+            s.finish_colour_drag(false);
+        },
+    )
+    .key("color-picker");
     let editor = &s.ui.colour_editor;
     let hsl = editor.using_hsl();
     let channels = if hsl {
-        ["Hue", "Saturation", "Lightness", "White"]
+        [
+            ("Hue", tr!("colour.hue")),
+            ("Saturation", tr!("colour.saturation")),
+            ("Lightness", tr!("colour.lightness")),
+            ("White", tr!("colour.white")),
+        ]
     } else {
-        ["Red", "Green", "Blue", "White"]
+        [
+            ("Red", tr!("colour.red")),
+            ("Green", tr!("colour.green")),
+            ("Blue", tr!("colour.blue")),
+            ("White", tr!("colour.white")),
+        ]
     };
     let mut controls = col().w(width).gap(if compact { 4. } else { 8. });
     if wide {
@@ -146,7 +183,7 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
     } else {
         34.
     };
-    for (i, name) in channels
+    for (i, (id, name)) in channels
         .into_iter()
         .take(if white { 4 } else { 3 })
         .enumerate()
@@ -162,14 +199,19 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
                 .gap(12.)
                 .child(
                     el().w(14.)
-                        .child(text(&name[..1]).font(theme::STRONG).color(p.text)),
+                        .child(text(&id[..1]).font(theme::STRONG).color(p.text)),
                 )
-                .child(slider(s, name, i))
+                .child(slider(s, id, name, i))
                 .child(
                     field(s, p, Input::Channel(i), name, format!("color-value/{i}"), h)
                         .w(46.)
                         .pr(if unit.is_empty() { 8. } else { 14. })
-                        .help(format!("{name} from 0 to {}{unit}", editor.maximum(i)))
+                        .help(tr!(
+                            "colour.name_from_0_to_maximum_unit",
+                            name = name,
+                            maximum = editor.maximum(i),
+                            unit = unit
+                        ))
                         .children((!unit.is_empty()).then(|| {
                             text(unit)
                                 .font(theme::TINY)
@@ -219,18 +261,18 @@ fn picker(s: &State, p: &Palette, white: bool) -> El {
                 p,
                 Input::Hex,
                 if white {
-                    "Hex #RRGGBBWW"
+                    tr!("colour.hex_rrggbbww")
                 } else {
-                    "Hex #RRGGBB"
+                    tr!("colour.hex_rrggbb")
                 },
                 "color-hex".into(),
                 h,
             )
             .grow(1.)
             .help(if white {
-                "Use #RRGGBBWW or enter #RRGGBB to keep the white level"
+                tr!("colour.use_rrggbbww_or_enter_rrggbb_to_keep")
             } else {
-                "Use #RRGGBB"
+                tr!("colour.use_rrggbb")
             }),
         )
         .child(
@@ -300,8 +342,9 @@ fn target(
         .min_w(0.)
         .min_h(if touch_picker() { 48. } else { 40. })
         .hover_border(p.accent_soft)
-        .help(format!(
-            "Paint {label} with the selected color on this layer"
+        .help(tr!(
+            "colour.paint_label_with_the_selected_color_on",
+            label = label
         ));
     if compact {
         button.px(5.).gap(5.)
@@ -322,7 +365,7 @@ fn paint(s: &State, p: &Palette, kb: &Keyboard) -> El {
             kb,
             s.ui.layer,
             "paint/keys".into(),
-            "All keys",
+            tr!("colour.all_keys"),
             keys,
             State::paint_keys,
         ));
@@ -368,7 +411,7 @@ pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
             swatch(p, kb.shown(entry), selected)
                 .key(format!("color/{entry}"))
                 .role("button")
-                .label(format!("Color {}", entry + 1))
+                .label(tr!("colour.color_number", number = entry + 1))
                 .checked(selected)
                 .focusable(true)
                 .hover_border(p.text)
@@ -384,12 +427,23 @@ pub(super) fn panel(s: &State, p: &Palette, kb: &Keyboard) -> El {
                 .grow(1.)
                 .min_w(0.)
                 .gap(8.)
-                .child(heading(Icon::Colors, "Palette", "Shared across layers"))
+                .child(heading(
+                    Icon::Colors,
+                    tr!("colour.palette"),
+                    tr!("colour.shared_across_layers"),
+                ))
                 .child(palette)
-                .child(heading(Icon::Paint, "Paint", "Current layer").mt(4.))
+                .child(
+                    heading(
+                        Icon::Paint,
+                        tr!("colour.paint"),
+                        tr!("colour.current_layer"),
+                    )
+                    .mt(4.),
+                )
                 .child(paint(s, p, kb))
                 .child(
-                    text("Select a key or LED to paint it individually.")
+                    text(tr!("colour.select_a_key_or_led_to_paint"))
                         .font(theme::SMALL)
                         .color(p.soft)
                         .wrap(),

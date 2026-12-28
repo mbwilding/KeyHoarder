@@ -4,7 +4,7 @@
 use crate::app::State;
 use crate::model::{
     keycode::{self as kc, Action},
-    multi_actions::ACTION_NAMES,
+    multi_actions::action_names,
 };
 
 use crate::ui::theme::{self, Palette};
@@ -12,14 +12,6 @@ use rune::{El, el, row, text};
 
 pub const HEIGHT: f32 = 62.0;
 pub const COMPACT_HEIGHT: f32 = 52.;
-
-const TITLES: [&str; 5] = [
-    "Tap",
-    "Hold",
-    "Tap then hold",
-    "Double tap",
-    "Double tap hold",
-];
 
 /// Arrows onto a key: one per tap, with a bar under the key while it is held.
 const ICONS: [&str; 5] = [
@@ -30,29 +22,47 @@ const ICONS: [&str; 5] = [
     "M12 2v5M9.5 5 12 7.5 14.5 5M9.5 9.5 12 12l2.5-2.5M5 17h14M5 20h14",
 ];
 
-const HINTS: [&str; 5] = [
-    "Press and release once.",
-    "Keep the key down.",
-    "Tap, then press again and hold.",
-    "Tap twice quickly.",
-    "Tap twice and hold the second.",
-];
+fn shared_label(shared: usize) -> String {
+    const KEY: rune_i18n::PluralKey =
+        rune_i18n::PluralKey::named(crate::i18n::PLURALS, "actions.shared");
+    crate::i18n::LANGUAGE.plural_format(KEY, shared as u64, &[])
+}
 
 /// One card per action. `slots` holds a key code per action with 0 for none; `shared` is how
 /// many other keys use the same actions.
 pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared: usize) -> El {
+    let titles = [
+        tr!("actions.tap"),
+        tr!("actions.hold"),
+        tr!("actions.tap_then_hold"),
+        tr!("actions.double_tap"),
+        tr!("actions.double_tap_hold"),
+    ];
+    let hints = [
+        tr!("actions.press_and_release_once"),
+        tr!("actions.keep_the_key_down"),
+        tr!("actions.tap_then_press_again_and_hold"),
+        tr!("actions.tap_twice_quickly"),
+        tr!("actions.tap_twice_and_hold_the_second"),
+    ];
     let narrow = super::picker::compact();
     if narrow {
         let mut cards = el().key("actions").w_full().equal_columns(5).gap(4.);
-        let short = ["Tap", "Hold", "Tap hold", "2 taps", "2x hold"];
+        let short = [
+            tr!("actions.tap"),
+            tr!("actions.hold"),
+            tr!("actions.tap_hold"),
+            tr!("actions.2_taps"),
+            tr!("actions.2x_hold"),
+        ];
         for (i, title) in short.into_iter().enumerate() {
             let code = slots.map_or(kc::NO_KEY, |s| s[i]);
             let active = slots.is_some() && chosen == Some(i);
             let value = if code == kc::NO_KEY {
                 if i == 0 {
-                    "No key".into()
+                    tr!("keycode.no_key").into()
                 } else {
-                    "Unset".into()
+                    tr!("actions.unset").into()
                 }
             } else {
                 kc::describe(code).compact()
@@ -61,8 +71,8 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                 .action_card(active, slots.is_some())
                 .key(format!("action/{i}"))
                 .role("button")
-                .label(format!("{} · {}", TITLES[i], kc::action_label(code)))
-                .help(format!("{} {}", HINTS[i], kc::name(code)))
+                .label(format!("{} · {}", titles[i], kc::action_label(code)))
+                .help(format!("{} {}", hints[i], kc::name(code)))
                 .focusable(slots.is_some())
                 .h(COMPACT_HEIGHT)
                 .min_w(0.)
@@ -72,7 +82,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                 .radius(theme::RADIUS)
                 .child(
                     text(if crate::ui::room() >= 590. {
-                        TITLES[i]
+                        titles[i]
                     } else {
                         title
                     })
@@ -104,20 +114,17 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
         }
         if shared > 0 {
             return rune::col().gap(4.).child(cards).child(
-                text(format!(
-                    "Shared with {shared} other key{}",
-                    if shared == 1 { "" } else { "s" }
-                ))
-                .key("actions-shared")
-                .font(theme::SMALL)
-                .color(p.muted),
+                text(shared_label(shared))
+                    .key("actions-shared")
+                    .font(theme::SMALL)
+                    .color(p.muted),
             );
         }
         return cards;
     }
     let mut cards = row().key("actions").w_full().h(HEIGHT).gap(4.0);
 
-    for i in 0..TITLES.len() {
+    for i in 0..titles.len() {
         let code = slots.map_or(kc::NO_KEY, |s| s[i]);
         let on = slots.is_some() && chosen == Some(i);
         let (what, mods) = match kc::decode(code) {
@@ -130,9 +137,13 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             _ => (kc::action_label(code), 0),
         };
         let mut value = row().gap(6.0).items_center().child(if what.is_empty() {
-            text(if i == 0 { "No key" } else { "Not set" })
-                .font(theme::BODY)
-                .color(p.faint)
+            text(if i == 0 {
+                tr!("keycode.no_key")
+            } else {
+                tr!("actions.not_set")
+            })
+            .font(theme::BODY)
+            .color(p.faint)
         } else if code == hid_reports::names::BLUETOOTH_PAIRING {
             super::controls::line_icon(p, super::BLUETOOTH_ICON, false)
         } else {
@@ -157,8 +168,12 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             .action_card(on, slots.is_some())
             .key(format!("action/{i}"))
             .role("button")
-            .label(format!("{} · {}", ACTION_NAMES[i], kc::action_label(code)))
-            .help(format!("{} {}", HINTS[i], kc::name(code)))
+            .label(format!(
+                "{} · {}",
+                action_names()[i],
+                kc::action_label(code)
+            ))
+            .help(format!("{} {}", hints[i], kc::name(code)))
             .focusable(slots.is_some())
             .grow(1.0)
             .flex_basis(0.0)
@@ -177,7 +192,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                         if on { p.accent_soft } else { p.soft },
                         18.,
                     ))
-                    .child(text(TITLES[i]).font(theme::SMALL).color(p.soft)),
+                    .child(text(titles[i]).font(theme::SMALL).color(p.soft)),
             )
             .child(value);
         if slots.is_some() {
@@ -188,13 +203,10 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
     if shared > 0 {
         cards = cards.child(
             el().key("actions-shared").w(120.0).h_full().center().child(
-                text(format!(
-                    "Shared with {shared} other key{}",
-                    if shared == 1 { "" } else { "s" }
-                ))
-                .font(theme::SMALL)
-                .color(p.soft)
-                .wrap(),
+                text(shared_label(shared))
+                    .font(theme::SMALL)
+                    .color(p.soft)
+                    .wrap(),
             ),
         );
     }

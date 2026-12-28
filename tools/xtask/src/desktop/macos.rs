@@ -53,6 +53,23 @@ pub(super) fn package(
     let contents = app.join("Contents");
     let executable = contents.join("MacOS").join(NAME);
     fs::create_dir_all(contents.join("MacOS"))?;
+    let agents = contents.join("Library/LaunchAgents");
+    fs::create_dir_all(&agents)?;
+    fs::write(
+        agents.join("com.keyhoarder.configurator.login.plist"),
+        format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.keyhoarder.configurator.login</string>
+    <key>BundleProgram</key><string>Contents/MacOS/{NAME}</string>
+    <key>ProgramArguments</key><array><string>{NAME}</string><string>--login</string></array>
+    <key>RunAtLoad</key><true/>
+</dict>
+</plist>
+"#
+        ),
+    )?;
     let resources = contents.join("Resources");
     licences(root, &resources)?;
     let arm = target.join("aarch64-apple-darwin/release");

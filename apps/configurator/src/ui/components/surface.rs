@@ -27,7 +27,7 @@ pub fn reading(p: &Palette, s: &State) -> El {
         .or_else(|| s.kb.as_ref()?.layout.map(|layout| layout.display_name))
         .unwrap_or("keyboard");
     let (done, total) = s.read_progress;
-    let title = format!("Reading {name}…");
+    let title = tr!("section.reading_name", name = name);
     let mut header = row()
         .items_center()
         .gap(10.)
@@ -216,22 +216,26 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
 
 fn icon(title: &str) -> Option<Icon> {
     Some(match title {
-        "Layers" | "Overlay" => Icon::Layers,
-        "Tap and hold" => Icon::TapHold,
-        "Auto shift" => Icon::Shift,
-        "Chords" => Icon::Chords,
-        "Caps word" => Icon::Caps,
-        "Mouse" => Icon::Mouse,
-        "Lighting" | "Lighting effect" => Icon::Lighting,
-        "Battery" | "Battery level" => Icon::Battery,
-        "Wired" => Icon::Wired,
-        "Factory defaults" => Icon::Reset,
-        "Restore a backup" => Icon::Restore,
-        "Radio" | "Wireless" => Icon::Wireless,
-        "Other settings" => Icon::Settings,
-        "Save a backup" => Icon::Backup,
-        "Installed firmware" => Icon::Firmware,
-        "Update" => Icon::Restore,
+        v if v == tr!("picker.layers") || v == tr!("overlay.overlay") => Icon::Layers,
+        v if v == tr!("settings.tap_and_hold") => Icon::TapHold,
+        v if v == tr!("settings.auto_shift") => Icon::Shift,
+        v if v == tr!("settings.chords") => Icon::Chords,
+        v if v == tr!("settings.caps_word") => Icon::Caps,
+        v if v == tr!("settings.mouse") => Icon::Mouse,
+        v if v == tr!("settings.lighting") || v == tr!("preferences.lighting_effect") => {
+            Icon::Lighting
+        }
+        v if v == tr!("settings.battery") || v == tr!("picker.battery_level") => Icon::Battery,
+        v if v == tr!("settings.wired") => Icon::Wired,
+        v if v == tr!("preferences.factory_defaults") => Icon::Reset,
+        v if v == tr!("preferences.restore_a_backup") => Icon::Restore,
+        v if v == tr!("settings.radio") || v == tr!("settings.wireless") => Icon::Wireless,
+        v if v == tr!("devices.general") => Icon::Settings,
+        v if v == tr!("devices.startup_and_tray") => Icon::Play,
+        v if v == tr!("overlay.overlay_appearance") => Icon::Colors,
+        v if v == tr!("preferences.save_a_backup") => Icon::Backup,
+        v if v == tr!("firmware.installed_firmware") => Icon::Firmware,
+        v if v == tr!("firmware.update") => Icon::Restore,
         _ => return None,
     })
 }
@@ -331,6 +335,30 @@ pub fn modal(p: &Palette, [width, height]: [f32; 2], panel: El, dismiss: fn(&mut
         )
 }
 
+pub fn info(p: &Palette, hint: &str) -> El {
+    let message = hint.to_owned();
+    el().size(18., 18.)
+        .role("button")
+        .focusable(true)
+        .hover_fill(p.tool_hover)
+        .on_press(move |s: &mut State| s.notify(Tone::Info, message.clone()))
+        .radius(9.)
+        .border(1., p.muted)
+        .center()
+        .label(hint)
+        .help(hint)
+        .child(text("i").font(theme::TINY).color(p.muted))
+}
+
+pub fn setting_name(p: &Palette, label: &str, hint: &str, ink: rune::Color) -> El {
+    row()
+        .shrink()
+        .gap(8.)
+        .items_center()
+        .children((!hint.is_empty()).then(|| info(p, hint)))
+        .child(text(label).font(theme::STRONG).color(ink).wrap().shrink())
+}
+
 pub fn slider_row(
     p: &Palette,
     label: &str,
@@ -339,23 +367,7 @@ pub fn slider_row(
     ends: (&str, &str),
     control: El,
 ) -> El {
-    let mut name = row().shrink().gap(8.0).items_center().child(
-        text(label)
-            .font(theme::STRONG)
-            .color(p.soft)
-            .wrap()
-            .shrink(),
-    );
-    if !hint.is_empty() {
-        name = name.child(
-            el().size(18.0, 18.0)
-                .radius(9.0)
-                .border(1.0, p.muted)
-                .center()
-                .help(hint)
-                .child(text("i").font(theme::TINY).color(p.muted)),
-        );
-    }
+    let name = setting_name(p, label, hint, p.soft);
     // Fixed widths, so every track in a card starts and ends at the same place.
     let end = |t: &str, right: bool| {
         let label = text(t.to_owned()).font(theme::SMALL).color(p.muted);
@@ -392,12 +404,7 @@ pub fn setting_row(p: &Palette, label: &str, hint: &str, value: &str, control: E
     } else {
         col().w(216.)
     };
-    let mut texts = label_box
-        .gap(3.0)
-        .child(text(label).font(theme::STRONG).color(p.text));
-    if !hint.is_empty() {
-        texts = texts.child(text(hint).font(theme::SMALL).color(p.muted).wrap().w_full());
-    }
+    let texts = label_box.child(setting_name(p, label, hint, p.text));
     // On a narrow screen the control sits under its label.
     let mut line = if crate::ui::narrow() {
         col().w_full().gap(10.0)

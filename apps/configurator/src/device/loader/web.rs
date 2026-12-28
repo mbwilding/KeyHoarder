@@ -56,7 +56,10 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: Target, automat
                 s.flash = Flash::Idle;
                 s.flash_before = None;
                 s.go(crate::app::Page::Devices);
-                s.notify(crate::app::Tone::Info, "Firmware installed. Select Connect USB to reconnect. Settings haven’t been checked.");
+                s.notify(
+                    crate::app::Tone::Info,
+                    tr!("web.firmware_installed_select_connect_usb_to_reconnect"),
+                );
             }
         });
     });

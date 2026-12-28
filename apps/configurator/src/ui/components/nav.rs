@@ -90,7 +90,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         let fits = |label: &str| rune::text::measure(label, &[], font, None).0 <= limit;
         let board = s.ready().and_then(|kb| kb.layout);
         board
-            .map_or("Keyboard", |board| {
+            .map_or(tr!("manager.keyboard"), |board| {
                 if fits(board.display_name) {
                     return board.display_name;
                 }
@@ -129,7 +129,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .key("keyboard-select")
         .role("button")
         .focusable(true)
-        .label("Choose keyboard")
+        .label(tr!("nav.choose_keyboard"))
         .help(s.session_name())
         .w_full()
         .h(40.)
@@ -167,7 +167,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
             let id = session.id;
             let name = session.session_name();
             let sub = session.device.as_ref().map_or_else(
-                || "Virtual keyboard".to_string(),
+                || tr!("nav.virtual_keyboard").to_string(),
                 crate::device::Found::description,
             );
             list = list.child(
@@ -201,7 +201,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         list.child(super::controls::tool(
             p,
             "keyboard-home",
-            "Home",
+            tr!("app.home"),
             true,
             State::go_home,
         ))
@@ -218,10 +218,10 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
 /// Whether a keyboard is connected, or its battery levels once they are known.
 pub fn status(s: &State, p: &Palette) -> El {
     let (dot, line) = match &s.link {
-        Link::Idle => (p.faint, "No keyboard"),
-        Link::Connecting => (p.warn, "Connecting"),
-        Link::Connected(_) => (p.good, "Connected"),
-        Link::Failed(_) => (p.bad, "Failed"),
+        Link::Idle => (p.faint, tr!("nav.no_keyboard")),
+        Link::Connecting => (p.warn, tr!("nav.connecting")),
+        Link::Connected(_) => (p.good, tr!("battery.connected")),
+        Link::Failed(_) => (p.bad, tr!("nav.failed")),
     };
     let compact = crate::ui::room() < crate::ui::SMALL_HEADER;
     let group = p
@@ -242,9 +242,9 @@ pub fn status(s: &State, p: &Palette) -> El {
     let mut group = group.key("battery-status");
     for (index, side) in sides.iter().enumerate() {
         let name = if sides.len() == 1 {
-            "Keyboard"
+            tr!("manager.keyboard")
         } else {
-            ["Left", "Right"][index]
+            [tr!("nav.left"), tr!("nav.right")][index]
         };
         let status = super::battery::status(side, s.simulated());
         let gauge = super::battery::Gauge::new(p, side);
@@ -306,8 +306,8 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
     }
     mark.key("nav/Home")
         .role("button")
-        .label("Home")
-        .help("KeyHoarder home")
+        .label(tr!("app.home"))
+        .help(tr!("nav.keyhoarder_home"))
         .focusable(true)
         .on_press(State::go_home)
 }
@@ -316,7 +316,10 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     let home = logo(p, LOGO, true);
     #[cfg(not(target_arch = "wasm32"))]
     let home = if let Some(version) = s.manager.updates.available() {
-        let title = format!("KeyHoarder {version} available. Open Home to download.");
+        let title = tr!(
+            "nav.keyhoarder_version_available_open_home_to_download",
+            version = version
+        );
         home.label(title.clone()).help(title).child(
             super::controls::update_badge(p, 18.)
                 .key("desktop-badge")
@@ -353,7 +356,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .child(command(
             p,
             "expand".into(),
-            "Expand keyboard",
+            tr!("nav.expand_keyboard"),
             Icon::Expand.badge(p, 32.),
             State::toggle_expanded,
         ))

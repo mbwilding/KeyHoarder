@@ -3326,12 +3326,14 @@ fn desktop_updates_follow_the_global_preference_across_keyboards() {
     click(&mut rt, "nav/Layout");
     click(&mut rt, "nav/Home");
     assert!(rt.find("desktop-download").is_some());
+    click(&mut rt, "app-settings");
     click(&mut rt, "desktop-updates");
     assert!(!rt.state.manager.updates.enabled);
     assert!(rt.find("desktop-download").is_none());
     change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER));
     assert!(rt.find("desktop-badge").is_none());
     click(&mut rt, "nav/Home");
+    click(&mut rt, "app-settings");
     click(&mut rt, "desktop-updates");
     assert!(rt.state.manager.updates.enabled);
 }
@@ -3674,6 +3676,7 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
         rt.clear_color(),
         rune::Color::srgb(0xf4f4fb).premul_srgb(1.)
     );
+    click(&mut rt, "app-settings");
     assert_eq!(Theme::ALL, [Theme::System, Theme::Dark, Theme::Light]);
     for choice in Theme::ALL {
         click(&mut rt, "appearance");
@@ -3691,6 +3694,7 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
             assert_eq!(rt.clear_color(), rune::Color::srgb(page).premul_srgb(1.));
         }
     }
+    click(&mut rt, "settings-back");
     click(&mut rt, &edit);
     assert_eq!(rt.state.record().unwrap(), original);
     assert!(!rt.state.ready().unwrap().dirty);
@@ -3700,6 +3704,7 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
 fn theme_picker_works_before_connecting() {
     use crate::ui::theme::Theme;
     let mut rt = runtime(State::new());
+    click(&mut rt, "app-settings");
     click(&mut rt, "appearance");
     click(&mut rt, "appearance/Light");
     assert_eq!(rt.state.manager.appearance, Theme::Light);
@@ -3707,6 +3712,27 @@ fn theme_picker_works_before_connecting() {
     click(&mut rt, "appearance/Dark");
     assert_eq!(rt.state.manager.appearance, Theme::Dark);
     assert!(rt.find("theme-list").is_none());
+}
+
+#[test]
+fn login_preferences_are_available_without_a_keyboard() {
+    let mut state = State::new();
+    state.manager.startup.status = Some(rune::LoginItemStatus::Disabled);
+    let mut rt = runtime(state);
+    click(&mut rt, "app-settings");
+    assert!(rt.state.manager.startup.open_editor);
+    click(&mut rt, "open-single-keyboard");
+    assert!(!rt.state.manager.startup.open_editor);
+    assert!(rt.find("start-at-login").is_some());
+    assert!(!rt.state.manager.startup.close_to_tray);
+    click(&mut rt, "close-to-tray");
+    assert!(rt.state.manager.startup.close_to_tray);
+    assert!(!rt.state.manager.startup.tray);
+    assert!(rt.find("login-tray").is_some());
+    change(&mut rt, |s| {
+        s.manager.startup.status = Some(rune::LoginItemStatus::Enabled)
+    });
+    assert!(rt.find("login-tray").is_some());
 }
 
 #[test]
@@ -3718,7 +3744,17 @@ fn home_preferences_and_theme_menu_stay_on_screen() {
         (412., 760.),
         (320., 640.),
     ] {
-        let mut rt = sized(State::new(), size);
+        let mut state = State::new();
+        state.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
+        let mut rt = sized(state, size);
+        click(&mut rt, "app-settings");
+        for key in ["start-at-login", "login-tray", "close-to-tray"] {
+            let ([x, y, w, h], _) = rt.presented(key).unwrap();
+            assert!(
+                x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1,
+                "{key} at {size:?} {x} {y} {w} {h}"
+            );
+        }
         let ([left, _, width, _], _) = rt.presented("appearance").unwrap();
         if firmware_installer::Package::hosted() {
             let ([x, y, w, h], _) = rt.presented("desktop-updates").unwrap();
@@ -3958,4 +3994,73 @@ fn wired_defy_requires_the_uf2_before_the_scanners_and_never_offers_n2() {
     assert!(rt.find("wired-guide").is_some());
     assert!(rt.find("wired-connect").is_none());
     assert!(rt.find("install-action").is_none());
+}
+
+fn shift(rt: &mut Runtime<State>, down: bool) {
+    rt.physical_input(rune::PhysicalInput::Modifiers(rune::Mods {
+        shift: down,
+        ..Default::default()
+    }));
+    settle(rt);
+}
+
+#[test]
+fn shift_drag_uses_individual_firmware_values() {
+    let mut rt = sized(connected(), (1888., 654.));
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Lighting");
+    let field = Field::AnimationSpeed;
+    change(&mut rt, |s| s.set_setting(field, 100));
+    let [x, y, w, h] = rt
+        .presented(&format!("setting/{}", field.name()))
+        .unwrap()
+        .0;
+    shift(&mut rt, true);
+    rt.pointer_down(x + w * 0.25, y + h / 2.);
+    rt.pointer_move(x + w * 0.65, y + h / 2.);
+    settle(&mut rt);
+    shift(&mut rt, false);
+    rt.pointer_up(x + w * 0.65, y + h / 2.);
+    settle(&mut rt);
+    let delta = (175. * 0.4 * crate::ui::components::controls::FINE_DRAG_SCALE).round() as u16;
+    assert_eq!(field.get(&rt.state.ready().unwrap().settings), 100 + delta);
+    press(
+        &mut rt,
+        rune::Key::Right,
+        rune::Mods {
+            shift: true,
+            ..Default::default()
+        },
+    );
+    assert_eq!(field.get(&rt.state.ready().unwrap().settings), 101 + delta);
+}
+
+#[test]
+fn shift_drag_slows_colour_channels_and_spectrum() {
+    let mut rt = runtime(connected());
+    click(&mut rt, "picker-tab/Colors");
+    click(&mut rt, "color/15");
+    let [x, y, w, h] = rt.presented("color-red").unwrap().0;
+    shift(&mut rt, true);
+    rt.pointer_down(x + w * 0.25, y + h / 2.);
+    rt.pointer_move(x + w * 0.65, y + h / 2.);
+    rt.pointer_up(x + w * 0.65, y + h / 2.);
+    settle(&mut rt);
+    let scale = crate::ui::components::controls::FINE_DRAG_SCALE;
+    assert_eq!(
+        rt.state.ui.colour_editor.channels()[0],
+        (255. * 0.4 * scale).round() as u8
+    );
+    let [x, y, w, h] = rt.presented("square").unwrap().0;
+    let before = rt.state.ui.colour_editor.hsv;
+    rt.pointer_down(x + w * 0.8, y + h * 0.8);
+    rt.pointer_move(x + w * 0.3, y + h * 0.3);
+    rt.pointer_up(x + w * 0.3, y + h * 0.3);
+    settle(&mut rt);
+    let after = rt.state.ui.colour_editor.hsv;
+    assert!(
+        (before.s - after.s - 0.5 * scale).abs() < 0.001,
+        "{before:?} {after:?}"
+    );
+    assert!((after.v - before.v - 0.5 * scale).abs() < 0.001);
 }

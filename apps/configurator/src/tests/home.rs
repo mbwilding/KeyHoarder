@@ -262,7 +262,7 @@ fn logo_returns_home_without_losing_sessions_or_edits() {
         click(&mut rt, "nav/Home");
         assert!(rt.find("workspace-dialog").is_none());
         assert!(rt.find("keyboard").is_none());
-        assert!(rt.find("appearance").is_some());
+        assert!(rt.find("app-settings").is_some());
         assert!(rt.find("nav/Firmware").is_some());
         assert_eq!(rt.state.sessions().count(), 1);
         change(&mut rt, |s| {
@@ -296,7 +296,7 @@ fn home_leaves_virtual_selection_and_firmware_setup() {
     for key in ["add-virtual", "nav/Firmware"] {
         click(&mut rt, key);
         click(&mut rt, "nav/Home");
-        assert!(rt.find("appearance").is_some());
+        assert!(rt.find("app-settings").is_some());
         assert!(rt.find("nav/Home").is_none());
         assert_eq!(rt.state.sessions().count(), 0);
     }
@@ -389,7 +389,7 @@ fn empty_home_offers_a_virtual_defy() {
         assert!(rt.find("quick-start").is_none());
         for key in [
             "try-defy",
-            "appearance",
+            "app-settings",
             "add-virtual",
             "nav/Firmware",
             "github",
@@ -484,4 +484,57 @@ fn home_tracks_the_host_and_each_half_without_polling() {
         rt.state.sessions().next().unwrap().connection_label(),
         "USB"
     );
+}
+
+#[test]
+fn auto_open_requires_one_keyboard_on_home() {
+    let mut s = State::new();
+    assert!(!s.should_open_editor());
+    let keyboard = crate::device::Found {
+        bluetooth: false,
+        name: "Test".into(),
+        path: "test".into(),
+        id: None,
+    };
+    s.scanned(vec![keyboard.clone()]);
+    assert!(s.should_open_editor());
+    s.ui.app_settings = true;
+    assert!(!s.should_open_editor());
+    s.go_home();
+    s.toggle_open_editor();
+    assert!(!s.should_open_editor());
+    s.toggle_open_editor();
+    assert!(s.should_open_editor());
+    s.manager.found.push(keyboard);
+    assert!(!s.should_open_editor());
+}
+
+#[test]
+fn desktop_home_and_settings_rely_on_automatic_detection() {
+    for width in [320., 365., 390., 440., 500., 820., 1033.] {
+        let mut rt = sized(State::new(), (width, 700.));
+        let mut right = 0.;
+        let y = rt.find("nav/Firmware").unwrap().1;
+        for key in [
+            "nav/Firmware",
+            "add-virtual",
+            "app-settings",
+            "discord",
+            "github",
+        ] {
+            let ([x, _, w, _], _) = rt.presented(key).unwrap();
+            assert!(
+                x >= right && x + w <= width - 20.,
+                "{key} at {width}: {x} + {w}"
+            );
+            assert!((rt.find(key).unwrap().1 - y).abs() < 1.);
+            if width <= 390. {
+                assert_eq!(w, 36.);
+            }
+            right = x + w;
+        }
+        assert!(rt.find("connect-keyboard").is_none());
+        click(&mut rt, "app-settings");
+        assert!(rt.find("connect-keyboard").is_none());
+    }
 }

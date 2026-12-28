@@ -245,9 +245,13 @@ fn key_button(key: El, face: &Face, index: usize) -> El {
         .focusable(true);
     match &face.chord {
         Some(badge) => key
-            .label(format!("Key {index}. {}", badge.help))
+            .label(tr!(
+                "keyboard.key_index_badge_help",
+                index = index,
+                badge_help = badge.help
+            ))
             .help(badge.help.clone()),
-        None => key.label(format!("Key {index}")),
+        None => key.label(tr!("keyboard.key_index", index = index)),
     }
 }
 
@@ -376,7 +380,11 @@ pub fn lit(
             drawn = drawn.child(
                 el().key(format!("glow/{led}"))
                     .role("button")
-                    .label(format!("{} LED {}", strip.name, i + 1))
+                    .label(tr!(
+                        "keyboard.strip_name_led_number",
+                        strip_name = strip.name,
+                        number = i + 1
+                    ))
                     .size(length, thick)
                     .radius(thick / 2.0)
                     .fill(color.unwrap_or(p.raised))

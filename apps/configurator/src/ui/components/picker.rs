@@ -27,14 +27,14 @@ pub enum PickerTab {
 impl PickerTab {
     pub fn title(self) -> &'static str {
         match self {
-            Self::Keys => "Keys & Shortcuts",
-            Self::Layers => "Layers & Modifiers",
-            Self::Macros => "Macros",
-            Self::Media => "Media & LED",
-            Self::Mouse => "Mouse",
-            Self::Wireless => "Wireless",
-            Self::Chords => "Chords",
-            Self::Colors => "Colors",
+            Self::Keys => tr!("picker.keys_shortcuts"),
+            Self::Layers => tr!("picker.layers_modifiers"),
+            Self::Macros => tr!("picker.macros"),
+            Self::Media => tr!("picker.media_led"),
+            Self::Mouse => tr!("settings.mouse"),
+            Self::Wireless => tr!("settings.wireless"),
+            Self::Chords => tr!("settings.chords"),
+            Self::Colors => tr!("picker.colors"),
         }
     }
 }
@@ -371,7 +371,7 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
     let toggle = row()
         .key("pick/more")
         .role("button")
-        .label("F13 to F24")
+        .label(tr!("picker.f13_to_f24"))
         .focusable(enabled)
         .disabled(!enabled)
         .size(2.0 * key_width() + KEY_GAP, KEY_H)
@@ -438,8 +438,11 @@ fn layout_selector(s: &State, p: &Palette) -> El {
     let trigger = row()
         .key("picker-layout")
         .role("button")
-        .label(format!("Picker layout, {}", current.name))
-        .help("Change the layout of this picker")
+        .label(tr!(
+            "picker.picker_layout_current_name",
+            current_name = current.name
+        ))
+        .help(tr!("picker.change_the_layout_of_this_picker"))
         .focusable(true)
         .size(width, if compact() { 38. } else { KEY_H })
         .px(10.)
@@ -496,9 +499,9 @@ fn touch_keys(s: &State, p: &Palette, current: Option<u8>, enabled: bool) -> El 
             .justify_between()
             .child(
                 text(if enabled {
-                    "Key layout"
+                    tr!("picker.key_layout")
                 } else {
-                    "Select a key"
+                    tr!("picker.select_a_key")
                 })
                 .font(theme::TOOL)
                 .color(p.soft),
@@ -510,11 +513,23 @@ fn touch_keys(s: &State, p: &Palette, current: Option<u8>, enabled: bool) -> El 
     }
     let mut groups = el().equal_columns(5).gap(4.);
     for (group, label, title) in [
-        (KeyGroup::Letters, "ABC", "Letters"),
-        (KeyGroup::Symbols, "123", "Numbers and symbols"),
-        (KeyGroup::Function, "Fn", "Function keys"),
-        (KeyGroup::Navigation, "Nav", "Navigation"),
-        (KeyGroup::Numpad, "Pad", "Number pad"),
+        (KeyGroup::Letters, "ABC", tr!("picker.letters")),
+        (KeyGroup::Symbols, "123", tr!("picker.numbers_and_symbols")),
+        (
+            KeyGroup::Function,
+            tr!("picker.fn"),
+            tr!("picker.function_keys"),
+        ),
+        (
+            KeyGroup::Navigation,
+            tr!("picker.nav"),
+            tr!("picker.navigation"),
+        ),
+        (
+            KeyGroup::Numpad,
+            tr!("picker.pad"),
+            tr!("picker.number_pad"),
+        ),
     ] {
         groups = groups.child(
             chip(
@@ -658,7 +673,7 @@ fn key_grid(s: &State, p: &Palette, current: Option<u8>, enabled: bool) -> El {
             .fill(p.card)
             .border(1., p.line)
             .child(
-                text("Select a key above to start")
+                text(tr!("picker.select_a_key_above_to_start"))
                     .font(theme::TITLE)
                     .color(p.text),
             );
@@ -691,9 +706,9 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
         shortcut = shortcut
             .child(
                 text(if s.picking_result() {
-                    "Modifiers"
+                    tr!("picker.modifiers")
                 } else {
-                    "Create a shortcut"
+                    tr!("picker.create_a_shortcut")
                 })
                 .font(theme::STRONG)
                 .color(if can { p.text } else { p.faint }),
@@ -761,7 +776,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             chip(
                 p,
                 "pick/none",
-                "No key",
+                tr!("keycode.no_key"),
                 code == Some(kc::NO_KEY),
                 enabled,
                 |s| s.pick(kc::NO_KEY),
@@ -773,7 +788,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             chip(
                 p,
                 "pick/transparent",
-                "Transparent",
+                tr!("keycode.transparent"),
                 code == Some(kc::TRANSPARENT),
                 enabled,
                 |s| s.pick(kc::TRANSPARENT),
@@ -788,7 +803,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             .child(field(
                 p,
                 "custom-code",
-                "Key code",
+                tr!("picker.key_code"),
                 &s.ui.custom_code,
                 78.0,
                 |s: &mut State| &mut s.ui.custom_code,
@@ -797,7 +812,7 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             .child(tool(
                 p,
                 "custom-code-set",
-                "Set code",
+                tr!("picker.set_code"),
                 enabled,
                 State::apply_custom_code,
             ))
@@ -807,8 +822,8 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
     let basics = basics.child(
         el().key("custom-toggle")
             .role("button")
-            .label("Key code")
-            .help("Set a raw key code")
+            .label(tr!("picker.key_code"))
+            .help(tr!("picker.set_a_raw_key_code"))
             .focusable(true)
             .size(36.0, 36.0)
             .center()
@@ -944,7 +959,7 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
         hold_chips = hold_chips.child(chip(
             p,
             format!("taphold/layer/{n}"),
-            &format!("Layer {}", n + 1),
+            &tr!("picker.layer_number", number = n + 1),
             on,
             tap.is_some(),
             move |s: &mut State| {
@@ -955,8 +970,11 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
         ));
     }
     let hint = match tap {
-        Some(usage) => format!("{} on tap, and when held:", kc::usage_name(usage)),
-        None => "Assign an ordinary key first, then choose what it does when held.".into(),
+        Some(usage) => tr!(
+            "picker.key_on_tap_and_when_held",
+            key = kc::usage_name(usage)
+        ),
+        None => tr!("picker.assign_an_ordinary_key_first_then_choose").into(),
     };
     (if crate::ui::narrow() {
         col().w_full()
@@ -966,14 +984,22 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
     .gap(16.0)
     .child(group(
         p,
-        "Layer shift while held",
+        tr!("picker.layer_shift_while_held"),
         numbered(kc::LAYER_SHIFT, layers),
     ))
-    .child(group(p, "Move to layer", numbered(kc::LAYER_LOCK, layers)))
-    .child(group(p, "Toggle layer", numbered(kc::LAYER_TOGGLE, layers)))
     .child(group(
         p,
-        "One shot layer",
+        tr!("picker.move_to_layer"),
+        numbered(kc::LAYER_LOCK, layers),
+    ))
+    .child(group(
+        p,
+        tr!("picker.toggle_layer"),
+        numbered(kc::LAYER_TOGGLE, layers),
+    ))
+    .child(group(
+        p,
+        tr!("picker.one_shot_layer"),
         numbered(kc::ONESHOT_LAYER, layers.min(kc::ONESHOT_LAYERS)),
     ))
     .children(
@@ -981,10 +1007,10 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
             .then(|| {
                 group(
                     p,
-                    "Other",
+                    tr!("picker.other"),
                     row().child(code_chip(
                         p,
-                        "Caps Word",
+                        tr!("picker.caps_word"),
                         kc::name(kc::CAPS_WORD),
                         kc::CAPS_WORD,
                         code,
@@ -992,12 +1018,12 @@ fn layers_tab(kb: &Keyboard, p: &Palette, code: Option<u16>, tap_hold_chips: boo
                 )
             }),
     )
-    .child(group(p, "One shot modifier", oneshot))
+    .child(group(p, tr!("picker.one_shot_modifier"), oneshot))
     // Where a key's own hold action is shown, that replaces these.
     .children(tap_hold_chips.then(|| {
         group(
             p,
-            "Tap-hold",
+            tr!("picker.tap_hold"),
             col()
                 .gap(8.0)
                 .child(text(hint).font(theme::BODY).color(p.soft))
@@ -1101,12 +1127,12 @@ fn specials(
         let target = special.code;
         let selected = code.is_some_and(|key| kc::same_action(key, target));
         let label = match (special.top, special.label) {
-            ("", "Flash") => "Flash",
-            ("Batt", "Level") => "Battery level",
+            ("", "Flash") => tr!("picker.flash"),
+            ("Batt", "Level") => tr!("picker.battery_level"),
             ("", "Bluetooth") => "",
-            ("Screen", "Dim") => "Dim screen",
-            ("Screen", "Bright") => "Brighten screen",
-            _ => special.name,
+            ("Screen", "Dim") => tr!("picker.dim_screen"),
+            ("Screen", "Bright") => tr!("picker.brighten_screen"),
+            _ => kc::special_name(special),
         };
         super::controls::tile(
             p,
@@ -1117,11 +1143,11 @@ fn specials(
             code.is_some(),
             move |s| s.pick(target),
         )
-        .label(special.name)
+        .label(kc::special_name(special))
         .help(if target == hid_reports::names::OVERLAY {
-            "Tap to toggle Overlay in the desktop app or hold for a quick look. Requires updated firmware."
+            tr!("picker.tap_to_toggle_overlay_in_the_desktop")
         } else {
-            special.name
+            kc::special_name(special)
         })
     }));
     if crate::ui::room() >= 920. {
@@ -1143,7 +1169,7 @@ pub fn summary(codes: impl Iterator<Item = u16>) -> String {
         .map(|c| kc::describe(c).compact())
         .collect();
     if parts.is_empty() {
-        "Empty".into()
+        tr!("picker.empty").into()
     } else {
         parts.join(" ")
     }
@@ -1178,11 +1204,11 @@ pub fn with_extras(s: &State, p: &Palette, code: Option<u16>, extras: Extras) ->
 
 fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
     let preview = if draft.listening {
-        "Press a shortcut…".into()
+        tr!("picker.press_a_shortcut").into()
     } else if draft.base != kc::NO_KEY {
         kc::action_label(draft.code())
     } else if draft.mods == 0 {
-        "Choose a key".into()
+        tr!("picker.choose_a_key").into()
     } else {
         let mut parts: Vec<_> = kc::modifiers()
             .into_iter()
@@ -1197,7 +1223,7 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
         .min_w(0.)
         .gap(5.)
         .child(
-            text(format!("Chord #{} result", index + 1))
+            text(tr!("picker.chord_number_result", number = index + 1))
                 .font(theme::SMALL)
                 .color(p.soft),
         )
@@ -1213,9 +1239,9 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
         p,
         "chord-record",
         if draft.listening {
-            "Stop listening"
+            tr!("picker.stop_listening")
         } else {
-            "Type shortcut"
+            tr!("picker.type_shortcut")
         },
         draft.listening,
         true,
@@ -1227,7 +1253,7 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
             s.stop_capture();
         }
     })
-    .help("Press the shortcut once. Esc stops listening.");
+    .help(tr!("picker.press_the_shortcut_once_esc_stops_listening"));
     let content = if compact() {
         row()
             .gap(6.)
@@ -1250,16 +1276,22 @@ fn chord_result(p: &Palette, index: usize, draft: ChordDraft) -> El {
             row()
                 .gap(6.)
                 .child(
-                    outline(p, "chord-pick-cancel", "Cancel", true, State::open_chords)
-                        .px(8.)
-                        .h(30.)
-                        .grow(1.),
+                    outline(
+                        p,
+                        "chord-pick-cancel",
+                        tr!("picker.cancel"),
+                        true,
+                        State::open_chords,
+                    )
+                    .px(8.)
+                    .h(30.)
+                    .grow(1.),
                 )
                 .child(
                     primary(
                         p,
                         "chord-apply",
-                        "Apply",
+                        tr!("picker.apply"),
                         draft.can_apply(),
                         State::apply_chord_result,
                     )
@@ -1325,7 +1357,7 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             continue;
         }
         let title = match tab {
-            PickerTab::Media if !features.lighting => "Media",
+            PickerTab::Media if !features.lighting => tr!("picker.media"),
             _ => tab.title(),
         };
         let active = shown == tab;
@@ -1342,9 +1374,9 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         let key = format!("picker-tab/{tab:?}");
         let button = if narrow {
             let short = match tab {
-                PickerTab::Keys => "Keys",
-                PickerTab::Layers => "Layers",
-                PickerTab::Media => "Media",
+                PickerTab::Keys => tr!("picker.keys"),
+                PickerTab::Layers => tr!("picker.layers"),
+                PickerTab::Media => tr!("picker.media"),
                 _ => title,
             };
             super::controls::compact_tab(
@@ -1388,11 +1420,11 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             let list = numbered_tab(
                 p,
                 if layout {
-                    "Assign a macro"
+                    tr!("picker.assign_a_macro")
                 } else {
-                    "Run a macro"
+                    tr!("picker.run_a_macro")
                 },
-                "No macros yet.",
+                tr!("picker.no_macros_yet"),
                 kc::MACRO,
                 kb.macros
                     .iter()
@@ -1411,16 +1443,22 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                         .child(primary_tool(
                             p,
                             "macro-create",
-                            "New macro",
+                            tr!("picker.new_macro"),
                             State::new_macro,
                         ))
                         .child(if runs {
-                            tool(p, "macro-edit", "Edit macro", true, State::edit_macro_here)
+                            tool(
+                                p,
+                                "macro-edit",
+                                tr!("picker.edit_macro"),
+                                true,
+                                State::edit_macro_here,
+                            )
                         } else {
                             tool(
                                 p,
                                 "macro-manage",
-                                "Manage macros",
+                                tr!("picker.manage_macros"),
                                 !kb.macros.is_empty(),
                                 State::open_macros,
                             )
@@ -1429,35 +1467,34 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
         }
         PickerTab::Media => col()
             .gap(if show_download { 6. } else { 12. })
-            .child(specials(p, "Media", kc::MEDIA, code))
+            .child(specials(p, tr!("picker.media"), kc::MEDIA, code))
             .children(
                 features
                     .lighting
-                    .then(|| specials(p, "Lighting", kc::LED, code)),
+                    .then(|| specials(p, tr!("settings.lighting"), kc::LED, code)),
             )
             .children(
                 features
                     .audio
-                    .then(|| specials(p, "Audio", kc::AUDIO, code)),
+                    .then(|| specials(p, tr!("picker.audio"), kc::AUDIO, code)),
             )
             .children(show_download.then(|| super::controls::overlay_hint(s, p)))
-            .child(specials(p, "System", system, code)),
+            .child(specials(p, tr!("picker.system"), system, code)),
         PickerTab::Mouse => col()
             .gap(12.0)
-            .child(specials(p, "Buttons", kc::MOUSE_BUTTONS, code))
-            .child(specials(p, "Mouse", kc::MOUSE_MOVE, code))
-            .child(specials(p, "Scroll", kc::MOUSE_WHEEL, code)),
+            .child(specials(p, tr!("picker.buttons"), kc::MOUSE_BUTTONS, code))
+            .child(specials(p, tr!("settings.mouse"), kc::MOUSE_MOVE, code))
+            .child(specials(p, tr!("picker.scroll"), kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
             .gap(12.)
-            .child(specials(p, "Wireless", kc::WIRELESS, code))
+            .child(specials(p, tr!("settings.wireless"), kc::WIRELESS, code))
             .child(super::surface::note(
                 p,
-                "Assign Bluetooth to a key. Press it on your keyboard to switch devices or pair a new one.",
+                tr!("picker.assign_bluetooth_to_a_key_press_it"),
             ))
-            .children(kb.has_battery().then(|| super::surface::note(
-                p,
-                "Check battery levels on Home or in Settings under Battery.",
-            ))),
+            .children(kb.has_battery().then(|| {
+                super::surface::note(p, tr!("picker.check_battery_levels_on_home_or_in"))
+            })),
         PickerTab::Colors => col().children(colors),
         PickerTab::Chords => col().children(chords),
     };

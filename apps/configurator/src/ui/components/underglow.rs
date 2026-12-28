@@ -123,7 +123,11 @@ pub fn ring(
         line = line.child(
             el().key(format!("glow/{led}"))
                 .role("button")
-                .label(format!("{} LED {}", strip.name, i + 1))
+                .label(tr!(
+                    "keyboard.strip_name_led_number",
+                    strip_name = strip.name,
+                    number = i + 1
+                ))
                 .focusable(true)
                 .size(length, height)
                 .absolute(point[0] - length / 2.0, point[1] - height / 2.0)

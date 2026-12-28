@@ -38,7 +38,7 @@ impl Updates {
 
     pub fn download(&self) -> (String, String) {
         let Some(version) = &self.latest else {
-            return ("Desktop downloads".into(), RELEASES.into());
+            return (tr!("updates.desktop_downloads").into(), RELEASES.into());
         };
         #[cfg(target_arch = "wasm32")]
         let system = browser_system();
@@ -58,12 +58,12 @@ fn download_for(version: &Version, system: Option<(&str, &str)>) -> (String, Str
             _ => "Linux",
         };
         return (
-            format!("Download for {name}"),
+            tr!("updates.download_for_name", name = name),
             format!("{RELEASES}/download/v{version}/{file}"),
         );
     }
     (
-        "Desktop downloads".into(),
+        tr!("updates.desktop_downloads").into(),
         format!("{RELEASES}/tag/v{version}"),
     )
 }
@@ -128,7 +128,7 @@ impl State {
         {
             self.notify(
                 super::Tone::Info,
-                "This update preference could only be saved for this session.",
+                tr!("updates.this_update_preference_could_only_be_saved"),
             );
         }
     }

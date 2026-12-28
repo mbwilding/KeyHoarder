@@ -9,4 +9,4 @@ description = "Builds KeyHoarder for the browser with wasm-bindgen and serves it
 firmware-manifest.workspace = true
 wasm-bindgen-cli-support = "=0.2.130"
 png = "0.18"
-rune-svg = { git = "https://github.com/anomalyco/rune", rev = "daff516c4d2440962006d8b5b48de7760ea07157", features = ["text"] }
+rune-svg = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f51a8f48553ec98b795e6a042", features = ["text"] }

@@ -297,6 +297,9 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
 }
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    // Tracking only the locale makes Rune skip web redraws when plain State fields change.
+    #[cfg(target_arch = "wasm32")]
+    let _pause = rune::tracked::Paused::new();
     let p = s.manager.appearance.for_window(cx);
     #[cfg(target_arch = "wasm32")]
     p.update_browser();

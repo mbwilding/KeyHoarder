@@ -1,3 +1,8 @@
+#![expect(
+    clippy::useless_concat,
+    reason = "Rune generates concat! for the single plural key"
+)]
+
 use rune_i18n::I18n;
 
 include!(concat!(env!("OUT_DIR"), "/i18n.rs"));

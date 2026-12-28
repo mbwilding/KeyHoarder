@@ -8,17 +8,20 @@ const root = path.resolve(__dirname, '../../../target/web');
 const origin = 'http://localhost';
 
 async function catalogue(browser, name, images, corrupt) {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+  const page = await browser.newPage({ locale: 'en-AU', viewport: { width: 1360, height: 900 } });
   page.setDefaultTimeout(20000);
   const requests = [];
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('**/*', route => {
+  await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const file = path.join(root, url.pathname === '/' ? '/index.html' : url.pathname);
     if (url.pathname.endsWith('.bin') || url.pathname.endsWith('.uf2')) {
       const image = path.basename(file);
+      if (!requests.length) {
+        await page.getByText('Loading and verifying firmware…', { exact: true }).waitFor();
+      }
       requests.push(image);
       if (image === corrupt) {
         const body = fs.readFileSync(file);

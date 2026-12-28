@@ -82,11 +82,12 @@ On Home, **Host · USB** means the Configurator is connected to the Neuron over 
 Recovery involves **two updates in desktop [Bazecor](https://dygma.com/bazecor)**. Restoring just the Neuron leaves the scanners unchanged. A KeyHoarder backup cannot replace your original Bazecor JSON.
 
 1. Close both apps. Unplug the Neuron, switch both halves off and disconnect their cables. Disconnect other Dygma keyboards.
-2. Gently hold the Neuron's recovery button through the small side hole if it lines up. If it does not, leave the Neuron unplugged and follow [Dygma's illustrated bootloader guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) for the button under the cover. Never force a pin.
+2. Gently hold the Neuron's recovery button through the small side hole if it lines up. If it does not, leave the Neuron unplugged and follow [Dygma's illustrated bootloader guide](https://support.dygma.com/hc/en-us/articles/22654356564893-How-can-I-reset-my-Dygma-Keyboard) for the button under the cover. Never force a pin. You can just pull apart the plastic and hold the button with a finger nail while plugging in.
 3. Keep the button pressed while connecting the Neuron directly to the computer. Release it once connected.
-4. Open desktop Bazecor. Choose the Neuron in bootloader mode and **Update Firmware**. Keep both halves disconnected until this first update finishes.
-5. **Quit Bazecor completely.** Connect both halves to the Neuron, reopen Bazecor, select the Defy and run **Firmware Update** again, even if the Neuron is up to date.
-6. Test typing on both halves. In Bazecor, use **Preferences → Backups → Load Backup** to restore your original JSON.
+4. Open desktop Bazecor. Choose the Neuron in bootloader mode and **Update Firmware**.
+5. **Quit Bazecor completely.** Reopen Bazecor, select the Defy and run **Firmware Update** again, even if the Neuron is up to date.
+6. Keep pressing the top left key multiple times on the left half to start the flashing process.
+7. Then press the button to restore your layout or use **Preferences → Backups → Load Backup** to restore your original JSON.
 
 If a half still fails to start, stop and check [Dygma support](https://support.dygma.com/). A Neuron reset alone cannot repair a failed scanner write.
 

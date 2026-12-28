@@ -150,8 +150,13 @@ impl Backup {
         let invalid = || "The keyboard settings are incompatible with this firmware.".to_string();
         let mut model = Model::default();
         for &(name, field) in FIELDS {
+            let value = match field {
+                // HACK: These always seem to auto enable
+                Field::AutoShiftEnabled | Field::CapsWordEnabled => 0,
+                _ => settings[name][0],
+            };
             model
-                .set(field, settings[name][0])
+                .set(field, value)
                 .map_err(|_| format!("Unsupported value for {name}."))?;
         }
         let mask = settings["capsword.continuation"][0];
@@ -253,6 +258,8 @@ pub(super) mod tests {
         assert!(commands(target).all(|(name, _)| !name.contains("syncPairing")));
         assert_eq!(b.model.key(799), Some(4));
         assert_eq!(b.model.default_layer(), 2);
+        assert_eq!(Field::AutoShiftEnabled.get(b.model.settings()), 0);
+        assert_eq!(Field::CapsWordEnabled.get(b.model.settings()), 0);
         assert_eq!(Field::ContinueOnBackspace.get(b.model.settings()), 1);
         assert_eq!(Field::ContinueOnDigits.get(b.model.settings()), 1);
         for command in ["upgrade.neuron", "combos.map", "version\nupgrade.start"] {

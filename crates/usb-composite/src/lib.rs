@@ -14,7 +14,7 @@ pub use wireless::{Inputs, SideEvents};
 #[cfg(feature = "hid-tracking")]
 mod tracked;
 pub mod vbus;
-pub use platform::{Identity, NoPlatform, Platform};
+pub use platform::{BusPowered, Identity, NoPlatform, Platform};
 #[cfg(feature = "hid-tracking")]
 pub use tracked::HidResume;
 

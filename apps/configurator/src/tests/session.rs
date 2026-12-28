@@ -34,7 +34,7 @@ fn connecting_reads_every_setting() {
     let kb = s.ready().unwrap();
     assert_eq!(kb.keys.len(), 800);
     assert_eq!((kb.key(0, 0), kb.key(2, 1)), (41, 0x3a));
-    assert_eq!(kb.layout.unwrap().name, "Dygma Defy");
+    assert_eq!(kb.layout.unwrap().display_name, "Dygma Defy Wireless");
     assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
     assert!(!kb.settings.caps_word.enabled);
     assert_eq!(kb.settings.tap_hold.hold_ms, 200);
@@ -158,6 +158,93 @@ fn battery_events_update_the_defy_without_reading_again() {
     assert!(rt.find("battery/0").is_some() && rt.find("battery/1").is_some());
     for name in ["Left half", "Right half"] {
         assert!(rt.find(&format!("side/{}/{name}", rt.state.id)).is_some());
+    }
+}
+
+#[test]
+fn wired_defy_has_rgbw_lighting_without_wireless_controls_or_a_wireless_installer() {
+    let mut rt = runtime(State::new());
+    click(&mut rt, "add-virtual");
+    choose_virtual(&mut rt, &keyboards::DYGMA_DEFY_WIRED);
+    assert!(rt.find("editor-experimental").is_some());
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.layout, Some(&keyboards::DYGMA_DEFY_WIRED));
+    assert!(kb.white());
+    assert!(kb.sides.is_none());
+    assert!(rt.find("picker-tab/Wireless").is_none());
+    assert!(rt.find("battery/0").is_none());
+    click(&mut rt, "nav/Preferences");
+    assert!(rt.find("prefs-tab/Battery").is_none());
+    click(&mut rt, "prefs-tab/Lighting");
+    for group in ["key", "underglow"] {
+        assert!(
+            rt.find(&format!("setting/lighting.wired.{group}_brightness"))
+                .is_some()
+        );
+        assert!(
+            rt.find(&format!("setting/lighting.wireless.{group}_brightness"))
+                .is_none()
+        );
+    }
+    click(&mut rt, "nav/Layout");
+    click(&mut rt, "nav/Firmware");
+    assert!(rt.find("flash-instructions").is_some());
+    for button in [
+        "firmware-choose",
+        "firmware-hosted",
+        "firmware-halves",
+        "firmware-dfu",
+    ] {
+        assert!(rt.find(button).is_none(), "{button}");
+    }
+    for bytes in [firmware_image(9000), scanner_image()] {
+        rt.state.take_firmware("wireless.bin".into(), Ok(bytes));
+        assert!(rt.state.firmware.is_none());
+        assert!(!rt.state.can_flash());
+    }
+}
+
+#[test]
+fn wired_defy_hid_session_edits_and_saves_only_the_expected_model() {
+    use crate::device::{Found, native::Worker, sim::Sim};
+    let usb = (0x35ef, 0x0010);
+    let wired = keyboards::find_usb(usb).unwrap();
+    assert_eq!(wired, &keyboards::DYGMA_DEFY_WIRED);
+    for board in [wired, &keyboards::DYGMA_DEFY] {
+        let mut state = State::new();
+        state.device = Some(Found {
+            name: wired.name.into(),
+            bluetooth: false,
+            path: "test".into(),
+            id: Some(usb),
+        });
+        let (worker, queue) = Worker::queued();
+        let mut sim = Sim::new(board);
+        let mut drain = |state: &mut State| {
+            while let Ok(job) = queue.try_recv() {
+                (job.then)(state, sim.exchange(&job.message));
+            }
+        };
+        state.opened(Port::Native(worker), wired.name.into());
+        drain(&mut state);
+        if board != wired {
+            assert!(matches!(state.link, Link::Failed(_)));
+            assert!(state.ready().is_none());
+            assert_eq!(sim.served, 1);
+            continue;
+        }
+        assert_eq!(state.connection_label(), "USB");
+        assert_eq!(state.ready().unwrap().layout, Some(wired));
+        state.set_key(0, 17, 4);
+        drain(&mut state);
+        state.save();
+        drain(&mut state);
+        state.reload();
+        drain(&mut state);
+        let kb = state.ready().unwrap();
+        assert_eq!(kb.key(0, 17), 4);
+        assert!(!kb.dirty);
+        assert_eq!(sim.saves, 1);
     }
 }
 

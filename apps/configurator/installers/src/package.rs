@@ -5,6 +5,7 @@ pub type Package = firmware_bundle::Bundle<Payload>;
 
 pub enum Payload {
     Focus { controller: Image, scanner: Vec<u8> },
+    Wired { uf2: Vec<u8>, scanner: Vec<u8> },
     Dfu(Vec<u8>),
 }
 
@@ -17,6 +18,15 @@ impl firmware_bundle::Validate for Payload {
                 dygma::focus::validate(&scanner)?;
                 Ok(Self::Focus {
                     controller,
+                    scanner,
+                })
+            }
+            Driver::FocusUf2 => {
+                dygma::uf2::validate(target, &bytes)?;
+                let scanner = scanner.ok_or("Choose the file for both halves.")?;
+                dygma::focus::validate_scanner(&scanner, true)?;
+                Ok(Self::Wired {
+                    uf2: bytes,
                     scanner,
                 })
             }
@@ -38,7 +48,7 @@ mod tests {
             return;
         };
         let read = |name: &str| {
-            std::fs::read(std::path::Path::new(dir).join(format!("{name}.bin"))).unwrap()
+            std::fs::read(std::path::Path::new(dir).join(crate::filename(name))).unwrap()
         };
         for t in crate::targets() {
             let bytes = read(t.firmware.artifact);
@@ -57,6 +67,19 @@ mod tests {
             }
             if let Some(mut scanner) = scanner {
                 assert!(Package::from_files(t, bytes.clone(), None).is_err());
+                for other in crate::targets().filter(|other| other != &t) {
+                    if let Some(file) = other.profile.scanner_artifact {
+                        assert!(Package::from_files(t, bytes.clone(), Some(read(file))).is_err());
+                    }
+                }
+                if t.profile.driver == Driver::FocusUf2 {
+                    let mut broken = bytes.clone();
+                    broken[12] ^= 1;
+                    assert!(Package::from_files(t, broken, Some(scanner.clone())).is_err());
+                    scanner[4500] ^= 1;
+                    assert!(Package::from_files(t, bytes, Some(scanner)).is_err());
+                    continue;
+                }
                 let mut pending =
                     crate::restore::Pending::new(t, [123, 456], &Default::default()).unwrap();
                 assert!(!pending.matches(&package));
@@ -120,6 +143,9 @@ fn published_packages_match_their_targets() {
         match target.profile.driver {
             Driver::Stm32Dfu => {
                 dfu::image(&pkg, target).unwrap();
+            }
+            Driver::FocusUf2 => {
+                assert!(matches!(pkg.payload(target), Ok(Payload::Wired { .. })));
             }
             Driver::FocusN2 => {
                 let bytes = embassy_futures::block_on(hosted.scanner_bytes()).unwrap();

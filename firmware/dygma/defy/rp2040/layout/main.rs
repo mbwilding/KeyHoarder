@@ -6,6 +6,11 @@
 static RELEASE: [u8; keyboards::VERSION.len()] =
     *keyboards::VERSION.as_bytes().first_chunk().unwrap();
 
+#[cfg(all(target_os = "none", not(feature = "shared-spi")))]
+#[used]
+#[unsafe(link_section = ".rodata.release")]
+static WIRED: [u8; 16] = *dygma_protocol::WIRED_SCANNER;
+
 #[cfg(not(target_os = "none"))]
 fn main() {}
 

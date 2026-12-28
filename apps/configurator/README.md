@@ -8,7 +8,9 @@ The logo takes you Home. The keyboard menu switches between open layouts. Each k
 
 ![Home showing a virtual Defy with a battery reading for each half](../../docs/images/home.png)
 
-**Host** shows how the Configurator reaches the keyboard over USB or Bluetooth. Each half of a split keyboard reports its own battery and connection to the controller. On the Defy, both halves can show **RF** while the Neuron shows **Host · USB**. A cabled half shows **Cable**. With the Neuron docked, connected halves report **Bluetooth**.
+**Host** shows how the Configurator reaches the keyboard over USB or Bluetooth. On a Defy with a Wireless Neuron, both halves can show **RF** while the Neuron shows **Host · USB**. A cabled half shows **Cable**. With the Neuron docked, connected halves report **Bluetooth**.
+
+Choose **Dygma Defy Wired** to preview the USB model without battery or wireless controls. A wired Neuron running KeyHoarder supports live editing over USB. Use the [experimental wired installation and recovery guide](../../docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) for this model.
 
 Hover over a battery on Home, in the editor header or under **Settings → Battery** to see the latest voltage when the keyboard reports it. For example, **3.972 V** is the last measurement for that half. The percentage is a smoothed estimate.
 

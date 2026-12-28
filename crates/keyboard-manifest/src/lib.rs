@@ -39,6 +39,22 @@ pub struct Manifest {
     /// Factory layers, first layer first.
     #[serde(default)]
     pub layers: Vec<Layer>,
+    #[serde(default)]
+    pub unassigned: Vec<u16>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Variant {
+    schema: u32,
+    layout_from: String,
+    keyboard: Identity,
+    usb: Usb,
+    features: Features,
+    #[serde(default)]
+    firmware: Vec<Firmware>,
+    #[serde(default)]
+    unassigned: Vec<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -150,6 +166,7 @@ pub struct Features {
 #[serde(rename_all = "kebab-case")]
 pub enum InstallDriver {
     FocusN2,
+    FocusUf2,
     Stm32Dfu,
 }
 
@@ -184,6 +201,10 @@ impl Firmware {
     pub fn scanner_artifact(&self) -> Option<String> {
         match self.first_install.as_ref()?.driver {
             InstallDriver::FocusN2 => Some(format!("{}-keyscanner", self.artifact())),
+            InstallDriver::FocusUf2 => Some(format!(
+                "{}-halves",
+                self.artifact().strip_suffix("-neuron")?
+            )),
             InstallDriver::Stm32Dfu => None,
         }
     }
@@ -197,6 +218,9 @@ pub struct Identity {
     pub model: String,
     pub name: Option<String>,
     pub flash_instructions: String,
+    #[serde(default)]
+    pub experimental: bool,
+    pub display_name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -261,6 +285,7 @@ pub struct Key {
 pub enum Error {
     Parse(toml::de::Error),
     Schema(u32),
+    LayoutSource(String),
     Empty,
     OutsideMatrix([u8; 2]),
     Duplicate([u8; 2]),
@@ -288,6 +313,7 @@ impl fmt::Display for Error {
         match self {
             Self::Parse(e) => write!(f, "{e}"),
             Self::Schema(v) => write!(f, "schema {v} is not supported, expected {SCHEMA}"),
+            Self::LayoutSource(model) => write!(f, "invalid or missing sibling layout {model:?}"),
             Self::Empty => f.write_str("the matrix or the layout is empty"),
             Self::OutsideMatrix(at) => write!(f, "key {at:?} is outside the matrix"),
             Self::Mirror => f.write_str(
@@ -398,6 +424,40 @@ impl Manifest {
         Ok(manifest)
     }
 
+    /// A variant shares the matrix, geometry, lighting and factory layers of a sibling model.
+    pub fn parse_with_layout(
+        text: &str,
+        sibling: impl FnOnce(&str) -> Option<String>,
+    ) -> Result<Self, Error> {
+        let Ok(variant) = toml::from_str::<Variant>(text) else {
+            return Self::parse(text);
+        };
+        let model = variant.layout_from;
+        if model.is_empty()
+            || !model
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return Err(Error::LayoutSource(model));
+        }
+        let source = sibling(&model).ok_or_else(|| Error::LayoutSource(model.clone()))?;
+        let base = Self::parse(&source)?;
+        if base.keyboard.vendor != variant.keyboard.vendor || base.keyboard.model != model {
+            return Err(Error::LayoutSource(model));
+        }
+        let manifest = Self {
+            schema: variant.schema,
+            keyboard: variant.keyboard,
+            usb: variant.usb,
+            features: variant.features,
+            firmware: variant.firmware,
+            unassigned: variant.unassigned,
+            ..base
+        };
+        manifest.validate()?;
+        Ok(manifest)
+    }
+
     fn mirror_keys(&mut self) -> Result<Option<f32>, Error> {
         if !self.layout.mirror {
             if self.layout.keys.iter().any(|key| key.right_led.is_some()) {
@@ -494,12 +554,21 @@ impl Manifest {
             }
             if let Some(install) = &firmware.first_install {
                 let variant = format!("{model}-{}", firmware.board);
-                if name != variant && !(install.driver == InstallDriver::Stm32Dfu && name == model)
+                if name != variant
+                    && !(install.driver == InstallDriver::FocusUf2
+                        && name == format!("{model}-neuron"))
+                    && !(install.driver == InstallDriver::Stm32Dfu && name == model)
                 {
                     return Err(Error::Artifact(name.into()));
                 }
                 let compatible = match install.driver {
                     InstallDriver::FocusN2 => self.features.split && self.features.rf,
+                    InstallDriver::FocusUf2 => {
+                        self.features.split
+                            && !self.features.rf
+                            && firmware.target == "thumbv6m-none-eabi"
+                            && firmware.scanner_artifact().is_some()
+                    }
                     InstallDriver::Stm32Dfu => {
                         firmware.board == "stm32f303"
                             && firmware
@@ -772,7 +841,11 @@ impl Manifest {
                         at: [(i / columns) as u8, (i % columns) as u8],
                     });
                 }
-                Ok(code)
+                Ok(if self.unassigned.contains(&code) {
+                    hid_reports::names::NONE
+                } else {
+                    code
+                })
             })
             .collect()
     }
@@ -912,6 +985,29 @@ mod tests {
     use super::*;
 
     const DEFY: &str = include_str!("../../../keyboards/dygma/defy/keyboard.toml");
+    const DEFY_WIRED: &str = include_str!("../../../keyboards/dygma/defy-wired/keyboard.toml");
+
+    #[test]
+    fn variants_only_resolve_a_sibling_of_the_same_vendor() {
+        for model in ["", "../defy", "defy/other", "/tmp", ".."] {
+            let text = DEFY_WIRED.replace(
+                "layout_from = \"defy\"",
+                &format!("layout_from = \"{model}\""),
+            );
+            assert!(matches!(
+                Manifest::parse_with_layout(&text, |_| panic!("invalid source reached resolver")),
+                Err(Error::LayoutSource(_))
+            ));
+        }
+        for source in [
+            None,
+            Some(DEFY.replace("vendor = \"dygma\"", "vendor = \"other\"")),
+            Some(DEFY.replace("model = \"defy\"", "model = \"other\"")),
+            Some(DEFY_WIRED.to_owned()),
+        ] {
+            assert!(Manifest::parse_with_layout(DEFY_WIRED, |_| source).is_err());
+        }
+    }
 
     fn small(keys: &str) -> String {
         format!(

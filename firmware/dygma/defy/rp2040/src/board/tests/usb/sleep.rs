@@ -88,7 +88,7 @@ fn rf_idle_both_halves_wake_after_the_default_timeouts() {
             match now {
                 500 | 310_199 | 920_199 => check_lights(rig, false, true),
                 309_999 | 620_000 => check_lights(rig, false, false),
-                919_999 => check_lights(rig, true, false),
+                919_999 => check_lights(rig, keyboards::BOARD.features.wireless, false),
                 _ => (),
             }
         }

@@ -71,9 +71,13 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
                 .view_box(14., 14.),
         )
     };
+    let experimental = s
+        .ready()
+        .and_then(|kb| kb.layout)
+        .is_some_and(|b| b.experimental);
     let mut label = col().grow(1.).shrink();
     let name = if touch {
-        if tight || s.simulated() {
+        if !experimental && (tight || s.simulated()) {
             label = label.child(
                 row()
                     .items_center()
@@ -87,13 +91,13 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         let board = s.ready().and_then(|kb| kb.layout);
         board
             .map_or("Keyboard", |board| {
-                if fits(board.name) {
-                    return board.name;
+                if fits(board.display_name) {
+                    return board.display_name;
                 }
                 let mut model = board
-                    .name
+                    .display_name
                     .strip_prefix(board.brand)
-                    .unwrap_or(board.name)
+                    .unwrap_or(board.display_name)
                     .trim();
                 while !fits(model) {
                     let Some((shorter, _)) = model.rsplit_once(' ') else {
@@ -107,6 +111,9 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
     } else {
         s.session_name()
     };
+    if experimental {
+        label = label.child(super::controls::experimental(p).key("editor-experimental"));
+    }
     let label = label.child(text(name).font(font).color(p.text).truncate());
     let trigger = p
         .frame(row(), p.line)
@@ -129,7 +136,7 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .hover_fill(if p.dark { p.raised } else { p.tool_hover })
         .hover_border(p.accent)
         .child(label)
-        .children((!tight).then(arrow))
+        .children((!tight || experimental).then(arrow))
         .on_press(|s: &mut State| s.manager.menu = !s.manager.menu);
     let menu = s.manager.menu.then(|| {
         let mut list = col()
@@ -167,6 +174,13 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
                     .fill(if s.id == id { p.selected } else { p.raised })
                     .hover_fill(p.option_hover(s.id == id))
                     .child(text(name).font(theme::STRONG).color(p.text))
+                    .children(
+                        session
+                            .ready()
+                            .and_then(|kb| kb.layout)
+                            .filter(|b| b.experimental)
+                            .map(|_| super::controls::experimental(p)),
+                    )
                     .child(text(sub).font(theme::SMALL).color(if s.id == id {
                         p.on_selected
                     } else {

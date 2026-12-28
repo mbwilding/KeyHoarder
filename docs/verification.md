@@ -22,11 +22,12 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 | Model | Verified on earlier firmware | Still to check on current firmware |
 | --- | --- | --- |
 | [Defy with Wireless Neuron](devices/dygma/defy.md) | Typing over cable, RF and Bluetooth. A website update preserved settings. RF brightness, lighting during reload and stock recovery have worked | First installation from a custom stock layout, update of both scanners, two stage Bazecor recovery and restoration of the layout |
+| [Defy with Wired Neuron](devices/dygma/defy.md#wired-neuron-installation-and-updates) | Experimental release with simulated USB and scanner tests only | Stock 2.6.0 installation, both socket orders, typing and lighting, save across power cycles, restoration of the Neuron and both scanners in [the wired recovery procedure](devices/dygma/defy.md#wired-neuron) |
 | [Voyager](devices/zsa/voyager.md) with STM32 and Ignition | KeyHoarder operation and stock recovery through Oryx | Guided installation, Flash key, update and rollback |
 | [Moonlander Mark I](devices/zsa/moonlander.md) revision A | KeyHoarder operation and stock recovery through Oryx | Guided installation, speaker and lighting controls, update and rollback |
 | [Corne Mini Choc](devices/foostan/corne-mini.md) | Virtual layout only | No firmware installer or live device support |
 
-### Defy limitations
+### Wireless Defy limitations
 
 * A half can occasionally stay dark after docking. The cause is unresolved.
 * One or both halves have stopped responding on RF, including after an idle period. In [simulation](harness.md#defy-scanner), a brief outage missed by the Neuron prevented wake on scanner 0.1.43. Scanner 0.1.49 recovered on the first key. The cause on hardware is unconfirmed. With the computer awake, test the first press and release on each side after six and eleven idle minutes at the default settings. Check both sets of lights and battery updates during extended RF use.
@@ -52,7 +53,7 @@ Open [the local site](http://127.0.0.1:8000/) in desktop Chrome. This build read
 1. **Split protocol.** Replay each socket, corrupt and stale packets, partial replies, reconnect and loss of a half during a chord. Check for stuck or unexpected keys.
 2. **USB input.** Compare descriptors and HID reports with fixtures. Verify modifiers, gestures, held keys and layer changes while loading and saving settings.
 3. **Startup and recovery.** Check image size, stack use, bootloader identity and erase boundaries. Rehearse interruption offline. Confirm recovery using the manufacturer's tools.
-4. **Wired operation.** Type on both halves, disconnect and reconnect each, then power cycle. Verify the saved layout, lighting and key releases. On the Defy, check both cabled scanner versions. Verify that a current Neuron stays out of its loader during a halves update and that matching halves are skipped. In simulation, check that a missing or mismatched Neuron version blocks even a local scanner file. A Neuron that restarts on its old version must stop the update before either half is armed.
+4. **Wired operation.** Type on both halves, disconnect and reconnect each, then power cycle. Verify the saved layout, lighting and key releases. On the Wireless Defy, check both cabled scanner versions. Verify that a current Neuron stays out of its loader during a halves update and that matching halves are skipped. In simulation, check that a missing or mismatched Neuron version blocks even a local scanner file. A Neuron that restarts on its old version must stop the update before either half is armed.
 5. **Wireless operation.** Compare key reports across cable, RF, mixed links and Bluetooth. Check brightness changes and unplug after five idle minutes. Pair a new host in the dock, undock and redock. Verify reconnection, deletion and the two corner return gesture. Check both halves for dark lights and stale battery readings.
 6. **Shared editor.** Test remapping, chords, macros, lighting and backups on each supported platform. Discard must restore the session and Save must survive a power cycle. Confirm a rejected edit leaves settings unchanged.
 7. **Distribution.** Launch the Linux AppImage and Windows executable. On macOS, copy the app from the disk image to Applications, eject the image and launch the installed app. Check permission errors, browser startup, virtual mode, concurrent keyboard access and model selection. Verify download checksums and confirm that unchanged firmware images retain their versions. Test rejection of damaged downloads before any write.

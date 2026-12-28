@@ -4,6 +4,62 @@ use crate::Result;
 use keyboards::{ALL, Firmware, Keyboard};
 use std::{fs, path::Path, process::Command};
 
+fn wired_stock(folder: &Path) -> Result<Vec<u8>> {
+    let read = |file: &str, expected: &str| -> Result<Vec<u8>> {
+        let bytes = fs::read(folder.join(file))?;
+        if firmware_tools::sha256(&bytes) != expected {
+            return Err(
+                format!("Expected Dygma Defy Wired 2.6.0 {file}. Nothing was written.").into(),
+            );
+        }
+        Ok(bytes)
+    };
+    read(
+        "Wired_neuron.uf2",
+        "6f2fb5ec0e791b9bab43fa0e700f4f51fe0531d7c5f9d2a4fbf5eeec636f4e76",
+    )?;
+    let stock = read(
+        "keyscanner.bin",
+        "ce6512eb2eea0f8669357e074ebb335ee3dc1698445ce0db55a467012924f25d",
+    )?;
+    firmware_installer::dygma::focus::validate(&stock)?;
+    Ok(stock)
+}
+
+pub fn wired_halves(root: &Path, mode: &str, folder: &Path) -> Result<()> {
+    use firmware_installer::dygma::{Step, native::install_wired_halves};
+    let stock = wired_stock(folder)?;
+    println!("Verified both Defy Wired 2.6.0 recovery files.");
+    let scanner = match mode {
+        "--restore" => stock,
+        "--install" => {
+            build(root, Some("dygma/defy-wired"), &[])?;
+            let target =
+                root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
+            fs::read(target.join("thumbv6m-none-eabi/release/dygma-defy-wired-halves.bin"))?
+        }
+        "--check" => return Ok(()),
+        _ => return Err("Unknown wired operation".into()),
+    };
+    install_wired_halves(&scanner, |step| match step {
+        Step::Key => println!(
+            "Tap the top left key on the left half to replace BOTH scanners. Keep USB connected."
+        ),
+        Step::CheckingHalves => println!("Checking both scanners before writing."),
+        Step::Writing(side, index, total) if index < total && index % 32 == 0 => {
+            println!("Writing {side} block {} of {total}", index + 1)
+        }
+        _ => {}
+    })?;
+    println!("Both scanners verified.");
+    if mode == "--install" {
+        println!(
+            "Install the matching KeyHoarder Wired Neuron UF2 following docs/devices/dygma/defy.md."
+        );
+    }
+    Ok(())
+}
+
 pub fn list() -> Result<()> {
     for keyboard in ALL {
         println!(
@@ -73,7 +129,28 @@ fn selected(filter: Option<&str>) -> Result<Vec<(&'static Keyboard, &'static Fir
 }
 
 pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
-    build_version(root, filter, extra, None)
+    build_version(root, filter, extra, None)?;
+    let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
+    for (keyboard, firmware) in selected(filter)? {
+        if let Some(install) = firmware.first_install
+            && install.driver == keyboards::InstallDriver::FocusUf2
+        {
+            let name = install.scanner_artifact.ok_or("Missing scanner profile")?;
+            let scanner = build_scanner(
+                root,
+                &target.join("controllers").join(firmware.artifact),
+                &format!("{}/{}", keyboard.vendor, keyboard.model),
+                None,
+            )?;
+            let halves = target
+                .join(firmware.target)
+                .join("release")
+                .join(firmware_manifest::filename(name));
+            fs::write(&halves, scanner)?;
+            println!("Built {}", halves.display());
+        }
+    }
+    Ok(())
 }
 
 fn build_version(
@@ -99,7 +176,7 @@ fn build_version(
             )
             .args(arguments(firmware))
             .args(extra);
-        if firmware.package == "stm32f303" {
+        if matches!(firmware.package, "stm32f303" | "dygma-neuron-wired") {
             cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
         }
         let shared = firmware.artifact != firmware.package;
@@ -120,7 +197,7 @@ fn build_version(
                 .join(firmware.target)
                 .join("release")
                 .join(firmware.package);
-            if firmware.package == "stm32f303" {
+            if matches!(firmware.package, "stm32f303" | "dygma-neuron-wired") {
                 check_stack(&binary)?;
             }
             let staged = image.with_extension("tmp");
@@ -128,6 +205,12 @@ fn build_version(
             fs::rename(staged, &image)?;
         }
         println!("Built {}", image.display());
+        if firmware.package == "dygma-neuron-wired" {
+            let uf2 = image.with_extension("uf2");
+            let bytes = crate::image::flash_image(&fs::read(&image)?)?;
+            fs::write(&uf2, firmware_installer::dygma::uf2::rp2040(&bytes)?)?;
+            println!("Built {}", uf2.display());
+        }
     }
     Ok(())
 }
@@ -163,7 +246,7 @@ fn check_frames([second, first]: [u64; 2], available: u64) -> Result<()> {
     // Screen for large temporaries. This is not a full call graph bound.
     println!("Largest frames {first} and {second} bytes, {available} bytes available");
     if second == 0 || first + second + 1024 > available {
-        return Err("missing stack records or insufficient STM32 stack space".into());
+        return Err("missing stack records or insufficient controller stack space".into());
     }
     Ok(())
 }
@@ -203,6 +286,20 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
                     )?)
                 })?;
             }
+            keyboards::InstallDriver::FocusUf2 => {
+                let dir = target.join("controllers").join(artifact);
+                let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
+                publish(scanner, &mut |run| build_scanner(root, &dir, &id, run))?;
+                publish(artifact, &mut |run| {
+                    build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
+                    Ok(fs::read(
+                        target
+                            .join(firmware.target)
+                            .join("release")
+                            .join(firmware_manifest::filename(artifact)),
+                    )?)
+                })?;
+            }
             keyboards::InstallDriver::FocusN2 => {
                 if !dygma_device::defy::supports_install(keyboard, firmware) {
                     return Err(format!("Unsupported N2 installation target {id}").into());
@@ -225,6 +322,8 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
 
 fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Result<Vec<u8>> {
     let status = controller_command(root)
+        .arg("--target-dir")
+        .arg(target)
         .envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())))
         .env("KEYBOARD", id)
         .env("RUSTFLAGS", "-Zemit-stack-sizes")
@@ -233,7 +332,11 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
             "-p",
             "defy-half",
             "--features",
-            "layout,dock-budget,mixed-budget",
+            if id == "dygma/defy-wired" {
+                "layout"
+            } else {
+                "layout,dock-budget,mixed-budget"
+            },
             "--bin",
             "half-layout",
             "--target",

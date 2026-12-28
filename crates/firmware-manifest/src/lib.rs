@@ -9,6 +9,9 @@ use std::{fmt::Write, fs, path::Path};
 pub struct Manifest {
     pub version: Version,
     pub images: Vec<Image>,
+    // Older desktop clients reject any entry in images without a .bin extension.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uf2: Vec<Image>,
 }
 
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -39,52 +42,64 @@ impl Image {
     }
 }
 
+pub fn filename(artifact: &str) -> String {
+    let uf2 = keyboards::ALL.iter().flat_map(|k| k.firmware).any(|f| {
+        f.artifact == artifact
+            && f.first_install
+                .is_some_and(|i| i.driver == keyboards::InstallDriver::FocusUf2)
+    });
+    format!("{artifact}.{}", if uf2 { "uf2" } else { "bin" })
+}
+
 impl Manifest {
+    pub fn all_images(&self) -> impl Iterator<Item = &Image> {
+        self.images.iter().chain(&self.uf2)
+    }
+
     pub fn current() -> Self {
         Self {
             version: Version::parse(keyboards::VERSION).unwrap(),
             images: Vec::new(),
+            uf2: Vec::new(),
         }
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let release: Self =
             serde_json::from_slice(bytes).map_err(|_| "Invalid firmware manifest.")?;
-        if release.images.is_empty() {
+        if release.all_images().next().is_none() {
             return Err("Empty firmware manifest.".into());
         }
-        for (i, image) in release.images.iter().enumerate() {
-            if !image.name.ends_with(".bin")
-                || !image
-                    .name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-                || image.size == 0
-                || image.size > 512 * 1024
-                || image.sha256.len() != 64
-                || !image.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                || image.version > release.version
-                || release.images[..i]
-                    .iter()
-                    .any(|other| other.name == image.name)
-            {
-                return Err("Invalid firmware image details.".into());
+        for (images, suffix) in [(&release.images, ".bin"), (&release.uf2, ".uf2")] {
+            for (i, image) in images.iter().enumerate() {
+                if !image.name.ends_with(suffix)
+                    || !image
+                        .name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+                    || image.size == 0
+                    || image.size > 512 * 1024
+                    || image.sha256.len() != 64
+                    || !image.sha256.bytes().all(|b| b.is_ascii_hexdigit())
+                    || image.version > release.version
+                    || images[..i].iter().any(|other| other.name == image.name)
+                {
+                    return Err("Invalid firmware image details.".into());
+                }
             }
         }
         Ok(release)
     }
 
     pub fn image(&self, artifact: &str) -> Result<&Image, String> {
-        let name = format!("{artifact}.bin");
-        self.images
-            .iter()
+        let name = filename(artifact);
+        self.all_images()
             .find(|image| image.name == name)
             .ok_or_else(|| format!("Missing firmware image {name}."))
     }
 
     pub fn files(&self) -> impl Iterator<Item = &str> {
-        self.images
-            .iter()
+        self.all_images()
             .map(|image| image.name.as_str())
             .chain(["manifest.json", "SHA256SUMS"])
     }
@@ -112,12 +127,26 @@ impl Manifest {
                 bytes = build(None)?;
             }
         }
+        let name = filename(artifact);
         let stamp = version.to_string();
-        if !bytes.windows(stamp.len()).any(|s| s == stamp.as_bytes()) {
+        let pages;
+        let (images, program) = if name.ends_with(".uf2") {
+            pages = bytes
+                .as_chunks::<512>()
+                .0
+                .iter()
+                .flat_map(|page| &page[32..288])
+                .copied()
+                .collect::<Vec<_>>();
+            (&mut self.uf2, pages.as_slice())
+        } else {
+            (&mut self.images, bytes.as_slice())
+        };
+        if !program.windows(stamp.len()).any(|s| s == stamp.as_bytes()) {
             return Err(format!("{artifact} does not contain version {version}").into());
         }
-        self.images.push(Image {
-            name: format!("{artifact}.bin"),
+        images.push(Image {
+            name,
             version: version.clone(),
             size: bytes.len(),
             sha256: digest(&bytes),
@@ -138,7 +167,7 @@ impl Manifest {
     pub fn metadata(&self) -> [(&'static str, String); 2] {
         let json = serde_json::to_string_pretty(self).unwrap() + "\n";
         let mut sums = format!("{}  manifest.json\n", digest(json.as_bytes()));
-        for image in &self.images {
+        for image in self.all_images() {
             writeln!(sums, "{}  {}", image.sha256, image.name).unwrap();
         }
         [("manifest.json", json), ("SHA256SUMS", sums)]
@@ -147,7 +176,7 @@ impl Manifest {
     pub fn verify_directory(dir: &Path) -> Result<Self, String> {
         let read = |name: &str| fs::read(dir.join(name)).map_err(|e| format!("{name}: {e}"));
         let release = Self::parse(&read("manifest.json")?)?;
-        if release.images.len() != keyboards::install_artifacts().count() {
+        if release.all_images().count() != keyboards::install_artifacts().count() {
             return Err("Firmware catalogue does not match this build.".into());
         }
         for id in keyboards::install_artifacts() {
@@ -174,6 +203,7 @@ mod tests {
         let mut result = Manifest {
             version: version.clone(),
             images: Vec::new(),
+            uf2: Vec::new(),
         };
         for (id, input) in ["controller", "scanner"].into_iter().zip(inputs) {
             result
@@ -204,6 +234,29 @@ mod tests {
         assert!(shared.images.iter().all(|i| i.version == shared.version));
         let minor = build("0.2.14", Some(&shared), ["both", "both"]);
         assert!(minor.images.iter().all(|i| i.version == minor.version));
+    }
+
+    #[test]
+    fn uf2_keeps_legacy_images_binary_only_and_reuses_unchanged_versions() {
+        let id = "dygma-defy-wired-neuron";
+        let mut old = build("0.1.55", None, ["a", "b"]);
+        let mut blocks = vec![0; 1024];
+        blocks[285..288].copy_from_slice(b"0.1");
+        blocks[544..547].copy_from_slice(b".55");
+        old.build_image(id, None, |_| Ok::<_, String>(blocks.clone()))
+            .unwrap();
+        let json = old.metadata()[0].1.clone();
+        assert!(old.images.iter().all(|i| i.name.ends_with(".bin")));
+        assert_eq!(old.uf2[0].name, "dygma-defy-wired-neuron.uf2");
+        assert_eq!(Manifest::parse(json.as_bytes()).unwrap(), old);
+        assert!(Manifest::parse(json.replace(".uf2", ".bin").as_bytes()).is_err());
+        let mut next = build("0.1.56", Some(&old), ["a", "b"]);
+        next.build_image(id, Some(&old), |run| {
+            assert_eq!(run, Some(55));
+            Ok::<_, String>(blocks.clone())
+        })
+        .unwrap();
+        assert_eq!(old.uf2, next.uf2);
     }
 
     #[test]

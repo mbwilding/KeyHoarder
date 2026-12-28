@@ -3,7 +3,7 @@ use defy_half::{
     matrix::{Matrix, Pins},
 };
 use dygma_protocol::{Error, Side};
-use dygma_split_link::{controller::Controller, wired::Port};
+use dygma_split_link::{controller::SplitController, wired::Port};
 use keyboard_engine::{
     delivery::Display,
     geometry::KEYS,
@@ -86,8 +86,8 @@ fn every_switch_maps_directly_to_its_wire_bit_on_either_half() {
 }
 
 #[derive(Default)]
-struct Neuron {
-    controller: Controller,
+struct Neuron<const WIRED_ONLY: bool = false> {
+    controller: SplitController<WIRED_ONLY>,
     keyboard: Keyboard,
     display: Display,
     transfers: usize,
@@ -106,15 +106,15 @@ fn power(display: &mut Display, sleep: &mut Vec<(u32, bool)>, now: u32, event: O
     }
 }
 
-struct Socket<'a>(&'a mut Neuron, Port, u32);
+struct Socket<'a, const WIRED_ONLY: bool = false>(&'a mut Neuron<WIRED_ONLY>, Port, u32);
 
-impl Spi for Socket<'_> {
+impl<const WIRED_ONLY: bool> Spi for Socket<'_, WIRED_ONLY> {
     fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
         self.transfer(bytes, bytes.len())
     }
 }
 
-impl Socket<'_> {
+impl<const WIRED_ONLY: bool> Socket<'_, WIRED_ONLY> {
     fn transfer(&mut self, bytes: &mut [u8], count: usize) -> Result<(), Error> {
         let Self(n, port, now) = self;
         n.transfers += 1;
@@ -144,6 +144,10 @@ impl Socket<'_> {
 }
 
 fn neuron() -> Neuron {
+    configured_neuron()
+}
+
+fn configured_neuron<const WIRED_ONLY: bool>() -> Neuron<WIRED_ONLY> {
     let mut n = Neuron::default();
     n.controller.set_host_connected(true);
     n.controller.set_both_wired(true);
@@ -162,9 +166,14 @@ fn neuron() -> Neuron {
 
 #[test]
 fn momentary_press_and_release_reach_the_idle_half_on_its_next_scan() {
+    check_layer_changes::<false>();
+    check_layer_changes::<true>();
+}
+
+fn check_layer_changes<const WIRED_ONLY: bool>() {
     for ports in [[Port::One, Port::Two], [Port::Two, Port::One]] {
         for active in [0, 1] {
-            let mut n = neuron();
+            let mut n = configured_neuron::<WIRED_ONLY>();
             let switches = [Cell::new([0; 5]), Cell::new([0; 5])];
             let (left, l) = board(false, &switches[0]);
             let (right, r) = board(true, &switches[1]);
@@ -936,4 +945,78 @@ fn delayed_status_reply_cannot_report_full_after_discharge_begins() {
     for hand in [telemetry.left, telemetry.right] {
         assert_eq!((hand.level, hand.status), (Some(64), Some(0)));
     }
+}
+
+#[test]
+fn wired_neuron_reconnects_both_scanners_and_observes_their_versions() {
+    let mut n = configured_neuron::<true>();
+    let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
+    let version = Some(keyboards::component_version(keyboards::VERSION_PARTS));
+    for start in [0, 100, 200] {
+        n.controller.tick(start);
+        assert_eq!(n.controller.matrix().rows(), [0; 5]);
+        assert_eq!(n.controller.telemetry().left.version, None);
+        assert_eq!(n.controller.telemetry().right.version, None);
+        for now in start..start + 50 {
+            for (half, port) in halves.iter_mut().zip([Port::Two, Port::One]) {
+                half.scan(&mut Socket(&mut n, port, now), now, [1, 0, 0, 0, 0])
+                    .unwrap();
+            }
+        }
+        assert!(halves.iter().all(Half::online));
+        assert!(halves.iter().all(|half| half.rf_address().is_none()));
+        assert_eq!(n.controller.matrix().rows()[0], 0x8001);
+        assert_eq!(n.controller.telemetry().left.version, version);
+        assert_eq!(n.controller.telemetry().right.version, version);
+    }
+}
+
+#[test]
+fn stock_wired_upgrade_gets_a_fresh_top_left_key_press() {
+    use dygma_protocol::{HAS_KEYS, Packet, spi::Link};
+
+    #[derive(Default)]
+    struct Stock {
+        link: Link,
+        key_reports: Vec<[u8; 5]>,
+    }
+
+    impl Spi for Stock {
+        fn exchange(&mut self, bytes: &mut [u8]) -> Result<(), Error> {
+            let mut reply = [0xff; 34];
+            let response = self.link.response();
+            reply[..response.len()].copy_from_slice(response);
+            self.link.transfer(bytes);
+            bytes.copy_from_slice(&reply[..bytes.len()]);
+            while let Some(slot) = self.link.pop() {
+                let packet = Packet::from_spi_slot(&slot)?;
+                assert_eq!(packet.device, 1);
+                match packet.command {
+                    command @ (1 | 2) => {
+                        let response = Packet {
+                            device: 7,
+                            command,
+                            payload: &[],
+                            more: false,
+                        };
+                        self.link.queue(response.to_spi_slot()?).unwrap();
+                    }
+                    HAS_KEYS => self.key_reports.push(packet.payload.try_into().unwrap()),
+                    6 => {}
+                    command => panic!("unexpected command {command}"),
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let mut stock = Stock::default();
+    let mut half = Half::new(Side::Left);
+    let rows = Cell::new([0; 5]);
+    let (mut matrix, _) = board(false, &rows);
+    for now in 0..80 {
+        rows.set([u8::from((40..60).contains(&now)), 0, 0, 0, 0]);
+        half.scan(&mut stock, now, matrix.sample()).unwrap();
+    }
+    assert_eq!(stock.key_reports, [[0; 5], [1, 0, 0, 0, 0], [0; 5]]);
 }

@@ -6,6 +6,20 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
 use rune_kit::{ScrollBar, ScrollBarStyle};
 
+pub fn experimental(p: &Palette) -> El {
+    row()
+        .self_start()
+        .center()
+        .px(7.)
+        .h(18.)
+        .radius(9.)
+        .fill(p.warn.alpha(if p.dark { 0.14 } else { 0.10 }))
+        .border(1., p.warn.alpha(0.4))
+        .label("Experimental")
+        .help("Experimental support. Installation and recovery have not been tested on hardware.")
+        .child(text("Experimental").font(theme::TINY).color(p.warn))
+}
+
 pub fn badge(p: &Palette, size: f32) -> El {
     row()
         .h(size)

@@ -17,7 +17,7 @@ async function catalogue(browser, name, images, corrupt) {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     const file = path.join(root, url.pathname === '/' ? '/index.html' : url.pathname);
-    if (url.pathname.endsWith('.bin')) {
+    if (url.pathname.endsWith('.bin') || url.pathname.endsWith('.uf2')) {
       const image = path.basename(file);
       requests.push(image);
       if (image === corrupt) {
@@ -30,16 +30,45 @@ async function catalogue(browser, name, images, corrupt) {
   });
   const button = label => page.getByRole('button', { name: label, exact: true });
   await page.goto(origin);
-  for (const label of ['Install firmware', 'Select ' + name, 'Get latest firmware']) {
+  await button('Install firmware').click({ force: true });
+  await button('Select ' + name).waitFor();
+  assert.equal(await button('Select Dygma Defy Wired').count(), 1);
+  assert.equal(await button('Select Dygma Defy Wireless').count(), 1);
+  for (const label of ['Select ' + name, 'Get latest firmware']) {
     await button(label).click({ force: true });
   }
-  const start = button(name === 'Dygma Defy' ? 'Start installation' : 'Check keyboard');
+  const wired = name === 'Dygma Defy Wired';
+  const start = button(wired ? 'Save Neuron UF2' : name === 'Dygma Defy Wireless' ? 'Start installation' : 'Check keyboard');
   if (corrupt) {
     await page.getByText(/failed verification/).first().waitFor();
     assert.equal(await start.count(), 0);
   } else {
     await start.waitFor();
     assert.ok(await start.isEnabled());
+    if (wired) {
+      assert.equal(await button('Install both halves').count(), 0);
+      assert.equal(await button('Start installation').count(), 0);
+      await page.getByText('Experimental', {exact: true}).first().waitFor();
+      await page.evaluate(() => {
+        window.showSaveFilePicker = async ({ suggestedName }) => ({
+          name: suggestedName,
+          async createWritable() {
+            return {
+              async write(bytes) {
+                const hash = await crypto.subtle.digest('SHA-256', bytes);
+                window.saved = [suggestedName, Array.from(new Uint8Array(hash))];
+              },
+              async close() {},
+            };
+          },
+        });
+      });
+      await start.click({ force: true });
+      await button('Install both halves').waitFor();
+      const digest = require('node:crypto').createHash('sha256')
+        .update(fs.readFileSync(path.join(root, 'firmware', images[0]))).digest();
+      assert.deepEqual(await page.evaluate(() => window.saved), [images[0], [...digest]]);
+    }
   }
   assert.deepEqual(requests, corrupt ? images.slice(0, images.indexOf(corrupt) + 1) : images);
   assert.deepEqual(errors, []);
@@ -95,9 +124,10 @@ async function test(browser, hid) {
   // Rune mirrors controls for accessibility. The canvas handles pointer events.
   const click = locator => locator.click({ force: true });
   await page.goto(origin);
-  await button('Try a virtual Defy').waitFor();
+  await button('Try a virtual Defy Wireless').waitFor();
   assert.equal(await button('Connect USB').count(), Number(hid));
   if (hid) {
+    await page.waitForFunction(() => window.requests.includes("WebHID"));
     await click(button('Connect USB'));
     await page.getByText('Choose a supported keyboard running KeyHoarder.').first().waitFor();
     assert.equal(await page.evaluate(() => !!window.unknown.wasOpened), false);
@@ -107,7 +137,7 @@ async function test(browser, hid) {
     assert.deepEqual(await page.evaluate(() => window.requests), []);
   }
   assert.match(await page.getByRole('link', { name: 'Quick start' }).getAttribute('href'), /quick-start\.md$/);
-  await click(button('Try a virtual Defy'));
+  await click(button('Try a virtual Defy Wireless'));
   await click(button('Key 17'));
   await click(button('A'));
   await page.getByRole('button', { name: 'Save changes', disabled: false }).waitFor();
@@ -123,16 +153,18 @@ async function test(browser, hid) {
   assert.equal(await page.getByText('Unsaved changes').count(), 0);
   if (hid) {
     await click(button('Remove'));
-    await button('Try a virtual Defy').waitFor();
+    await button('Try a virtual Defy Wireless').waitFor();
     await page.evaluate(() => {
-      const devices = [window.unknown, new HIDDevice(0x35ef, 0x12), new HIDDevice(0, 0, 5)];
+      window.wired = new HIDDevice(0x35ef, 0x10);
+      const devices = [window.unknown, window.wired, new HIDDevice(0x35ef, 0x12), new HIDDevice(0, 0, 5)];
       navigator.hid.getDevices = async () => devices;
       navigator.hid.onconnect();
     });
-    await page.waitForFunction(() => window.reports.length >= 4);
+    await page.waitForFunction(() => window.reports.length >= 6);
+    assert.equal(await page.evaluate(() => window.wired.wasOpened), true);
     assert.equal(await page.evaluate(() => !!window.unknown.wasOpened), false);
     assert.deepEqual(await page.evaluate(() => window.reports.sort()),
-      [[0, 64], [0, 64], [5, 20], [5, 20]]);
+      [[0, 64], [0, 64], [0, 64], [0, 64], [5, 20], [5, 20]]);
   } else {
     await page.route('**/app_bg.wasm', route => route.abort());
     await page.reload();
@@ -154,7 +186,8 @@ async function test(browser, hid) {
     }
     if (process.env.KEYHOARDER_WEB_FIRMWARE) {
       const boards = {
-        'Dygma Defy': ['dygma-defy-neuron-wireless.bin', 'dygma-defy-neuron-wireless-keyscanner.bin'],
+        'Dygma Defy Wired': ['dygma-defy-wired-neuron.uf2', 'dygma-defy-wired-halves.bin'],
+        'Dygma Defy Wireless': ['dygma-defy-neuron-wireless.bin', 'dygma-defy-neuron-wireless-keyscanner.bin'],
         'ZSA Moonlander': ['zsa-moonlander.bin'],
         'ZSA Voyager': ['zsa-voyager.bin'],
       };

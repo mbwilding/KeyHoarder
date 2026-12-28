@@ -37,7 +37,7 @@ impl State {
         let name = self
             .ready()
             .and_then(|k| k.layout)
-            .map_or("Keyboard", |l| l.name);
+            .map_or("Keyboard", |l| l.display_name);
         if matches!(self.port, Port::Sim(_)) {
             format!("{name} (virtual)")
         } else {

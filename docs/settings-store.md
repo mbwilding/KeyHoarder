@@ -14,7 +14,7 @@ The [record encoder](../crates/keyboard-settings/src/model/record.rs) writes a 1
 
 Section 12 stores [typed settings](../crates/keyboard-settings/src/settings.rs). Each tag uses six bits for a stable field ID. The top two bits mean false, true, one byte or two little endian bytes, respectively. A reader can skip an unknown field without losing its place. Keep IDs unique and never reuse them. HID indices are local to the board and do not appear in flash. Earlier positional sections 7 and 11 are ignored. Back up any custom values with the matching client before an update.
 
-The Defy writes 32 fields. ID 16 is retired. Five flags fit entirely in their tags. Fourteen values use one additional byte and thirteen use two. That makes 72 bytes of data plus the four byte section header. If a future group needs more IDs, give it a new section. The [capabilities](../crates/keyboard-settings/src/support.rs) also determine which struct fields are compiled for a device. A desktop or web build can model all boards.
+The Wireless Defy writes 32 fields. ID 16 is retired. Five flags fit entirely in their tags. Fourteen values use one additional byte and thirteen use two. That makes 72 bytes of data plus the four byte section header. If a future group needs more IDs, give it a new section. The [capabilities](../crates/keyboard-settings/src/support.rs) also determine which struct fields are compiled for a device. A desktop or web build can model all boards.
 
 `Model::decode_record` starts from defaults, skips unknown sections and keeps the default for any value outside its range. A newer firmware can therefore add sections without a migration. Layer names are up to 12 bytes of UTF-8 for each of the ten custom layers. The largest record is `MAX_RECORD`, under 8 KiB.
 
@@ -39,7 +39,9 @@ The store commits a save in four steps.
 
 The previous record stays valid until the new header is complete. A host test simulates power loss during each page erase and word write. After each interruption the store must load either the old or the new record and accept another save.
 
-See the [Defy flash map](devices/dygma/defy/memory.md#saving-settings) for page locations, power checks and erase timing. The [STM32F303 store](../firmware/stm32f303/src/store.rs) handles the Voyager and Moonlander.
+The [Wired Neuron](../firmware/dygma/defy/neuron-wired/src/lib.rs) uses two 16 KiB slots at flash offsets `0x1e0000` and `0x1e4000`. They sit above the application and below [Dygma’s EEPROM](https://github.com/Dygmalab/NeuronWired/blob/cb04c887d66ea3e283810bab6b6cee013143b323/memmap_mainProgram.ld).
+
+See the [Wireless Defy flash map](devices/dygma/defy/memory.md#saving-settings) for page locations, power checks and erase timing. The [STM32F303 store](../firmware/stm32f303/src/store.rs) handles the Voyager and Moonlander.
 
 ## Boot and save
 

@@ -21,10 +21,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 
-[dev-dependencies]
-embassy-futures.workspace = true
-
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+embassy-futures.workspace = true
 nusb = "0.2"
 serialport = { version = "4.10.1", default-features = false }
 

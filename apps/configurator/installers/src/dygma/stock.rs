@@ -15,11 +15,15 @@ use dygma_neuron_loader::Stage;
 
 struct Focus<'a> {
     link: &'a mut Link,
-    package: &'a Package,
     progress: &'a mut dyn FnMut(Step),
+    writing: Option<&'static str>,
+    migration: Option<Migration<'a>>,
+}
+
+struct Migration<'a> {
+    package: &'a Package,
     checkpoint: &'a mut dyn FnMut(&Pending) -> Result<(), String>,
     pending: Option<Pending>,
-    writing: Option<&'static str>,
 }
 
 impl Bridge for Focus<'_> {
@@ -35,10 +39,14 @@ impl Bridge for Focus<'_> {
     }
 
     fn remember(&mut self, chip: [u32; 2], backup: &Backup) -> Result<(), String> {
+        let migration = self
+            .migration
+            .as_mut()
+            .ok_or("No controller migration requested.")?;
         let mut pending = Pending::new(backup.target, chip, &backup.model)?;
-        pending.bind(self.package);
-        (self.checkpoint)(&pending)?;
-        self.pending = Some(pending);
+        pending.bind(migration.package);
+        (migration.checkpoint)(&pending)?;
+        migration.pending = Some(pending);
         Ok(())
     }
     fn progress(&mut self, step: Step) {
@@ -47,6 +55,27 @@ impl Bridge for Focus<'_> {
         }
         (self.progress)(step);
     }
+}
+
+pub async fn wired(scanner: &[u8], mut progress: impl FnMut(Step)) -> Result<(), Failure> {
+    let board = &keyboards::DYGMA_DEFY_WIRED;
+    let mut link = open((board.usb_vendor, board.usb_product), Port::Focus)
+        .await
+        .map_err(Failure::Stopped)?;
+    let mut focus = Focus {
+        link: &mut link,
+        progress: &mut progress,
+        migration: None,
+        writing: None,
+    };
+    let result = focus::wired(&mut focus, scanner).await.map_err(|reason| match focus.writing {
+        Some(side) => Failure::Recovery(format!(
+            "Stopped during the {side} scanner update. {reason} Keep the Neuron on stock firmware and recover the halves with Bazecor."
+        )),
+        None => Failure::Stopped(reason),
+    });
+    link.close().await;
+    result
 }
 
 pub enum Failure {
@@ -68,10 +97,12 @@ pub async fn scanners(
         .map_err(Failure::Stopped)?;
     let mut focus = Focus {
         link: &mut link,
-        package,
         progress: &mut progress,
-        checkpoint: &mut checkpoint,
-        pending: None,
+        migration: Some(Migration {
+            package,
+            checkpoint: &mut checkpoint,
+            pending: None,
+        }),
         writing: None,
     };
     let result = async {
@@ -84,11 +115,18 @@ pub async fn scanners(
                 None => Failure::Stopped(reason),
             });
         }
-        let mut pending = focus
-            .pending
-            .ok_or_else(|| Failure::Recovery("The temporary settings are unavailable.".into()))?;
+        let Some(Migration {
+            pending: Some(mut pending),
+            checkpoint,
+            ..
+        }) = focus.migration
+        else {
+            return Err(Failure::Recovery(
+                "The temporary settings are unavailable.".into(),
+            ));
+        };
         pending.phase = Phase::Loader;
-        (focus.checkpoint)(&pending).map_err(Failure::Recovery)?;
+        checkpoint(&pending).map_err(Failure::Recovery)?;
         let restart = focus.link.write(b"upgrade.neuron\n").await;
         Ok(restart.err().map(|_| {
             "We couldn’t confirm the restart. Continue only if your Neuron is ready to update."
@@ -146,15 +184,17 @@ fn attached_stock_read_only() {
         let mut link = open(target.usb(), Port::Focus).await.unwrap();
         let mut focus = Focus {
             link: &mut link,
-            package: &package,
             progress: &mut |_| {},
-            checkpoint: &mut |_| panic!("unexpected checkpoint"),
-            pending: None,
+            migration: Some(Migration {
+                package: &package,
+                checkpoint: &mut |_| panic!("unexpected checkpoint"),
+                pending: None,
+            }),
             writing: None,
         };
         let (_, _, captured) = focus::inspect(&mut focus, target).await.unwrap();
         let record = config_client::model::record;
         assert!(record(&captured.model).unwrap() == record(&backup.model).unwrap());
-        assert!(focus.writing.is_none() && focus.pending.is_none());
+        assert!(focus.writing.is_none() && focus.migration.unwrap().pending.is_none());
     })
 }

@@ -51,7 +51,9 @@ pub fn first_install(s: &State, p: &Palette) -> El {
         let body = match &s.install.stage {
             Install::Fetching => surface::note(p, "Loading and verifying firmware…"),
             Install::Source(error) => source(s, p, target, error.as_deref()),
-            _ if target.profile.driver == Driver::FocusN2 => focus(s, p, target),
+            _ if matches!(target.profile.driver, Driver::FocusN2 | Driver::FocusUf2) => {
+                focus(s, p, target)
+            }
             _ => stm32(s, p, target),
         };
         let mut card = col().gap(20.).w_full().child(
@@ -59,13 +61,14 @@ pub fn first_install(s: &State, p: &Palette) -> El {
                 .items_center()
                 .gap(14.)
                 .child(keyboard::thumbnail(p, target.keyboard, [90., 44.], None))
-                .child(
-                    text(target.keyboard.name)
-                        .font(if narrow { theme::HEADING } else { theme::TITLE })
-                        .color(p.text)
-                        .shrink()
-                        .wrap(),
-                ),
+                .child(surface::model_title(
+                    p,
+                    target.keyboard.display_name,
+                    target
+                        .keyboard
+                        .experimental
+                        .then(|| controls::experimental(p).key("install-experimental")),
+                )),
         );
         if !matches!(s.install.stage, Install::Source(_) | Install::Fetching) {
             if let Some(source) = &s.install.source {
@@ -84,7 +87,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
                 p,
                 &format!("stock-{}", target.firmware.artifact),
                 Some(target.keyboard),
-                target.keyboard.name,
+                target.keyboard.display_name,
                 target.profile.description,
                 "Select",
                 move |s| s.select_install(target, false),
@@ -98,6 +101,11 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     let mut content = panel();
     if let Some(why) = error {
         content = content.child(surface::alert(p, "Firmware unavailable", why));
+    }
+    let wired = target.profile.driver == Driver::FocusUf2;
+    if wired {
+        content = content.child(caution(p,"Only for the Y-shaped Wired Neuron on Dygma 2.6.0. Installation and recovery are untested on hardware. Back up your layout in Bazecor first."))
+            .child(super::wired_guide(p));
     }
     let scanner = s.picking_scanner();
     let paired = target.profile.scanner_artifact.is_some();
@@ -122,6 +130,8 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
             s.install.source.clone().unwrap_or_default(),
         ));
         "Choose file for both halves"
+    } else if wired {
+        "Choose Neuron UF2"
     } else if paired {
         "Choose Neuron file"
     } else {
@@ -133,6 +143,8 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
             "Choose the matching firmware file for both halves."
         } else if s.install.resume {
             "Use the same firmware as before to finish the installation."
+        } else if wired {
+            "Install both halves here, then copy the UF2 to the Neuron."
         } else if paired {
             "First installation only. We’ll update both halves and your Neuron."
         } else {
@@ -161,6 +173,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
 fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
     let labels: &[&str] = match driver {
         Driver::FocusN2 => &["Read", "Halves", "Neuron", "Restore"],
+        Driver::FocusUf2 => &["Save UF2", "Halves", "Copy UF2"],
         Driver::Stm32Dfu => &["Check", "Install", "Connect"],
     };
     let active = match current {
@@ -259,6 +272,21 @@ fn progress(p: &Palette, label: &str, done: usize, total: usize) -> El {
         .child(surface::note(p, "Keep USB connected."))
 }
 
+fn save_uf2(p: &Palette, s: &State) -> El {
+    let button = controls::button(
+        p,
+        "save-uf2",
+        "Save Neuron UF2",
+        !s.flash.busy(),
+        !s.install.uf2_saved,
+    );
+    if s.flash.busy() {
+        button
+    } else {
+        button.on_press(State::save_uf2)
+    }
+}
+
 fn focus(s: &State, p: &Palette, target: Target) -> El {
     use dygma::Step;
     #[cfg(target_arch = "wasm32")]
@@ -270,8 +298,36 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
         );
     }
     let web = cfg!(target_arch = "wasm32");
+    let wired = target.profile.driver == Driver::FocusUf2;
     let mut content = panel();
     match &s.install.stage {
+        Install::Start | Install::Stopped(_) if wired => {
+            if let Install::Stopped(why) = &s.install.stage {
+                content = content.child(surface::alert(p, "Installation stopped", why));
+            }
+            content = content.child(title(p, "Connect both halves to the Y-shaped Neuron."))
+                .child(surface::note(p, "Quit Bazecor. Keep your backup and Dygma’s recovery files handy. Your layout won’t transfer automatically."))
+                .child(super::wired_guide(p));
+            if !s.install.uf2_saved {
+                return content.child(surface::note(p,"Save the UF2 to your computer. Leave the Neuron on stock firmware until both halves are verified."))
+                    .child(row().child(save_uf2(p, s)));
+            }
+            content.child(caution(p, "This replaces both scanners. Keep USB connected until both halves are verified."))
+                .child(row().child(action(p,"Install both halves")))
+        }
+        Install::Done(error) if wired => {
+            if let Some(why) = error {
+                content = content.child(surface::alert(p, "Keyboard not connected", why));
+            }
+            content.child(title(p,"Both halves verified. Now install the Neuron."))
+                .child(surface::note(p,"Unplug the Neuron. Hold the recessed button on the back while reconnecting USB, then release it."))
+                .child(surface::note(p,"Copy the saved Neuron UF2 to RPI-RP2. Wait for the drive to disappear and the keyboard to restart."))
+                .child(super::wired_guide(p))
+                .child(super::actions().child(save_uf2(p, s)).child(controls::primary(p, "wired-connect", "Connect Defy Wired", !s.flash.busy(), State::connect_installed)))
+        }
+        Install::Recovery(why) if wired => content
+            .child(surface::alert(p, "Stop before copying the Neuron UF2", why))
+            .child(super::wired_guide(p)),
         Install::Start | Install::Stopped(_) => {
             let label = if let Install::Stopped(why) = &s.install.stage {
                 content = content.child(surface::alert(p, "Installation stopped", why));
@@ -298,6 +354,7 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
                 .child(caution(p, "Confirm within 30 seconds. Installation can erase settings. Keep USB connected.")),
             Step::CheckingHalves => title(p, "Checking both halves…"),
             Step::Writing(side, done, total) => progress(p, &format!("Updating the {side} half"), *done, *total),
+            Step::Restart if wired => title(p, "Both halves verified"),
             Step::Restart => title(p, "Waiting for the Neuron to restart…"),
         },
         Install::Loader(error) => {
@@ -411,7 +468,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 buttons = buttons.child(controls::primary(
                     p,
                     "dfu-connect",
-                    &format!("Connect {}", target.keyboard.name),
+                    &format!("Connect {}", target.keyboard.display_name),
                     !s.flash.busy(),
                     State::connect_installed,
                 ));

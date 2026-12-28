@@ -344,7 +344,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
                     [190., 72.],
                     Some(kb),
                 )))
-                .child(text(layout.name).font(theme::HEADING).color(p.text))
+                .child(text(layout.display_name).font(theme::HEADING).color(p.text))
+                .children(layout.experimental.then(|| controls::experimental(p)))
                 .child(
                     text(format!(
                         "{} keys · {} layers",

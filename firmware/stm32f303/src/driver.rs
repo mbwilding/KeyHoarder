@@ -8,8 +8,8 @@ pub mod scan;
 pub mod store;
 pub mod wiring;
 
-pub use platform::{BusPowered, Controller};
-pub use usb_composite::{Events, Platform, SessionPower};
+pub use platform::Controller;
+pub use usb_composite::{BusPowered, Events, Platform, SessionPower};
 
 pub type Usb<'a, F> = usb_composite::Usb<'a, Controller<F>>;
 

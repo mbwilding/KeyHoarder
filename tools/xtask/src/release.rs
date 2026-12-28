@@ -161,17 +161,15 @@ fn downloads<'a>(
 ) -> Vec<&'a str> {
     if !desktop
         && let Some(old) = previous
-        && manifest.images.iter().all(|image| {
-            old.images
-                .iter()
+        && manifest.all_images().all(|image| {
+            old.all_images()
                 .any(|i| i.name == image.name && i.sha256 == image.sha256)
         })
     {
         return Vec::new();
     }
     manifest
-        .images
-        .iter()
+        .all_images()
         .map(|image| image.name.as_str())
         .collect()
 }
@@ -363,12 +361,23 @@ mod tests {
         }
         let published = catalogue("0.1.38", "before");
         let current = catalogue("0.1.40", "after");
-        let next = catalogue("0.1.41", "after");
+        let mut next = catalogue("0.1.41", "after");
         let all = ["neuron.bin", "halves.bin", "voyager.bin"];
         assert_eq!(downloads(&current, None, true), all);
         assert_eq!(downloads(&current, Some(&published), false), all);
         assert_eq!(downloads(&next, Some(&published), false), all);
         assert_eq!(downloads(&next, Some(&current), true), all);
         assert!(downloads(&next, Some(&current), false).is_empty());
+        next.uf2.push(firmware_manifest::Image {
+            name: "wired.uf2".into(),
+            version: next.version.clone(),
+            size: 512,
+            sha256: firmware_manifest::digest(&[0; 512]),
+        });
+        assert_eq!(
+            downloads(&next, Some(&current), false),
+            ["neuron.bin", "halves.bin", "voyager.bin", "wired.uf2"]
+        );
+        assert!(downloads(&next, Some(&next), false).is_empty());
     }
 }

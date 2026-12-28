@@ -405,7 +405,7 @@ impl State {
     }
 
     pub fn take_firmware(&mut self, name: String, bytes: std::io::Result<Vec<u8>>) {
-        if self.flash.busy() {
+        if self.flash.busy() || (self.ready().is_some() && !self.supports_flash()) {
             return;
         }
         self.next_halves = None;

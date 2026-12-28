@@ -54,8 +54,29 @@ fn actions() -> El {
     .gap(10.)
 }
 
+fn wired_guide(p: &Palette) -> El {
+    text("Wired installation and recovery guide")
+        .key("wired-guide")
+        .font(theme::STRONG)
+        .color(p.accent_soft)
+        .wrap()
+        .focusable(true)
+        .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates")
+}
+
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
+    if s.ready().and_then(|kb| kb.layout).is_some_and(|board| {
+        board.firmware.iter().any(|f| {
+            f.first_install
+                .is_some_and(|i| i.driver == firmware_installer::Driver::FocusUf2)
+        })
+    }) {
+        return col().gap(10.)
+            .child(controls::experimental(p))
+            .child(note("Update the Wired Neuron by copying its UF2 to RPI-RP2. Updating the halves requires the stock Neuron firmware. Back up your layout first.").key("flash-instructions"))
+            .child(wired_guide(p));
+    }
     if s.dfu_target().is_some() {
         let ready =
             !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);

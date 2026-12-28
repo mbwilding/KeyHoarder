@@ -2,6 +2,8 @@
 
 Each half clocks its own SPI connection to the Wireless Neuron. Use mode 1, eight bits per word and the most significant bit first. The nominal clock is 2 MHz. See the [socket pinout and packet format](compatibility.md#half-connections) and the [KeyHoarder SPI implementation](../../../../crates/dygma/protocol/src/spi.rs).
 
+The [Y-shaped Wired Neuron](../../../../firmware/dygma/defy/neuron-wired/src/halves/rp2040.rs) uses the same framing. Its sender ID is 7, while the Wireless Neuron uses 5 over cable. The left and right scanners use 1 and 2 respectively. The wired controller sends host status after registration and skips radio setup.
+
 ## Transactions
 
 The Neuron prepares each reply before the next chip select assertion. Each row describes a separate transfer. Values are hexadecimal. A status poll sends `FF FF`. For a presence check, the second reply byte must be between `01` and `FE` inclusive.

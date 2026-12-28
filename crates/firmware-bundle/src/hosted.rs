@@ -33,7 +33,7 @@ impl Catalogue {
     }
 
     async fn read(&self, id: &str) -> Result<Vec<u8>, String> {
-        let name = format!("{id}.bin");
+        let name = firmware_manifest::filename(id);
         let (hash, size) = match self {
             Self::Release(release) => {
                 let image = release.image(id)?;

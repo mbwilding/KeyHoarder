@@ -496,7 +496,7 @@ mod tests {
             assert!(
                 (right - left - 1.).abs() < 0.0001,
                 "{} {}",
-                board.name,
+                board.display_name,
                 right - left
             );
         }

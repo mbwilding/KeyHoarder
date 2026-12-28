@@ -63,7 +63,12 @@ fn main() {
                 continue;
             };
             println!("cargo::rerun-if-changed={}", path.display());
-            let m = Manifest::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let m = Manifest::parse_with_layout(&text, |sibling| {
+                let source = vendor.join(sibling).join("keyboard.toml");
+                println!("cargo::rerun-if-changed={}", source.display());
+                fs::read_to_string(source).ok()
+            })
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             let flags = text
                 .lines()
                 .map(str::trim)
@@ -95,7 +100,7 @@ fn main() {
                     for name in std::iter::once(artifact).chain(f.scanner_artifact().as_deref()) {
                         assert!(
                             published.insert(name.to_ascii_lowercase()),
-                            "duplicate web firmware output {name}.bin"
+                            "duplicate web firmware output {name}"
                         );
                     }
                 }
@@ -117,11 +122,13 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.keyboard.model,
                 m.name(),
+                m.keyboard.experimental,
+                m.keyboard.display_name.as_deref().unwrap_or(&m.name()),
                 m.keyboard.flash_instructions,
                 m.usb.vendor_id,
                 m.usb.product_id,

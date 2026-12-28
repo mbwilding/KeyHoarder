@@ -428,6 +428,15 @@ impl State {
                     protocol::VERSION
                 ));
             }
+            if let Some(usb) = s.device.as_ref().and_then(|found| found.id)
+                && let Some(board) = keyboards::find_usb(usb)
+                && (board.vendor, board.model) != (d.vendor, d.model)
+            {
+                return s.connect_failed(format!(
+                    "The keyboard reported a different model than its USB identity ({}). Reconnect and try again.",
+                    board.display_name
+                ));
+            }
             let device = Device::from(d);
             let chip = d.chip_id;
             s.kb = Some(Keyboard::new(device.clone()));
@@ -573,7 +582,7 @@ impl State {
         kb.dirty = unsaved;
         let title = kb.layout.map_or_else(
             || format!("{} {}", kb.device.vendor, kb.device.model),
-            |l| l.name.to_string(),
+            |l| l.display_name.to_string(),
         );
         self.loading = false;
         if !unsaved {

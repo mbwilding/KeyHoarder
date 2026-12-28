@@ -4,7 +4,8 @@ Choose your model and check the hardware revision before installation. A matchin
 
 | Brand | Model | Hardware | Restore original firmware |
 | --- | --- | --- | --- |
-| Dygma | [Defy](dygma/defy.md) | Wireless Neuron | [Bazecor](dygma/defy.md#return-to-stock) |
+| Dygma | [Defy Wireless](dygma/defy.md) | Wireless Neuron | [Bazecor](dygma/defy.md#wireless-neuron) |
+| Dygma | [Defy Wired](dygma/defy.md#wired-neuron-installation-and-updates) | Wired Neuron (experimental) | [Stock UF2 and both scanners](dygma/defy.md#wired-neuron) |
 | ZSA | [Moonlander Mark I](zsa/moonlander.md) | Revision A | [Oryx](zsa/moonlander.md#return-to-stock) |
 | ZSA | [Voyager](zsa/voyager.md) | STM32 with Ignition | [Oryx](zsa/voyager.md#return-to-stock) |
 | Foostan | [Corne Mini Choc](foostan/corne-mini.md) | Virtual preview only | No firmware changes |

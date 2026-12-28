@@ -29,7 +29,7 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
     let id = session.id;
     let virtual_board = session.simulated();
     let key = |name: &str| format!("{name}/{id}");
-    let label = kb.layout.map_or("Keyboard", |l| l.name);
+    let label = kb.layout.map_or("Keyboard", |l| l.display_name);
     let layer = kb.active_layer.map_or_else(
         || "Unknown layer".into(),
         |l| format!("#{}  {}", l + 1, kb.layer_title(l)),
@@ -89,6 +89,9 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
                 ),
         );
     if let Some(layout) = kb.layout {
+        if layout.experimental {
+            card = card.child(controls::experimental(p).key(key("experimental")));
+        }
         let w = (width - 52.).min(if compact { 215. } else { 340. });
         card = card.child(
             el().key(key("home-preview"))
@@ -246,7 +249,12 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
             let names = models
                 .iter()
                 .take(3)
-                .map(|b| b.name.strip_prefix(b.brand).unwrap_or(b.name).trim_start())
+                .map(|b| {
+                    b.display_name
+                        .strip_prefix(b.brand)
+                        .unwrap_or(b.display_name)
+                        .trim_start()
+                })
                 .collect::<Vec<_>>()
                 .join(", ");
             let count = models.len();
@@ -274,7 +282,7 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
         }
         let terms = format!(
             "{} {} {} {}",
-            board.vendor, board.brand, board.name, board.model
+            board.vendor, board.brand, board.display_name, board.model
         )
         .to_lowercase();
         if !query.split_whitespace().all(|word| terms.contains(word)) {
@@ -293,7 +301,7 @@ fn virtual_choices(s: &State, p: &Palette, list: El) -> El {
             p,
             &format!("virtual/{}/{}", board.vendor, board.model),
             Some(board),
-            board.name,
+            board.display_name,
             &format!("{} keys", board.keys.len()),
             "Add",
             move |s| s.add_virtual(board),
@@ -464,7 +472,7 @@ fn welcome(p: &Palette, width: f32) -> El {
         ))
         .child(surface::note(p, hint))
         .child(
-            controls::primary(p, "try-defy", "Try a virtual Defy", true, |s| {
+            controls::primary(p, "try-defy", "Try a virtual Defy Wireless", true, |s| {
                 s.add_virtual(&keyboards::DYGMA_DEFY)
             })
             .self_start(),
@@ -494,10 +502,15 @@ fn details(s: &State, p: &Palette, split: bool) -> El {
     let d = &kb.device;
     let first = col()
         .gap(8.)
+        .children(
+            kb.layout
+                .filter(|l| l.experimental)
+                .map(|_| controls::experimental(p)),
+        )
         .child(fact(
             p,
             "Keyboard",
-            kb.layout.map_or("Unknown model", |l| l.name),
+            kb.layout.map_or("Unknown model", |l| l.display_name),
         ))
         .child(fact(
             p,

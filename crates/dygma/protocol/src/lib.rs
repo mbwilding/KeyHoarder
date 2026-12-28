@@ -10,6 +10,7 @@ const DELIMITER: [u8; 2] = 0x5044_u16.to_le_bytes();
 pub const SLOT_SIZE: usize = 32;
 pub const MAX_PAYLOAD: usize = SLOT_SIZE - HEADER;
 pub const MAX_RF_SIZE: usize = DELIMITER.len() + SLOT_SIZE;
+pub const WIRED_SCANNER: &[u8; 16] = b"KH:Defy:Wired:v1";
 pub const FAST_WIRED: &[u8] = b"DFY1ms";
 pub const FAST_DISCONNECT_MS: u32 = 50;
 pub const HAS_KEYS: u8 = 10;

@@ -307,7 +307,15 @@ fn editor_pages_need_a_keyboard() {
     assert_eq!(rt.state.page, Page::Firmware);
     for target in firmware_installer::targets() {
         let key = format!("stock-{}", target.firmware.artifact);
+        assert_eq!(
+            rt.find(&format!("experimental/{key}")).is_some(),
+            target.keyboard.experimental
+        );
         click_visible(&mut rt, &key);
+        assert_eq!(
+            rt.find("install-experimental").is_some(),
+            target.keyboard.experimental
+        );
         assert_eq!(
             rt.find("hosted-firmware").is_some(),
             cfg!(feature = "hosted-firmware")
@@ -3846,4 +3854,30 @@ fn static_lighting_has_no_animated_modes_or_speed_slider() {
     assert_eq!(rt.state.ready().unwrap().mode, 4);
     rt.state.set_mode(1);
     assert_eq!(rt.state.ready().unwrap().mode, 4);
+}
+
+#[test]
+fn wired_defy_requires_the_uf2_before_the_scanners_and_never_offers_n2() {
+    use crate::app::install::Stage;
+    let target = firmware_installer::targets()
+        .find(|t| t.keyboard.model == "defy-wired")
+        .unwrap();
+    let mut state = State::new();
+    state.go(Page::Firmware);
+    state.select_install(target, false);
+    state.install.stage = Stage::Start;
+    let mut rt = sized(state, (390., 720.));
+    assert!(rt.find("save-uf2").is_some());
+    assert!(rt.find("install-action").is_none());
+    change(&mut rt, |s| s.install.uf2_saved = true);
+    assert!(rt.find("install-action").is_some());
+    change(&mut rt, |s| s.install.stage = Stage::Done(None));
+    assert!(rt.find("install-action").is_none());
+    assert!(rt.find("wired-connect").is_some());
+    change(&mut rt, |s| {
+        s.install.stage = Stage::Recovery("Interrupted".into())
+    });
+    assert!(rt.find("wired-guide").is_some());
+    assert!(rt.find("wired-connect").is_none());
+    assert!(rt.find("install-action").is_none());
 }

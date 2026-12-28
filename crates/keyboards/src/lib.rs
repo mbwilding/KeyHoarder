@@ -93,6 +93,7 @@ impl Features {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstallDriver {
     FocusN2,
+    FocusUf2,
     Stm32Dfu,
 }
 
@@ -148,6 +149,8 @@ pub struct Keyboard {
     pub brand: &'static str,
     pub model: &'static str,
     pub name: &'static str,
+    pub experimental: bool,
+    pub display_name: &'static str,
     pub flash_instructions: &'static str,
     pub usb_vendor: u16,
     pub usb_product: u16,
@@ -280,6 +283,47 @@ mod tests {
         }
         for raw in [0, 0x0206_0000, u32::MAX] {
             assert_eq!(component_parts(raw), None);
+        }
+    }
+
+    #[test]
+    fn wired_defy_shares_the_layout_but_not_the_radio_or_installer() {
+        if BOARD.vendor == "example" {
+            return;
+        }
+        let wired = find("dygma", "defy-wired").unwrap();
+        let wireless = find("dygma", "defy").unwrap();
+        assert_eq!(find_usb((0x35ef, 0x0010)), Some(wired));
+        assert_eq!(find_usb((0x35ef, 0x0012)), Some(wireless));
+        assert_eq!(wired.display_name, "Dygma Defy Wired");
+        assert_eq!(wireless.display_name, "Dygma Defy Wireless");
+        assert_eq!(wireless.name, "Dygma Defy");
+        assert_eq!(wired.keys, wireless.keys);
+        assert_eq!(wired.strips, wireless.strips);
+        assert_eq!(wired.leds, 178);
+        assert!(wired.white && wired.features.split);
+        assert!(!wired.features.wireless && !wired.features.battery);
+        assert_eq!(wired.firmware.len(), 1);
+        let firmware = &wired.firmware[0];
+        assert_eq!(firmware.target, "thumbv6m-none-eabi");
+        assert!(wired.experimental && !wireless.experimental);
+        let install = firmware.first_install.unwrap();
+        assert_eq!(install.driver, InstallDriver::FocusUf2);
+        assert_eq!(install.scanner_artifact, Some("dygma-defy-wired-halves"));
+        assert!(install_artifacts().any(|name| name == firmware.artifact));
+        assert_eq!(wired.layers.len(), wireless.layers.len());
+        assert_eq!(&wireless.layers[0].keys[72..74], &[0xd35d, 0xd35c]);
+        for (a, b) in wired.layers.iter().zip(wireless.layers) {
+            assert_eq!(a.colors, b.colors);
+            for (&key, &original) in a.keys.iter().zip(b.keys) {
+                assert_eq!(
+                    key,
+                    match original {
+                        0xd35d | 0xd35c => 0,
+                        _ => original,
+                    }
+                );
+            }
         }
     }
 

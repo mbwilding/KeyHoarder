@@ -294,11 +294,15 @@ fn subscribing_after_both_rf_updates_are_lost_refreshes_the_percentage_once() {
                     }
                 }
             }
-            assert_eq!(voltage, Some([3995, 3994]));
+            let subscribed = keyboards::BOARD.features.battery;
+            assert_eq!(voltage, subscribed.then_some([3995, 3994]));
             let t = rig.events.registration_telemetry();
-            assert_eq!([t.left.level, t.right.level], [Some(100), Some(99)]);
+            assert_eq!(
+                [t.left.level, t.right.level],
+                [Some(100), Some(if subscribed { 99 } else { 100 })]
+            );
             for hand in &mut rig.hands {
-                assert_eq!(hand.bus().level_requests.len(), 1);
+                assert_eq!(hand.bus().level_requests.len(), usize::from(subscribed));
             }
         },
     );

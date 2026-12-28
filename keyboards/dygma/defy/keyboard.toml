@@ -14,6 +14,7 @@ macros = [
 [keyboard]
 vendor = "dygma"
 model = "defy"
+display_name = "Dygma Defy Wireless"
 flash_instructions = "Tap the top left key on the left half."
 
 [usb]

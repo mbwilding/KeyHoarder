@@ -35,11 +35,11 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 * **Connect several keyboards at once.** One keyboard opens directly. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
-* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy also supports updating just the halves.
+* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.
 
 ## How KeyHoarder differs from Bazecor
 
-[Bazecor](https://dygma.com/bazecor) configures keyboards running Dygma firmware. On a Defy, installing KeyHoarder replaces the firmware on the Wireless Neuron and both halves. The existing radio firmware stays in place.
+[Bazecor](https://dygma.com/bazecor) configures keyboards running Dygma firmware. On a Defy with the Wireless Neuron, installing KeyHoarder replaces the firmware on the Wireless Neuron and both halves. The existing radio firmware stays in place.
 
 | On the Defy | [Bazecor 1.14.0](https://github.com/Dygmalab/Bazecor/releases/tag/v1.14.0) with Dygma firmware | KeyHoarder |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/de
 
 **Keep your original Bazecor JSON backup.** KeyHoarder can import compatible layouts, colours, macros, Superkeys, combos and preferences. Pairings and some settings do not transfer. You'll need the original backup if you [return to Dygma firmware](docs/devices/dygma/defy.md#return-to-stock).
 
-### Defy Neuron status light
+### Defy Wireless Neuron status light
 
 | Neuron light | What it means |
 | --- | --- |
@@ -73,7 +73,9 @@ The Bluetooth prompt takes priority. The [two idle timers](docs/devices/dygma/de
 
 The screenshots show a virtual Dygma Defy. Choose **Add virtual** on Home to explore a different layout. Available controls depend on the keyboard.
 
-Firmware is available for the [Dygma Defy](docs/devices/dygma/defy.md) with Wireless Neuron, [ZSA Voyager](docs/devices/zsa/voyager.md) with STM32 and Ignition, and [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) revision A. The [Foostan Corne Mini Choc](docs/devices/foostan/corne-mini.md) is a virtual preview only.
+Firmware is available for the [Dygma Defy Wireless](docs/devices/dygma/defy.md), [ZSA Voyager](docs/devices/zsa/voyager.md) with STM32 and Ignition, and [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) revision A. The [Foostan Corne Mini Choc](docs/devices/foostan/corne-mini.md) is a virtual preview only.
+
+[Dygma Defy Wired](docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) is **experimental**. The Configurator installs both halves, then you copy the UF2 to the Y-shaped Neuron. Installation and recovery still need hardware testing.
 
 **Back up your layout first.** Installing KeyHoarder replaces the original firmware. Check your exact model and read the [installation and recovery instructions](docs/devices/README.md) before flashing.
 

@@ -73,6 +73,19 @@ pub fn frame(bytes: &[u8], multiline: bool) -> Result<Option<&str>, String> {
 }
 
 pub fn validate(scanner: &[u8]) -> Result<(), String> {
+    validate_scanner(scanner, false)
+}
+
+pub fn validate_scanner(scanner: &[u8], wired: bool) -> Result<(), String> {
+    validate_image(scanner)?;
+    let tag = dygma_half_loader::WIRED_SCANNER;
+    if scanner.windows(tag.len()).any(|w| w == tag) != wired {
+        return Err("Choose the matching scanner file for this Defy model.".into());
+    }
+    Ok(())
+}
+
+fn validate_image(scanner: &[u8]) -> Result<(), String> {
     if scanner.len() > dygma_half_loader::backup::SIZE
         || dygma_half_loader::Image::parse(scanner).is_err()
     {
@@ -222,15 +235,9 @@ async fn identify(link: &mut impl Bridge) -> Result<[u32; 2], String> {
         .ok_or_else(|| "Cannot identify the stock Neuron. Nothing was written.".into())
 }
 
-pub(super) async fn inspect(
-    link: &mut impl Bridge,
-    target: Target,
-) -> Result<([u32; 2], bool, Backup), String> {
-    if link.query("hardware.version").await? != target.profile.hardware {
-        return Err(format!(
-            "Select the serial port for {}.",
-            target.keyboard.name
-        ));
+async fn capabilities(link: &mut impl Bridge, hardware: &str, name: &str) -> Result<bool, String> {
+    if link.query("hardware.version").await? != hardware {
+        return Err(format!("Select the serial port for {name}."));
     }
     let help = link.query("help").await?;
     let supports = |command: &str| help.split_ascii_whitespace().any(|word| word == command);
@@ -241,7 +248,15 @@ pub(super) async fn inspect(
             ));
         }
     }
-    let size_query = supports("upgrade.keyscanner.getWriteSize");
+    Ok(supports("upgrade.keyscanner.getWriteSize"))
+}
+
+pub(super) async fn inspect(
+    link: &mut impl Bridge,
+    target: Target,
+) -> Result<([u32; 2], bool, Backup), String> {
+    let size_query =
+        capabilities(link, target.profile.hardware, target.keyboard.display_name).await?;
     let chip = identify(link).await?;
     link.progress(Step::Reading);
     let mut settings = Settings::new();
@@ -267,6 +282,29 @@ pub async fn prepare(link: &mut impl Bridge, target: Target, scanner: &[u8]) -> 
     link.progress(Step::Checking);
     let (chip, size_query, backup) = inspect(link, target).await?;
     link.remember(chip, &backup)?;
+    program_halves(link, scanner, size_query).await
+}
+
+pub(super) async fn wired(link: &mut impl Bridge, scanner: &[u8]) -> Result<(), String> {
+    validate_image(scanner)?;
+    link.progress(Step::Checking);
+    let size_query = capabilities(link, "Dygma Wired", keyboards::DYGMA_DEFY_WIRED.name).await?;
+    link.expect("version", "v2.6.0").await?;
+    let id = link.query("hardware.chip_id").await?;
+    if !id.bytes().all(|b| b.is_ascii_hexdigit())
+        || chip_id(&id).is_none()
+        || link.query("hardware.chip_id").await? != id
+    {
+        return Err("Cannot confirm the wired Neuron identity. Nothing was written.".into());
+    }
+    program_halves(link, scanner, size_query).await
+}
+
+async fn program_halves(
+    link: &mut impl Bridge,
+    scanner: &[u8],
+    size_query: bool,
+) -> Result<(), String> {
     if !link.request(b"upgrade.start\n", 10).await?.is_empty() {
         return Err("Stock upgrade activation failed.".into());
     }

@@ -90,6 +90,7 @@ pub(crate) struct Install {
     package: Option<Arc<Package>>,
     pub source: Option<String>,
     pub resume: bool,
+    pub uf2_saved: bool,
     controller: Option<Vec<u8>>,
     request: usize,
 }
@@ -167,6 +168,8 @@ impl State {
             self.install.source = None;
             return;
         }
+        self.install.uf2_saved =
+            package.local() && package.target().profile.driver == Driver::FocusUf2;
         self.install.package = Some(Arc::new(package));
         self.install.source = Some(source);
         self.install.stage = if self.install.resume {
@@ -212,7 +215,10 @@ impl State {
     fn accept_part(&mut self, target: Target, name: String, bytes: Vec<u8>) -> Result<(), String> {
         let (controller, scanner, source) =
             if let Some(controller) = self.install.controller.as_ref() {
-                firmware_installer::dygma::focus::validate(&bytes)?;
+                firmware_installer::dygma::focus::validate_scanner(
+                    &bytes,
+                    target.profile.driver == Driver::FocusUf2,
+                )?;
                 (
                     controller.clone(),
                     Some(bytes),
@@ -222,7 +228,11 @@ impl State {
                     ),
                 )
             } else if target.profile.scanner_artifact.is_some() {
-                firmware_installer::dygma::check_neuron(target, &bytes)?;
+                if target.profile.driver == Driver::FocusUf2 {
+                    firmware_installer::dygma::uf2::validate(target, &bytes)?;
+                } else {
+                    firmware_installer::dygma::check_neuron(target, &bytes)?;
+                }
                 self.install.controller = Some(bytes);
                 self.install.source = Some(name);
                 self.install.stage = Stage::Source(None);
@@ -236,12 +246,64 @@ impl State {
         Ok(())
     }
 
+    pub fn save_uf2(&mut self, tx: &mut Tx) {
+        let (Some(handle), Some(target), Some(package)) = (
+            self.handle.clone(),
+            self.install.target,
+            self.install.package.clone(),
+        ) else {
+            return;
+        };
+        if self.flash.busy() || target.profile.driver != Driver::FocusUf2 {
+            return;
+        }
+        let id = self.install.request;
+        let mut options = FileDialogOptions::new().filter("Wired Neuron", &["uf2"]);
+        options.file_name = Some(firmware_installer::filename(target.firmware.artifact));
+        tx.pick_save_file(options, move |s: &mut State, file, _| {
+            if s.install.request != id || s.flash.busy() {
+                return;
+            }
+            let file = match file {
+                Ok(Some(file)) if file.name().to_ascii_lowercase().ends_with(".uf2") => file,
+                Ok(None) => return,
+                _ => return s.notify(super::Tone::Bad, "Choose a file ending in .uf2."),
+            };
+            let Ok(firmware_installer::Payload::Wired { uf2, .. }) = package.payload(target) else {
+                return;
+            };
+            let bytes = uf2.clone();
+            s.flash = Flash::Downloading;
+            run(move || async move {
+                let result = file.write(&bytes).await;
+                handle.update(move |s, _| {
+                    if s.install.request != id {
+                        return;
+                    }
+                    s.flash = Flash::Idle;
+                    match result {
+                        Ok(()) => s.install.uf2_saved = true,
+                        Err(e) => s.notify(
+                            super::Tone::Bad,
+                            format!("Could not save the Neuron UF2. {e}"),
+                        ),
+                    }
+                });
+            });
+        });
+    }
+
     pub fn choose_part(&mut self, tx: &mut Tx) {
         let (Some(handle), Some(target)) = (self.handle.clone(), self.install.target) else {
             return;
         };
         let id = self.install.request;
-        let options = FileDialogOptions::new().filter("KeyHoarder firmware", &["bin"]);
+        let ext = if target.profile.driver == Driver::FocusUf2 && !self.picking_scanner() {
+            "uf2"
+        } else {
+            "bin"
+        };
+        let options = FileDialogOptions::new().filter("KeyHoarder firmware", &[ext]);
         tx.pick_file(options, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.request == id => {
                 s.install.stage = Stage::Fetching;
@@ -380,7 +442,32 @@ impl State {
         };
         self.flash = Flash::Entering;
         match &self.install.stage {
-            Stage::Start | Stage::Stopped(_) if target.profile.driver != Driver::FocusN2 => {
+            Stage::Start | Stage::Stopped(_) if target.profile.driver == Driver::FocusUf2 => {
+                if !self.install.uf2_saved {
+                    self.flash = Flash::Idle;
+                    return;
+                }
+                self.install.stage = Stage::Progress(Step::Checking);
+                run(move || async move {
+                    let show = handle.clone();
+                    let next = if let Ok(firmware_installer::Payload::Wired { scanner, .. }) =
+                        package.payload(target)
+                    {
+                        match stock::wired(scanner, move |step| {
+                            show.update(move |s, _| s.install.stage = Stage::Progress(step))
+                        })
+                        .await
+                        {
+                            Ok(()) => Stage::Done(None),
+                            Err(why) => why.into(),
+                        }
+                    } else {
+                        Stage::Stopped("Choose the matching Wired Neuron and scanner files.".into())
+                    };
+                    handle.update(move |s, _| s.install_result(next));
+                });
+            }
+            Stage::Start | Stage::Stopped(_) if target.profile.driver == Driver::Stm32Dfu => {
                 self.install.stage = Stage::Dfu(dfu::Step::Identify, 0, 0);
                 run(move || async move {
                     let next = match usb::inspect(target, dfu_progress(handle.clone())).await {

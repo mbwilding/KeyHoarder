@@ -53,6 +53,7 @@ jobs:
       - run: cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
       - run: cargo test --locked -p dygma-neuron-wireless --features radio-trial
       - run: cargo test --locked -p defy-half --features dock-budget,mixed-budget
+      - run: KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
       - run: cargo test --locked -p configurator --all-targets
       - name: Check the shared crates without a Defy
         run: |
@@ -180,7 +181,9 @@ jobs:
         if: steps.firmware.outputs.publish == 'true'
         with:
           name: firmware-downloads
-          path: target/downloads/*.bin
+          path: |
+            target/downloads/*.bin
+            target/downloads/*.uf2
           if-no-files-found: error
       - uses: actions/upload-pages-artifact@v5
         with:
@@ -246,7 +249,7 @@ jobs:
           DESKTOP: ${{ needs.build.outputs.desktop }}
           MANIFEST: ${{ needs.build.outputs.manifest }}
         run: |
-          (cd downloads && jq -r '.images[] | "\(.sha256)  \(.name)"' <<< "$MANIFEST" | sha256sum --check -)
+          (cd downloads && jq -r '(.images + .uf2)[] | "\(.sha256)  \(.name)"' <<< "$MANIFEST" | sha256sum --check -)
           if [[ "$DESKTOP" == true ]]; then
             [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 3 ]]
             for suffix in linux-x86_64.AppImage macos-universal.dmg windows-x86_64.exe; do
@@ -258,7 +261,7 @@ jobs:
             [[ "$draft" == true ]] || exit 0
           else
             gh release create "$TAG" --draft --verify-tag --title "KeyHoarder $TAG" --generate-notes \
-              --notes "This release includes firmware for every supported keyboard. Unchanged firmware keeps its existing version. Open [KeyHoarder](https://keyhoarder.com/) for guided installation. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation."
+              --notes "This release includes firmware for every supported keyboard. Unchanged firmware keeps its existing version. Open [KeyHoarder](https://keyhoarder.com/) for guided installation. **Defy Wired is experimental and untested on hardware.** [Read the wired installation and recovery guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) before flashing. See the [quick start](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/quick-start.md) for desktop access, backups and recovery. Desktop apps have no publisher signature or notarisation."
           fi
           gh release upload "$TAG" downloads/* --clobber
           gh release edit "$TAG" --draft=false

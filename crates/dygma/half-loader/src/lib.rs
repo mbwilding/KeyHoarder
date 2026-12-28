@@ -16,6 +16,7 @@ pub mod survey;
 pub mod update;
 
 use dygma_protocol::Side;
+pub use dygma_protocol::WIRED_SCANNER;
 use settings_store::crc32;
 
 const SEAL: usize = 28;

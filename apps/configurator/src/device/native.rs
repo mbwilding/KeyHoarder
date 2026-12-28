@@ -32,7 +32,7 @@ fn identify(endpoint: hid::Endpoint) -> Option<Found> {
     let name = if endpoint.bluetooth {
         endpoint.name.unwrap_or_else(|| "Keyboard".into())
     } else {
-        keyboards::find_usb(endpoint.usb?)?.name.to_owned()
+        keyboards::find_usb(endpoint.usb?)?.display_name.to_owned()
     };
     Some(Found {
         name,

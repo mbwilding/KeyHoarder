@@ -2,6 +2,7 @@ mod backup;
 pub mod focus;
 pub mod halves;
 pub mod stock;
+pub mod uf2;
 pub use backup::Backup;
 pub use focus::Step;
 #[cfg(not(target_arch = "wasm32"))]

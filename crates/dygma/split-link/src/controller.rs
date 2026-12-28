@@ -1,17 +1,20 @@
 use crate::{
     Matrix,
     delivery::Display,
-    wired::{Port, Telemetry, Wired},
+    wired::{Peers, Port, Telemetry},
 };
 use dygma_protocol::{Error, Packet, Side, spi::Link};
 
+pub type Controller = SplitController<false>;
+pub type WiredNeuron = SplitController<true>;
+
 #[derive(Default)]
-pub struct Controller {
+pub struct SplitController<const WIRED_ONLY: bool> {
     links: [Link; 2],
-    wired: Wired,
+    wired: Peers<WIRED_ONLY>,
 }
 
-impl Controller {
+impl<const WIRED_ONLY: bool> SplitController<WIRED_ONLY> {
     #[cfg(feature = "rf-replay")]
     pub fn advertise_bluetooth(
         &mut self,

@@ -8,7 +8,7 @@
 
 ![Home with the virtual Defy shortcut](images/welcome.png)
 
-The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy** to follow along. Controls vary by model. Virtual keyboards are temporary, so use **Settings → Backups** to keep a copy before closing the app.
+The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy Wireless** to follow along. Controls vary by model. Virtual keyboards are temporary, so use **Settings → Backups** to keep a copy before closing the app.
 
 ## Use a real keyboard
 
@@ -23,6 +23,8 @@ For a local file, open the [latest release](https://github.com/mbwilding/KeyHoar
 The desktop apps have no publisher signature. The Mac app has an ad hoc signature and is not notarised.
 
 ### First installation
+
+If you have a Defy with the Y-shaped Wired Neuron, follow the [experimental wired guide](devices/dygma/defy.md#wired-neuron-installation-and-updates). Choose **Dygma Defy Wired** for that controller. Choose **Dygma Defy Wireless** for the Wireless Neuron, even when both halves are cabled.
 
 If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) or [update the firmware](#update-keyhoarder).
 
@@ -44,7 +46,7 @@ Try a change and test it by typing. **Save changes** writes it to the keyboard. 
 
 Save or discard pending edits and [export a backup](../apps/configurator/README.md#save-a-backup). Open **Firmware Update** from the connected editor. Use a USB cable, follow the prompts for your model and reconnect when asked. Check your layout after the restart.
 
-Some keyboards have separate firmware for different parts. For example, the [Defy](devices/dygma/defy.md#update-keyhoarder) can update one half while leaving the other half and the Neuron unchanged.
+Some keyboards have separate firmware for different parts. For example, the [Defy Wireless](devices/dygma/defy.md#update-keyhoarder) can update one half while leaving the other half and the Neuron unchanged.
 
 ![The Firmware Update dialog for a virtual Defy](images/firmware.png)
 

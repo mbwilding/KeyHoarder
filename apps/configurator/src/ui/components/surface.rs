@@ -24,7 +24,7 @@ pub fn reading(p: &Palette, s: &State) -> El {
         .device
         .as_ref()
         .map(|d| d.name.as_str())
-        .or_else(|| s.kb.as_ref()?.layout.map(|layout| layout.name))
+        .or_else(|| s.kb.as_ref()?.layout.map(|layout| layout.display_name))
         .unwrap_or("keyboard");
     let (done, total) = s.read_progress;
     let title = format!("Reading {name}…");
@@ -59,6 +59,26 @@ pub fn reading(p: &Palette, s: &State) -> El {
         .fill(p.card)
         .child(header)
         .child(progress_bar(p, done, total).key(format!("read-progress/{}", s.id)))
+}
+
+pub fn model_title(p: &Palette, name: &str, badge: Option<El>) -> El {
+    let narrow = crate::ui::narrow();
+    let label = text(name)
+        .font(if narrow { theme::HEADING } else { theme::TITLE })
+        .color(p.text)
+        .shrink()
+        .wrap();
+    let Some(badge) = badge else { return label };
+    if narrow {
+        col().shrink().gap(5.).child(label).child(badge)
+    } else {
+        row()
+            .shrink()
+            .items_center()
+            .gap(9.)
+            .child(label)
+            .child(badge.self_center())
+    }
 }
 
 pub fn keyboard_entry(
@@ -109,12 +129,13 @@ pub fn keyboard_entry(
             .grow(1.)
             .shrink()
             .gap(6.)
-            .child(
-                text(name)
-                    .font(if narrow { theme::HEADING } else { theme::TITLE })
-                    .color(p.text)
-                    .wrap(),
-            )
+            .child(model_title(
+                p,
+                name,
+                board
+                    .filter(|b| b.experimental && !key.starts_with("brand/"))
+                    .map(|_| super::controls::experimental(p).key(format!("experimental/{key}"))),
+            ))
             .child(text(subtitle).font(theme::BODY).color(p.muted).wrap()),
     )
     .child(if p.dark {

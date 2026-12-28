@@ -50,7 +50,7 @@ fn identify(d: &Device) -> Found {
     let id = d.usb();
     let name = id
         .and_then(keyboards::find_usb)
-        .map_or_else(|| d.product_name(), |b| b.name.into());
+        .map_or_else(|| d.product_name(), |b| b.display_name.into());
     Found {
         slot,
         bluetooth: d.bluetooth(),

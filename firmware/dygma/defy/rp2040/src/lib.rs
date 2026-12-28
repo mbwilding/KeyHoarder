@@ -1,11 +1,12 @@
 #![no_std]
 #![deny(unsafe_code)]
 
+use dygma_protocol::spi::{WIRED_NEURON, WIRELESS_NEURON};
 use dygma_protocol::{Error, HAS_KEYS, Packet, ROWS, SLOT_SIZE, Side, rf};
 
 #[cfg(any(test, all(target_arch = "arm", target_os = "none")))]
 mod board;
-const LIGHTING: bool = keyboards::DYGMA_DEFY.features.lighting;
+const LIGHTING: bool = keyboards::BOARD.features.lighting;
 mod lights;
 mod status;
 pub use status::{Battery, BluetoothSlot, Status};
@@ -272,10 +273,10 @@ impl Half {
             self.dock_probe = true;
             return Ok(Step::Idle);
         }
-        if packet.device != 5 {
+        if !matches!(packet.device, WIRELESS_NEURON | WIRED_NEURON) {
             return Err(Error::UnexpectedDevice);
         }
-        if packet.command == rf::RF_ADDRESS && self.online() {
+        if packet.device == WIRELESS_NEURON && packet.command == rf::RF_ADDRESS && self.online() {
             let bytes = packet
                 .payload
                 .try_into()

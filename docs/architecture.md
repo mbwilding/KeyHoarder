@@ -58,6 +58,19 @@ The [controller](../firmware/stm32f303/src/main.rs) runs the USB task, a 1 ms ti
 
 ## Dygma Defy
 
+### Wired Neuron
+
+The [Wired Neuron](../firmware/dygma/defy/neuron-wired) and both halves use RP2040s. The halves share one scanner image. Each initiates SPI transfers over its own cable. The Neuron uses DMA to exchange packets and routes each side by its reported identity, so either socket works. It runs the same key engine, USB HID interfaces and settings format as the Voyager.
+
+```mermaid
+flowchart LR
+    L[Left scanner] <-->|SPI| N[Wired Neuron]
+    R[Right scanner] <-->|SPI| N
+    N <-->|USB HID| H[Computer]
+```
+
+### Wireless Neuron
+
 Each half has an [RP2040 scanner](../firmware/dygma/defy/rp2040) and a radio coprocessor. The scanner reads switches, drives the LEDs and requests battery readings from the coprocessor. The nRF52833 in the [Wireless Neuron](../firmware/dygma/defy/neuron-wireless) runs the keyboard engine and maintains the host connection.
 
 The [Dygma adapters](../crates/dygma) use the `dygma-` package prefix. The [half loader](../crates/dygma/half-loader) updates the scanners and the [Neuron loader](../crates/dygma/neuron-loader) updates the controller. Both currently use Defy flash layouts. Check the loader protocol, memory map and image validation for each new model before enabling installation.
@@ -117,7 +130,8 @@ See the [wire protocol](config-protocol.md), [settings records](settings-store.m
 
 The [builder](../tools/xtask/src/firmware.rs) reads install profiles. [firmware-manifest](../crates/firmware-manifest) stores and verifies the version, length and SHA256 of each image. [firmware-bundle](../crates/firmware-bundle) loads hosted or local packages and delegates validation to the selected [install driver](../apps/configurator/installers).
 
-* **Defy** uses the stock Focus serial protocol for migration, sealed half images and the N2 loader. Live editing has a separate HID protocol. A stock install updates the scanners first. An update from KeyHoarder updates the controller first.
+* **Defy Wired** uses the [stock serial bridge](../apps/configurator/installers/src/dygma/focus.rs) to program both scanners before the user copies the Neuron UF2 to the RP2040 boot drive. [Recovery](devices/dygma/defy.md#wired-neuron) reverses that order.
+* **Defy Wireless** uses the stock Focus serial protocol for migration, sealed half images and the N2 loader. Live editing has a separate HID protocol. A stock install updates the scanners first. An update from KeyHoarder updates the controller first.
 * **STM32** uses DFU, checks the flash map and installed model, preserves settings during an update and verifies pages before restart.
 
 The build and installer both validate the supported Neuron profile. A matching checksum alone cannot establish whether an image belongs on a particular keyboard. [Add a keyboard](keyboards.md#add-a-keyboard) documents the manifest fields and loader requirements.

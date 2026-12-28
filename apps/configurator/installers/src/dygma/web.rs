@@ -95,8 +95,10 @@ fn compatible(port: &SerialPort) -> bool {
     let (Some(v), Some(p)) = (info.get_usb_vendor_id(), info.get_usb_product_id()) else {
         return false;
     };
-    crate::targets().any(|t| {
-        t.profile.driver == crate::Driver::FocusN2 && [t.usb(), t.loader()].contains(&(v, p))
+    crate::targets().any(|t| match t.profile.driver {
+        crate::Driver::FocusN2 => [t.usb(), t.loader()].contains(&(v, p)),
+        crate::Driver::FocusUf2 => t.usb() == (v, p),
+        crate::Driver::Stm32Dfu => false,
     })
 }
 

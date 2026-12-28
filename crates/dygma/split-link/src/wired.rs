@@ -5,12 +5,12 @@ use crate::{
     delivery::Delivery,
     lighting::{Lighting, RETRY_LAYERS},
 };
+use dygma_protocol::spi::{WIRED_NEURON, WIRELESS_NEURON};
 use dygma_protocol::{BATTERY_SAVING, Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
 
 const PROBE_MS: u32 = 100;
 pub const REJOIN_MS: u32 = 12;
 pub const DISCONNECT_MS: u32 = 1000;
-const NEURON: u8 = 5;
 const IS_ALIVE: u8 = 1;
 const CONNECTED: u8 = 2;
 const DISCONNECTED: u8 = 3;
@@ -82,8 +82,10 @@ impl Peer {
     }
 }
 
+pub type Wired = Peers<false>;
+
 #[derive(Default)]
-pub struct Wired {
+pub struct Peers<const WIRED_ONLY: bool> {
     #[cfg(feature = "rf-replay")]
     advertising: Option<crate::half_lighting::PairingLights>,
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
@@ -100,7 +102,13 @@ pub struct Wired {
     saving: Option<[u8; 1]>,
 }
 
-impl Wired {
+impl<const WIRED_ONLY: bool> Peers<WIRED_ONLY> {
+    const AFTER_ACK: Reply = if WIRED_ONLY {
+        Reply::HostStatus
+    } else {
+        Reply::Configuration
+    };
+
     #[cfg(feature = "rf-replay")]
     pub(crate) fn advertise_bluetooth(
         &mut self,
@@ -323,7 +331,7 @@ impl Wired {
                 peer.phase = Phase::Connected(Some(Reply::Ack));
                 peer.saving_pending = self.saving.is_some();
                 peer.lighting.start();
-                self.broadcast(Reply::Configuration);
+                self.broadcast(Self::AFTER_ACK);
             }
             (Phase::Connected(_), CONNECTED) => connected(false, self.now_ms),
             (Phase::Connected(_), IS_ALIVE) => {
@@ -455,17 +463,19 @@ impl Wired {
             peer.lighting.sent(update);
             return Some(slot);
         }
-        let slot = state
-            .packet(
-                peer.side,
-                update,
-                cable_power,
-                self.host_connected,
-                more,
-                &mut [0; MAX_PAYLOAD],
-            )?
-            .to_spi_slot()
-            .ok()?;
+        let mut bytes = [0; MAX_PAYLOAD];
+        let mut packet = state.packet(
+            peer.side,
+            update,
+            cable_power,
+            self.host_connected,
+            more,
+            &mut bytes,
+        )?;
+        if WIRED_ONLY {
+            packet.device = WIRED_NEURON;
+        }
+        let slot = packet.to_spi_slot().ok()?;
         peer.lighting.sent(update);
         Some(slot)
     }
@@ -488,6 +498,13 @@ impl Wired {
     }
 
     fn host_status(&self) -> &'static [u8; 4] {
+        if WIRED_ONLY {
+            return if self.host_connected {
+                &[1, 0, 1, 1]
+            } else {
+                &[0, 0, 1, 1]
+            };
+        }
         const STATUS: [[[u8; 4]; 2]; 2] =
             [[[0, 0, 0, 0], [0, 0, 1, 0]], [[1, 0, 0, 0], [1, 0, 1, 0]]];
         &STATUS[self.host_connected as usize][self.both_wired as usize]
@@ -523,7 +540,11 @@ impl Wired {
         };
         Some(Packet {
             command,
-            device: NEURON,
+            device: if WIRED_ONLY {
+                WIRED_NEURON
+            } else {
+                WIRELESS_NEURON
+            },
             more,
             payload,
         })
@@ -550,7 +571,7 @@ impl Wired {
     fn pairing_packet(address: &dygma_protocol::rf::Address) -> Packet<'_> {
         Packet {
             command: dygma_protocol::rf::RF_ADDRESS,
-            device: NEURON,
+            device: WIRELESS_NEURON,
             payload: address.bytes(),
             more: false,
         }
@@ -588,7 +609,7 @@ impl Wired {
             Phase::Connected(None) => peer.saving_pending = false,
             Phase::Connected(next) => {
                 *next = match next {
-                    Some(Reply::Ack) => Some(Reply::Configuration),
+                    Some(Reply::Ack) => Some(Self::AFTER_ACK),
                     Some(Reply::Configuration) => Some(Reply::HostStatus),
                     _ => None,
                 };

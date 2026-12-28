@@ -1,5 +1,8 @@
 use crate::SLOT_SIZE;
 
+pub const WIRELESS_NEURON: u8 = 5;
+pub const WIRED_NEURON: u8 = 7;
+
 const HEADER: usize = 2;
 pub const SLOTS: usize = 4;
 pub const MAX_TRANSFER: usize = HEADER + SLOTS * SLOT_SIZE;

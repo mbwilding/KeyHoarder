@@ -25,7 +25,6 @@ Use a desktop with graphics support for the GUI. For live Linux access, see [ude
 | [keyboards](keyboards) | Keyboard manifests, layouts and hardware profiles |
 | [firmware](firmware) | Firmware for each controller and scanner |
 | [fixtures](fixtures) | USB descriptors and command names used by the Defy adapter, plus a minimal keyboard for tests |
-| [packaging](packaging) | Linux device permissions distributed with the desktop app |
 | [qemu](qemu) | Guest programs for controller tests in the emulator |
 | [tools](tools) | Cargo tasks, packaging, release selection and hardware utilities |
 

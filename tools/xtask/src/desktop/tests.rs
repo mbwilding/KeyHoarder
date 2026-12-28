@@ -205,9 +205,7 @@ fn macos_bundle_verifies_architectures_and_signs_before_packaging() -> Result<()
                 0 => {
                     assert_eq!(args[0], "-create");
                     assert_eq!(Path::new(args[1]), arm.join("KeyHoarder"));
-                    assert!(
-                        Path::new(args[2]).ends_with("x86_64-apple-darwin/release/KeyHoarder")
-                    );
+                    assert!(Path::new(args[2]).ends_with("x86_64-apple-darwin/release/KeyHoarder"));
                     assert_eq!(args[3], "-output");
                     assert!(
                         Path::new(args[4]).ends_with("KeyHoarder.app/Contents/MacOS/KeyHoarder")

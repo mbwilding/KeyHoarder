@@ -5,7 +5,7 @@ use crate::app::State;
 use crate::ui::theme::{self, Palette};
 use rune::{Align, El, Shape, Side, col, el, row, text};
 
-pub(super) fn chevrons(p: &Palette) -> El {
+pub(in crate::ui) fn chevrons(p: &Palette) -> El {
     el().size(12.0, 16.0).shape(Shape::new().stroke_svg(
         "M3 6 6 3 9 6M3 10 6 13 9 10",
         1.2,

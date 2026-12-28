@@ -354,6 +354,8 @@ pub fn app_spec() -> rune::AppSpec<State> {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen::prelude::wasm_bindgen(start))]
 pub fn start() {
+    let language = app::panel::load_language();
+    i18n::apply(language);
     #[cfg(not(target_arch = "wasm32"))]
     let args = {
         use clap::Parser;
@@ -409,6 +411,7 @@ pub fn start() {
                 picker_layout: app::panel::load_layout(),
                 updates: app::updates::Updates::load(),
                 appearance,
+                language,
                 #[cfg(not(target_arch = "wasm32"))]
                 desktop,
                 ..Default::default()

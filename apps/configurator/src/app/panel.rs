@@ -1,4 +1,5 @@
 use super::{State, Tone};
+use crate::i18n::{self, LANGUAGE};
 use crate::ui::theme::Theme;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,6 +85,11 @@ pub(super) fn store(name: &str, value: &str) -> Option<()> {
 }
 
 const APPEARANCE: &str = "keyhoarder.appearance";
+const LANGUAGE_PREF: &str = "keyhoarder.language";
+
+pub fn load_language() -> Option<usize> {
+    LANGUAGE.find_locale(load(LANGUAGE_PREF)?.trim())
+}
 
 pub fn load_appearance() -> Theme {
     let name = load(APPEARANCE).unwrap_or_default();
@@ -96,6 +102,18 @@ pub fn load_appearance() -> Theme {
 }
 
 impl State {
+    pub fn set_language(&mut self, choice: Option<usize>) {
+        self.ui.language_menu = false;
+        self.manager.language = choice;
+        i18n::apply(choice);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.sync_overlay();
+        let id = choice.map_or("", |_| LANGUAGE.info().id());
+        if self.handle.is_some() && store(LANGUAGE_PREF, id).is_none() {
+            self.notify(Tone::Info, tr!("language.session_only"));
+        }
+    }
+
     pub fn set_appearance(&mut self, choice: Theme, tx: &mut rune::Tx) {
         self.ui.theme_menu = false;
         self.manager.appearance = choice;

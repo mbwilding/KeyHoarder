@@ -2,7 +2,8 @@
 
 use crate::app::{Link, State};
 use crate::device;
-use crate::ui::components::{battery, catalogue, controls, keyboard, surface};
+use crate::i18n::{LANGUAGE, language_name};
+use crate::ui::components::{battery, catalogue, controls, keyboard, select, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
@@ -230,7 +231,7 @@ fn tools(s: &State, p: &Palette) -> El {
             s.overlay_displays(rune::displays());
             s.load_startup(false);
         };
-        let compact = crate::ui::room() < 790.;
+        let compact = crate::ui::room() < 860.;
         let action = if compact {
             controls::tool
         } else {
@@ -238,6 +239,7 @@ fn tools(s: &State, p: &Palette) -> El {
         };
         row()
             .items_center()
+            .flex_wrap()
             .gap(if compact { 6. } else { 10. })
             .child(action(
                 p,
@@ -265,6 +267,73 @@ fn tools(s: &State, p: &Palette) -> El {
     }
 }
 
+fn language(s: &State, p: &Palette, height: f32) -> El {
+    let locale = LANGUAGE.info();
+    let current =
+        language_name(locale).map_or_else(|| locale.tag().to_ascii_uppercase(), str::to_owned);
+    let open = s.ui.language_menu;
+    let mut trigger = row()
+        .key("language")
+        .role("button")
+        .has_popup(rune::HasPopup::Listbox)
+        .expanded(open)
+        .label(tr!("language.label"))
+        .help(&current)
+        .focusable(true)
+        .h(36.)
+        .px(9.)
+        .gap(7.)
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(p.well)
+        .border(1., if open { p.accent } else { p.line })
+        .hover_fill(p.tool_hover)
+        .child(controls::line_icon(
+            p,
+            "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2",
+            false,
+        ))
+        .on_press(|s: &mut State| s.ui.language_menu = !s.ui.language_menu);
+    if crate::ui::room() >= 940. {
+        trigger = trigger
+            .child(text(current).font(theme::SMALL).color(p.text))
+            .child(select::chevrons(p));
+    }
+    let menu = open.then(|| {
+        let option = |id: &str, label: &str, choice| {
+            controls::chip(
+                p,
+                format!("language/{id}"),
+                label,
+                s.manager.language == choice,
+                true,
+                move |s| s.set_language(choice),
+            )
+            .role("option")
+            .w_full()
+            .h(40.)
+        };
+        let mut rows = vec![option("auto", tr!("language.automatic"), None)];
+        for (index, locale) in LANGUAGE.locales().iter().enumerate() {
+            let code = locale.tag().to_ascii_uppercase();
+            let label = match language_name(*locale) {
+                Some(name) => format!("{name} ({code})"),
+                None => code,
+            };
+            rows.push(option(locale.id(), &label, Some(index)));
+        }
+        let height = (height - 112.).clamp(84., 348.);
+        let list = select::list(p, "language-list", height, rows)
+            .role("listbox")
+            .label(tr!("language.label"))
+            .focus_group();
+        select::menu(p, "language", 260.)
+            .key("language-menu")
+            .child(list)
+    });
+    select::dropdown(trigger, menu, |s| s.ui.language_menu = false)
+}
+
 fn choices(s: &State, p: &Palette, height: f32) -> El {
     let compact = height < 760.;
     let choosing = s.ui.choosing_virtual;
@@ -274,13 +343,14 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         return settings(s, p);
     }
     let mut list = col().w_full().gap(12.);
-    let stacked = cfg!(target_arch = "wasm32") && narrow && !choosing;
+    let stacked =
+        !choosing && (crate::ui::room() < 360. || (cfg!(target_arch = "wasm32") && narrow));
     let heading = if stacked { col() } else { row().items_center() };
     let mut brand = row().items_center().gap(10.).grow(1.);
     if !choosing || crate::ui::room() >= 350. {
         brand = brand.child(crate::ui::components::nav::logo(p, 36., choosing));
     }
-    if choosing || cfg!(target_arch = "wasm32") || crate::ui::room() >= 470. {
+    if choosing || stacked || crate::ui::room() >= 510. {
         let title = if choosing {
             tr!("devices.virtual_keyboards")
         } else {
@@ -292,6 +362,12 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             theme::BIG
         };
         brand = brand.child(text(title).font(font).color(p.text));
+    }
+    if !choosing {
+        if stacked {
+            brand = brand.child(el().grow(1.));
+        }
+        brand = brand.child(language(s, p, height));
     }
     list = list.child(heading.w_full().gap(12.).child(brand).child(tools(s, p)));
     #[cfg(target_arch = "wasm32")]

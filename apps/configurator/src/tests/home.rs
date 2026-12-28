@@ -510,6 +510,23 @@ fn auto_open_requires_one_keyboard_on_home() {
 }
 
 #[test]
+fn home_lists_the_compiled_languages() {
+    for size in [(320., 640.), (1360., 900.)] {
+        let mut rt = sized(State::new(), size);
+        click(&mut rt, "language");
+        let ([x, y, w, h], _) = rt.presented("language-menu").unwrap();
+        assert!(x >= 0. && y >= 0. && x + w <= size.0 && y + h <= size.1);
+        assert!(rt.find("language/auto").is_some());
+        for locale in crate::i18n::LANGUAGE.locales() {
+            assert!(rt.find(&format!("language/{}", locale.id())).is_some());
+        }
+        click(&mut rt, "language/en");
+        assert_eq!(rt.state.manager.language, Some(0));
+        assert!(rt.find("language-menu").is_none());
+    }
+}
+
+#[test]
 fn desktop_home_and_settings_rely_on_automatic_detection() {
     for width in [320., 365., 390., 440., 500., 820., 1033.] {
         let mut rt = sized(State::new(), (width, 700.));

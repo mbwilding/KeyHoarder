@@ -25,7 +25,7 @@ pub fn reading(p: &Palette, s: &State) -> El {
         .as_ref()
         .map(|d| d.name.as_str())
         .or_else(|| s.kb.as_ref()?.layout.map(|layout| layout.display_name))
-        .unwrap_or("keyboard");
+        .unwrap_or_else(|| tr!("manager.keyboard"));
     let (done, total) = s.read_progress;
     let title = tr!("section.reading_name", name = name);
     let mut header = row()

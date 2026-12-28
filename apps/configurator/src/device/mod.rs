@@ -24,7 +24,11 @@ pub struct Found {
 
 impl Found {
     pub fn connection_label(&self) -> &'static str {
-        if self.bluetooth { "Bluetooth" } else { "USB" }
+        if self.bluetooth {
+            tr!("special.bluetooth")
+        } else {
+            "USB"
+        }
     }
 
     pub fn description(&self) -> String {

@@ -97,6 +97,7 @@ async function catalogue(browser, name, images, corrupt) {
 
 async function test(browser, hid) {
   const page = await browser.newPage({
+    locale: 'en-AU',
     viewport: { width: 1360, height: 900 },
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36',
   });
@@ -205,6 +206,16 @@ async function test(browser, hid) {
     assert.deepEqual(await page.evaluate(() => window.reports.sort()),
       [[0, 64], [0, 64], [0, 64], [0, 64], [5, 20], [5, 20]]);
   } else {
+    const option = name => page.getByRole('option', { name, exact: true });
+    await click(button('Language'));
+    await click(option('Deutsch (DE)'));
+    await button('Sprache').waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+    await page.reload();
+    await click(button('Sprache'));
+    await click(option('Automatisch'));
+    await button('Language').waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en');
     await page.route('**/app_bg.wasm', route => route.abort());
     await page.reload();
     await page.locator('#help').waitFor();

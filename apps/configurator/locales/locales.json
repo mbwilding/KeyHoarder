@@ -1,1 +1,24 @@
-{"layers":["app"],"locales":[{"id":"en","tag":"en","label":"English"}]}
+{
+  "layers": ["app"],
+  "locales": [
+    {"id": "en", "tag": "en", "label": "English"},
+    {"id": "da", "tag": "da", "label": "Dansk"},
+    {"id": "de", "tag": "de", "label": "Deutsch"},
+    {"id": "es", "tag": "es", "label": "Español"},
+    {"id": "fr", "tag": "fr", "label": "Français"},
+    {"id": "id", "tag": "id", "label": "Bahasa Indonesia"},
+    {"id": "is", "tag": "is", "label": "Íslenska"},
+    {"id": "it", "tag": "it", "label": "Italiano"},
+    {"id": "ja", "tag": "ja", "label": "日本語"},
+    {"id": "ko", "tag": "ko", "label": "한국어"},
+    {"id": "nb", "tag": "nb", "label": "Norsk bokmål"},
+    {"id": "nl", "tag": "nl", "label": "Nederlands"},
+    {"id": "pl", "tag": "pl", "label": "Polski"},
+    {"id": "pt-BR", "tag": "pt-BR", "label": "Português (Brasil)"},
+    {"id": "ru", "tag": "ru", "label": "Русский"},
+    {"id": "sv", "tag": "sv", "label": "Svenska"},
+    {"id": "tr", "tag": "tr", "label": "Türkçe"},
+    {"id": "zh-Hans", "tag": "zh-Hans", "label": "简体中文"},
+    {"id": "zh-Hant", "tag": "zh-Hant", "label": "繁體中文"}
+  ]
+}

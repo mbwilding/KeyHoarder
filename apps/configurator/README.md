@@ -25,7 +25,11 @@ The editor updates when the keyboard reports a change. Older firmware can report
 
 Hover over a circled **i** for a description. Tap it or activate it with the keyboard to show the same help as a notification.
 
-The desktop app and web configurator use your system or browser language preferences. English is currently the only translation and the fallback for unsupported languages.
+## Language
+
+On Home, select the globe beside **KeyHoarder** and choose a language. The change takes effect immediately. The desktop app and each browser remember their choices separately.
+
+Choose **Automatic** to use the first [supported language](locales/locales.json) in your system or browser preferences. English is the fallback for unsupported languages and missing translations.
 
 ## Fine adjustments
 

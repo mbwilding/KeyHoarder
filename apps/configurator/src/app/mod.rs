@@ -133,6 +133,7 @@ pub struct Ui {
     pub fn_menu: bool,
     pub layout_menu: bool,
     pub theme_menu: bool,
+    pub language_menu: bool,
     /// The palette entry the color tools paint with.
     pub color: u8,
     pub(crate) colour_editor: colour::Editor,
@@ -178,6 +179,7 @@ impl Default for Ui {
             fn_menu: false,
             layout_menu: false,
             theme_menu: false,
+            language_menu: false,
             color: 0,
             colour_editor: colour::Editor::default(),
             macro_index: 0,
@@ -288,6 +290,7 @@ impl State {
         self.ui.fn_menu = false;
         self.ui.layout_menu = false;
         self.ui.theme_menu = false;
+        self.ui.language_menu = false;
     }
 
     pub fn go(&mut self, page: Page) {

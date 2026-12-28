@@ -15,7 +15,7 @@ pub fn status(side: &Side, simulated: bool) -> &'static str {
     match side.link() {
         Some(Link::Cable) => tr!("battery.cable"),
         Some(Link::Radio) => "RF",
-        Some(Link::Bluetooth) => "Bluetooth",
+        Some(Link::Bluetooth) => tr!("special.bluetooth"),
         None => tr!("battery.connected"),
     }
 }

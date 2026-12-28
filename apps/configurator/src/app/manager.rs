@@ -13,6 +13,7 @@ pub struct Manager {
     pub found: Vec<Found>,
     pub picker_layout: super::panel::PickerLayout,
     pub appearance: crate::ui::theme::Theme,
+    pub language: Option<usize>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) desktop: super::overlay::Desktop,
     #[cfg(not(target_arch = "wasm32"))]

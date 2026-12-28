@@ -280,6 +280,7 @@ impl Session {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     preview: bool,
+    locale: usize,
     id: usize,
     layer: u8,
     held: [u8; KEY_BYTES],
@@ -391,7 +392,7 @@ pub(crate) struct Desktop {
     preview_until: Option<f64>,
     tray: Option<Tray>,
     pending_hide: bool,
-    menu: Option<(Mode, &'static str)>,
+    menu: Option<(Mode, &'static str, usize)>,
 }
 
 impl Desktop {
@@ -591,6 +592,7 @@ impl State {
                 }
                 let stamp = Stamp {
                     preview,
+                    locale: crate::i18n::LANGUAGE.locale(),
                     id: session.id,
                     layer,
                     held: kb.held,
@@ -617,9 +619,10 @@ impl State {
         let Some(tray) = &desktop.tray else { return };
         let mode = desktop.options.mode;
         let status = self.overlay_status();
-        if desktop.menu != Some((mode, status)) {
+        let menu = (mode, status, crate::i18n::LANGUAGE.locale());
+        if desktop.menu != Some(menu) {
             tray.set_menu(tray_menu(mode, status));
-            self.manager.desktop.menu = Some((mode, status));
+            self.manager.desktop.menu = Some(menu);
         }
     }
 

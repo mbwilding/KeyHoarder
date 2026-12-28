@@ -450,7 +450,10 @@ fn focus(s: &State, p: &Palette, target: Target) -> El {
             Step::CheckingHalves => title(p, tr!("install.checking_both_halves")),
             Step::Writing(side, done, total) => progress(
                 p,
-                &tr!("install.updating_the_side_half", side = side),
+                &tr!(
+                    "install.updating_the_side_half",
+                    side = super::half_name(*side == "left")
+                ),
                 *done,
                 *total,
             ),

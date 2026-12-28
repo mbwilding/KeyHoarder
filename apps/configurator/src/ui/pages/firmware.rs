@@ -19,9 +19,17 @@ fn stage(stage: Stage) -> &'static str {
     }
 }
 
+fn half_name(left: bool) -> &'static str {
+    if left {
+        tr!("battery.left_half")
+    } else {
+        tr!("battery.right_half")
+    }
+}
+
 fn half(side: halves::Side, step: halves::Step) -> (String, usize, usize) {
     use halves::{Side, Step};
-    let name = if side == Side::Left { "left" } else { "right" };
+    let name = half_name(side == Side::Left);
     let (words, done, total) = match step {
         Step::Checking => (tr!("firmware.checking"), 0, 1),
         Step::Writing { done, total } => (tr!("firmware.updating"), done, total),

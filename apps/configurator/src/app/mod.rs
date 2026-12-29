@@ -7,6 +7,7 @@ mod edit;
 pub(crate) mod flash;
 pub(crate) mod install;
 mod keyboard;
+pub(crate) mod linux;
 pub(crate) mod manager;
 #[cfg(test)]
 mod migration;
@@ -31,16 +32,23 @@ use rune::TextEdit;
 pub enum Page {
     #[default]
     Layout,
+    Screens,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 3] = [Page::Layout, Page::Firmware, Page::Preferences];
+    pub const ALL: [Page; 4] = [
+        Page::Layout,
+        Page::Firmware,
+        Page::Preferences,
+        Page::Screens,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
             Page::Layout => tr!("app.layout_editor"),
+            Page::Screens => tr!("screens.title"),
             Page::Preferences => tr!("app.settings"),
             Page::Firmware => tr!("app.firmware_update"),
         }
@@ -101,6 +109,7 @@ pub struct ChordDraft {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AppPanel {
     App,
+    Linux,
     #[cfg(not(target_arch = "wasm32"))]
     Overlay,
 }
@@ -145,6 +154,7 @@ pub struct Ui {
     pub slot: usize,
     pub chord: usize,
     pub chord_result: Option<ChordDraft>,
+    pub(crate) screen: crate::ui::pages::screens::Editor,
     pub prefs: PrefsTab,
     /// Whether the header selector's list is open.
     pub menu: bool,
@@ -188,6 +198,7 @@ impl Default for Ui {
             slot: 0,
             chord: 0,
             chord_result: None,
+            screen: Default::default(),
             prefs: PrefsTab::default(),
             menu: false,
             show_unused_layers: false,
@@ -296,6 +307,7 @@ impl State {
         #[cfg(not(target_arch = "wasm32"))]
         match panel {
             AppPanel::App => self.load_startup(false),
+            AppPanel::Linux => (),
             AppPanel::Overlay => self.overlay_displays(rune::displays()),
         }
     }

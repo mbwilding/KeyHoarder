@@ -1,12 +1,12 @@
 use super::{Result, address, svc};
-use core::sync::atomic::{AtomicU8, Ordering, compiler_fence};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering, compiler_fence};
 use embassy_nrf::{
     interrupt::{self, InterruptExt},
     pac::{self, radio::vals},
 };
-use split_radio::link::{Poll, Reply};
 
 const SLOT_US: u32 = 5500;
+static DURATION: AtomicU32 = AtomicU32::new(SLOT_US);
 const WAIT: u8 = 0;
 const TX: u8 = 1;
 const RX: u8 = 2;
@@ -21,14 +21,19 @@ pub(super) fn open() -> Result<()> {
     svc::<0x48>(signal as *const () as u32, 0, 0, 0)
 }
 
-pub(super) fn request(poll: &Poll) -> Result<()> {
+pub(super) fn request(poll: &[u8]) -> Result<()> {
+    assert!(poll.len() <= 125);
+    let duration = if poll.len() > 41 { 8000 } else { SLOT_US };
+    DURATION.store(duration, Ordering::Release);
     let buffer = (&raw mut PACKET).cast::<u8>();
     unsafe {
-        buffer.write(size_of::<Poll>() as u8 + 2);
-        buffer.add(1).cast::<Poll>().write(*poll);
+        buffer.write(poll.len() as u8 + 2);
+        buffer
+            .add(1)
+            .copy_from_nonoverlapping(poll.as_ptr(), poll.len());
     }
     STATE.store(WAIT, Ordering::Release);
-    let earliest = [0u32, 0x100, SLOT_US, 30000];
+    let earliest = [0u32, 0x100, duration, 30000];
     svc::<0x4a>(address(&earliest), 0, 0, 0)
 }
 
@@ -37,14 +42,17 @@ pub(super) fn finished(event: u32) -> bool {
         || (event == 7 && matches!(STATE.load(Ordering::Acquire), RECEIVED | MISSED))
 }
 
-pub(super) fn reply() -> Option<Reply> {
+pub(super) fn reply() -> Option<heapless::Vec<u8, 55>> {
     if STATE.load(Ordering::Acquire) != RECEIVED {
         return None;
     }
     let buffer = (&raw const PACKET).cast::<u8>();
     unsafe {
-        (buffer.read() == size_of::<Reply>() as u8 + 2)
-            .then(|| buffer.add(1).cast::<Reply>().read())
+        let len = usize::from(buffer.read().checked_sub(2)?);
+        if len > 55 {
+            return None;
+        }
+        heapless::Vec::from_slice(core::slice::from_raw_parts(buffer.add(1), len)).ok()
     }
 }
 
@@ -59,7 +67,9 @@ extern "C" fn signal(kind: u8) -> *mut [u32; 2] {
     match kind {
         0 => {
             timer.events_compare(0).write_value(0);
-            timer.cc(0).write_value(SLOT_US - 300);
+            timer
+                .cc(0)
+                .write_value(DURATION.load(Ordering::Acquire) - 300);
             timer.intenset().write(|w| w.set_compare(0, true));
             r.power().write(|w| w.set_power(false));
             r.power().write(|w| w.set_power(true));

@@ -89,7 +89,7 @@ pub fn run() -> ! {
         exit(0);
     }
     assert!(first.is_pending());
-    assert_eq!(PHASE.load(Ordering::Relaxed), 5);
+    assert_eq!(PHASE.load(Ordering::Relaxed), 4);
     if scenario() == 11 {
         bridge.disconnect_halves();
         bridge.tick(0, [true; 2]);
@@ -98,35 +98,12 @@ pub fn run() -> ! {
         connect(&bridge, Two);
     }
     bridge.tick(1, [true; 2]);
-    let keys = if scenario() == 11 {
-        [
-            (One, 3, 4),
-            (One, 3, 3),
-            (One, 3, 2),
-            (One, 1, 4),
-            (One, 1, 3),
-            (One, 2, 1),
-        ]
-    } else {
-        [
-            (Two, 0, 1),
-            (Two, 0, 2),
-            (Two, 0, 3),
-            (One, 0, 6),
-            (One, 0, 5),
-            (One, 0, 3),
-        ]
-    };
-    for (port, row, bit) in keys {
-        let mut rows = [0; 5];
-        rows[row] = 1 << bit;
-        send(&bridge, port, HAS_KEYS, &rows);
-        if scenario() == 12 && port == Two && bit == 1 {
-            connect(&bridge, One);
-        }
-        assert!(poll_once(task.as_mut()).is_pending());
-        send(&bridge, port, HAS_KEYS, &[0; 5]);
+    if scenario() == 12 {
+        send(&bridge, Two, HAS_KEYS, &[2, 0, 0, 0, 0]);
+        connect(&bridge, One);
+        send(&bridge, Two, HAS_KEYS, &[0; 5]);
     }
+    finish_pairing();
     let next = poll_once(task.as_mut());
     if scenario() == 9 {
         assert_eq!(next, Poll::Ready(Err((Stage::SECURITY, 0x81, 0x19))));
@@ -165,6 +142,12 @@ pub fn run() -> ! {
     raise();
     assert_eq!(poll_once(task.as_mut()), Poll::Ready(Ok(3)));
     exit(0)
+}
+
+fn finish_pairing() {
+    assert_eq!(PHASE.swap(5, Ordering::Relaxed), 4);
+    assert_eq!(SENT.load(Ordering::Relaxed), 0);
+    raise();
 }
 
 fn packet(a: u32, b: u32) -> u32 {
@@ -212,12 +195,12 @@ fn packet(a: u32, b: u32) -> u32 {
             (if scenario() == 27 { 0x13 } else { 0x14 }, 28)
         }
         3 if resumed => {
-            data[8..10].copy_from_slice(&[if scenario() == 21 { 0x21 } else { 0x41 }, 16]);
+            data[8..10].copy_from_slice(&[if scenario() == 21 { 0x11 } else { 0x21 }, 16]);
             (0x1a, 10)
         }
         4 if resumed => return 5,
         2 => {
-            data[8..13].copy_from_slice(&[if scenario() == 8 { 0x41 } else { 0x45 }, 0, 16, 0, 0]);
+            data[8..13].copy_from_slice(&[if scenario() == 8 { 0x31 } else { 0x35 }, 0, 16, 0, 0]);
             if scenario() >= 18 && scenario() != 31 {
                 data[11] = 2;
             }
@@ -227,22 +210,18 @@ fn packet(a: u32, b: u32) -> u32 {
             data[8..12].copy_from_slice(&PUBLIC.load(Ordering::Relaxed).to_le_bytes());
             (0x18, 16)
         }
-        4 => {
-            data[8] = 1;
-            (0x17, 9)
-        }
-        6 => {
-            data[8..11].copy_from_slice(&[if scenario() == 9 { 0x81 } else { 0 }, 8, 15]);
+        5 => {
+            data[8..11].copy_from_slice(&[if scenario() == 9 { 0x81 } else { 0 }, 8, 3]);
             if scenario() >= 18 {
-                data[9..14].copy_from_slice(&[12, 15, 0, 1, if scenario() == 31 { 0 } else { 2 }]);
+                data[9..14].copy_from_slice(&[12, 3, 0, 1, if scenario() == 31 { 0 } else { 2 }]);
             }
             (0x19, 14)
         }
-        7 => {
-            data[8..10].copy_from_slice(&[if scenario() == 10 { 0x21 } else { 0x41 }, 16]);
+        6 => {
+            data[8..10].copy_from_slice(&[if scenario() == 10 { 0x11 } else { 0x21 }, 16]);
             (0x1a, 10)
         }
-        8 => {
+        7 => {
             data[6] = 11;
             data[12] = 1;
             data[16] = 2;
@@ -331,7 +310,12 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         }
         0x61 => return packet(a, b),
         0xb1 => assert_eq!((a, b, c, d), (3, 0, 0, 0)),
-        0x7e => assert_eq!(bytes::<5>(b), saved::parameters()),
+        0x7e => {
+            assert_eq!(bytes::<5>(b), saved::parameters());
+            if matches!(scenario(), 12 | 18) {
+                return 8;
+            }
+        }
         0xb5 => assert_eq!((a, b), (3, 247)),
         0x7f => {
             assert_eq!(bytes::<5>(c), saved::parameters());
@@ -353,12 +337,6 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 .finish(&Exchange::new(&[1; 32]).unwrap().public())
                 .unwrap();
             assert!(bytes::<32>(b) == *expected);
-        }
-        0x80 => {
-            assert_eq!((a, b), (3, 1));
-            assert!(bytes::<6>(c) == *b"123780");
-            PHASE.store(6, Ordering::Relaxed);
-            raise();
         }
         0xae => {
             assert_eq!((a, read(b), read(b + 4)), (3, 0x1000a, 0));

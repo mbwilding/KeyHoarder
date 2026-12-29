@@ -5,6 +5,7 @@ pub mod firmware;
 pub mod layout;
 pub mod macros;
 pub mod preferences;
+pub(crate) mod screens;
 
 use crate::ui::components::controls::Scroll;
 use crate::ui::theme::Palette;

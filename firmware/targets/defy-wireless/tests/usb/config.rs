@@ -797,7 +797,7 @@ fn only_a_fresh_wired_flash_key_enters_the_controller_loader() {
 
 #[cfg(all(feature = "radio-trial", feature = "n2-reboot"))]
 #[test]
-fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
+fn cabled_bluetooth_works_without_battery_readings_and_yields_to_recovery() {
     use crate::{
         configure,
         support::{MockDriver, drain},
@@ -816,7 +816,7 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
             config.save_state = keyboard_settings::SaveState::Loaded;
             config
                 .model_mut()
-                .set_keys(0, &[hid_reports::names::BLUETOOTH_PAIRING; 2])
+                .set_keys(0, &[hid_reports::names::BLUETOOTH_KEYS[3]; 2])
                 .unwrap();
         }
         fn maintenance_available(&self) -> bool {
@@ -851,6 +851,22 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         poll();
         assert!(!events.maintenance.bluetooth_requested());
         connect(&bridge, Port::One, 104);
+        for port in [Port::One, Port::Two] {
+            for command in [40, 41] {
+                send(
+                    &bridge,
+                    port,
+                    104,
+                    command,
+                    &[&[dygma_protocol::BATTERY_UNAVAILABLE]],
+                );
+            }
+        }
+        let links = events.inputs.borrow().telemetry();
+        for half in [links.left, links.right] {
+            assert!(half.wired());
+            assert_eq!((half.level, half.millivolts), (None, 0));
+        }
         events.scan_rows([1, 0, 0, 0, 0], &mut || {});
         events.scan_rows([0; 5], &mut || {});
         poll();
@@ -888,6 +904,7 @@ fn pairing_key_needs_a_clean_wired_session_and_yields_to_recovery() {
         }
         tap(115, 1);
         poll();
+        assert_eq!(events.maintenance.bluetooth_action.get(), 3);
         assert_eq!(events.maintenance.bluetooth_requested(), !edited);
         assert_eq!(io.pullup(), edited);
     }

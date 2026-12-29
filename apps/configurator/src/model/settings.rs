@@ -119,6 +119,7 @@ pub const ORDER: &[Field] = &[
     Field::WirelessUnderglow,
     Field::WiredIdle,
     Field::WirelessIdle,
+    Field::BluetoothColours,
     Field::AnimationSpeed,
     Field::BatterySaving,
     Field::SleepEnabled,
@@ -284,6 +285,12 @@ pub fn setting(field: Field) -> Setting {
             tr!("settings.lights_off_when_idle"),
             tr!("settings.how_long_the_lights_stay_on_after"),
             scaled(0, 3600, 60, MINUTES, "min", Some(tr!("settings.never"))),
+        ),
+        Field::BluetoothColours => (
+            Lighting,
+            tr!("settings.bluetooth_colours"),
+            tr!("settings.bluetooth_colours_hint"),
+            Control::Toggle,
         ),
         Field::AnimationSpeed => (
             Lighting,

@@ -20,6 +20,7 @@ impl AppPanel {
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::App => "app-settings",
+            Self::Linux => "linux-setup",
             #[cfg(not(target_arch = "wasm32"))]
             Self::Overlay => "overlay-settings",
         }
@@ -28,6 +29,7 @@ impl AppPanel {
     pub(super) fn title(self) -> &'static str {
         match self {
             Self::App => tr!("app.app_settings"),
+            Self::Linux => tr!("linux.setup"),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Overlay => tr!("overlay.overlay"),
         }
@@ -36,6 +38,7 @@ impl AppPanel {
     pub(super) fn width(self) -> f32 {
         match self {
             Self::App => 850.,
+            Self::Linux => 610.,
             #[cfg(not(target_arch = "wasm32"))]
             Self::Overlay => 1600.,
         }
@@ -44,6 +47,7 @@ impl AppPanel {
     pub(super) fn icon(self) -> Icon {
         match self {
             Self::App => Icon::AppSettings,
+            Self::Linux => Icon::Wired,
             #[cfg(not(target_arch = "wasm32"))]
             Self::Overlay => Icon::Layers,
         }
@@ -81,6 +85,7 @@ impl AppPanel {
 
     pub(super) fn body(self, s: &State, p: &Palette, height: f32) -> El {
         match self {
+            Self::Linux => super::linux::view(p),
             Self::App => col()
                 .key("app-settings/body")
                 .shrink()
@@ -113,6 +118,7 @@ fn app_settings(s: &State, p: &Palette, height: f32) -> El {
         .child(theme)
         .child(devices::language(s, p, height))
         .child(devices::project_links(p))
+        .children(super::linux::setup(p, "settings-linux-setup"))
         .children(controls::desktop_release(s, p, "settings-download"));
     #[cfg(target_arch = "wasm32")]
     return general;

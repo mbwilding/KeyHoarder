@@ -12,7 +12,11 @@ required-features = ["device"]
 
 [features]
 device = []
-nice-view = ["dep:nice-view", "usb-composite?/layer-names"]
+nice-view = [
+    "dep:nice-view", "usb-composite?/layer-names", "usb-composite?/screens",
+    "keyboard-settings?/screens", "dep:settings-store", "dep:embassy-embedded-hal",
+    "dep:embassy-sync",
+]
 nice-view-light = ["nice-view"]
 left = ["mcu-nrf52/softdevice",
     "dep:usb-composite", "dep:settings-store", "dep:embassy-embedded-hal",
@@ -32,10 +36,13 @@ split-matrix.workspace = true
 keyboard-links = { workspace = true, features = ["voltage"] }
 
 [dev-dependencies]
+nice-view.workspace = true
 keyboards.workspace = true
+settings-store.workspace = true
 
 [target.thumbv7em-none-eabihf.dependencies]
-nice-view = { path = "../../shields/nice-view", optional = true }
+nice-view = { workspace = true, optional = true }
+heapless = "0.9"
 nice-nano-v2 = { path = "../../boards/nice-nano-v2" }
 cortex-m = "0.7"
 cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }

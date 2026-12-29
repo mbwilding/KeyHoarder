@@ -279,3 +279,40 @@ fn macos_bundle_verifies_architectures_and_signs_before_packaging() -> Result<()
     );
     Ok(())
 }
+
+#[test]
+fn only_supported_devices_and_required_loaders_get_access() {
+    use keyboards::InstallDriver;
+    let generated = udev::rules().unwrap();
+    for slot in 1..=5 {
+        assert!(generated.contains(&format!(r#"ENV{{HID_NAME}}=="Corne Mini {slot}""#)));
+    }
+    for board in keyboards::ALL {
+        let id = format!(
+            r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
+            board.usb_vendor, board.usb_product
+        );
+        assert_eq!(generated.contains(&id), !board.firmware.is_empty());
+    }
+    let shared: Vec<_> = generated
+        .lines()
+        .filter(|line| line.contains("1209"))
+        .collect();
+    assert_eq!(shared.len(), 1);
+    assert!(
+        shared[0].contains(
+            r#"ATTRS{manufacturer}=="Foostan", ATTRS{product}=="Corne Mini", ENV{ID_USB_INTERFACE_NUM}=="01""#
+        )
+    );
+    for target in firmware_installer::targets() {
+        let (vendor, product) = target.loader();
+        let id = format!(r#"ATTR{{idVendor}}=="{vendor:04x}", ATTR{{idProduct}}=="{product:04x}""#);
+        assert_eq!(
+            generated.contains(&id),
+            target.profile.driver != InstallDriver::FocusUf2
+        );
+    }
+    assert!(generated.contains("Dygma Defy 1\""));
+    assert!(generated.contains("Dygma Defy 5\""));
+    assert!(!generated.contains("Dygma Defy 6\""));
+}

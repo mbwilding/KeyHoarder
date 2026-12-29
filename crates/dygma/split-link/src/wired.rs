@@ -450,13 +450,10 @@ impl<const WIRED_ONLY: bool> Peers<WIRED_ONLY> {
         let (update, more) = if self.advertising.is_some() {
             peer.lighting.next_status()?
         } else {
-            peer.lighting
-                .next(self.host_connected && state.mode_available())?
+            peer.lighting.next_lighting(self.host_connected, state)?
         };
         #[cfg(not(feature = "rf-replay"))]
-        let (update, more) = peer
-            .lighting
-            .next(self.host_connected && state.mode_available())?;
+        let (update, more) = peer.lighting.next_lighting(self.host_connected, state)?;
         #[cfg(feature = "rf-replay")]
         if let (Some(channel), crate::lighting::Update::Mode) = (self.advertising, update) {
             let slot = crate::half_lighting::advertising_slot(channel, more)?;

@@ -3,7 +3,7 @@ use dygma_protocol::Error;
 use dygma_split_link::dock::Dock;
 
 #[derive(Default)]
-pub struct Relay(Dock);
+pub struct Relay(Dock, super::bluetooth::Overlay);
 
 impl Relay {
     pub fn response(&self) -> &[u8] {
@@ -26,12 +26,13 @@ impl Relay {
     }
 
     pub fn tick(&mut self, now: u32, events: &Events, keypad: &Keypad) {
+        self.1.update(events, Some(keypad));
         self.0.tick(now);
         self.0
             .configure(events.keyscan.take(), events.take_battery_saving());
         self.0.advertise(now, keypad.advertising());
         self.0.set_selector(keypad.selector());
-        if events.online() {
+        if events.scanning() {
             events
                 .keyboard
                 .borrow_mut()

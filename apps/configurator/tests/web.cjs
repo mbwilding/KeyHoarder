@@ -235,6 +235,26 @@ async function test(browser, hid) {
   const click = locator => locator.click({ force: true });
   await page.goto(origin);
   await button('Try a virtual Defy Wireless').waitFor();
+  await click(button('Linux setup (udev)'));
+  await button('Download rules').waitFor();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    click(button('Download rules')),
+  ]);
+  assert.equal(download.suggestedFilename(), '70-keyhoarder.rules');
+  assert.match(download.url(), /^blob:/);
+  const rules = fs.readFileSync(await download.path(), 'utf8');
+  assert.ok(rules.includes('Corne Mini 5'));
+  const published = path.join(root, download.suggestedFilename());
+  if (fs.existsSync(published)) assert.equal(rules, fs.readFileSync(published, 'utf8'));
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+  await click(button('Copy commands'));
+  await page.waitForFunction(async () =>
+    (await navigator.clipboard.readText()).includes('sudo udevadm control --reload && sudo udevadm trigger'));
+  const commands = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(commands, /^sudo install .*70-keyhoarder\.rules &&\n/);
+  await click(button('Close'));
+  await button('Download rules').waitFor({ state: 'hidden' });
   assert.equal(await button('Connect USB').count(), Number(hid));
   if (hid) {
     await page.waitForFunction(() => window.requests.includes("WebHID"));

@@ -12,6 +12,7 @@ const NAME: &str = "KeyHoarder";
 mod linux;
 #[cfg(unix)]
 mod macos;
+#[path = "../../../apps/configurator/udev.rs"]
 pub mod udev;
 mod windows;
 

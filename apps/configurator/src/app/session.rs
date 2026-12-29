@@ -218,7 +218,7 @@ impl State {
         self.loading = false;
         self.saving = false;
         self.ui = Ui::default();
-        if self.page == Page::Preferences
+        if matches!(self.page, Page::Preferences | Page::Screens)
             || (self.page == Page::Firmware
                 && self.flash == super::Flash::Idle
                 && !self.install.selected())
@@ -631,6 +631,7 @@ impl State {
             self.baseline = self.record().ok();
         }
         self.ui = Ui {
+            screen: self.ui.screen.reloaded(),
             prefs: self.ui.prefs,
             layer,
             ..Ui::default()

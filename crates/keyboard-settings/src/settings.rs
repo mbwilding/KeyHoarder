@@ -26,6 +26,7 @@ pub struct LightingProfile {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lighting {
+    pub bluetooth_colours: bool,
     #[cfg(settings_animations)]
     pub animation_speed_percent: u8,
     pub wired: LightingProfile,
@@ -79,6 +80,7 @@ impl Settings {
         tap_hold: TapHold::DEFAULT,
         #[cfg(settings_lighting)]
         lighting: Lighting {
+            bluetooth_colours: true,
             #[cfg(settings_animations)]
             animation_speed_percent: 100,
             wired: LightingProfile {
@@ -246,6 +248,7 @@ fields! {
     29 TransmitPower [settings_rf] => rf.transmit_power, 0..=2;
     30 ChannelHop [settings_rf] => rf.channel_hop, 0..=65535;
     31 AnimationSpeed [settings_animations] => lighting.animation_speed_percent, 25..=200;
+    33 BluetoothColours [settings_lighting] => lighting.bluetooth_colours, 0..=1;
 }
 
 impl Field {
@@ -263,6 +266,7 @@ impl Field {
             | ScrollRepeat
             | MouseMaxSpeed => f.mouse,
             WiredKeys | WiredIdle => f.lighting,
+            BluetoothColours => f.lighting && board.features.bluetooth,
             AnimationSpeed => f.animations,
             WiredUnderglow => f.underglow,
             WirelessKeys | WirelessIdle => f.wireless_lighting,

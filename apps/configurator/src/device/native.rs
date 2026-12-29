@@ -83,7 +83,8 @@ fn connect(found: &Found) -> Result<hid::Connection, String> {
         if error.kind() == std::io::ErrorKind::PermissionDenied {
             return tr!(
                 "native.no_permission_to_open_found_path_display",
-                path = found.name
+                path = found.name,
+                setup = tr!("linux.setup")
             );
         }
         let advice = if cfg!(target_os = "macos") {

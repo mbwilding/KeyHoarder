@@ -367,7 +367,7 @@ mod tests {
             "crates/config-client/src/lib.rs",
             "keyboards/zsa/voyager-classic/keyboard.toml",
             "tools/xtask/src/desktop.rs",
-            "tools/xtask/src/desktop/udev.rs",
+            "apps/configurator/udev.rs",
             "docs/linux.md",
         ] {
             assert!(desktop_changed(path, &roots), "{path}");

@@ -1,5 +1,6 @@
 //! Settings as the firmware stores them, decoded for the editors. No device access here.
 
+pub(crate) mod artwork;
 pub mod chords;
 pub mod keycode;
 pub mod macros;

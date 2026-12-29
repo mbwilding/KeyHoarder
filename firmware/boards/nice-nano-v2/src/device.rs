@@ -26,10 +26,8 @@ pub struct Board {
 pub struct ExternalPower(Peri<'static, peripherals::P0_13>);
 
 impl ExternalPower {
-    pub async fn enable(self) -> Output<'static> {
-        let enable = Output::new(self.0, Level::High, OutputDrive::Standard);
-        embassy_time::Timer::after_millis(50).await;
-        enable
+    pub fn switch(self) -> Output<'static> {
+        Output::new(self.0, Level::Low, OutputDrive::Standard)
     }
 }
 

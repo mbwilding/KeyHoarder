@@ -13,7 +13,6 @@ use dygma_neuron_wireless::{
 use dygma_protocol::{Error, Side};
 use dygma_split_link::wired::Port;
 use embassy_futures::poll_once;
-use zeroize::Zeroizing;
 
 #[test]
 fn either_half_selects_the_same_slot_across_a_brief_cable_rejoin() {
@@ -126,13 +125,11 @@ fn reconnects_during_one_press_do_not_type_the_key_again() {
         let pad = Keypad::default();
         let bridge = Bridge::pairing(endpoint.as_ref().unwrap().events(), &pad);
         let mut halves = [Side::Left, Side::Right].map(Half::new);
-        pad.request();
         let mut reports = Vec::new();
         let mut connection = None;
         for now in 0..450 {
             if now == 120 {
-                assert!(poll_once(pad.answer()).is_ready());
-                assert!(pad.unlock());
+                assert!(pad.resume());
                 let mut session = endpoint.take().unwrap().encrypted();
                 session.subscribe(Input::Keyboard, true);
                 connection = Some(session);
@@ -140,7 +137,7 @@ fn reconnects_during_one_press_do_not_type_the_key_again() {
             bridge.tick(now, [true; 2]);
             for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
                 let mut rows = [0; 5];
-                if i == 0 && (40..100).contains(&now) && now % 10 < 5 {
+                if i == 0 && (40..140).contains(&now) {
                     rows[0] = 1 << 1;
                 }
                 if i == hand && ((230..315).contains(&now) || (325..345).contains(&now)) {
@@ -174,15 +171,14 @@ fn reconnects_during_one_press_do_not_type_the_key_again() {
 }
 
 #[test]
-fn delayed_right_scanner_accepts_all_four_digits_and_delete_on_either_socket() {
+fn advertising_waits_for_a_delayed_right_scanner_on_either_socket() {
     for [left, right] in [[Port::One, Port::Two], [Port::Two, Port::One]] {
         let events = Events::new();
         let pad = Keypad::temporary();
         let bridge = Bridge::pairing(&events, &pad);
         let mut left_half = Half::new(Side::Left);
         let mut right_half = Half::new(Side::Right);
-        let switches = [6, 5, 4, 3, 0, 3, 3, 6];
-        for now in 0..1200 {
+        for now in 0..401 {
             bridge.tick(now, [true; 2]);
             left_half
                 .scan(&mut Cable(Some(&bridge), left, now), now, [0; 5])
@@ -191,38 +187,12 @@ fn delayed_right_scanner_accepts_all_four_digits_and_delete_on_either_socket() {
                 assert!(poll_once(pad.wait_ready()).is_pending());
                 continue;
             }
-            if now == 400 {
-                assert!(poll_once(pad.wait_ready()).is_ready());
-                pad.request();
-            }
-            let mut rows = [0; 5];
-            let elapsed = now.checked_sub(440);
-            if let Some(t) = elapsed
-                && let Some(bit) = switches.get((t / 90) as usize)
-                && t % 90 < 45
-            {
-                rows[0] = 1 << bit;
-            }
-            let missed = elapsed.is_some_and(|t| matches!(t / 90, 3 | 7) && t % 90 == 20);
-            let mut cable = Cable((!missed).then_some(&bridge), right, now);
-            let result = right_half.scan(&mut cable, now, rows);
-            if missed {
-                assert_eq!(result, Err(Error::Truncated));
-            } else {
-                result.unwrap();
-            }
-            if (400..1115).contains(&now) {
-                assert!(poll_once(pad.answer()).is_pending());
-                for half in [&left_half, &right_half] {
-                    let strip = half.lights().strip_buffer(255);
-                    assert_eq!(strip.iter().filter(|&&v| v != 0).count(), 2);
-                }
-            }
+            right_half
+                .scan(&mut Cable(Some(&bridge), right, now), now, [0; 5])
+                .unwrap();
         }
-        assert_eq!(
-            poll_once(pad.answer()),
-            Poll::Ready(Ok(Zeroizing::new(*b"789007")))
-        );
+        assert!(poll_once(pad.wait_ready()).is_ready());
+        assert!(pad.resume());
     }
 }
 
@@ -265,5 +235,43 @@ fn top_left_bluetooth_key_reopens_the_menu_then_exits_on_a_second_tap() {
     }
 }
 
-#[path = "passkey/dock.rs"]
+#[path = "pairing/dock.rs"]
 mod dock;
+
+#[test]
+fn direct_cable_keeps_layer_colours_and_breathes_on_thumbs_and_strips() {
+    let mut events = Events::new();
+    events.load_settings(&mut keyboard_settings::Configuration::new());
+    events.enable_bluetooth_controls();
+    let pad = Keypad::direct(false);
+    let saved = [false; 5];
+    pad.start(saved, 0, 0);
+    assert_eq!(poll_once(pad.choose(saved)), Poll::Ready(Choice::Pair(0)));
+    let bridge = Bridge::pairing(&events, &pad);
+    let mut halves = [Side::Left, Side::Right].map(Half::new);
+    let mut high = 0;
+    for now in 0..1200 {
+        bridge.tick(now, [true; 2]);
+        for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
+            halves[i]
+                .scan(&mut Cable(Some(&bridge), port, now), now, [0; 5])
+                .unwrap();
+            if now == 100 || now == 1000 {
+                let lights = halves[i].lights();
+                assert_eq!(lights.layer(), Some(0));
+                assert_ne!(lights.rgbw(0), [0; 4]);
+                let blue = lights.rgbw(27);
+                assert_eq!(blue, [0, 0, blue[2], 0]);
+                for led in 27..88 {
+                    assert_eq!(lights.rgbw(led), blue);
+                }
+                if now == 100 {
+                    high = blue[2];
+                } else {
+                    assert!(blue[2] < high / 3);
+                }
+            }
+        }
+    }
+    assert!(poll_once(pad.wait_ready()).is_ready());
+}

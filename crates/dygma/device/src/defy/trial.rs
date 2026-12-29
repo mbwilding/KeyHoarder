@@ -68,18 +68,6 @@ pub mod menu {
     pub const INTERRUPTED: u32 = 1 << 5;
 }
 
-pub mod entry {
-    pub const REQUEST: u32 = 0x13;
-    pub const INITIAL_RELEASE: u32 = 0x14;
-    pub const EMPTY: u32 = 0x15;
-    pub const FINAL_RELEASE: u32 = 0x16;
-    pub const INCOMPLETE: u32 = 0x17;
-    pub const SUBMITTED: u32 = 0x19;
-    pub const IGNORED: u32 = 1 << 11;
-    pub const EARLY: u32 = 1 << 12;
-    pub const CORRECTED: u32 = 1 << 13;
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stage(u32);
 
@@ -104,7 +92,7 @@ impl Stage {
     pub const SETTINGS: Self = Self(18);
     pub const CONNECT: Self = Self(19);
     pub const SECURITY: Self = Self(20);
-    pub const PASSKEY: Self = Self(21);
+    pub const KEYPAD: Self = Self(21);
     pub const HID: Self = Self(22);
 }
 
@@ -133,7 +121,7 @@ impl fmt::Display for Stage {
                 "load settings",
                 "connection",
                 "authentication",
-                "passkey",
+                "keypad",
                 "keyboard reports",
             ][self.0 as usize],
         )
@@ -179,6 +167,7 @@ impl Report {
 pub enum Mail {
     Dock,
     Run(Mode),
+    Bluetooth(u8),
     Result(Report),
 }
 
@@ -186,6 +175,7 @@ impl Mail {
     pub fn encode(self) -> [u32; 6] {
         let [a, b, c, d] = match self {
             Self::Dock => [6, 0, 0, 0],
+            Self::Bluetooth(action) => [7, action.into(), 0, 0],
             Self::Run(mode) => [mode as u32, 0, 0, 0],
             Self::Result(report) => report.words(),
         };
@@ -205,6 +195,7 @@ impl Mail {
             [3, 0, 0, 0] => Some(Self::Run(Mode::Pair)),
             [4, 0, 0, 0] => Some(Self::Run(Mode::Devices)),
             [5, 0, 0, 0] => Some(Self::Run(Mode::Bluetooth)),
+            [7, action @ 0..=9, 0, 0] => Some(Self::Bluetooth(action as u8)),
             [6, 0, 0, 0] => Some(Self::Dock),
             data => Report::decode(data).map(Self::Result),
         }
@@ -220,6 +211,15 @@ mod tests {
         for (raw, expected) in [([0, 12], [0, 12]), ([100, 65535], [100, 4095])] {
             assert_eq!(rf_typing::decode(rf_typing::encode(raw)), Some(expected));
         }
+    }
+
+    #[test]
+    fn bluetooth_restart_carries_only_a_valid_action() {
+        for i in 0..10 {
+            let mail = Mail::Bluetooth(i);
+            assert_eq!(Mail::decode(mail.encode()), Some(mail));
+        }
+        assert_eq!(Mail::decode(Mail::Bluetooth(10).encode()), None);
     }
 
     #[test]

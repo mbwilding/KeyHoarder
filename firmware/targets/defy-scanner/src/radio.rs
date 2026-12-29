@@ -1432,7 +1432,7 @@ impl<'a> Radio<'a> {
     fn stale_update(&self, packet: Packet<'_>) -> bool {
         // A Neuron that missed the outage can still be sending its previous display state.
         (self.handover.is_some() || !matches!(self.rejoin, Rejoin::Idle))
-            && matches!(packet.command, 4 | 20 | 21 | 23..=25 | 40..=42 | 51 | 52)
+            && matches!(packet.command, 4 | 20 | 21 | 23..=25 | dygma_protocol::bluetooth_lights::COMMAND | 40..=42 | 51 | 52)
     }
 
     fn release_in_ms(&self, now: u32) -> Option<u32> {

@@ -182,12 +182,43 @@ pub const BATTERY: &[Special] = &[special(
     "Battery shortcut inactive.",
 )];
 
-pub const WIRELESS: &[Special] = &[special(
-    hid_reports::names::BLUETOOTH_PAIRING,
-    "",
-    "Bluetooth",
-    "Bluetooth",
-)];
+pub const WIRELESS: &[Special] = &[
+    special(hid_reports::names::BLUETOOTH_KEYS[0], "", "BT1", "BT1"),
+    special(hid_reports::names::BLUETOOTH_KEYS[1], "", "BT2", "BT2"),
+    special(hid_reports::names::BLUETOOTH_KEYS[2], "", "BT3", "BT3"),
+    special(hid_reports::names::BLUETOOTH_KEYS[3], "", "BT4", "BT4"),
+    special(hid_reports::names::BLUETOOTH_KEYS[4], "", "BT5", "BT5"),
+    special(
+        hid_reports::names::BLUETOOTH_KEYS[5],
+        "Clear",
+        "BT1",
+        "Clear BT1",
+    ),
+    special(
+        hid_reports::names::BLUETOOTH_KEYS[6],
+        "Clear",
+        "BT2",
+        "Clear BT2",
+    ),
+    special(
+        hid_reports::names::BLUETOOTH_KEYS[7],
+        "Clear",
+        "BT3",
+        "Clear BT3",
+    ),
+    special(
+        hid_reports::names::BLUETOOTH_KEYS[8],
+        "Clear",
+        "BT4",
+        "Clear BT4",
+    ),
+    special(
+        hid_reports::names::BLUETOOTH_KEYS[9],
+        "Clear",
+        "BT5",
+        "Clear BT5",
+    ),
+];
 
 pub const OTHER: &[Special] = &[special(CAPS_WORD, "Caps", "Word", "Caps Word")];
 
@@ -824,7 +855,7 @@ mod tests {
     fn legends_and_names() {
         let bluetooth = describe(hid_reports::names::BLUETOOTH_PAIRING);
         assert_eq!(bluetooth.caption(), "");
-        assert_eq!(bluetooth.compact(), "Bluetooth");
+        assert_eq!(bluetooth.compact(), "BT1");
         assert_eq!(describe(0), Legend::default());
         assert_eq!(describe(4).label, "A");
         assert_eq!(describe(42).label, "Backspace");

@@ -187,7 +187,6 @@ fn a_busy_neuron_never_loses_the_layer_colors() {
                 dock.set_selector((now < 2500).then_some(
                     dygma_split_link::half_lighting::PairingLights {
                         paired: 1,
-                        entering_code: false,
                         selected: None,
                         connected: None,
                     },

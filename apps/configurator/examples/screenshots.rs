@@ -14,6 +14,7 @@ const GALLERY: &[&str] = &[
     "chords",
     "macro-keys",
     "wireless",
+    "screens",
     "settings-backups",
     "install-source",
     "firmware",
@@ -36,13 +37,18 @@ fn scenes() -> Result<Vec<(&'static str, State)>, String> {
         let mut state = State::new();
         state.manager.appearance = Theme::Dark;
         setup(&mut state);
+        let board = if name == "screens" {
+            &keyboards::FOOSTAN_CORNE_MINI_36
+        } else {
+            &keyboards::DYGMA_DEFY
+        };
         if !names.insert(name)
             || matches.next().is_some()
-            || state.sessions().any(|s| {
-                !s.simulated() || s.ready().and_then(|kb| kb.layout) != Some(&keyboards::DYGMA_DEFY)
-            })
+            || state
+                .sessions()
+                .any(|s| !s.simulated() || s.ready().and_then(|kb| kb.layout) != Some(board))
         {
-            return Err(format!("Duplicate or non-virtual Defy scene {name}"));
+            return Err(format!("Duplicate or unexpected keyboard scene {name}"));
         }
         scenes.push((name, state));
     }
@@ -61,7 +67,7 @@ fn publish(staged: &Path, output: &Path) -> std::io::Result<()> {
             && path
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .is_some_and(|s| !GALLERY.contains(&s))
+                .is_some_and(|s| s != "nice-view" && !GALLERY.contains(&s))
         {
             fs::remove_file(path)?;
         }
@@ -88,6 +94,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "live" => spec.size = (1280., 724.),
             "install-source" => spec.size = (940., 492.),
             "firmware" => spec.size = (944., 588.),
+            "screens" => spec.size = (1360., 900.),
             "settings-backups" => spec.size = (1160., 668.),
             _ => spec.size = (1360., 1040.),
         }
@@ -114,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn screenshots_use_unique_names_and_virtual_defy_sessions() {
+fn screenshots_use_unique_names_and_virtual_sessions() {
     let scenes = scenes().unwrap();
     assert_eq!(scenes.len(), GALLERY.len());
     assert!(
@@ -175,7 +182,9 @@ fn publish_removes_retired_screenshots_only() {
     }
     fs::write(dir.join("manager.png"), "stale").unwrap();
     fs::write(dir.join("keep.svg"), "other").unwrap();
+    fs::write(dir.join("nice-view.png"), "firmware").unwrap();
     publish(&staged, &dir).unwrap();
+    assert!(dir.join("nice-view.png").exists());
     assert!(dir.join("keep.svg").exists());
     assert!(!dir.join("manager.png").exists());
     assert!(dir.join("defy.png").exists());

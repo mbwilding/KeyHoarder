@@ -42,7 +42,7 @@ Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget` for t
 
 Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib rf_idle_` for the [RF wake tests](../firmware/boards/defy-half/tests/usb/sleep.rs). These cover the default timers and a 60 ms interruption on one or both links that the Neuron misses. The first tap on either side must restore both sets of lights and reach USB exactly once, including the release.
 
-The RF and [docked Bluetooth](../firmware/targets/defy-wireless/tests/passkey/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test passkey docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
+The RF and [docked Bluetooth](../firmware/targets/defy-wireless/tests/pairing/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test pairing docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
 
 The scanner tests change the input from 3,984 mV to 3,972 mV and back with the battery discharging. The voltage follows each sample, the percentage falls gradually and the estimate can rise again after charging starts. The Configurator tests check the voltage hints in **Details**, in the editor header and under **Settings → Battery**.
 

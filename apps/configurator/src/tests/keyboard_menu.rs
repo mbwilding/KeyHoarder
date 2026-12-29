@@ -773,3 +773,36 @@ fn corne_firmware_page_opens_the_same_installer() {
     click(&mut rt, "stock-back");
     assert!(rt.find("brand/foostan").is_some());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_setup_saves_the_embedded_rules_without_a_keyboard() {
+    let mut rt = runtime(State::new());
+    click(&mut rt, "linux-setup");
+    assert!(rt.find("udev-copy").is_some());
+    assert!(rt.find("udev-guide").is_some());
+    click(&mut rt, "udev-download");
+    let (kind, dialog) = rt.file_dialog().unwrap();
+    assert_eq!(kind, rune::FileDialogKind::Save);
+    assert_eq!(dialog.file_name.as_deref(), Some("70-keyhoarder.rules"));
+    rt.resolve_file_dialog(None).unwrap();
+    settle(&mut rt);
+    click(&mut rt, "udev-download");
+    let dir = std::env::temp_dir().join(format!("keyhoarder-udev-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.join("70-keyhoarder.rules");
+    rt.resolve_file_dialog(Some(path.clone())).unwrap();
+    settle(&mut rt);
+    let rules = std::fs::read_to_string(path).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(
+        rules,
+        include_str!(concat!(env!("OUT_DIR"), "/70-keyhoarder.rules"))
+    );
+    assert!(rules.contains("Corne Mini 5"));
+    click(&mut rt, "settings-close");
+    assert!(rt.find("udev-download").is_none());
+    click(&mut rt, "app-settings");
+    click(&mut rt, "settings-linux-setup");
+    assert!(rt.find("udev-download").is_some());
+}

@@ -764,6 +764,7 @@ impl Manifest {
                 || hid_reports::names::code(name).is_some()
                 || !(0xf000..=0xfeff).contains(&action.code)
                 || action.code <= hid_reports::names::BOOTLOADER
+                || hid_reports::names::bluetooth_action(action.code).is_some()
                 || !codes.insert(action.code)
             {
                 return Err(Error::Preview(name.clone()));
@@ -853,11 +854,16 @@ impl Manifest {
         Ok(grid)
     }
 
+    fn multi_binding(&self, cell: &str) -> Option<[u16; 5]> {
+        Some(multi_action(cell)?.map(|code| self.binding(code)))
+    }
+
     pub fn multi_actions(&self) -> Vec<[u16; 5]> {
         let mut actions = Vec::new();
         if self.features.multi {
             for cell in self.layers.iter().flat_map(|l| l.keys.split_whitespace()) {
-                if let Some(entry) = multi_action(cell)
+                if let Some(entry) = self.multi_binding(cell)
+                    && entry.iter().any(|&a| a > 1)
                     && !actions.contains(&entry)
                 {
                     actions.push(entry);
@@ -872,8 +878,8 @@ impl Manifest {
     }
 
     fn binding(&self, code: u16) -> u16 {
-        use hid_reports::names::{BATTERY_LEVEL, BLUETOOTH_PAIRING, NONE};
-        if (code == BLUETOOTH_PAIRING && !self.features.bluetooth)
+        use hid_reports::names::{BATTERY_LEVEL, NONE, bluetooth_action};
+        if (bluetooth_action(code).is_some() && !self.features.bluetooth)
             || (code == BATTERY_LEVEL && !self.features.battery)
             || self.unassigned.iter().any(|item| match item {
                 Assignment::Code(value) => *value == code,
@@ -908,7 +914,10 @@ impl Manifest {
                 let code = self
                     .code(cell)
                     .or_else(|| {
-                        let entry = multi_action(cell)?;
+                        let entry = self.multi_binding(cell)?;
+                        if entry.iter().all(|&a| a <= 1) {
+                            return Some(0);
+                        }
                         let at = actions.iter().position(|a| *a == entry)?;
                         (at < 70).then_some(hid_reports::names::MULTI_ACTION + at as u16)
                     })
@@ -1516,7 +1525,8 @@ mod tests {
         );
         assert_eq!(m.layer_keys(1).unwrap()[75], 0);
         assert_eq!(m.layer_keys(2).unwrap()[1], 0x3a);
-        assert_eq!(m.multi_actions(), [[262, 281, 2329, 283, 1]]);
+        assert_eq!(m.multi_actions()[0], [262, 281, 2329, 283, 1]);
+        assert_eq!(m.multi_actions().len(), 6);
         assert!(m.macros.is_empty());
         assert_eq!(base[79], 0);
         let glow = m.layer_colors(0).unwrap();
@@ -1555,7 +1565,9 @@ keys = "Custom __\n__ __"
             Manifest::parse(&source).unwrap().layer_keys(0).unwrap(),
             [0xf123, 0, 0, 0]
         );
-        for invalid in ["0xef00", "0xefff", "0xf000", "0xf00c", "0xffff", "0x04"] {
+        for invalid in [
+            "0xef00", "0xefff", "0xf000", "0xf00c", "0xf011", "0xf019", "0xffff", "0x04",
+        ] {
             assert!(matches!(
                 Manifest::parse(&source.replace("0xf123", invalid)),
                 Err(Error::Preview(_))

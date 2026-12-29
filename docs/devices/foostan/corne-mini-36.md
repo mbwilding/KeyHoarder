@@ -6,7 +6,7 @@
 
 1. Open [KeyHoarder](https://keyhoarder.com/) and select the keyboard name if a keyboard is already open.
 2. Choose **Add virtual → Foostan → Corne Mini (36 keys)**.
-3. Hold the middle left thumb key for **NavNum**, the middle right for **Symbols** or both for **System**. Use the layer selector to explore all five layers. The first key on the bottom finger row of System opens the Bluetooth menu on hardware.
+3. Hold the middle left thumb key for **NavNum**, the middle right for **Symbols** or both for **System**. Use the layer selector to explore all five layers. On System, the left bottom finger row selects Bluetooth slots 1 to 5.
 4. [Export a backup](../../../apps/configurator/README.md#save-a-backup) to keep edits after closing the app. Virtual keyboards are temporary.
 
 The [keyboard manifest](../../../keyboards/foostan/corne-mini-36/keyboard.toml) describes the physical layout and factory layers. The defaults are based on the [Mini ZMK keymap](https://github.com/KeyboardHoarders/zmk-config-cornemini2).
@@ -27,7 +27,7 @@ Use the [standard nice!view wiring](https://nicekeyboards.com/docs/nice-view/pin
 | Data | D2 | P0.17 |
 | Clock | D3 | P0.20 |
 
-Uncomment `display = "nice-view"` in the [firmware entry](../../keyboards.md#controller-profiles) for each half with a screen. Dark mode is the default. For a white background, also uncomment `display_mode` and set it to `"light"`. Rebuild with `cargo xtask firmware foostan/corne-mini-36` after changing the manifest.
+Uncomment `display = "nice-view"` in the [firmware entry](../../keyboards.md#controller-profiles) for both halves to use the screen editor, even if only one display is fitted. Dark mode is the default. For a white background, also uncomment `display_mode` and set it to `"light"`. Rebuild with `cargo xtask firmware foostan/corne-mini-36` after changing the manifest.
 
 To try both screens without editing the standard manifest, build in dark mode with the command below. Replace `nice-view` with `nice-view-light` for light mode on both halves.
 
@@ -39,9 +39,15 @@ Choose the local left and right UF2 files from `target/thumbv7em-none-eabihf/rel
 
 ![Firmware preview of the host, right half, Bluetooth slot picker and pairing prompt](../../images/nice-view.png)
 
-The left screen shows the USB or Bluetooth connection, active layer and both battery estimates. Layer numbers start at 1 as in the Configurator. The layer name appears below the number and follows edits in the Configurator. When connected over Bluetooth, up to five bars beside the slot number show the signal received from the computer. The bars disappear on USB or while waiting for a reading. The Bluetooth menu marks saved slots. A controller without a pairing record prompts you to pair both halves in the installer.
+Open **Screens** using the monitor icon in the top bar. The [screen editor](../../../apps/configurator/README.md#screens) reads the current layout for each half. A virtual Corne Mini shows the same editor with sample battery and signal readings.
 
-The right screen shows the signal received from the left half, its own battery estimate, voltage and power source. The meter averages signal quality over 250 ms, doubles the percentage and caps it at 100%. A signal at 40% of the radio’s range shows 80% and four bars. At 50% or above it shows 100% and five bars. The bars empty and `NO LINK` appears after 60 ms without a valid poll. The left screen’s right battery reading confirms that replies are reaching the left half.
+Each display has its own battery gauge, percentage, voltage and power source. The left header shows USB or a Bluetooth slot. Up to five bars indicate the Bluetooth signal from the computer. The centre shows the active layer number and name. Layer numbers start at 1. The **Main**, **Startup** and **Pairing** pages are editable on both halves. **Bluetooth** edits the slot picker on the left. Its slot numbers, saved indicators and status labels can be positioned separately. Editing these components leaves Bluetooth pairing and key assignments unchanged.
+
+The right header shows the signal received from the left half. The meter averages signal quality over 250 ms, doubles the percentage and caps it at 100%. The bars disappear and `NO LINK` appears after 60 ms without a valid poll. The centre shows the spinning KeyHoarder logo. Both the logo and the local battery continue to work offline.
+
+Use the switch above each preview to turn off an unused display. The controller cuts display power and suspends drawing, animation and periodic panel transfers. The keyboard radio stays active. Screen settings survive a restart after **Save changes**.
+
+The left half stores both layouts. The right half keeps its own saved layout and artwork. It reports checksums for the live and saved copies over the paired radio link. The left sends changed data, then asks the right to commit it once the left save succeeds. If the right half is offline, it catches up on reconnection. Wait for the sync message to clear before turning the halves off.
 
 ### Battery levels
 
@@ -55,14 +61,18 @@ Choose **Keep pairing** for later updates. This writes only the application and 
 
 ## Bluetooth
 
+Pair in a trusted place. Bluetooth Just Works encrypts the connection without verifying the host with a PIN. Hosts that require a passkey may refuse to pair.
+
 Save edits before switching connections. Switching restarts the left controller. On battery it reconnects to the last selected host. A USB connection takes priority at startup.
 
-1. Press the **Bluetooth** key and release all keys. On the factory layout, hold both middle thumbs for **System** (layer 4) and tap **Z**. You can assign **Bluetooth** to another key or a chord in the Configurator. You can also hold all three left thumbs while resetting the left half, then release them. This works with a saved layout that has no Bluetooth key.
-2. Within 30 seconds, tap one of the five top left keys. From left to right they select hosts **1** to **5**. A saved slot reconnects to its host. An empty slot advertises for one minute as **Corne Mini 1** through **Corne Mini 5**.
-3. In the computer’s Bluetooth settings, choose that name. Enter the six digits shown on the computer within 30 seconds. Use the ten top row positions for **1 2 3 4 5 6 7 8 9 0**, or use the left top row for **1 2 3 4 5** and the left home row for **6 7 8 9 0**. These positions ignore your keymap. Release each key before the next digit. The sixth release submits the code.
-4. Allow a few seconds for the host to finish connecting and for the bond to save. Open KeyHoarder to edit. The [verification page](../../verification.md) lists outstanding hardware checks.
+1. On the factory layout, hold both middle thumbs for **System** (layer 4). Tap **Z**, **X**, **C**, **V** or **B** to select **BT1** through **BT5**. Release all keys.
+2. A saved slot reconnects. An empty slot advertises for one minute as **Corne Mini 1** through **Corne Mini 5**. Choose that name on the computer and confirm if prompted. Allow a few seconds for the pairing to save.
+3. Tap a different slot to switch hosts. Tap the current slot again to cancel or disconnect. With the left half plugged in, this returns to USB. On battery it waits for another selection. You can still use the layer keys while offline.
+4. To forget a host, hold its slot key on System. The factory layout uses **Clear BT1** through **Clear BT5** on hold with the normal hold timing. Remove that pairing on the host before pairing again.
 
-To forget one host, open the menu and hold the home row key below its slot for one second. Remove that pairing on the host too. While waiting for a connection on battery, hold the three left thumbs for one second to reopen the menu. To return to USB, plug in the left half or reset it with the cable connected. A left thumb tap also exits the menu when cabled.
+Assign the ten actions independently in **Wireless** in the Configurator. The old Bluetooth binding selects BT1. The Corne Mini has no key LEDs or underglow. The optional nice!view shows connection status and the active layer.
+
+For recovery with a layout lacking Bluetooth actions, hold all three left thumbs while resetting the left half, then release them. Tap one of the five top left keys within 30 seconds to select its slot. Hold the key below it for one second to forget that slot. A left thumb tap exits recovery when cabled.
 
 ## Build and install
 

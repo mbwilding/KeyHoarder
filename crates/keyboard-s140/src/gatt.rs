@@ -118,6 +118,15 @@ pub fn register() -> Result<Service, Failure> {
     })
 }
 
+pub fn request_security(handle: u16, parameters: &[u8; 5]) -> Result<(), u32> {
+    const NRF_ERROR_INVALID_STATE: u32 = 8;
+    match unsafe { svc::<0x7e>(handle.into(), address(parameters), 0, 0) } {
+        // The host can already have queued encryption. Still require the security events.
+        Err(NRF_ERROR_INVALID_STATE) => Ok(()),
+        result => result,
+    }
+}
+
 pub fn mtu(handle: u16, size: u16) -> bool {
     unsafe { svc::<0xb5>(handle.into(), size.into(), 0, 0) }.is_ok()
 }

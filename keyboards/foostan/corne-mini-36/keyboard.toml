@@ -87,7 +87,7 @@ name = "System"
 keys = """
 F1        F2          F3     F4       F5              F6     F7     F8     F9     F10
 F11/LGui  F12/LShift  Trans  Trans    Trans           Trans  Trans  Trans  Trans  Trans
-Bluetooth Trans       Trans  Trans    Trans           Trans  Trans  Trans  Trans  Trans
+BT1/ClearBT1  BT2/ClearBT2  BT3/ClearBT3  BT4/ClearBT4  BT5/ClearBT5  Trans  Trans  Trans  Trans  Trans
 Trans  Trans  Trans    Trans  Trans  Trans
 """
 

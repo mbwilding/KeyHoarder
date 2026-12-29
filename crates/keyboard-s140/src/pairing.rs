@@ -1,11 +1,13 @@
-//! S140 Secure Connections with physical passkey entry.
+//! S140 Secure Connections with Just Works pairing.
 pub mod bonded;
 use super::{Link, word};
 use p256::{PublicKey, SecretKey, ecdh::diffie_hellman, elliptic_curve::sec1::ToEncodedPoint};
 use zeroize::Zeroizing;
 
-pub const PARAMETERS: [u8; 5] = [0x26, 16, 16, 0, 0];
-pub const LEVEL: u8 = 0x41;
+const LESC: u8 = 1 << 2;
+const NO_IO: u8 = 3 << 4;
+pub const PARAMETERS: [u8; 5] = [NO_IO | LESC, 16, 16, 0, 0];
+pub const LEVEL: u8 = 0x21;
 
 pub struct Exchange(SecretKey);
 
@@ -42,7 +44,6 @@ impl Exchange {
 #[derive(Debug, Eq, PartialEq)]
 pub enum Step {
     Parameters,
-    RequestDigits,
     Exchange(u32),
     Forward,
     Waiting,
@@ -55,23 +56,13 @@ pub struct Pairing {
     handle: Option<u16>,
     fixed_address: Option<[u8; 7]>,
     accepted: bool,
-    requested: bool,
-    answered: bool,
     exchanged: bool,
-    authenticated: bool,
+    paired: bool,
     encrypted: bool,
     rejected: bool,
 }
 
 impl Pairing {
-    pub fn submitted(&mut self) -> bool {
-        if !self.requested || self.answered || self.rejected {
-            return false;
-        }
-        self.answered = true;
-        true
-    }
-
     pub fn receive(&mut self, link: &Link, data: &[u8]) -> Step {
         self.advance(link, data, false)
     }
@@ -95,9 +86,9 @@ impl Pairing {
         match word(data, 0)? {
             0x13 if !self.accepted => {
                 let &[flags, min, max, own, _] = data.get(8..)?.first_chunk()?;
-                if flags & 0x84 != 4
+                if flags & (0x80 | LESC) != LESC
                     || bond && (flags & 1 == 0 || own & 2 == 0 && self.fixed_address.is_none())
-                    || !matches!(flags >> 4, 0 | 1 | 4)
+                    || flags >> 4 > 4
                     || !matches!(min, 0 | 7..=16)
                     || max != 16
                 {
@@ -110,29 +101,25 @@ impl Pairing {
                 self.handle = Some(link.handle);
                 return Some(Step::Parameters);
             }
-            0x17 if self.accepted && !self.requested && *data.get(8)? == 1 => {
-                self.requested = true;
-                return Some(Step::RequestDigits);
-            }
             0x18 if self.accepted && !self.exchanged && *data.get(12)? & 1 == 0 => {
                 self.exchanged = true;
                 return Some(Step::Exchange(u32::from_le_bytes(
                     *data.get(8..)?.first_chunk()?,
                 )));
             }
-            0x19 if self.exchanged && self.answered && !self.authenticated => {
+            0x19 if self.exchanged && !self.paired => {
                 let &[status, flags, levels, _, own, peer] = data.get(8..)?.first_chunk()?;
                 if status != 0
                     || flags & 12 != (8 | u8::from(bond) << 2)
-                    || levels & 8 == 0
+                    || levels & 2 == 0
                     || bond
                         && (own != 1 || peer != if self.fixed_address.is_some() { 0 } else { 2 })
                 {
                     return None;
                 }
-                self.authenticated = true;
+                self.paired = true;
             }
-            super::SECURITY if self.exchanged && self.answered && !self.encrypted => {
+            super::SECURITY if self.exchanged && !self.encrypted => {
                 if data.get(8..10)? != [LEVEL, 16] {
                     return None;
                 }
@@ -148,7 +135,7 @@ impl Pairing {
             | super::WRITE => return None,
             _ => return Some(Step::Forward),
         }
-        Some(if self.authenticated && self.encrypted {
+        Some(if self.paired && self.encrypted {
             Step::Ready
         } else {
             Step::Waiting
@@ -157,7 +144,7 @@ impl Pairing {
 
     pub fn authorise(self, mut link: Link) -> Option<Link> {
         if self.rejected
-            || !self.authenticated
+            || !self.paired
             || !self.encrypted
             || link.closed
             || self.handle != Some(link.handle)
@@ -165,7 +152,7 @@ impl Pairing {
             return None;
         }
         link.encrypted = true;
-        link.secure_only = true;
+        link.paired_level = Some(LEVEL);
         Some(link)
     }
 }

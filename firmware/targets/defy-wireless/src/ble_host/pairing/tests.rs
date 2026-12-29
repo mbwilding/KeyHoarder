@@ -5,13 +5,12 @@ use core::task::Poll;
 use embassy_futures::block_on;
 use embassy_futures::poll_once;
 use keyboard_s140::Link;
-use zeroize::Zeroizing;
 
-const PARAMS: [u8; 13] = [0x13, 0, 13, 0, 3, 0, 0, 0, 0x45, 0, 16, 0, 0];
+const PARAMS: [u8; 13] = [0x13, 0, 13, 0, 3, 0, 0, 0, 0x35, 0, 16, 0, 0];
 const REQUEST: [u8; 9] = [0x17, 0, 9, 0, 3, 0, 0, 0, 1];
 const DH: [u8; 13] = [0x18, 0, 13, 0, 3, 0, 0, 0, 0, 0, 1, 32, 0];
-const STATUS: [u8; 14] = [0x19, 0, 14, 0, 3, 0, 0, 0, 0, 8, 15, 0, 0, 0];
-const SECURITY: [u8; 10] = [0x1a, 0, 10, 0, 3, 0, 0, 0, 0x41, 16];
+const STATUS: [u8; 14] = [0x19, 0, 14, 0, 3, 0, 0, 0, 0, 8, 3, 0, 0, 0];
+const SECURITY: [u8; 10] = [0x1a, 0, 10, 0, 3, 0, 0, 0, 0x21, 16];
 
 #[test]
 fn saved_slots_have_distinct_static_addresses_and_preserve_the_first() {
@@ -37,13 +36,28 @@ fn saved_slots_have_distinct_static_addresses_and_preserve_the_first() {
     assert!(bonded::local_address([0, 1, 2, 3, 4, 5, 6], 1).is_none());
 }
 
+#[test]
+fn just_works_accepts_all_host_io_capabilities_without_a_code() {
+    assert_eq!(PARAMETERS, [0x34, 16, 16, 0, 0]);
+    assert_eq!(bonded::PARAMETERS, [0x35, 16, 16, 1, 2]);
+    let link = Link::new(3, 247).unwrap();
+    let store = block_on(Bonds::load(&mut Flash::new())).unwrap();
+    for io in 0..=4 {
+        let mut params = PARAMS;
+        params[8] = (io << 4) | 5;
+        params[11] = 2;
+        let mut pairing = Bonding::start(&store, 0).unwrap();
+        assert_eq!(pairing.receive(&link, &params), Step::Parameters);
+        assert_eq!(pairing.receive(&link, &DH), Step::Exchange(0x20010000));
+        assert_eq!(pairing.receive(&link, &SECURITY), Step::Waiting);
+        assert_eq!(pairing.receive(&link, &BONDED), Step::Ready);
+    }
+}
+
 fn begin(link: &Link) -> Pairing {
     let mut p = Pairing::default();
     assert_eq!(p.receive(link, &PARAMS), Step::Parameters);
     assert_eq!(p.receive(link, &DH), Step::Exchange(0x20010000));
-    assert_eq!(p.receive(link, &REQUEST), Step::RequestDigits);
-    assert!(p.submitted());
-    assert!(!p.submitted());
     p
 }
 
@@ -53,19 +67,17 @@ fn start_bond(store: &Bonds, slot: u8, link: &Link) -> Bonding {
     let mut pairing = Bonding::start(store, slot).unwrap();
     assert_eq!(pairing.receive(link, &params), Step::Parameters);
     assert_eq!(pairing.receive(link, &DH), Step::Exchange(0x20010000));
-    assert_eq!(pairing.receive(link, &REQUEST), Step::RequestDigits);
-    assert!(pairing.submitted());
     pairing
 }
 
-const BONDED: [u8; 14] = [0x19, 0, 14, 0, 3, 0, 0, 0, 0, 12, 15, 0, 1, 2];
+const BONDED: [u8; 14] = [0x19, 0, 14, 0, 3, 0, 0, 0, 0, 12, 3, 0, 1, 2];
 
 #[test]
 fn volatile_pairing_cannot_create_a_saved_peer_and_bonding_requires_both_keys() {
     let store = block_on(Bonds::load(&mut Flash::new())).unwrap();
     let link = || Link::new(3, 247).unwrap();
     assert_eq!(begin(&link()).receive(&link(), &BONDED), Step::Reject);
-    for (offset, value) in [(8, 1), (9, 8), (9, 4), (10, 7), (12, 0), (13, 0)] {
+    for (offset, value) in [(8, 1), (9, 8), (9, 4), (10, 1), (12, 0), (13, 0)] {
         let mut pairing = start_bond(&store, 1, &link());
         let mut status = BONDED;
         status[offset] = value;
@@ -73,10 +85,17 @@ fn volatile_pairing_cannot_create_a_saved_peer_and_bonding_requires_both_keys() 
         assert_eq!(pairing.receive(&link(), &SECURITY), Step::Reject);
     }
     let mut key = [5; 17];
-    key[16] = 0x43;
+    key[16] = 0x41;
     let mut id = [6; 23];
     id[16] = 0;
-    for (at, value) in [(16, 0x41), (16, 0x23), (33, 4), (33, 2)] {
+    for (at, value) in [
+        (16, 0x40),
+        (16, 0x42),
+        (16, 0x43),
+        (16, 0x23),
+        (33, 4),
+        (33, 2),
+    ] {
         let mut pairing = start_bond(&store, 1, &link());
         assert_eq!(pairing.receive(&link(), &SECURITY), Step::Waiting);
         assert_eq!(pairing.receive(&link(), &BONDED), Step::Ready);
@@ -129,8 +148,6 @@ fn hosts_without_an_irk_need_a_stable_address_and_the_full_bond() {
                     .unwrap();
                 assert_eq!(p.receive(&link(), &PARAMS), Step::Parameters);
                 assert_eq!(p.receive(&link(), &DH), Step::Exchange(0x20010000));
-                assert_eq!(p.receive(&link(), &REQUEST), Step::RequestDigits);
-                assert!(p.submitted());
                 p
             };
             assert_eq!(begin().receive(&link(), &BONDED), Step::Reject);
@@ -140,7 +157,7 @@ fn hosts_without_an_irk_need_a_stable_address_and_the_full_bond() {
             assert_eq!(p.receive(&link(), &status), Step::Waiting);
             assert_eq!(p.receive(&link(), &SECURITY), Step::Ready);
             let mut key = [5; 17];
-            key[16] = 0x43;
+            key[16] = 0x41;
             let (_, mut pending) = p.finish(link(), &key, &[0; 23]).unwrap();
             pending.save(&mut store, &mut flash, &[7; 9]).await.unwrap();
             store = Bonds::load(&mut flash).await.unwrap();
@@ -158,7 +175,7 @@ fn hosts_without_an_irk_need_a_stable_address_and_the_full_bond() {
 }
 
 #[test]
-fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
+fn after_restart_only_the_selected_identity_and_paired_link_can_type() {
     block_on(async {
         let mut flash = Flash::new();
         let mut store = Bonds::load(&mut flash).await.unwrap();
@@ -168,11 +185,11 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             assert_eq!(pairing.receive(&link(), &BONDED), Step::Waiting);
             assert_eq!(pairing.receive(&link(), &SECURITY), Step::Ready);
             let mut key = [slot + 1; 17];
-            key[16] = 0x43;
+            key[16] = 0x41;
             let mut id = [slot + 6; 23];
             id[16] = 0;
             let (connected, mut peer) = pairing.finish(link(), &key, &id).unwrap();
-            assert!(connected.authenticated());
+            assert!(connected.paired());
             peer.save(&mut store, &mut flash, &[slot; 16])
                 .await
                 .unwrap();
@@ -253,7 +270,7 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             assert_eq!(resume.receive(&SECURITY, |_, _| panic!()), Step::Ready);
             assert!(resume.authorise(link()).is_some());
         }
-        for level in [0x21, 0x31, LEVEL] {
+        for level in [0x21, 0x31, 0x41] {
             let mut resume = start();
             assert_eq!(
                 resume.receive(&info, |handle, key| handle == 3 && key[..16] == [5; 16]),
@@ -265,9 +282,35 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
             if level == LEVEL {
                 assert_eq!(outcome, Step::Ready);
                 let authorised = resume.authorise(link()).unwrap();
-                assert!(authorised.authenticated());
+                assert!(authorised.paired());
             } else {
                 assert_eq!(outcome, Step::Reject);
+                assert!(resume.authorise(link()).is_none());
+            }
+        }
+        let mut legacy = store.peer().unwrap().to_vec();
+        legacy[2 + 16] = 0x43;
+        store.commit(&mut flash, 4, &legacy).await.unwrap();
+        let store = Bonds::load(&mut flash).await.unwrap();
+        let peer = Peer::load(&store).unwrap();
+        for level in [0x21, 0x41] {
+            let mut resume = peer.reconnect(&link(), &connected).unwrap();
+            assert_eq!(
+                resume.receive(&info, |_, key| key[16] == 0x43),
+                Step::Waiting
+            );
+            let mut security = SECURITY;
+            security[8] = level;
+            let step = resume.receive(&security, |_, _| panic!());
+            if level == 0x41 {
+                assert_eq!(step, Step::Ready);
+                let mut link = resume.authorise(link()).unwrap();
+                assert_eq!(
+                    link.receive(&super::super::tests::service(), &SECURITY, |_, _| true),
+                    super::super::Action::Close
+                );
+            } else {
+                assert_eq!(step, Step::Reject);
                 assert!(resume.authorise(link()).is_none());
             }
         }
@@ -278,7 +321,7 @@ fn after_restart_only_the_selected_identity_and_authenticated_link_can_type() {
 }
 
 #[test]
-fn requires_both_authentication_and_full_strength_encryption_for_the_same_link() {
+fn requires_both_pairing_success_and_full_strength_encryption_for_the_same_link() {
     let link = || Link::new(3, 247).unwrap();
     for (first, second) in [(&STATUS[..], &SECURITY[..]), (&SECURITY[..], &STATUS[..])] {
         let mut p = begin(&link());
@@ -288,9 +331,9 @@ fn requires_both_authentication_and_full_strength_encryption_for_the_same_link()
         assert_eq!(p.receive(&link(), first), Step::Waiting);
         assert_eq!(p.receive(&link(), second), Step::Ready);
         let mut secured = p.authorise(link()).unwrap();
-        assert!(secured.authenticated());
+        assert!(secured.paired());
         let mut downgrade = SECURITY;
-        downgrade[8] = 0x21;
+        downgrade[9] = 15;
         assert_eq!(
             secured.receive(&super::super::tests::service(), &downgrade, |_, _| true),
             super::super::Action::Close
@@ -312,7 +355,7 @@ fn failure_cannot_be_repaired_by_a_late_success() {
         (&STATUS, 8, 0x81),
         (&STATUS, 8, 0x84),
         (&STATUS, 9, 0),
-        (&STATUS, 10, 7),
+        (&STATUS, 10, 1),
         (&STATUS, 0, 0x11),
         (&STATUS, 2, 11),
         (&REQUEST, 8, 1),
@@ -327,15 +370,13 @@ fn failure_cannot_be_repaired_by_a_late_success() {
         assert_eq!(p.receive(&link, &SECURITY), Step::Reject);
         assert!(p.authorise(Link::new(3, 247).unwrap()).is_none());
     }
-    for (index, value) in [(8, 0x40), (8, 0x34), (8, 0x24), (8, 0x84), (10, 15)] {
+    for (index, value) in [(8, 0x40), (8, 0x54), (8, 0x84), (10, 15)] {
         let mut params = PARAMS;
         params[index] = value;
         assert_eq!(Pairing::default().receive(&link, &params), Step::Reject);
     }
     let mut p = Pairing::default();
     assert_eq!(p.receive(&link, &PARAMS), Step::Parameters);
-    assert_eq!(p.receive(&link, &REQUEST), Step::RequestDigits);
-    assert_eq!(p.receive(&link, &DH), Step::Exchange(0x20010000));
     assert_eq!(p.receive(&link, &STATUS), Step::Reject);
 }
 
@@ -353,203 +394,18 @@ fn advertising_waits_for_live_scanners_and_a_clean_release() {
     assert!(poll_once(pad.wait_ready()).is_pending());
     pad.filter([0; 5], u16::MAX, 3);
     assert!(poll_once(pad.wait_ready()).is_ready());
-    pad.request();
     pad.filter([0; 5], 0xff, 4);
-    pad.filter([0; 5], 0xff, 1004);
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Err(Cancel::Disconnected(2)))
-    );
+    assert!(poll_once(pad.wait_ready()).is_pending());
 }
 
 #[test]
-fn timeout_reports_the_same_progress_for_different_digits() {
-    use dygma_device::defy::trial::entry;
-    for held in [2, 1 << 12] {
-        let pad = Keypad::default();
-        assert_eq!(pad.timeout_stage(), entry::REQUEST);
-        pad.request();
-        assert_eq!(pad.timeout_stage(), entry::INITIAL_RELEASE);
-        pad.filter([0; 5], u16::MAX, 0);
-        assert_eq!(pad.timeout_stage(), entry::EMPTY);
-        for n in 1..=6 {
-            pad.filter([held, 0, 0, 0, 0], u16::MAX, n * 2);
-            assert_eq!(pad.timeout_detail(), pad.timeout_stage() | n << 8);
-            assert_eq!(
-                pad.timeout_stage(),
-                if n == 6 {
-                    entry::FINAL_RELEASE
-                } else {
-                    entry::INCOMPLETE
-                }
-            );
-            pad.filter([0; 5], u16::MAX, n * 2 + 1);
-        }
-        assert!(poll_once(pad.answer()).is_ready());
-        assert_eq!(pad.timeout_stage(), entry::SUBMITTED);
-    }
-}
-
-#[test]
-fn timeout_separates_early_unmapped_and_corrected_presses() {
-    use dygma_device::defy::trial::entry;
+fn pairing_suppresses_keys_until_both_scanners_report_release() {
     let pad = Keypad::default();
-    pad.request();
-    let mut now = 0;
-    let mut press = |top, other| {
-        pad.filter([top, other, 0, 0, 0], u16::MAX, now);
-        pad.filter([0; 5], u16::MAX, now + 1);
-        now += 2;
-    };
-    press(2, 0);
-    assert_eq!(pad.timeout_detail(), entry::EMPTY | entry::EARLY);
-    press(1 << 13, 0);
-    press(0, 4);
-    press(6, 0);
-    assert_eq!(
-        pad.timeout_detail(),
-        entry::EMPTY | entry::EARLY | entry::IGNORED
-    );
-    press(2, 0);
-    press(2, 0);
-    press(1 << 15, 0);
-    assert_eq!(
-        pad.timeout_detail(),
-        entry::INCOMPLETE | 1 << 8 | entry::EARLY | entry::IGNORED | entry::CORRECTED
-    );
-}
-
-#[test]
-fn sixth_release_submits_without_enter_and_held_keys_do_not_leak() {
-    for enter in [1 << 4, 1 << 11] {
-        let pad = Keypad::default();
-        let sample =
-            |top, thumb| assert_eq!(pad.filter([top, 0, 0, 0, thumb], u16::MAX, 0), [0; 5]);
-        sample(2, 0);
-        pad.request();
-        sample(2, 0);
-        sample(0, 0);
-        for col in [12, 1, 1, 6, 9, 15, 9, 11] {
-            sample(1 << col, 0);
-            sample(1 << col, 0);
-            assert!(poll_once(pad.answer()).is_pending());
-            sample(0, 0);
-        }
-        assert_eq!(
-            poll_once(pad.answer()),
-            Poll::Ready(Ok(Zeroizing::new(*b"011679")))
-        );
-        assert!(!pad.connected());
-        assert!(pad.unlock());
-        assert!(pad.connected());
-        sample(0, enter);
-        sample(0, 0);
-        assert_eq!(pad.filter([0, 1, 0, 0, 0], u16::MAX, 0), [0, 1, 0, 0, 0]);
+    for rows in [[2, 0, 0, 0, 0], [0, 0, 1 << 12, 0, 0]] {
+        assert_eq!(pad.filter(rows, u16::MAX, 0), [0; 5]);
     }
-}
-
-#[test]
-fn scanner_restart_does_not_repeat_a_held_digit_or_submit_on_a_false_release() {
-    let pad = Keypad::default();
-    pad.request();
-    let sample = |top, mask, now| assert_eq!(pad.filter([top, 0, 0, 0, 0], mask, now), [0; 5]);
-    sample(0, u16::MAX, 0);
-    sample(8, u16::MAX, 1);
-    sample(0, 0xff00, 2);
-    sample(8, u16::MAX, 251);
-    sample(0, u16::MAX, 252);
-    for bit in 1..=5 {
-        sample(1 << bit, 0xff, 253);
-        sample(0, 0xff, 254);
-    }
-    assert!(poll_once(pad.answer()).is_pending());
-    sample(0, u16::MAX, 255);
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"312345")))
-    );
-    sample(0, 0, 256);
-    sample(0, 0, 900);
-    assert!(poll_once(pad.answer()).is_pending());
-    assert!(pad.unlock());
-}
-
-#[test]
-fn cable_loss_or_escape_cancels_without_returning_digits() {
-    for both in [false, true] {
-        let pad = Keypad::default();
-        pad.request();
-        pad.filter([0; 5], u16::MAX, 0);
-        pad.filter([2, 0, 0, 0, 0], u16::MAX, 0);
-        if both {
-            pad.filter([1, 0, 0, 0, 0], u16::MAX, 0);
-        } else {
-            pad.filter([0; 5], 0, u32::MAX - 50);
-            assert!(poll_once(pad.answer()).is_pending());
-            pad.filter([0; 5], 0, 949);
-        }
-        let expected = if both {
-            Cancel::Escape
-        } else {
-            Cancel::Disconnected(3)
-        };
-        assert_eq!(poll_once(pad.answer()), Poll::Ready(Err(expected)));
-        assert!(!pad.unlock());
-    }
-}
-
-#[test]
-fn alternating_scanner_restarts_have_independent_deadlines() {
-    let pad = Keypad::default();
-    pad.request();
-    pad.filter([0; 5], u16::MAX, 0);
-    pad.filter([2, 0, 0, 0, 0], u16::MAX, 1);
-    for (ms, columns) in [(2, 0xff), (302, 0xff), (900, 0xff00), (1500, 0xff)] {
-        pad.filter([0; 5], columns, ms);
-        assert!(poll_once(pad.answer()).is_pending());
-    }
-    pad.filter([0; 5], 0xff, 2500);
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Err(Cancel::Disconnected(2)))
-    );
-}
-
-#[test]
-fn first_edge_after_a_clean_snapshot_counts_without_an_extra_idle_scan() {
-    let pad = Keypad::default();
-    pad.filter([0; 5], u16::MAX, 0);
-    pad.request();
-    for n in 0..6 {
-        pad.filter([1 << 9, 0, 0, 0, 0], u16::MAX, 2 * n + 1);
-        pad.filter([0; 5], u16::MAX, 2 * n + 2);
-    }
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"777777")))
-    );
-}
-
-#[test]
-fn entry_and_typing_wait_for_both_initial_snapshots() {
-    let pad = Keypad::default();
-    pad.request();
-    for both in [false, true, false, false, true] {
-        assert_eq!(
-            pad.filter([0; 5], if both { u16::MAX } else { 0 }, 0),
-            [0; 5]
-        );
-        assert!(poll_once(pad.answer()).is_pending());
-    }
-    for _ in 0..6 {
-        pad.filter([2, 0, 0, 0, 0], u16::MAX, 0);
-        pad.filter([0; 5], u16::MAX, 0);
-    }
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"111111")))
-    );
-    assert!(pad.unlock());
+    assert!(!pad.connected());
+    assert!(pad.resume());
     pad.filter([0; 5], 0, 0);
     assert_eq!(pad.filter([2, 0, 0, 0, 0], u16::MAX, 0), [0; 5]);
     pad.filter([0; 5], u16::MAX, 0);
@@ -564,13 +420,7 @@ fn returning_to_usb_requires_a_continuous_hold_then_a_clean_release() {
     pad.filter(corners, both, 0);
     pad.filter(corners, both, 1500);
     pad.filter([0; 5], both, 1501);
-    pad.request();
-    for _ in 0..6 {
-        pad.filter([2, 0, 0, 0, 0], both, 1502);
-        pad.filter([0; 5], both, 1503);
-    }
-    assert!(poll_once(pad.answer()).is_ready());
-    assert!(pad.unlock());
+    assert!(pad.resume());
     pad.filter([0; 5], both, 1504);
     for (columns, rows) in [
         (0xff, corners),
@@ -595,78 +445,12 @@ fn returning_to_usb_requires_a_continuous_hold_then_a_clean_release() {
 }
 
 #[test]
-fn both_digit_sets_can_be_repeated_without_leaking_into_the_session() {
-    let top = [1, 2, 3, 4, 5, 6, 9, 10, 11, 12].map(|column| (0, column));
-    let right = [
-        (3, 11),
-        (3, 12),
-        (3, 13),
-        (2, 11),
-        (2, 12),
-        (2, 13),
-        (1, 11),
-        (1, 12),
-        (1, 13),
-        (2, 14),
-    ];
-    for (digit, (row, column)) in b"1234567890"
-        .iter()
-        .copied()
-        .cycle()
-        .zip(top.into_iter().chain(right))
-    {
-        let pad = Keypad::default();
-        pad.request();
-        for i in 0..6 {
-            pad.filter([0; 5], u16::MAX, 0);
-            let mut held = [0; 5];
-            held[row] = 1 << column;
-            assert_eq!(pad.filter(held, u16::MAX, 0), [0; 5]);
-            assert_eq!(pad.filter(held, u16::MAX, 0), [0; 5]);
-            pad.filter([0; 5], u16::MAX, 0);
-            if i != 5 {
-                assert!(poll_once(pad.answer()).is_pending());
-            }
-        }
-        assert_eq!(
-            poll_once(pad.answer()),
-            Poll::Ready(Ok(Zeroizing::new([digit; 6])))
-        );
-    }
-}
-
-#[test]
-fn mixed_pad_entry_corrects_and_ignores_simultaneous_presses() {
-    let pad = Keypad::default();
-    pad.request();
-    let tap = |rows| {
-        assert_eq!(pad.filter(rows, u16::MAX, 0), [0; 5]);
-        assert_eq!(pad.filter([0; 5], u16::MAX, 0), [0; 5]);
-    };
-    tap([0; 5]);
-    tap([2, 1 << 11, 0, 0, 0]);
-    tap([0, 0, 1 << 14, 0, 0]);
-    tap([1 << 15, 0, 0, 0, 0]);
-    tap([0, 1 << 11, 0, 0, 0]);
-    tap([1 << 2, 0, 0, 0, 0]);
-    tap([0, 0, 1 << 11, 0, 0]);
-    tap([0, 0, 0, 1 << 13, 0]);
-    tap([1 << 6, 0, 0, 0, 0]);
-    assert!(poll_once(pad.answer()).is_pending());
-    tap([0, 0, 1 << 14, 0, 0]);
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"724360")))
-    );
-}
-
-#[test]
-fn both_strips_chase_during_entry_then_restore_the_layer_without_changing_settings() {
+fn both_strips_chase_during_pairing_then_restore_the_layer_without_changing_settings() {
     pairing_lights(None);
 }
 
 #[test]
-fn reconnecting_either_scanner_mid_digit_preserves_the_chase_and_passkey() {
+fn reconnecting_either_scanner_preserves_the_chase() {
     for side in 0..2 {
         pairing_lights(Some(side));
     }
@@ -705,31 +489,15 @@ fn pairing_lights(restart: Option<usize>) {
     let bridge = Bridge::pairing(&events, &pad);
     let mut halves = [Half::new(Side::Left), Half::new(Side::Right)];
     let mut visited = [false; 53];
-    let presses = [(0, 3), (1, 3), (1, 3), (0, 6), (1, 6), (0, 1)];
     for now in 0..2300 {
         bridge.tick(now, [true; 2]);
-        if now == 70 {
-            pad.request();
-        }
         if now == 2220 {
-            assert_eq!(
-                poll_once(pad.answer()),
-                Poll::Ready(Ok(Zeroizing::new(*b"300671")))
-            );
-            assert!(pad.unlock());
+            assert!(pad.resume());
             events.set_configured(true);
         }
-        let entry = (1800..2220).contains(&now);
-        let elapsed = now.saturating_sub(1800);
         for (i, port) in [Port::One, Port::Two].into_iter().enumerate() {
-            let mut rows = [0; 5];
-            if entry && elapsed % 70 < 42 {
-                let (hand, bit) = presses[(elapsed / 70) as usize];
-                if hand == i {
-                    rows[0] = 1 << bit;
-                }
-            }
-            if restart == Some(i) && entry && elapsed % 70 == 14 {
+            let rows = [0; 5];
+            if restart == Some(i) && now == 1814 {
                 assert!(halves[i].scan(&mut MissedPoll, now, rows).is_err());
                 assert!(!halves[i].online());
             } else {
@@ -749,8 +517,8 @@ fn pairing_lights(restart: Option<usize>) {
                     .count()
             };
             assert_eq!(lit(0), 6);
-            assert_eq!(lit(1), if now == 60 { 6 } else { 10 });
-            assert_eq!(halves[1].lights().rgbw(18) != [0; 4], now == 100);
+            assert_eq!(lit(1), 6);
+            assert_eq!(halves[1].lights().rgbw(18), [0; 4]);
         }
         if (16..2220).contains(&now) {
             let [left, right] = halves
@@ -773,7 +541,7 @@ fn slot_subscriptions_only_refresh_for_the_same_peer() {
         let mut flash = Flash::new();
         let mut store = Bonds::load(&mut flash).await.unwrap();
         let mut key = [5; 17];
-        key[16] = 0x43;
+        key[16] = 0x41;
         let mut identity = [6; 23];
         identity[16] = 0;
         for slot in [0, 3] {
@@ -888,7 +656,7 @@ fn mapped_bluetooth_reopens_after_release_and_can_switch_then_exit() {
 }
 
 #[test]
-fn cancelling_during_passkey_entry_allows_a_fresh_slot_selection() {
+fn cancelling_during_pairing_allows_a_fresh_slot_selection() {
     use dygma_connection::channel::Choice;
     let pad = Keypad::mapped();
     let sample = |top| assert_eq!(pad.filter([top, 0, 0, 0, 0], u16::MAX, 0), [0; 5]);
@@ -901,7 +669,6 @@ fn cancelling_during_passkey_entry_allows_a_fresh_slot_selection() {
         assert_eq!(poll_once(menu.as_mut()), Poll::Ready(expected));
         assert!(poll_once(pad.wait_for_cancel()).is_pending());
         if key == 8 {
-            pad.request();
             sample(4);
             sample(0);
             sample(1);
@@ -1048,20 +815,9 @@ fn dock_pairs_an_empty_slot_and_lists_it_once_saved() {
         assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Pair(0)));
     }
     let lights = pad.selector().unwrap();
-    assert_eq!((lights.selected, lights.entering_code), (Some(0), false));
+    assert_eq!(lights.selected, Some(0));
     pad.filter(empty, u16::MAX, 2);
-    pad.request();
-    assert!(pad.selector().unwrap().entering_code);
-    for (i, digit) in (1..=6).enumerate() {
-        let ms = 3 + 2 * i as u32;
-        pad.filter([1 << digit, 0, 0, 0, 0], u16::MAX, ms);
-        pad.filter(empty, u16::MAX, ms + 1);
-    }
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"123456")))
-    );
-    assert!(pad.unlock());
+    assert!(pad.resume());
     assert!(pad.selector().is_none());
     pad.filter(empty, u16::MAX, 20);
     pad.saved(0);
@@ -1159,7 +915,7 @@ fn removing_from_the_connected_dock_menu_keeps_or_drops_the_right_host() {
     }
 }
 
-pub(in crate::ble_host) fn authenticated(link: Link) -> Link {
+pub(in crate::ble_host) fn paired(link: Link) -> Link {
     let mut p = begin(&link);
     assert_eq!(p.receive(&link, &STATUS), Step::Waiting);
     assert_eq!(p.receive(&link, &SECURITY), Step::Ready);

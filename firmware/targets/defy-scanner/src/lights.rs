@@ -1,4 +1,5 @@
 use crate::{Battery, Status};
+use dygma_protocol::bluetooth_lights as bt;
 use dygma_protocol::{BATTERY_SAVING, Error, Packet, Side};
 
 use keyboard_lighting::{Animation, Effect, FRAME_MS, Timing, scale};
@@ -13,6 +14,7 @@ fn position(index: usize) -> (usize, usize) {
 
 #[derive(Default)]
 pub struct Lights {
+    bluetooth: [u8; 18],
     palette: [[u8; 4]; 16],
     keys: [[u8; 18]; 10],
     glow: [[u8; 27]; 10],
@@ -83,7 +85,7 @@ impl Lights {
         }
         let animated = match self.status() {
             Some(status) => status.animated(self.battery, self.frame.wrapping_sub(self.since)),
-            None => self.host && self.animation.needs_frame(),
+            None => self.host && (self.breathing() || self.animation.needs_frame()),
         };
         animated.then(|| FRAME_MS.saturating_sub(now.wrapping_sub(self.frame)))
     }
@@ -114,7 +116,36 @@ impl Lights {
             keys[row] & (1 << col) != 0
         });
         self.frame = now;
-        changed && self.host
+        (changed || self.breathing()) && self.host
+    }
+
+    fn breathing(&self) -> bool {
+        self.bluetooth[17] & 0x80 != 0
+    }
+
+    fn bluetooth_colour(&self, index: usize) -> Option<[u8; 4]> {
+        let mut code = if index < 35 {
+            (self.bluetooth[index / 2] >> (4 * (index % 2))) & 15
+        } else {
+            0
+        };
+        if code == 0 && index >= 27 {
+            code = self.bluetooth[17] >> 4;
+        }
+        let value = if code & bt::BREATHE == 0 {
+            255
+        } else {
+            let t = (self.frame % 2000).abs_diff(1000);
+            (16 + (t * t * (3000 - 2 * t) / 1_000_000) * 239 / 1000) as u8
+        };
+        Some(match code & 7 {
+            bt::RED => [value, 0, 0, 0],
+            bt::GREEN => [0, value, 0, 0],
+            bt::BLUE => [0, 0, value, 0],
+            bt::WHITE => [0, 0, 0, value],
+            bt::OFF => [0; 4],
+            _ => return None,
+        })
     }
 
     fn pixel(&self, index: usize, limit: u8) -> ([u8; 4], u8) {
@@ -140,6 +171,11 @@ impl Lights {
                 ),
                 level,
             );
+        }
+        if self.animation.effect() != Effect::Off
+            && let Some(colour) = self.bluetooth_colour(index)
+        {
+            return (colour, level);
         }
         let col = if index < 35 {
             position(index).1
@@ -206,7 +242,7 @@ impl Lights {
     #[cfg_attr(feature = "keys-only", inline(never))]
     #[cfg_attr(all(feature = "layout", not(feature = "keys-only")), inline(always))]
     pub(super) fn accept(&mut self, p: Packet<'_>) -> Result<bool, Error> {
-        if !crate::LIGHTING && matches!(p.command, 21 | 23..=25) {
+        if !crate::LIGHTING && matches!(p.command, 21 | 23..=25 | bt::COMMAND) {
             return Ok(false);
         }
         match (p.command, p.payload) {
@@ -224,6 +260,20 @@ impl Lights {
                 self.asleep = true;
                 self.brightness = [0; 2];
             }
+            (bt::COMMAND, bytes) if bytes.len() == 18 => self.bluetooth.copy_from_slice(bytes),
+            (21, bytes) if bytes.len() == 10 && bytes[..4] == 0x244792f5u32.to_le_bytes() => {
+                let colours = if bytes[9] == bt::RANGE {
+                    bt::expand(bytes[4..8].try_into().unwrap()).ok_or(Error::InvalidLength)?
+                } else {
+                    [0; 18]
+                };
+                self.mode(bytes)?;
+                self.bluetooth = colours;
+            }
+            (21, bytes) if bytes.len() == 28 && bytes[..4] == 0x244792f5u32.to_le_bytes() => {
+                self.mode(&bytes[..10])?;
+                self.bluetooth.copy_from_slice(&bytes[10..]);
+            }
             (21, bytes) if bytes.len() >= 8 => self.mode(bytes)?,
             (23, [offset, data @ ..]) if !data.is_empty() && data.len() % 4 == 0 => {
                 let start = usize::from(*offset);
@@ -239,7 +289,7 @@ impl Lights {
             (25, [layer, data @ ..]) if *layer < 10 && data.len() == 27 => {
                 self.glow[usize::from(*layer)].copy_from_slice(data)
             }
-            (4 | 20 | 21 | 23 | 24 | 25 | BATTERY_SAVING | 52, _) => {
+            (4 | 20 | 21 | 23 | 24 | 25 | bt::COMMAND | BATTERY_SAVING | 52, _) => {
                 return Err(Error::InvalidLength);
             }
             _ => return Ok(false),

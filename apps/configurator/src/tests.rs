@@ -5,6 +5,7 @@ mod hardware;
 mod keyboard_menu;
 mod macro_drag;
 mod overlay;
+mod screens;
 mod session;
 mod window;
 
@@ -41,11 +42,16 @@ fn connected() -> State {
 fn without_factory_actions() -> State {
     let mut s = connected();
     s.set_key(0, 64, 0);
-    s.write(&Request::WriteTable {
-        table: Table::MultiActions,
-        offset: 0,
-        data: &[0; 12],
-    });
+    for pos in 1..=5 {
+        s.set_key(1, pos, 0);
+    }
+    for i in 0..keyboards::DYGMA_DEFY.multi_actions.len() {
+        s.write(&Request::WriteTable {
+            table: Table::MultiActions,
+            offset: (i * 12) as u16,
+            data: &[0; 12],
+        });
+    }
     s.reload();
     s
 }
@@ -450,14 +456,35 @@ fn converting_an_imported_s_and_right_ctrl_survives_save_and_reload() {
 }
 
 #[test]
-fn the_bluetooth_icon_assigns_the_device_menu() {
+fn wireless_assigns_a_numbered_slot() {
     let mut rt = runtime(connected());
     click(&mut rt, "key/17");
     click(&mut rt, "picker-tab/Wireless");
     let code = hid_reports::names::BLUETOOTH_PAIRING;
     click(&mut rt, &format!("pick/code/{code}"));
     assert_eq!(rt.state.ready().unwrap().key(0, 17), code);
-    assert_eq!(kc::action_label(code), "Bluetooth");
+    assert_eq!(kc::action_label(code), "BT1");
+    for special in kc::WIRELESS {
+        assert!(rt.find(&format!("pick/code/{}", special.code)).is_some());
+    }
+    click(&mut rt, "action/1");
+    click(&mut rt, "picker-tab/Wireless");
+    let clear = kc::WIRELESS[5].code;
+    click(&mut rt, &format!("pick/code/{clear}"));
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.slots(kb.key(0, 17))[..2], [code, clear]);
+    assert_eq!(kb.legend(kb.key(0, 17)).caption(), "Clear BT1");
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Lighting");
+    click(&mut rt, "setting/lighting.bluetooth_colours");
+    assert!(
+        !rt.state
+            .ready()
+            .unwrap()
+            .settings
+            .lighting
+            .bluetooth_colours
+    );
 }
 
 #[test]
@@ -1167,7 +1194,7 @@ fn chord_settings_are_editable_on_all_keyboards() {
         let mut rt = sized(state, (1360., 1800.));
         assert!(rt.find("picker-tab/Chords").is_some());
         click(&mut rt, "nav/Preferences");
-        for (field, initial, value) in [(Field::ChordWindow, 30, 45), (Field::ChordIdle, 100, 0)] {
+        for (field, initial, value) in [(Field::ChordWindow, 100, 45), (Field::ChordIdle, 100, 0)] {
             let name = field.name();
             assert!(rt.find(&format!("setting/{name}")).is_some());
             assert_eq!(field.get(&rt.state.ready().unwrap().settings), initial);
@@ -2579,10 +2606,13 @@ fn corne_mini_uses_the_live_bluetooth_action() {
         (1, 19, "4/RCtrl"),
         (2, 1, "Shift+1"),
         (2, 34, "Shift+Backslash"),
-        (3, 25, "Bluetooth"),
         (4, 19, "LeftClick"),
     ] {
         assert_eq!(kb.key(layer, pos), hid_reports::names::code(name).unwrap());
+    }
+    for i in 0..5 {
+        let slots = kb.slots(kb.key(3, 25 + i));
+        assert_eq!(slots[..2], [kc::WIRELESS[i].code, kc::WIRELESS[5 + i].code]);
     }
     assert!(board.features.bluetooth);
     for model in ["corne-mini", "corne-mini-usb", "corne-mini-36"] {

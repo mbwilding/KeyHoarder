@@ -9,6 +9,9 @@ pub type Matrix<const N: usize> = split_radio::Matrix<corne::Corne<N>>;
 ))]
 mod signal;
 
+#[cfg(all(feature = "nice-view", any(test, target_os = "none")))]
+mod screen_sync;
+
 #[cfg(target_os = "none")]
 pub mod device;
 

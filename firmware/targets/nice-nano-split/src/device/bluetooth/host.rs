@@ -1,5 +1,5 @@
-use super::{Bonds, Cell, Duration, Endpoint, Result, Timer, address, flash::Flash, output, svc};
-use corne::controls::Passkey;
+use super::{Bonds, Duration, Endpoint, Result, Timer, address, flash::Flash, output, svc};
+use core::cell::Cell;
 use embassy_futures::select::{Either, select};
 use embassy_time::with_timeout;
 use keyboard_s140::{
@@ -93,16 +93,6 @@ async fn secret() -> Result<Exchange> {
     Exchange::new(&seed).ok_or(1)
 }
 
-async fn answer(keys: &Cell<[u16; 4]>) -> Zeroizing<[u8; 6]> {
-    let mut pad = Passkey::default();
-    loop {
-        if let Some(digits) = pad.sample(keys.get()) {
-            return Zeroizing::new(digits);
-        }
-        Timer::after_millis(2).await;
-    }
-}
-
 // S140 retains these aligned buffers until authentication finishes or the controller resets.
 static mut LOCAL: [u32; 16] = [0; 16];
 static mut PEER: [u32; 16] = [0; 16];
@@ -114,32 +104,14 @@ async fn pair(
     mut pairing: Bonding,
     handle: u16,
     service: &Service,
-    keys: &Cell<[u16; 4]>,
     secret: Exchange,
 ) -> Result<(Link, Pending)> {
     let mut link = Link::new(handle, 247).ok_or(1u32)?;
-    unsafe { (&raw mut LOCAL).cast::<[u8; 64]>().write(secret.public()) };
     let mut exchange = Some(secret);
-    let mut requested = false;
-    let mut digits = core::pin::pin!(answer(keys));
     svc::<0xb1>(handle.into(), 0, 0, 0)?;
-    svc::<0x7e>(handle.into(), address(&bonded::PARAMETERS), 0, 0)?;
+    gatt::request_security(handle, &bonded::PARAMETERS)?;
     loop {
-        let packet = if requested {
-            match select(receive(handle), digits.as_mut()).await {
-                Either::First(p) => p?,
-                Either::Second(pin) => {
-                    if !pairing.submitted() {
-                        return Err(1);
-                    }
-                    svc::<0x80>(handle.into(), 1, address(&*pin), 0)?;
-                    requested = false;
-                    continue;
-                }
-            }
-        } else {
-            receive(handle).await?
-        };
+        let packet = receive(handle).await?;
         let data = packet.as_ref();
         match pairing.receive(&link, data) {
             Step::Parameters => {
@@ -160,7 +132,6 @@ async fn pair(
                     output(&mut buffers),
                 )?;
             }
-            Step::RequestDigits => requested = true,
             Step::Exchange(pointer) if pointer == (&raw const PEER) as u32 => {
                 let public = unsafe { (&raw const PEER).cast::<[u8; 64]>().read_volatile() };
                 let shared = exchange
@@ -199,7 +170,7 @@ async fn reconnect(
         Err(11) => svc::<0xb1>(handle.into(), 0, 0, 0)?,
         result => result?,
     }
-    svc::<0x7e>(handle.into(), address(&bonded::PARAMETERS), 0, 0)?;
+    gatt::request_security(handle, &bonded::PARAMETERS)?;
     loop {
         let packet = receive(handle).await?;
         let data = packet.as_ref();
@@ -316,25 +287,37 @@ async fn monitor_rssi(handle: u16, rssi: &Cell<Option<i8>>) -> ! {
 
 pub(super) async fn serve(
     endpoint: Endpoint<'_>,
-    keys: &Cell<[u16; 4]>,
     store: &mut Bonds,
     slot: u8,
     settings: &mut keyboard_settings::Configuration,
     storage: &mut impl usb_composite::Platform,
+    occupied: &Cell<[bool; 5]>,
+    forget: &super::Signal<super::NoopRawMutex, u8>,
     #[cfg(feature = "nice-view")] rssi: &Cell<Option<i8>>,
 ) -> Result<()> {
     let service = gatt::register().map_err(|(_, e, _)| e)?;
     let exchange = if store.peer_at(usize::from(slot)).is_none() {
-        Some(
-            with_timeout(Duration::from_secs(3), secret())
-                .await
-                .map_err(|_| 1u32)??,
-        )
+        let exchange = with_timeout(Duration::from_secs(3), secret())
+            .await
+            .map_err(|_| 1u32)??;
+        unsafe { (&raw mut LOCAL).cast::<[u8; 64]>().write(exchange.public()) };
+        Some(exchange)
     } else {
         None
     };
     let advert = advertise(store, slot)?;
-    let packet = next().await?;
+    let packet = loop {
+        match select(next(), forget.wait()).await {
+            Either::First(packet) => break packet?,
+            Either::Second(i) => {
+                store
+                    .clear(&mut Flash::bonds(), i)
+                    .await
+                    .map_err(|_| 1u32)?;
+                occupied.set(store.occupied());
+            }
+        }
+    };
     let data = packet.as_ref();
     if data.len() < 25 || data[..2] != [0x10, 0] || data[15] != 1 || data[24] != advert {
         return Err(1);
@@ -346,7 +329,7 @@ pub(super) async fn serve(
             .map_err(|_| 1u32)?
             .connected(handle, data)
             .ok_or(1u32)?;
-        with_timeout(timeout, pair(pairing, handle, &service, keys, secret))
+        with_timeout(timeout, pair(pairing, handle, &service, secret))
             .await
             .map_err(|_| 1u32)??
     } else {
@@ -393,5 +376,19 @@ pub(super) async fn serve(
         Either::First(_) => return Err(1),
         Either::Second(result) => result?,
     }
-    typing.await.map_err(|_| 1u32)
+    occupied.set(store.occupied());
+    let clears = async {
+        loop {
+            let i = forget.wait().await;
+            store
+                .clear(&mut Flash::bonds(), i)
+                .await
+                .map_err(|_| 1u32)?;
+            occupied.set(store.occupied());
+        }
+    };
+    match select(typing, clears).await {
+        Either::First(result) => result.map_err(|_| 1u32),
+        Either::Second(result) => result,
+    }
 }

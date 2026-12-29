@@ -309,6 +309,25 @@ pub fn handle<'s>(
                 Err(_) => return reject(Reason::OutOfRange),
             }
         }
+        #[cfg(feature = "screens")]
+        Request::ReadScreenStatus if config.model().screens.is_some() => {
+            let (signal, synchronised) = events.screen_link.get();
+            Response::ScreenStatus(protocol::ScreenStatus {
+                bluetooth: events.screen_host.get(),
+                locks: events.leds(),
+                signal,
+                synchronised,
+            })
+        }
+        Request::ReadScreenStatus => return reject(Reason::Unsupported),
+        #[cfg(feature = "screens")]
+        Request::WriteScreen { right, data } if config.model().screens.is_some() => {
+            if config.model_mut().set_screen(right, data).is_err() {
+                return reject(Reason::OutOfRange);
+            }
+            Response::Done
+        }
+        Request::WriteScreen { .. } => return reject(Reason::Unsupported),
         Request::ReadLayerName { layer } => {
             let Some(name) = config.model().layer_name(usize::from(layer)) else {
                 return reject(Reason::OutOfRange);
@@ -619,8 +638,23 @@ pub(crate) async fn apply_edits(config: &mut Configuration, events: &Events) {
 }
 
 pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starting: bool) {
+    #[cfg(feature = "screens")]
+    if let Some(screens) = config.model().screens
+        && events.screens.get() != Some(screens)
+    {
+        events.screens.set(Some(screens));
+        events.screens_changed.set(true);
+    }
     #[cfg(feature = "layer-names")]
     events.layer_names.replace(*config.model().layer_names());
+    #[cfg(feature = "radio-trial")]
+    {
+        events
+            .maintenance
+            .bluetooth_colours
+            .set(keyboard_settings::Field::BluetoothColours.get(config.model().settings()) != 0);
+        events.maintenance.bluetooth_layers.set(None);
+    }
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
         #[cfg(feature = "rf-replay")]
@@ -635,6 +669,8 @@ pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starti
     } else {
         config.apply_keyboard_with(&mut keyboard, |out| events.output(out));
     }
+    #[cfg(feature = "radio-trial")]
+    events.refresh_bluetooth(&keyboard);
     if LIGHTING {
         let mut display = events.change_display();
         config.apply_lighting(&mut display);
@@ -702,12 +738,25 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                 use keyboard_settings::boot_key::KeyStatus;
                 let now = platform.now_ms();
                 let links = events.telemetry.get();
+                let action = events.maintenance.bluetooth_action.get();
+                let available = action < 5
+                    || events
+                        .maintenance
+                        .bluetooth_slots
+                        .get()
+                        .get(usize::from(action - 5))
+                        .copied()
+                        == Some(true);
                 if events.online()
                     && platform.maintenance_available()
                     && links.left.wired()
                     && links.right.wired()
                     && !events.maintenance.edited.get()
-                    && matches!(save_state(config), SaveState::Loaded | SaveState::Saved)
+                    && matches!(
+                        save_state(config),
+                        SaveState::Ready | SaveState::Loaded | SaveState::Saved
+                    )
+                    && available
                     && events.boot_key.status(now) == KeyStatus::KeyRequired
                     && events.maintenance.right_key.status(now) == KeyStatus::KeyRequired
                 {

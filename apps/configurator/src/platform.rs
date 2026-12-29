@@ -100,16 +100,48 @@ pub struct Glyph {
     pub size: [f32; 2],
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn desktop_os(agent: &str) -> Option<Os> {
+    let ua = agent.to_ascii_lowercase();
+    if ["android", "iphone", "ipad", "mobile", "cros"]
+        .iter()
+        .any(|s| ua.contains(s))
+    {
+        return None;
+    }
+    match Os::from_user_agent(&ua) {
+        Os::Linux if !ua.contains("linux") => None,
+        os => Some(os),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn browser_agent() -> &'static str {
+    static AGENT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        web_sys::window()
+            .and_then(|w| w.navigator().user_agent().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+    })
+}
+
+pub(crate) fn linux_desktop() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        static LINUX: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *LINUX.get_or_init(|| desktop_os(browser_agent()) == Some(Os::Linux))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    cfg!(target_os = "linux")
+}
+
 /// The system this build runs on. In a browser it comes from the user agent.
 pub fn current() -> Os {
     #[cfg(target_arch = "wasm32")]
     {
         static OS: std::sync::OnceLock<Os> = std::sync::OnceLock::new();
-        *OS.get_or_init(|| {
-            web_sys::window()
-                .and_then(|w| w.navigator().user_agent().ok())
-                .map_or(Os::Linux, |agent| Os::from_user_agent(&agent))
-        })
+        *OS.get_or_init(|| Os::from_user_agent(browser_agent()))
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

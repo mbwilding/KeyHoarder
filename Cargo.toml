@@ -113,6 +113,7 @@ keyboard-s140 = { path = "crates/keyboard-s140" }
 keyboard-bluetooth = { path = "crates/keyboard-bluetooth" }
 keyboard-engine = { path = "crates/keyboard-engine" }
 keyboard-lighting = { path = "crates/keyboard-lighting" }
+nice-view = { path = "firmware/shields/nice-view" }
 keyboard-links = { path = "crates/keyboard-links" }
 keyboard-manifest = { path = "crates/keyboard-manifest" }
 keyboard-settings = { path = "crates/keyboard-settings" }

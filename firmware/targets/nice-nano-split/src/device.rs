@@ -35,6 +35,8 @@ fn radio(peripheral: Peri<'static, peripherals::RADIO>) -> Radio<'static> {
 
 #[derive(Default)]
 struct Local {
+    #[cfg(feature = "nice-view")]
+    screen: display::Settings,
     rows: Cell<Rows>,
     mv: Cell<u16>,
     #[cfg(all(feature = "nice-view", feature = "left"))]
@@ -62,6 +64,10 @@ pub async fn run<const N: usize>(
     let key = nice_nano_v2::device::pairing_key();
     let keyboard = async {
         let Some(key) = key else {
+            #[cfg(all(feature = "nice-view", feature = "left"))]
+            left::unpaired(board.nvmc, &local).await;
+            #[cfg(all(feature = "nice-view", not(feature = "left")))]
+            let _ = display::Right::load(board.nvmc, &local).await;
             return core::future::pending().await;
         };
         let mut rng = Rng::new_blocking(board.rng);
@@ -90,7 +96,13 @@ pub async fn run<const N: usize>(
             }
         };
         #[cfg(not(feature = "left"))]
-        let run = respond(radio(board.radio), link, &local);
+        let run = respond(
+            radio(board.radio),
+            link,
+            &local,
+            #[cfg(feature = "nice-view")]
+            board.nvmc,
+        );
         #[cfg(feature = "left")]
         let run = left::run::<N>(board.radio, link, &local, board.usbd, board.nvmc);
         join3(
@@ -101,21 +113,52 @@ pub async fn run<const N: usize>(
         .await;
     };
     #[cfg(feature = "nice-view")]
-    embassy_futures::join::join(keyboard, async {
-        let _power = board.external_power.enable().await;
-        display::run(board.display, &local, key.is_some()).await;
-    })
+    embassy_futures::join::join(
+        keyboard,
+        display::run(board.display, board.external_power, &local, key.is_some()),
+    )
     .await;
     #[cfg(not(feature = "nice-view"))]
     keyboard.await;
 }
 
 #[cfg(not(feature = "left"))]
-async fn respond(mut radio: Radio<'static>, mut link: Link, local: &Local) {
+async fn respond(
+    mut radio: Radio<'static>,
+    mut link: Link,
+    local: &Local,
+    #[cfg(feature = "nice-view")] nvmc: Peri<'static, peripherals::NVMC>,
+) {
+    #[cfg(feature = "nice-view")]
+    let mut right = display::Right::load(nvmc, local).await;
     let mut packet = Packet::new();
     loop {
-        if radio.receive(&mut packet).await.is_ok()
-            && usize::from(packet.len()) == size_of::<split_radio::link::Poll>()
+        #[cfg(feature = "nice-view")]
+        let received = if right.save_when_idle(local).await {
+            let Ok(received) =
+                embassy_time::with_timeout(Duration::from_millis(300), radio.receive(&mut packet))
+                    .await
+            else {
+                continue;
+            };
+            received
+        } else {
+            radio.receive(&mut packet).await
+        };
+        #[cfg(not(feature = "nice-view"))]
+        let received = radio.receive(&mut packet).await;
+        if received.is_err() {
+            continue;
+        }
+        #[cfg(feature = "nice-view")]
+        if usize::from(packet.len()) != size_of::<split_radio::link::Poll>() {
+            if let Some(reply) = right.reply(&mut link, &packet, local) {
+                packet.copy_from_slice(&reply);
+                let _ = radio.try_send(&mut packet).await;
+            }
+            continue;
+        }
+        if usize::from(packet.len()) == size_of::<split_radio::link::Poll>()
             && let Ok(poll) = packet[..].try_into()
             && let Some(reply) = link.reply(
                 poll,
@@ -124,12 +167,14 @@ async fn respond(mut radio: Radio<'static>, mut link: Link, local: &Local) {
             )
         {
             #[cfg(feature = "nice-view")]
-            local.signal.set(
-                local
-                    .signal
-                    .get()
-                    .received(Instant::now().as_millis(), packet.lqi()),
-            );
+            if local.screen.enabled.get() {
+                local.signal.set(
+                    local
+                        .signal
+                        .get()
+                        .received(Instant::now().as_millis(), packet.lqi()),
+                );
+            }
             packet.copy_from_slice(&reply);
             let _ = radio.try_send(&mut packet).await;
         }

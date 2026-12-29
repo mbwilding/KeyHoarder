@@ -6,6 +6,7 @@ const GLOW: u32 = 0x3ff << 13;
 pub const BRIGHTNESS: u32 = 1 << 23;
 const MODE: u32 = 1 << 24;
 const SLEEP: u32 = 1 << 25;
+const BLUETOOTH: u32 = 1 << 26;
 const ALL: u32 = PALETTE | KEYS | GLOW | BRIGHTNESS | MODE;
 
 #[derive(Default)]
@@ -58,6 +59,19 @@ impl Display {
 
     pub fn disabled(&self) -> bool {
         self.state.disabled
+    }
+
+    pub fn bluetooth(&mut self, colours: [[u8; 18]; 2]) -> bool {
+        if self.state.bluetooth == Some(colours) {
+            return false;
+        }
+        self.state.bluetooth = Some(colours);
+        self.mark(if self.state.mode == 0 {
+            MODE
+        } else {
+            BLUETOOTH
+        });
+        true
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
@@ -171,18 +185,21 @@ impl Display {
 #[derive(Default)]
 pub struct Delivery {
     pending: u32,
+    refresh_bluetooth: bool,
     retry: bool,
 }
 
 impl Delivery {
     pub fn start(&mut self) {
         self.pending = ALL;
+        self.refresh_bluetooth = true;
         self.retry = false;
     }
 
     pub fn retry(&mut self) {
         if !self.retry {
             self.pending |= ALL;
+            self.refresh_bluetooth = true;
             self.retry = true;
         }
     }
@@ -217,6 +234,16 @@ impl Delivery {
         }
     }
 
+    pub fn next_lighting(&mut self, online: bool, state: &Lighting) -> Option<(Update, bool)> {
+        if core::mem::take(&mut self.refresh_bluetooth)
+            && state.mode != 0
+            && state.bluetooth.is_some()
+        {
+            self.pending |= BLUETOOTH;
+        }
+        self.next(online && state.mode_available())
+    }
+
     pub fn next(&self, allow_mode: bool) -> Option<(Update, bool)> {
         self.select(self.available(allow_mode))
     }
@@ -238,6 +265,7 @@ impl Delivery {
             23 => Update::Brightness,
             24 => Update::Mode,
             25 => Update::Sleep,
+            26 => Update::Bluetooth,
             _ => return None,
         };
         Some((update, pending & (pending - 1) != 0))
@@ -251,6 +279,7 @@ impl Delivery {
             Update::Brightness => 23,
             Update::Mode => 24,
             Update::Sleep => 25,
+            Update::Bluetooth => 26,
         };
         self.pending &= !(1 << bit);
         if self.pending & !(MODE | SLEEP) == 0 {

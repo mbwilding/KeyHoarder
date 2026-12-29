@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+screens = ["keyboard-settings/screens"]
 layer-names = []
 voltage = ["config-protocol/voltage", "keyboard-links/voltage"]
 ble-config = ["ble-replay", "config-protocol/ble-config"]

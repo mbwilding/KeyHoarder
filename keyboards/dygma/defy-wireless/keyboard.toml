@@ -185,7 +185,7 @@ Esc       N1  N2  N3  N4  N5  Minus       Equal      N6  N7  N8     N9   N0     
 Tab       Q   W   E   R   T   LBracket    RBracket   Y   U   I      O    P          Delete
 CapsLock  A   S   D   F   G   NextEffect  Backslash  H   J   K      L    Semicolon  Quote
 LShift    Z   X   C   V   B                          N   M   Comma  Dot  Slash      RShift
-Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  MO(2)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No  No    Bluetooth  Battery  Application  Enter/LCtrl  OSL(1)  Space  RAlt  No
+Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  MO(2)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No  No    BT1  Battery  Application  Enter/LCtrl  OSL(1)  Space  RAlt  No
 """
 
 [layers.colors]
@@ -201,7 +201,7 @@ strips = [4, 4, 4]
 [[layers]]
 name = "Navigation"
 keys = """
-Esc     No           No     No     No     No        No          No  NumLock  No   KpDivide  KpMultiply  Equal    Backspace
+Esc  BT1/ClearBT1  BT2/ClearBT2  BT3/ClearBT3  BT4/ClearBT4  BT5/ClearBT5  No  No  NumLock  No   KpDivide  KpMultiply  Equal    Backspace
 Tab     No           Home   Up     End    PageUp    No          No  No       Kp7  Kp8       Kp9         KpMinus  No
 No      PrintScreen  Left   Down   Right  PageDown  No          No  No       Kp4  Kp5       Kp6         KpPlus   No
 LShift  No           No     No     No     No                        KpDot    Kp1  Kp2       Kp3         KpEnter  No

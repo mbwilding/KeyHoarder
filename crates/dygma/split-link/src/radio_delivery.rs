@@ -62,7 +62,7 @@ impl RadioLighting {
             if let Some(requested) = sleep {
                 hand.set_sleep(requested && !both_wired);
             }
-            let (update, _) = hand.next(online && display.state.mode_available())?;
+            let (update, _) = hand.next_lighting(online, &display.state)?;
             let mut buf = [0; MAX_PAYLOAD];
             let packet = display
                 .state

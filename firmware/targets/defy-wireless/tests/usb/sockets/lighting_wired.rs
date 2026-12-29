@@ -981,7 +981,13 @@ fn wake_cancels_sleep_before_the_second_hand_reads_it() {
             let mut peer = master(halves, hand, poll);
             peer.clock(&POLL);
             assert_eq!(peer.read(52, true), [1, 0, 0, 0]);
-            assert_eq!(peer.read(20, false), [255, 255, 0, 1]);
+            assert_eq!(
+                peer.read(20, cfg!(feature = "radio-trial")),
+                [255, 255, 0, 1]
+            );
+            if cfg!(feature = "radio-trial") {
+                mode(&mut peer, 0);
+            }
         }
         master(halves, LEFT, poll).send(HAS_KEYS, &[1, 0, 0, 0, 0]);
         master(halves, LEFT, poll).send(HAS_KEYS, UP);

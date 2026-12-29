@@ -3,7 +3,7 @@ name = "keyboard-s140"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Nordic S140 keyboard sessions, passkey pairing and bond handling."
+description = "Nordic S140 keyboard sessions, Just Works pairing and bond handling."
 
 [features]
 ble-config = ["usb-composite/ble-config", "dep:keyboard-settings", "dep:embassy-futures", "dep:embassy-sync"]

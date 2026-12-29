@@ -1,37 +1,30 @@
 use core::cell::RefCell;
 use dygma_connection::channel::{Choice, Menu};
-use dygma_device::defy::trial::{entry, menu};
+use dygma_device::defy::trial::menu;
 use dygma_protocol::ROWS;
 use dygma_split_link::half_lighting::PairingLights;
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
-use zeroize::{Zeroize, Zeroizing};
+use keyboard_bluetooth::slots::{Command, command};
 
 type Rows = [u16; ROWS];
-const RECONNECT_MS: u32 = dygma_split_link::wired::DISCONNECT_MS;
 
 #[derive(Default)]
 enum Phase {
     #[default]
     Locked,
-    Start,
-    Collect,
-    Submitted,
     Drain,
     Typing,
     Returning,
-    Cancel(Cancel),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cancel {
-    Escape,
-    Disconnected(u8),
-    Invalid,
+    Cancelled,
 }
 
 #[derive(Default)]
 struct Entry {
     phase: Phase,
+    armed: bool,
+    exiting: bool,
+    flashed: Option<(u8, u32)>,
+    now: u32,
     menu: Option<Menu>,
     occupied: [bool; 5],
     menu_flags: u32,
@@ -43,28 +36,192 @@ struct Entry {
     last: Rows,
     menu_key: Rows,
     opened_ms: u32,
-    missing_since: [Option<u32>; 2],
     corners_since: Option<u32>,
     reopen: bool,
     forget: Option<u8>,
-    digits: Zeroizing<[u8; 6]>,
-    count: usize,
-    flags: u32,
 }
 
 #[derive(Default)]
 pub struct Keypad {
+    direct: bool,
+    clear: Signal<NoopRawMutex, u8>,
     mapped: bool,
     docked: bool,
     state: RefCell<Entry>,
     choice: Signal<NoopRawMutex, Choice>,
     ready: Signal<NoopRawMutex, ()>,
-    changed: Signal<NoopRawMutex, ()>,
     usb: Signal<NoopRawMutex, ()>,
     cancelled: Signal<NoopRawMutex, ()>,
 }
 
 impl Keypad {
+    pub fn direct(docked: bool) -> Self {
+        Self {
+            direct: true,
+            docked,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn lights_state(&self) -> crate::bridge::BluetoothState {
+        let state = self.state.borrow();
+        crate::bridge::BluetoothState {
+            saved: state.occupied,
+            slot: state.slot,
+            connected: Self::connected_phase(&state),
+            wireless: self.direct,
+            flash: state.flashed.and_then(|(i, at)| {
+                let elapsed = state.now.wrapping_sub(at);
+                (elapsed < 600).then_some((i, elapsed % 300 < 150))
+            }),
+        }
+    }
+
+    pub fn is_direct(&self) -> bool {
+        self.direct
+    }
+
+    pub fn start(&self, occupied: [bool; 5], selected: u8, action: u8) {
+        if !self.direct {
+            return;
+        }
+        self.state.borrow_mut().occupied = occupied;
+        if self.docked {
+            if occupied[usize::from(selected)] {
+                self.choice.signal(Choice::Reconnect(selected));
+            }
+        } else if let Some(index) = self.choice_for(action) {
+            self.choice.signal(index);
+        } else {
+            self.choice.signal(Choice::Exit);
+        }
+    }
+
+    fn choice_for(&self, action: u8) -> Option<Choice> {
+        let state = self.state.borrow();
+        Some(match command(action, state.slot, state.occupied)? {
+            Command::Select(i) if state.occupied[usize::from(i)] => Choice::Reconnect(i),
+            Command::Select(i) => Choice::Pair(i),
+            Command::Clear(i) => Choice::Forget(i),
+            Command::Disconnect => Choice::Exit,
+        })
+    }
+
+    fn request(&self, action: u8) {
+        let Some(next) = self.choice_for(action) else {
+            return;
+        };
+        let mut state = self.state.borrow_mut();
+        if matches!(state.phase, Phase::Returning | Phase::Cancelled) || state.exiting {
+            return;
+        }
+        if let Choice::Forget(i) = next
+            && let Some(active) = state.slot
+            && active != i
+        {
+            if Self::connected_phase(&state) {
+                self.clear.signal(i);
+                return;
+            }
+            state.forget = Some(i);
+        } else {
+            self.choice.signal(next);
+        }
+        if state.slot.is_some() {
+            if Self::connected_phase(&state) {
+                state.phase = Phase::Returning;
+                self.usb.signal(());
+            } else {
+                state.phase = Phase::Cancelled;
+                self.cancelled.signal(());
+            }
+        }
+    }
+
+    fn connected_phase(state: &Entry) -> bool {
+        matches!(state.phase, Phase::Drain | Phase::Typing)
+    }
+
+    pub fn has_choice(&self) -> bool {
+        self.choice.signaled()
+    }
+
+    pub async fn wait_clear(&self) -> u8 {
+        self.clear.wait().await
+    }
+
+    pub fn cleared(&self, i: u8) {
+        let mut state = self.state.borrow_mut();
+        state.occupied[usize::from(i)] = false;
+        state.flashed = Some((i, state.now));
+    }
+
+    pub fn ended(&self, saved: [bool; 5]) {
+        let mut state = self.state.borrow_mut();
+        let previous = state.slot.take();
+        if let Some(slot) = self.clear.try_take() {
+            state.forget = Some(slot);
+        }
+        state.occupied = saved;
+        state.phase = Phase::Locked;
+        self.cancelled.reset();
+        self.usb.reset();
+        if state.exiting {
+            self.choice.signal(Choice::Exit);
+        } else if !self.choice.signaled() {
+            if let Some(slot) =
+                previous.filter(|&i| !saved[usize::from(i)] && state.forget.is_some())
+            {
+                self.choice.signal(Choice::Pair(slot));
+            } else if let Some(slot) = previous.filter(|&i| saved[usize::from(i)]) {
+                self.choice.signal(Choice::Reconnect(slot));
+            } else if !self.docked {
+                self.choice.signal(Choice::Exit);
+            }
+        }
+    }
+
+    async fn direct_choice(&self) -> Choice {
+        if let Some(i) = self.state.borrow_mut().forget.take() {
+            return Choice::Forget(i);
+        }
+        loop {
+            let choice = self.choice.wait().await;
+            let mut state = self.state.borrow_mut();
+            match choice {
+                Choice::Exit if self.docked && !state.exiting => continue,
+                Choice::Pair(i) | Choice::Reconnect(i) => state.slot = Some(i),
+                _ => (),
+            }
+            return choice;
+        }
+    }
+
+    fn scan(&self, rows: Rows, columns: u16, now: u32, events: &crate::Events) -> Rows {
+        if let Some(request) = events.keyboard.borrow_mut().take_bluetooth() {
+            self.request(request.action);
+        }
+        let mut state = self.state.borrow_mut();
+        state.now = now;
+        state.columns = columns;
+        let idle = rows == [0; ROWS] && (columns == u16::MAX || self.docked && columns != 0);
+        if idle && !state.armed {
+            state.armed = true;
+            state.ready = true;
+            self.ready.signal(());
+        }
+        if matches!(state.phase, Phase::Drain) {
+            if idle {
+                state.phase = Phase::Typing;
+            }
+            return [0; ROWS];
+        }
+        if !state.armed || matches!(state.phase, Phase::Returning | Phase::Cancelled) {
+            return [0; ROWS];
+        }
+        rows
+    }
+
     pub fn docked() -> Self {
         Self {
             docked: true,
@@ -106,6 +263,10 @@ impl Keypad {
     }
 
     pub async fn choose(&self, occupied: [bool; 5]) -> Choice {
+        if self.direct {
+            self.state.borrow_mut().occupied = occupied;
+            return self.direct_choice().await;
+        }
         {
             let mut state = self.state.borrow_mut();
             if let Some(slot) = state.forget.take() {
@@ -129,14 +290,10 @@ impl Keypad {
                 self.usb.reset();
                 return Choice::Reconnect(slot);
             }
-            if matches!(
-                state.phase,
-                Phase::Returning | Phase::Cancel(Cancel::Escape)
-            ) {
+            if matches!(state.phase, Phase::Returning | Phase::Cancelled) {
                 *state = Entry::default();
                 self.usb.reset();
                 self.cancelled.reset();
-                self.changed.reset();
             }
             state.menu_flags = 0;
             state.selection = 0;
@@ -163,14 +320,13 @@ impl Keypad {
 
     #[inline(never)]
     fn lights(&self) -> Option<PairingLights> {
+        if self.direct {
+            return None;
+        }
         let state = self.state.borrow();
         let reopened = state.slot.filter(|_| state.menu.is_some());
         self.pairing().then(|| PairingLights {
             paired: state.paired,
-            entering_code: matches!(
-                state.phase,
-                Phase::Start | Phase::Collect | Phase::Submitted
-            ),
             selected: state.slot.xor(reopened),
             connected: reopened,
         })
@@ -194,57 +350,9 @@ impl Keypad {
         u8::from(columns & 0xff == 0) | (u8::from(columns & 0xff00 == 0) << 1)
     }
 
-    pub fn timeout_stage(&self) -> u32 {
-        let entry = self.state.borrow();
-        match entry.phase {
-            Phase::Locked => entry::REQUEST,
-            Phase::Start => entry::INITIAL_RELEASE,
-            Phase::Collect if entry.count == 0 => entry::EMPTY,
-            Phase::Collect if entry.count == 6 => entry::FINAL_RELEASE,
-            Phase::Collect => entry::INCOMPLETE,
-            Phase::Submitted => entry::SUBMITTED,
-            _ => 0,
-        }
-    }
-
-    pub fn timeout_detail(&self) -> u32 {
-        let state = self.state.borrow();
-        self.timeout_stage() | (state.count as u32) << 8 | state.flags
-    }
-
-    pub fn request(&self) {
-        let mut state = self.state.borrow_mut();
-        if matches!(state.phase, Phase::Locked) {
-            state.phase = if state.ready {
-                Phase::Collect
-            } else {
-                Phase::Start
-            };
-        }
-    }
-
-    pub async fn answer(&self) -> Result<Zeroizing<[u8; 6]>, Cancel> {
-        self.changed.wait().await;
-        let mut state = self.state.borrow_mut();
-        match state.phase {
-            Phase::Submitted => Ok(core::mem::take(&mut state.digits)),
-            Phase::Cancel(reason) => Err(reason),
-            _ => Err(Cancel::Invalid),
-        }
-    }
-
     /// Whether a host is receiving the keys.
     pub fn connected(&self) -> bool {
         matches!(self.state.borrow().phase, Phase::Drain | Phase::Typing)
-    }
-
-    pub fn unlock(&self) -> bool {
-        let mut state = self.state.borrow_mut();
-        if !matches!(state.phase, Phase::Submitted) {
-            return false;
-        }
-        state.phase = Phase::Drain;
-        true
     }
 
     pub fn resume(&self) -> bool {
@@ -259,7 +367,7 @@ impl Keypad {
     #[cfg(any(not(target_os = "none"), feature = "dock-replay"))]
     pub(crate) fn leave_dock(&self) {
         let mut state = self.state.borrow_mut();
-        state.digits.zeroize();
+        state.exiting = true;
         state.menu = None;
         state.phase = Phase::Returning;
         state.reopen = false;
@@ -288,6 +396,9 @@ impl Keypad {
         now_ms: u32,
         events: &crate::Events,
     ) -> Rows {
+        if self.direct {
+            return self.scan(rows, columns, now_ms, events);
+        }
         self.filter_mapped(rows, columns, now_ms, |pos| {
             events.keyboard.borrow().is_pairing_key(pos)
         })
@@ -415,11 +526,10 @@ impl Keypad {
         }
         if self.mapped
             && entry.slot.is_some()
-            && matches!(entry.phase, Phase::Locked | Phase::Start | Phase::Collect)
+            && matches!(entry.phase, Phase::Locked)
             && rows[0] & columns & 1 != 0
         {
-            entry.phase = Phase::Cancel(Cancel::Escape);
-            entry.digits.zeroize();
+            entry.phase = Phase::Cancelled;
             self.cancelled.signal(());
             return [0; ROWS];
         }
@@ -431,9 +541,6 @@ impl Keypad {
             entry.ready = ready;
             return [0; ROWS];
         }
-        if matches!(entry.phase, Phase::Submitted | Phase::Cancel(_)) {
-            return [0; ROWS];
-        }
         if matches!(entry.phase, Phase::Drain) {
             if idle && columns & entry.selection == entry.selection {
                 entry.selection = 0;
@@ -442,43 +549,6 @@ impl Keypad {
             }
             return [0; ROWS];
         }
-        let mut lost = 0;
-        for (i, since) in entry.missing_since.iter_mut().enumerate() {
-            if since.is_some_and(|t| now_ms.wrapping_sub(t) >= RECONNECT_MS) {
-                lost |= 1 << i;
-            }
-            if columns & (0xff << (i * 8)) != 0 {
-                *since = None;
-            } else {
-                since.get_or_insert(now_ms);
-            }
-        }
-        if lost != 0 || rows[0] & columns & 1 != 0 {
-            entry.phase = Phase::Cancel(if lost != 0 {
-                Cancel::Disconnected(lost)
-            } else {
-                Cancel::Escape
-            });
-            entry.digits.zeroize();
-            self.changed.signal(());
-            return [0; ROWS];
-        }
-        // Losing a scanner clears its matrix. Only a new report can release its keys.
-        for (row, previous) in rows.iter_mut().zip(entry.last) {
-            *row = (*row & columns) | (previous & !columns);
-        }
-        let released = both && rows == [0; ROWS];
-        match entry.phase {
-            Phase::Start if released => entry.phase = Phase::Collect,
-            Phase::Start if rows != [0; ROWS] => entry.flags |= entry::EARLY,
-            Phase::Collect if released && entry.count == 6 => {
-                entry.phase = Phase::Submitted;
-                self.changed.signal(());
-            }
-            Phase::Collect => entry.press(rows),
-            _ => (),
-        }
-        entry.last = rows;
         [0; ROWS]
     }
 }
@@ -490,40 +560,5 @@ impl Entry {
         self.reopen = true;
         self.ready = false;
         self.selection = 0;
-    }
-
-    fn press(&mut self, rows: Rows) {
-        const KEYS: [&[u8; 16]; ROWS] = [
-            b".123456..7890..D",
-            b"...........789..",
-            b"...........4560.",
-            b"...........123..",
-            b"................",
-        ];
-        let mut key = None;
-        for ((row, last), keys) in rows.into_iter().zip(self.last).zip(KEYS) {
-            let pressed = row & !last;
-            if pressed == 0 {
-                continue;
-            }
-            if key.is_some() || !pressed.is_power_of_two() {
-                self.flags |= entry::IGNORED;
-                return;
-            }
-            key = Some(keys[pressed.trailing_zeros() as usize]);
-        }
-        match key {
-            Some(b'D') if self.count != 0 => {
-                self.count -= 1;
-                self.digits[self.count] = 0;
-                self.flags |= entry::CORRECTED;
-            }
-            Some(digit @ b'0'..=b'9') if self.count < 6 => {
-                self.digits[self.count] = digit;
-                self.count += 1;
-            }
-            Some(b'.') => self.flags |= entry::IGNORED,
-            _ => (),
-        }
     }
 }

@@ -3,6 +3,7 @@ use rune::{Color, El, LineCap, Shape, el};
 
 #[derive(Clone, Copy)]
 pub enum Icon {
+    Screen,
     Keyboard,
     Layers,
     Macros,
@@ -58,6 +59,7 @@ pub(in crate::ui) fn line(path: &str, ink: Color, size: f32) -> El {
 impl Icon {
     pub fn path(self) -> &'static str {
         match self {
+            Self::Screen => "M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2zM12 18v3M8 21h8",
             Self::Keyboard => {
                 "M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2zM6 9h.5M10 9h.5M14 9h.5M18 9h.5M6 12h.5M10 12h.5M14 12h.5M18 12h.5M8 15.5h8"
             }
@@ -223,7 +225,7 @@ pub(in crate::ui) fn special_path(
         ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
         ("Mouse", "Right") | ("Scroll", "Right") => "M14 6l6 6-6 6M19 12H4",
         ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
-        ("", "Bluetooth") => super::BLUETOOTH_ICON,
+        ("", "BT1" | "BT2" | "BT3" | "BT4" | "BT5") => super::BLUETOOTH_ICON,
         _ => return None,
     })
 }

@@ -17,9 +17,10 @@ pub fn is_tap_hold(code: u16) -> bool {
 }
 
 pub(crate) fn registered([tap, hold, a, b, c]: [u16; 5]) -> Option<u16> {
-    if hid_reports::names::DESKTOP_ACTIONS.contains(&tap)
-        || hid_reports::names::DESKTOP_ACTIONS.contains(&hold)
-    {
+    if [tap, hold].into_iter().any(|code| {
+        hid_reports::names::DESKTOP_ACTIONS.contains(&code)
+            || hid_reports::names::bluetooth_action(code).is_some()
+    }) {
         return None;
     }
     if tap == 1 || hold == 1 || [a, b, c] != [1; 3] || (MOVE..MOVE + 10).contains(&tap) {
@@ -68,8 +69,11 @@ mod tests {
     use Key::*;
 
     #[test]
-    fn desktop_codes_cannot_alias_packed_taps_or_modifiers() {
-        for code in hid_reports::names::DESKTOP_ACTIONS {
+    fn desktop_and_bluetooth_codes_cannot_alias_packed_taps_or_modifiers() {
+        for code in hid_reports::names::DESKTOP_ACTIONS
+            .into_iter()
+            .chain(hid_reports::names::BLUETOOTH_KEYS)
+        {
             assert!(!is_tap_hold(code));
             assert_eq!(registered([code, LCtrl as u16, 1, 1, 1]), None);
             assert_eq!(registered([A as u16, code, 1, 1, 1]), None);

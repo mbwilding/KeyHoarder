@@ -10,7 +10,6 @@ const PAIRING: u32 = 0x1f808ed4;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PairingLights {
     pub paired: u8,
-    pub entering_code: bool,
     pub selected: Option<u8>,
     pub connected: Option<u8>,
 }
@@ -33,7 +32,7 @@ pub(crate) fn advertising_slot(
         lights.paired & 31,
         lights.connected.map_or(5, |slot| slot.min(5)),
         channel,
-        u8::from(lights.entering_code),
+        0,
         0,
     ];
     payload[..4].copy_from_slice(&PAIRING.to_le_bytes());
@@ -83,7 +82,29 @@ impl HalfLighting for Lighting {
                 ));
                 (BRIGHTNESS, 4)
             }
-            Update::Mode => (21, mode_bytes(self, buf)?),
+            Update::Bluetooth => {
+                buf[..18]
+                    .copy_from_slice(&self.bluetooth.as_ref()?[usize::from(side == Side::Right)]);
+                (dygma_protocol::bluetooth_lights::COMMAND, 18)
+            }
+            Update::Mode => {
+                let mut len = mode_bytes(self, buf)?;
+                if self.mode == 0
+                    && let Some(map) = &self.bluetooth
+                {
+                    let data = &map[usize::from(side == Side::Right)];
+                    if let Some(range) = dygma_protocol::bluetooth_lights::range(data) {
+                        if range != [0; 4] {
+                            buf[4..8].copy_from_slice(&range);
+                            buf[9] = dygma_protocol::bluetooth_lights::RANGE;
+                        }
+                    } else {
+                        buf[10..].copy_from_slice(data);
+                        len = MAX_PAYLOAD;
+                    }
+                }
+                (21, len)
+            }
             Update::Sleep => (SLEEP, 0),
             Update::Palette(chunk @ 0..=2) => {
                 let start = usize::from(chunk) * 24;

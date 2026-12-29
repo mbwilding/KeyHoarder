@@ -14,6 +14,7 @@ pub enum Update {
     Underglow(u8),
     Brightness,
     Mode,
+    Bluetooth,
     Sleep,
 }
 
@@ -43,6 +44,7 @@ pub struct Lighting {
     pub mode: u8,
     pub layer: u8,
     pub timing: Timing,
+    pub bluetooth: Option<[[u8; 18]; 2]>,
     pub disabled: bool,
 }
 
@@ -57,6 +59,7 @@ impl Default for Lighting {
             mode: 0,
             layer: 0,
             timing: Timing::default(),
+            bluetooth: None,
             disabled: false,
         }
     }

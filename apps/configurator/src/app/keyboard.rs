@@ -27,6 +27,7 @@ pub struct Keyboard {
     pub chords: Vec<Chord>,
     pub fields: Vec<Option<Field>>,
     pub settings: Settings,
+    pub screens: Option<nice_view::Screens>,
     pub mode: u8,
     pub layer_names: Vec<String>,
     pub default_layer: u8,
@@ -61,6 +62,7 @@ impl Keyboard {
             multi_actions: Vec::new(),
             macros: Vec::new(),
             chords: Vec::new(),
+            screens: None,
             mode: 0,
             default_layer: 0,
             keyscan: 0,
@@ -126,6 +128,7 @@ impl Keyboard {
             self.tables[index].copy_from_slice(data.get(..len).ok_or(())?);
         }
         self.settings = *model.settings();
+        self.screens = model.screens;
         self.mode = model.mode();
         self.keyscan = model.keyscan();
         self.default_layer = model.default_layer().try_into().map_err(|_| ())?;

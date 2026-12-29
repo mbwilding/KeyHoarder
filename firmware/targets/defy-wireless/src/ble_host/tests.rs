@@ -194,7 +194,7 @@ fn a_session_retries_on_credit_and_cannot_send_after_losing_encryption() {
 
 #[cfg(feature = "radio-trial")]
 #[test]
-fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
+fn configuration_requires_a_paired_session_and_tracks_both_batteries() {
     use config_client::{Incoming, Session as Client};
     use config_protocol::{
         self as protocol, LoaderStep, Maintenance, Reason, Request, Response, Table,
@@ -217,7 +217,7 @@ fn configuration_requires_an_authenticated_session_and_tracks_both_batteries() {
             .is_none()
     );
 
-    let link = pairing::tests::authenticated(Link::new(3, 23).unwrap());
+    let link = pairing::tests::paired(Link::new(3, 23).unwrap());
     let session = link.bind(&mut events).unwrap();
     let shared = session.events();
     let mut channel = session.configuration().unwrap();

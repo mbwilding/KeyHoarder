@@ -98,7 +98,7 @@ fn bluetooth_save_survives_reconnection_and_failed_replacement() {
         let storage = block_on(Storage::load_for(&mut flash, &mut settings, true)).unwrap();
         let events = crate::Events::new();
         let mut client = Client::new(Peer {
-            channel: Channel::authenticated(&events),
+            channel: Channel::paired(&events),
             settings,
             storage,
             inbox: VecDeque::new(),
@@ -117,7 +117,7 @@ fn bluetooth_save_survives_reconnection_and_failed_replacement() {
         let storage = block_on(Storage::load_for(&mut flash, &mut settings, false)).unwrap();
         let events = crate::Events::new();
         let mut client = Client::new(Peer {
-            channel: Channel::authenticated(&events),
+            channel: Channel::paired(&events),
             settings,
             storage,
             inbox: VecDeque::new(),

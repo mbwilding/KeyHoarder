@@ -270,6 +270,11 @@ pub enum Request<'a> {
     WatchTelemetry {
         on: bool,
     },
+    ReadScreenStatus,
+    WriteScreen {
+        right: bool,
+        data: &'a [u8],
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -430,6 +435,15 @@ pub enum Response<'a> {
         total: u16,
         data: &'a [u8],
     },
+    ScreenStatus(ScreenStatus),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenStatus {
+    pub bluetooth: Option<(u8, Option<i8>)>,
+    pub locks: u8,
+    pub signal: Option<u8>,
+    pub synchronised: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

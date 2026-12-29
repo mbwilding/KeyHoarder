@@ -571,11 +571,15 @@ fn setup_actions(p: &Palette) -> El {
         true,
         State::choose_virtual,
     );
-    if crate::ui::room() < 410. {
-        col().w_full().gap(8.).child(install).child(add)
+    let actions = if crate::ui::room() < 410. {
+        col().w_full()
     } else {
-        row().gap(8.).flex_wrap().child(install).child(add)
-    }
+        row().flex_wrap()
+    };
+    col()
+        .gap(8.)
+        .child(actions.gap(8.).child(install).child(add))
+        .children(crate::ui::linux::setup(p, "linux-setup"))
 }
 
 fn welcome(p: &Palette, width: f32, height: f32) -> El {

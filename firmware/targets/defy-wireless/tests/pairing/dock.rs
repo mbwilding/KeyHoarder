@@ -167,27 +167,14 @@ fn one_socket_accepts_both_hands_for_pairing_and_typing() {
     events.keyboard.borrow_mut().configure_keymap(&map);
     let mut h = Harness::default();
     h.connect(&events);
-    h.pad.request();
-    for now in 4..100 {
-        h.relay.tick(now, &events, &h.pad);
-        let down = (20..80).contains(&now) && now % 10 < 5;
-        let left = if down && now % 20 < 10 { 2 } else { 0 };
-        let right = if down && now % 20 >= 10 { 64 } else { 0 };
-        h.send(
-            &events,
-            now,
-            &[
-                slot(9, HAS_KEYS, &[left, 0, 0, 0, 0]),
-                slot(10, HAS_KEYS, &[right, 0, 0, 0, 0]),
-            ],
-        )
-        .unwrap();
-    }
-    assert_eq!(
-        poll_once(h.pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"171717")))
-    );
-    assert!(h.pad.unlock());
+    h.send(
+        &events,
+        4,
+        &[slot(9, HAS_KEYS, &[0; 5]), slot(10, HAS_KEYS, &[0; 5])],
+    )
+    .unwrap();
+    assert!(poll_once(h.pad.wait_ready()).is_ready());
+    assert!(h.pad.resume());
     let mut remote = configured_radio(Side::Left);
     join_radio(&mut remote);
     let mut session = Connection::encrypted(&mut events);
@@ -258,7 +245,6 @@ fn dock_routes_pairing_lights_and_expires_each_battery_independently() {
     let events = Events::new();
     let mut h = Harness::default();
     h.connect(&events);
-    h.pad.request();
     h.relay.tick(4, &events, &h.pad);
     let mut lights = vec![];
     for _ in 0..64 {
@@ -308,7 +294,7 @@ fn cold_dock_probes_as_bluetooth_neuron_only_on_a_read_grant() {
 }
 
 #[test]
-fn both_scanners_share_the_dock_during_passkey_entry() {
+fn both_scanners_share_the_dock_during_pairing() {
     use defy_half::dock::Peer;
     let mut relay = Relay::default();
     let pad = Keypad::default();
@@ -332,7 +318,6 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
         if now == 1100 {
             assert_eq!(poll_once(menu.as_mut()), Poll::Ready(Choice::Pair(1)));
             assert!(poll_once(pad.wait_ready()).is_ready());
-            pad.request();
         }
         if now == 600 {
             assert!(radio.online());
@@ -408,11 +393,8 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
             if (950..1030).contains(&now) && i == 0 {
                 rows[0] = 4;
             }
-            if (1150..1390).contains(&now)
-                && (now - 1150) % 40 < 20
-                && (now - 1150) / 40 % 2 == i as u32
-            {
-                rows[0] = if i == 0 { 2 } else { 64 };
+            if (1150..1190).contains(&now) && i == 0 {
+                rows[0] = 2;
             }
             if let Some(slot) = peer.scan(now, rows) {
                 if now == 1154 {
@@ -465,10 +447,8 @@ fn both_scanners_share_the_dock_during_passkey_entry() {
     assert!(lights > 0);
     assert!(missed.is_none());
     assert!(peers.iter().all(|p| p.half.online()));
-    assert_eq!(
-        poll_once(pad.answer()),
-        Poll::Ready(Ok(Zeroizing::new(*b"171717")))
-    );
+    assert!(!pad.connected());
+    assert!(pad.resume());
 }
 
 #[test]
@@ -1127,7 +1107,6 @@ fn usb_return_stops_the_menu_or_pairing_even_with_stalled_spi() {
         let mut h = Harness::default();
         if pairing {
             h.connect(&events);
-            h.pad.request();
         }
         let mut choice = core::pin::pin!(h.pad.choose([false; 5]));
         if !pairing {
@@ -2098,4 +2077,123 @@ fn powered_dock_selects_a_saved_host_without_refreshing_the_link() {
         assert_eq!(hand[1][8..], [31, 5, 0, 0, 0]);
         assert_eq!(hand[2][..4], 0x244792f5u32.to_le_bytes());
     }
+}
+
+#[test]
+fn direct_dock_uses_the_navigation_layer_offline_and_never_types_the_selector() {
+    use dygma_neuron_wireless::bluetooth::Endpoint;
+    use dygma_protocol::bluetooth_lights::{BLUE, BREATHE, GREEN, RED, WHITE};
+    let mut events = Events::new();
+    events.load_settings(&mut keyboard_settings::Configuration::new());
+    events.enable_bluetooth_controls();
+    let mut h = Harness {
+        pad: Keypad::direct(true),
+        ..Default::default()
+    };
+    let saved = [false, true, false, false, false];
+    h.pad.start(saved, 0, 0);
+    let endpoint = Endpoint::new(&mut events);
+    let events = endpoint.events();
+    h.connect(events);
+    let scan = |h: &mut Harness, now, left, right| {
+        h.relay.tick(now, events, &h.pad);
+        h.send(
+            events,
+            now,
+            &[
+                slot(9, HAS_KEYS, &[left, 0, 0, 0, 0]),
+                slot(10, HAS_KEYS, &[0, 0, 0, 0, right]),
+            ],
+        )
+        .unwrap();
+        h.relay.tick(now + 1, events, &h.pad);
+    };
+    let lights = || events.display.borrow().state.bluetooth.unwrap();
+    scan(&mut h, 4, 0, 0);
+    assert_eq!(lights()[0][17] >> 4, BREATHE | RED);
+    assert_eq!(lights()[1][17] & 15, BLUE);
+    scan(&mut h, 10, 0, 8);
+    scan(&mut h, 40, 0, 0);
+    assert_eq!(events.keyboard.borrow().top_layer(), 1);
+    assert_eq!(lights()[0][0] >> 4, BLUE);
+    assert_eq!(lights()[0][1] & 15, WHITE);
+    assert_eq!(lights()[0][1] >> 4, BLUE);
+    scan(&mut h, 50, 4, 0);
+    assert!(poll_once(h.pad.choose(saved)).is_pending());
+    scan(&mut h, 80, 0, 0);
+    assert_eq!(
+        poll_once(h.pad.choose(saved)),
+        Poll::Ready(Choice::Reconnect(1))
+    );
+    scan(&mut h, 90, 2, 0);
+    assert_eq!(lights()[0][17] >> 4, BREATHE | WHITE);
+    let mut host = endpoint.encrypted();
+    host.subscribe(Input::Keyboard, true);
+    assert!(h.pad.resume());
+    scan(&mut h, 100, 2, 0);
+    scan(&mut h, 110, 0, 0);
+    assert_eq!(lights()[0][17] >> 4, 0);
+    while host
+        .service(29, |_, bytes| {
+            assert!(bytes.iter().all(|&v| v == 0));
+            Ok::<_, ()>(())
+        })
+        .unwrap()
+        != Progress::Idle
+    {}
+    scan(&mut h, 125, 0, 8);
+    scan(&mut h, 145, 0, 0);
+    assert_eq!(lights()[0][1] & 15, GREEN);
+    scan(&mut h, 155, 4, 0);
+    scan(&mut h, 180, 0, 0);
+    assert!(poll_once(h.pad.wait_for_usb()).is_ready());
+    drop(host);
+    h.pad.ended(saved);
+    assert!(poll_once(h.pad.choose(saved)).is_pending());
+    scan(&mut h, 200, 0, 0);
+    assert_eq!(lights()[0][17] >> 4, BREATHE | RED);
+}
+
+#[test]
+fn holding_the_slot_key_clears_only_the_saved_slot_without_a_second_timer() {
+    let mut events = Events::new();
+    events.load_settings(&mut keyboard_settings::Configuration::new());
+    events.enable_bluetooth_controls();
+    let mut h = Harness {
+        pad: Keypad::direct(true),
+        ..Default::default()
+    };
+    let saved = [true; 5];
+    h.pad.start(saved, 2, 0);
+    assert_eq!(
+        poll_once(h.pad.choose(saved)),
+        Poll::Ready(Choice::Reconnect(2))
+    );
+    h.connect(&events);
+    assert!(h.pad.resume());
+    events.set_configured(true);
+    for now in 4..400 {
+        h.relay.tick(now, &events, &h.pad);
+        let nav = if (20..40).contains(&now) { 8 } else { 0 };
+        let bt = if (100..350).contains(&now) { 32 } else { 0 };
+        h.send(
+            &events,
+            now,
+            &[
+                slot(9, HAS_KEYS, &[bt, 0, 0, 0, 0]),
+                slot(10, HAS_KEYS, &[0, 0, 0, 0, nav]),
+            ],
+        )
+        .unwrap();
+        if now < 300 {
+            assert!(poll_once(h.pad.wait_clear()).is_pending());
+        }
+        if now == 301 {
+            assert_eq!(poll_once(h.pad.wait_clear()), Poll::Ready(4));
+            h.pad.cleared(4);
+        }
+    }
+    assert!(h.pad.connected());
+    assert!(poll_once(h.pad.wait_for_usb()).is_pending());
+    assert!(poll_once(h.pad.wait_clear()).is_pending());
 }

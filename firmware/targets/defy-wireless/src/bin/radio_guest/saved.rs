@@ -19,15 +19,15 @@ pub(super) fn resumed() -> bool {
 
 pub(super) fn parameters() -> [u8; 5] {
     if scenario() >= 18 {
-        [0x27, 16, 16, 1, 2]
+        [0x35, 16, 16, 1, 2]
     } else {
-        [0x26, 16, 16, 0, 0]
+        [0x34, 16, 16, 0, 0]
     }
 }
 
 fn key() -> [u8; 17] {
     let mut value = [3; 17];
-    value[16] = 0x43;
+    value[16] = 0x41;
     value
 }
 
@@ -78,7 +78,10 @@ fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
     let p = unsafe { Peripherals::steal() };
     let core = unsafe { cortex_m::Peripherals::steal() };
     let mut events = Events::new();
-    let keypad = if cancelling() {
+    let keypad = if scenario() == 52 {
+        events.enable_bluetooth_controls();
+        Keypad::direct(true)
+    } else if cancelling() {
         Keypad::mapped()
     } else {
         Keypad::default()
@@ -90,18 +93,30 @@ fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
     connect(&bridge, One);
     connect(&bridge, Two);
     use dygma_neuron_wireless::connection::channel::Choice;
-    let mut menu = pin!(keypad.choose(occupied));
-    assert!(poll_once(menu.as_mut()).is_pending());
-    bridge.tick(0, [true; 2]);
     let slot = (scenario() % 5) as u8;
-    let (port, key) = if resumed() {
-        (One, 5 - slot)
+    keypad.start(occupied, store.selected(), 0);
+    let mut menu = pin!(keypad.choose(occupied));
+    bridge.tick(0, [true; 2]);
+    if keypad.is_direct() {
+        if !resumed() {
+            assert!(poll_once(menu.as_mut()).is_pending());
+            send(&bridge, One, HAS_KEYS, &[0, 0, 0, 0, 8]);
+            send(&bridge, One, HAS_KEYS, &[0; 5]);
+            send(&bridge, Two, HAS_KEYS, &[1 << (slot + 1), 0, 0, 0, 0]);
+            send(&bridge, Two, HAS_KEYS, &[0; 5]);
+            bridge.tick(1, [true; 2]);
+        }
     } else {
-        (Two, slot + 1)
-    };
-    send(&bridge, port, HAS_KEYS, &[1 << key, 0, 0, 0, 0]);
-    assert!(poll_once(menu.as_mut()).is_pending());
-    send(&bridge, port, HAS_KEYS, &[0; 5]);
+        assert!(poll_once(menu.as_mut()).is_pending());
+        let (port, key) = if resumed() {
+            (One, 5 - slot)
+        } else {
+            (Two, slot + 1)
+        };
+        send(&bridge, port, HAS_KEYS, &[1 << key, 0, 0, 0, 0]);
+        assert!(poll_once(menu.as_mut()).is_pending());
+        send(&bridge, port, HAS_KEYS, &[0; 5]);
+    }
     assert_eq!(
         poll_once(menu.as_mut()),
         Poll::Ready(if resumed() {
@@ -140,7 +155,7 @@ fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
         exit(0);
     }
     if scenario() == 40 || (scenario() == 41 && resumed()) {
-        assert_eq!(PHASE.load(Ordering::Relaxed), if resumed() { 4 } else { 5 });
+        assert_eq!(PHASE.load(Ordering::Relaxed), 4);
         let mut usb = false;
         let mut relay = pin!(dygma_neuron_wireless::bridge::dock::serve(
             IdleDock,
@@ -167,12 +182,7 @@ fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
         assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 6);
         assert_eq!(PHASE.load(Ordering::Relaxed), 4);
     } else {
-        assert_eq!(PHASE.load(Ordering::Relaxed), 5);
-        for (port, bit) in [(Two, 1), (Two, 2), (Two, 3), (One, 6), (One, 5), (One, 3)] {
-            send(&bridge, port, HAS_KEYS, &[1 << bit, 0, 0, 0, 0]);
-            assert!(poll_once(task.as_mut()).is_pending());
-            send(&bridge, port, HAS_KEYS, &[0; 5]);
-        }
+        finish_pairing();
         if let Poll::Ready(result) = poll_once(task.as_mut()) {
             return result.map(|r| r.0.unwrap());
         }
@@ -364,7 +374,7 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
         }
         0xad => {
             assert!(resumed() || scenario() == 52);
-            assert_eq!(PHASE.load(Ordering::Relaxed), if resumed() { 4 } else { 9 });
+            assert_eq!(PHASE.load(Ordering::Relaxed), if resumed() { 4 } else { 8 });
             let i = SUBSCRIPTIONS.fetch_add(1, Ordering::Relaxed);
             assert_eq!((a, b, read(c), d), (3, 11 + 4 * i, 2, 0));
             write(
@@ -387,7 +397,7 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
         0xb2 => {
             assert_eq!(
                 PHASE.load(Ordering::Relaxed),
-                if scenario() == 52 { 9 } else { 11 }
+                if scenario() == 52 { 8 } else { 11 }
             );
             assert_eq!((a, d), (3, 0));
             assert_eq!(u16::from_le_bytes(bytes(c)), MAX_ATTRIBUTES as u16);

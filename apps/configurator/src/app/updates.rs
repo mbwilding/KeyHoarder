@@ -77,16 +77,10 @@ fn download_for(version: &Version, system: Option<(&str, &str)>) -> (String, Str
 #[cfg(any(target_arch = "wasm32", test))]
 fn identify(agent: &str) -> Option<(&'static str, &'static str)> {
     let ua = agent.to_ascii_lowercase();
-    if ["android", "iphone", "ipad", "mobile", "cros"]
-        .iter()
-        .any(|s| ua.contains(s))
-    {
-        return None;
-    }
-    match Os::from_user_agent(&ua) {
+    match crate::platform::desktop_os(&ua)? {
         Os::Mac => Some(("macos", "aarch64")),
         Os::Windows if ua.contains("win64") || ua.contains("x64") => Some(("windows", "x86_64")),
-        Os::Linux if ua.contains("linux") && ua.contains("x86_64") => Some(("linux", "x86_64")),
+        Os::Linux if ua.contains("x86_64") => Some(("linux", "x86_64")),
         _ => None,
     }
 }
@@ -94,7 +88,7 @@ fn identify(agent: &str) -> Option<(&'static str, &'static str)> {
 #[cfg(target_arch = "wasm32")]
 fn browser_system() -> Option<(&'static str, &'static str)> {
     static SYSTEM: std::sync::OnceLock<Option<(&str, &str)>> = std::sync::OnceLock::new();
-    *SYSTEM.get_or_init(|| identify(&web_sys::window()?.navigator().user_agent().ok()?))
+    *SYSTEM.get_or_init(|| identify(crate::platform::browser_agent()))
 }
 
 impl State {

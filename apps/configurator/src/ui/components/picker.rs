@@ -1089,7 +1089,6 @@ fn specials(
         let label = match (special.top, special.label) {
             ("", "Flash") => tr!("picker.flash"),
             ("Batt", "Level") => tr!("picker.battery_level"),
-            ("", "Bluetooth") => "",
             ("Screen", "Dim") => tr!("picker.dim_screen"),
             ("Screen", "Bright") => tr!("picker.brighten_screen"),
             _ => kc::special_name(special),
@@ -1447,11 +1446,14 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
             .child(specials(p, tr!("picker.scroll"), kc::MOUSE_WHEEL, code)),
         PickerTab::Wireless => col()
             .gap(12.)
-            .child(specials(p, tr!("settings.wireless"), kc::WIRELESS, code))
-            .child(super::surface::note(
+            .child(specials(
                 p,
-                tr!("picker.assign_bluetooth_to_a_key_press_it"),
+                tr!("special.bluetooth"),
+                &kc::WIRELESS[..5],
+                code,
             ))
+            .child(specials(p, tr!("dialogs.clear"), &kc::WIRELESS[5..], code))
+            .child(super::surface::note(p, tr!("picker.bluetooth_slots")))
             .children(
                 kb.has_battery()
                     .then(|| super::surface::note(p, tr!("picker.check_battery_levels"))),

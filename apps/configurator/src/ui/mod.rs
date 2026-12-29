@@ -2,6 +2,7 @@
 //! in [`components`].
 
 pub mod components;
+mod linux;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod overlay;
 mod settings;
@@ -263,6 +264,25 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
             }
         }
         Page::Layout => return pages::devices::details(s, p, space.height),
+        Page::Screens => {
+            let kb = s.ready()?;
+            kb.screens?;
+            let width = space.width.min(1030.);
+            ROOM.set((width - 2. * padding).max(1.));
+            Workspace {
+                width,
+                frame: col().h(space.height.min(910.)),
+                icon: nav::page_icon(Page::Screens),
+                title: if width >= 520. {
+                    format!("{}  ·  {}", s.page.title(), s.session_name())
+                } else {
+                    s.page.title().into()
+                },
+                body: pages::body(p, pages::screens::view(s, p, kb)),
+                action: close("nav/Layout", dismiss),
+                dismiss,
+            }
+        }
         Page::Preferences if s.ready().is_none() => return None,
         Page::Firmware if installing(s) => {
             let width = space.width.min(780.);

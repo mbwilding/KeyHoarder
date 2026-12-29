@@ -164,7 +164,19 @@ pub fn first_install(s: &State, p: &Palette) -> El {
             }
             card = card.child(steps(p, target.profile.driver, &s.install.stage));
         }
-        content = content.child(surface::card(p, "", card.child(body)));
+        card = card.child(body);
+        if !s.flash.busy()
+            && matches!(
+                s.install.stage,
+                Install::Source(_)
+                    | Install::Loader(Some(_))
+                    | Install::Done(Some(_))
+                    | Install::Stopped(_)
+            )
+        {
+            card = card.children(crate::ui::linux::setup(p, "install-linux-setup"));
+        }
+        content = content.child(surface::card(p, "", card));
     } else {
         content = content.child(surface::note(
             p,

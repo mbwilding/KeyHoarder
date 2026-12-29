@@ -16,6 +16,63 @@ pub const FAST_DISCONNECT_MS: u32 = 50;
 pub const HAS_KEYS: u8 = 10;
 pub const BATTERY_UNAVAILABLE: u8 = 0xfe;
 pub const BATTERY_SAVING: u8 = 42;
+pub mod bluetooth_lights {
+    pub const COMMAND: u8 = 26;
+    pub const RED: u8 = 1;
+    pub const GREEN: u8 = 2;
+    pub const BLUE: u8 = 3;
+    pub const WHITE: u8 = 4;
+    pub const OFF: u8 = 5;
+    pub const RANGE: u8 = 0xb1;
+
+    pub fn range(data: &[u8; 18]) -> Option<[u8; 4]> {
+        let mut run = [0, 0, 0, data[17] >> 4];
+        for i in 0..35 {
+            let value = (data[i / 2] >> (4 * (i % 2))) & 15;
+            if value == 0 {
+                continue;
+            }
+            if run[1] == 0 {
+                run[0] = i as u8;
+                run[2] = value;
+            } else if run[0] + run[1] != i as u8 || run[2] != value {
+                return None;
+            }
+            run[1] += 1;
+        }
+        Some(run)
+    }
+
+    pub fn expand([start, len, value, ambient]: [u8; 4]) -> Option<[u8; 18]> {
+        let end = start.checked_add(len)?;
+        if end > 35 || value > 15 || ambient > 15 {
+            return None;
+        }
+        let mut data = [0; 18];
+        for i in usize::from(start)..usize::from(end) {
+            data[i / 2] |= value << (4 * (i % 2));
+        }
+        data[17] |= ambient << 4;
+        Some(data)
+    }
+
+    pub const BREATHE: u8 = 8;
+
+    #[test]
+    fn compact_ranges_preserve_thumb_and_ambient_status() {
+        for run in [
+            [0, 0, 0, RED | BREATHE],
+            [1, 5, WHITE, 0],
+            [34, 1, GREEN, BLUE | BREATHE],
+        ] {
+            assert_eq!(range(&expand(run).unwrap()), Some(run));
+        }
+        let mut data = expand([2, 1, BLUE, 0]).unwrap();
+        data[2] = WHITE;
+        assert_eq!(range(&data), None);
+        assert_eq!(expand([34, 2, BLUE, 0]), None);
+    }
+}
 pub const ROWS: usize = 5;
 
 const CRC8: [u8; 256] = {

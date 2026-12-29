@@ -94,13 +94,7 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
                     .color(if active { p.text } else { p.soft })
                     .align(rune::Align::Center),
                 )
-                .child(if code == hid_reports::names::BLUETOOTH_PAIRING {
-                    row().justify_center().child(super::controls::line_icon(
-                        p,
-                        super::BLUETOOTH_ICON,
-                        false,
-                    ))
-                } else {
+                .child({
                     text(value)
                         .font(theme::SMALL)
                         .color(if code == kc::NO_KEY { p.muted } else { p.text })
@@ -144,8 +138,6 @@ pub fn strip(p: &Palette, slots: Option<[u16; 5]>, chosen: Option<usize>, shared
             })
             .font(theme::BODY)
             .color(p.faint)
-        } else if code == hid_reports::names::BLUETOOTH_PAIRING {
-            super::controls::line_icon(p, super::BLUETOOTH_ICON, false)
         } else {
             text(what).font(theme::STRONG).color(p.text)
         });

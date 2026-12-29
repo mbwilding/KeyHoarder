@@ -56,9 +56,15 @@ fn read(pair: &mut Pair, side: Side, expected: Update) {
                     );
                 }
                 Brightness => assert_eq!((p.command, p.payload), (20, &[128, 128, 0, 1][..])),
-                Mode => assert_eq!(
-                    (p.command, p.payload),
-                    (21, &[0xf5, 0x92, 0x47, 0x24, 0, 0, 0, 0, 0, 0][..])
+                Mode => {
+                    assert_eq!(p.command, 21);
+                    assert_eq!(p.payload[..4], 0x244792f5u32.to_le_bytes());
+                    assert_eq!(p.payload[8], 0);
+                    assert_eq!(p.payload.len(), 10);
+                }
+                Bluetooth => assert_eq!(
+                    (p.command, p.payload.len()),
+                    (dygma_protocol::bluetooth_lights::COMMAND, 18)
                 ),
                 Sleep => panic!("unexpected sleep"),
             }

@@ -5,7 +5,7 @@ use dygma_device::defy::trial::typing;
 use dygma_neuron_wireless::{
     ble_host::{
         Action, Link, Session,
-        pairing::{Cancel, Exchange, Keypad, PARAMETERS, Pairing, Step},
+        pairing::{Exchange, Keypad, PARAMETERS, Pairing, Step},
     },
     bluetooth::{Endpoint, NotifyError},
 };
@@ -92,7 +92,6 @@ trait Challenge {
     type Outcome;
     fn key_buffers() -> (u32, u32);
     fn step(&mut self, link: &Link, data: &[u8]) -> Step;
-    fn submit(&mut self) -> bool;
     fn complete(self, link: Link) -> Option<Self::Outcome>;
 }
 
@@ -104,9 +103,6 @@ impl Challenge for Pairing {
     }
     fn step(&mut self, link: &Link, data: &[u8]) -> Step {
         self.receive(link, data)
-    }
-    fn submit(&mut self) -> bool {
-        self.submitted()
     }
     fn complete(self, link: Link) -> Option<Link> {
         self.authorise(link)
@@ -220,7 +216,6 @@ fn management(handle: u16, data: &[u8]) -> Result<(), Failure> {
 async fn authenticate<P: Challenge>(
     rx: &mut Receiver,
     service: &Service,
-    keypad: &Keypad,
     handle: u16,
     exchange: Exchange,
     mut pairing: P,
@@ -228,26 +223,10 @@ async fn authenticate<P: Challenge>(
     let mut key = Some(exchange);
     let mut link = Link::new(handle, startup::MTU).ok_or((Stage::CONNECT, 1, 0))?;
     check::<0xb1>(Stage::CONNECT, [handle.into(), 0, 0, 0])?;
-    check::<0x7e>(
-        Stage::SECURITY,
-        [handle.into(), address(&P::PARAMETERS), 0, 0],
-    )?;
+    keyboard_s140::gatt::request_security(handle, &P::PARAMETERS)
+        .map_err(|e| (Stage::SECURITY, e, 0x7e))?;
     loop {
-        let packet = match select(rx.next(), keypad.answer()).await {
-            Either::First(p) => p?,
-            Either::Second(answer) => {
-                let digits = answer.map_err(|reason| match reason {
-                    Cancel::Escape => (Stage::PASSKEY, 3, 0),
-                    Cancel::Disconnected(mask) => (Stage::PASSKEY, 4, u32::from(mask)),
-                    Cancel::Invalid => (Stage::PASSKEY, 5, 0),
-                })?;
-                if !pairing.submit() {
-                    return Err((Stage::PASSKEY, 6, 0));
-                }
-                check::<0x80>(Stage::PASSKEY, [handle.into(), 1, address(&*digits), 0])?;
-                continue;
-            }
-        };
+        let packet = rx.next().await?;
         let bytes = packet.as_ref();
         management(handle, bytes)?;
         let error = (
@@ -261,7 +240,6 @@ async fn authenticate<P: Challenge>(
         );
         match pairing.step(&link, bytes) {
             Step::Parameters => negotiate::<P>(handle)?,
-            Step::RequestDigits => keypad.request(),
             Step::Exchange(pointer) => shared(handle, key.take().ok_or(error)?, pointer)?,
             Step::Ready => return pairing.complete(link).ok_or(error),
             Step::Reject => return Err(error),
@@ -367,7 +345,7 @@ async fn type_keys(
     if let Some(error) = failure.get() {
         return Err(error);
     }
-    if sent.get() == 0 && !settling {
+    if sent.get() == 0 && !settling && !keypad.is_direct() {
         return Err((Stage::HID, 4, 0));
     }
     Ok(sent.get().min(typing::REPORTS) | end)
@@ -390,7 +368,7 @@ async fn connect(
 ) -> Result<(u16, Packet), Failure> {
     with_timeout(Duration::from_secs(3), keypad.wait_ready())
         .await
-        .map_err(|_| (Stage::PASSKEY, 7, u32::from(keypad.missing())))?;
+        .map_err(|_| (Stage::KEYPAD, 7, u32::from(keypad.missing())))?;
     let advert = advertise(filter, slot)?;
     timeout_report(typing_mode(), 0x73);
     let packet = with_timeout(Duration::from_secs(61), rx.next())
@@ -433,19 +411,12 @@ pub(crate) async fn run(resources: Resources, endpoint: Endpoint<'_>, keypad: &K
     let (handle, _) = connect(&mut rx, keypad, 0, None).await?;
     let link = with_timeout(
         Duration::from_secs(28),
-        authenticate(
-            &mut rx,
-            &service,
-            keypad,
-            handle,
-            secret,
-            Pairing::default(),
-        ),
+        authenticate(&mut rx, &service, handle, secret, Pairing::default()),
     )
     .await
-    .map_err(|_| (Stage::TIMEOUT, 2, keypad.timeout_detail()))??;
-    if !keypad.unlock() {
-        return Err((Stage::PASSKEY, 2, 0));
+    .map_err(|_| (Stage::TIMEOUT, 2, 0x7e))??;
+    if !keypad.resume() {
+        return Err((Stage::KEYPAD, 2, 0));
     }
     timeout_report(typing_mode(), 0xae);
     let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;

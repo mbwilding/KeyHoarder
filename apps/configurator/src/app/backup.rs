@@ -54,6 +54,7 @@ impl State {
                 .set_layer_name(layer, name)
                 .map_err(|_| reject(tr!("backup.layer_names")))?;
         }
+        model.screens = kb.screens;
         model.set_default_layer(kb.default_layer.into());
         model.set_keyscan(kb.keyscan);
         while model.remap_step() {}
@@ -105,6 +106,12 @@ impl State {
         if self.saving || self.discarding {
             return self.notify(Tone::Bad, tr!("backup.wait_for_the_keyboard_to_finish_the"));
         }
+        let screens = kb.screens;
+        if screens.is_some_and(|s| s.layouts[0].legacy)
+            && model.screens.is_some_and(|s| !s.layouts[0].legacy)
+        {
+            return self.notify(Tone::Bad, tr!("screens.legacy"));
+        }
         let fields = kb.fields.clone();
         let keyscan = kb.keyscan;
         let lighting = kb.layout.is_none_or(|b| b.features.lighting);
@@ -145,6 +152,25 @@ impl State {
                     layer: layer as u8,
                     name,
                 });
+            }
+        }
+        if let Some(current) = screens {
+            let next = if source == Restore::Defaults {
+                Some(nice_view::Screens::factory(current.factory_mode))
+            } else {
+                model.screens
+            };
+            if let Some(next) = next {
+                for (index, layout) in next.layouts.into_iter().enumerate() {
+                    let mut layout = layout;
+                    if current.layouts[index].legacy && source == Restore::Defaults {
+                        layout =
+                            nice_view::Layout::defaults(index == 1, current.factory_mode, true);
+                    } else if !current.layouts[index].legacy {
+                        layout.upgrade();
+                    }
+                    self.set_screen(index, layout);
+                }
             }
         }
         if u16::from(default_layer) != model.default_layer() {

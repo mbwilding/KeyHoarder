@@ -31,9 +31,10 @@ pub enum Output {
 }
 
 #[cfg(feature = "pairing-key")]
-enum PairingRequest {
-    Press(u8),
-    Chord,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BluetoothRequest {
+    pub action: u8,
+    pub position: Option<u8>,
 }
 
 #[derive(Default)]
@@ -46,7 +47,7 @@ pub struct Keyboard {
     #[cfg(feature = "loader-key")]
     loader_press: Option<u8>,
     #[cfg(feature = "pairing-key")]
-    pairing_request: Option<PairingRequest>,
+    pairing_request: Option<BluetoothRequest>,
     map: Keymap,
     oneshot: oneshot::OneShot,
     mouse_positions: [u16; ROWS],
@@ -565,20 +566,20 @@ impl Keyboard {
 
     #[cfg(feature = "pairing-key")]
     pub fn is_pairing_key(&self, position: usize) -> bool {
-        position < POSITIONS && self.map.lookup(position) == hid_reports::names::BLUETOOTH_PAIRING
+        self.bluetooth_tap(position).is_some()
     }
 
     #[cfg(feature = "pairing-key")]
-    pub fn take_pairing_press(&mut self) -> Option<usize> {
-        match self.pairing_request.take()? {
-            PairingRequest::Press(position) => Some(position.into()),
-            PairingRequest::Chord => None,
+    pub fn bluetooth_tap(&self, position: usize) -> Option<u8> {
+        if position >= POSITIONS {
+            return None;
         }
+        hid_reports::names::bluetooth_action(self.entries.entry(self.map.lookup(position))[0])
     }
 
     #[cfg(feature = "pairing-key")]
-    pub fn take_pairing_request(&mut self) -> bool {
-        self.pairing_request.take().is_some()
+    pub fn take_bluetooth(&mut self) -> Option<BluetoothRequest> {
+        self.pairing_request.take()
     }
 
     fn track_modifiers(&mut self, code: u16) {
@@ -596,8 +597,11 @@ impl Keyboard {
 
     fn hold(&mut self, position: usize, code: u16, emit: &mut impl FnMut(Output)) {
         #[cfg(feature = "pairing-key")]
-        if code == hid_reports::names::BLUETOOTH_PAIRING {
-            self.pairing_request = Some(PairingRequest::Press(position as u8));
+        if let Some(action) = hid_reports::names::bluetooth_action(code) {
+            self.pairing_request = Some(BluetoothRequest {
+                action,
+                position: Some(position as u8),
+            });
         }
         #[cfg(feature = "loader-key")]
         if code == hid_reports::names::BOOTLOADER {
@@ -859,8 +863,11 @@ impl Keyboard {
                 self.map.release_shift(old, &mut emit);
             }
             #[cfg(feature = "pairing-key")]
-            if chord == Some(hid_reports::names::BLUETOOTH_PAIRING) {
-                self.pairing_request.get_or_insert(PairingRequest::Chord);
+            if let Some(action) = chord.and_then(hid_reports::names::bluetooth_action) {
+                self.pairing_request.get_or_insert(BluetoothRequest {
+                    action,
+                    position: None,
+                });
             }
             self.chord = chord;
             self.chord_shift = chord.is_some_and(|code| self.action(code, &mut emit));
@@ -1195,6 +1202,15 @@ mod tests {
                             }
                         },
                     );
+                }
+                if hid_reports::names::bluetooth_action(usage).is_some() {
+                    assert!(sent.is_empty());
+                    #[cfg(feature = "pairing-key")]
+                    assert_eq!(
+                        k.take_bluetooth().unwrap().action,
+                        hid_reports::names::bluetooth_action(usage).unwrap()
+                    );
+                    continue;
                 }
                 let mut down = [0; 29];
                 press_usage(usage as u8, &mut down);

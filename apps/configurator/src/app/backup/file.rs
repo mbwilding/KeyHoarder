@@ -32,6 +32,8 @@ struct Backup {
     vendor: String,
     model: String,
     default_layer: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    screens: Option<Vec<u8>>,
     lighting_mode: Option<u8>,
     palette_rgbw: Option<Vec<[u8; 4]>>,
     settings: Group,
@@ -128,6 +130,7 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
         vendor: kb.device.vendor.clone(),
         model: kb.device.model.clone(),
         default_layer: kb.default_layer,
+        screens: kb.screens.map(|s| s.encode()[..s.wire_len()].to_vec()),
         lighting_mode: lighting.then_some(kb.mode),
         palette_rgbw: lighting.then(|| table(Table::Palette).as_chunks::<4>().0.to_vec()),
         settings: settings_group(kb, &kb.settings),
@@ -148,7 +151,7 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
         return Err(tr!("backup.this_file_is_too_large_for_a").into());
     }
     let raw = std::str::from_utf8(bytes).map_err(|_| tr!("backup.choose_toml_backup"))?;
-    let file: Backup = toml::from_str(raw)
+    let mut file: Backup = toml::from_str(raw)
         .map_err(|e| tr!("backup.invalid_toml_backup_error", error = e.message()))?;
     let same_model = file.model == kb.device.model
         || kb.layout.is_some() && keyboards::find(&file.vendor, &file.model) == kb.layout;
@@ -178,6 +181,20 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     table.multi_actions.resize(size(Table::MultiActions) / 2, 0);
     table.macros.resize(size(Table::Macros), 0);
     let mut model = Model::default();
+    if let Some(data) = file.screens {
+        model.screens = Some(
+            nice_view::Screens::decode(&data)
+                .ok_or(tr!("backup.that_file_is_not_a_settings_backup"))?,
+        );
+    }
+    let colours = keyboard_settings::Field::BluetoothColours;
+    if kb.fields.contains(&Some(colours))
+        && let Some(Setting::Group(lighting)) = file.settings.get_mut("lighting")
+    {
+        lighting
+            .entry("bluetooth_colours".into())
+            .or_insert(Setting::Toggle(colours.get(model.settings()) != 0));
+    }
     for &field in kb.fields.iter().flatten() {
         let name = field.name();
         let (&group, path) = field.path().split_first().expect("a setting has a group");
@@ -238,6 +255,49 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
 mod tests {
     use super::*;
     use crate::app::{State, Tone};
+
+    #[test]
+    fn screen_backup_round_trips_and_malformed_layouts_are_rejected() {
+        let mut state = State::new();
+        state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
+        let mut layout = nice_view::Layout::factory(true, nice_view::DisplayMode::Light);
+        layout.enabled = false;
+        layout.widgets[3] = Some(nice_view::Kind::Picture.widget(5, 45, 3));
+        layout.media = nice_view::Media::new(18, 18, &[12; 10]).unwrap();
+        layout.media.set(3239);
+        state.set_screen(1, layout);
+        let kb = state.ready().unwrap();
+        let bytes = encode(kb).unwrap();
+        assert_eq!(decode(kb, &bytes).unwrap().screens, kb.screens);
+        let mut backup: Backup = toml::from_slice(&bytes).unwrap();
+        backup.screens.as_mut().unwrap()[4] = 255;
+        assert!(decode(kb, toml::to_string(&backup).unwrap().as_bytes()).is_err());
+        backup.screens = None;
+        assert!(
+            decode(kb, toml::to_string(&backup).unwrap().as_bytes())
+                .unwrap()
+                .screens
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn older_defy_backups_default_to_bluetooth_colours() {
+        let mut state = State::new();
+        state.connect_virtual(&keyboards::DYGMA_DEFY);
+        let kb = state.ready().unwrap();
+        let mut backup: Backup = toml::from_slice(&encode(kb).unwrap()).unwrap();
+        let Some(Setting::Group(lighting)) = backup.settings.get_mut("lighting") else {
+            panic!()
+        };
+        assert!(lighting.remove("bluetooth_colours").is_some());
+        let bytes = toml::to_string(&backup).unwrap();
+        let model = decode(kb, bytes.as_bytes()).unwrap();
+        assert_eq!(
+            keyboard_settings::Field::BluetoothColours.get(model.settings()),
+            1
+        );
+    }
 
     #[test]
     fn toml_round_trips_all_layouts_and_omits_inapplicable_settings() {
@@ -335,7 +395,11 @@ mod tests {
         state.connect_demo();
         let kb = state.ready().unwrap();
         let mut file: Backup = toml::from_slice(&encode(kb).unwrap()).unwrap();
-        assert_eq!(file.tables.multi_actions, [262, 281, 2329, 283, 1]);
+        assert_eq!(file.tables.multi_actions[..5], [262, 281, 2329, 283, 1]);
+        assert_eq!(
+            file.tables.multi_actions.len(),
+            6 * keyboards::DYGMA_DEFY.multi_actions.len() - 1
+        );
         assert!(file.tables.macros.is_empty());
         file.tables.multi_actions.clear();
         file.tables.macros = vec![8, 4];

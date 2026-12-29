@@ -36,6 +36,27 @@ pub const MULTI_ACTION: u16 = 53980;
 pub const BOOTLOADER: u16 = 0xf00c;
 pub const BATTERY_LEVEL: u16 = 0xd35c;
 pub const BLUETOOTH_PAIRING: u16 = 0xd35d;
+pub const BLUETOOTH_KEYS: [u16; 10] = [
+    BLUETOOTH_PAIRING,
+    0xf011,
+    0xf012,
+    0xf013,
+    0xf014,
+    0xf015,
+    0xf016,
+    0xf017,
+    0xf018,
+    0xf019,
+];
+
+pub fn bluetooth_action(code: u16) -> Option<u8> {
+    match code {
+        BLUETOOTH_PAIRING => Some(0),
+        0xf011..=0xf019 => Some((code - 0xf010) as u8),
+        _ => None,
+    }
+}
+
 pub const MEDIA_VOLUME_UP: u16 = 0x5ce9;
 pub const MEDIA_VOLUME_DOWN: u16 = 0x5cea;
 pub const CAPS_WORD: u16 = 54371;
@@ -57,6 +78,16 @@ const SHORT: &[(&str, u16)] = &[
     ("PreviousEffect", PREVIOUS_EFFECT),
     ("ToggleLeds", TOGGLE_LEDS),
     ("CapsWord", CAPS_WORD),
+    ("BT1", BLUETOOTH_KEYS[0]),
+    ("BT2", BLUETOOTH_KEYS[1]),
+    ("BT3", BLUETOOTH_KEYS[2]),
+    ("BT4", BLUETOOTH_KEYS[3]),
+    ("BT5", BLUETOOTH_KEYS[4]),
+    ("ClearBT1", BLUETOOTH_KEYS[5]),
+    ("ClearBT2", BLUETOOTH_KEYS[6]),
+    ("ClearBT3", BLUETOOTH_KEYS[7]),
+    ("ClearBT4", BLUETOOTH_KEYS[8]),
+    ("ClearBT5", BLUETOOTH_KEYS[9]),
     ("Bluetooth", BLUETOOTH_PAIRING),
     ("Battery", BATTERY_LEVEL),
     ("Hyper", 0x1be1),

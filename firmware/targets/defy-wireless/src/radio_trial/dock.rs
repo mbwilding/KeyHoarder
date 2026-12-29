@@ -115,7 +115,8 @@ async fn run(
     }
     let endpoint = Endpoint::new(events);
     let events = endpoint.events();
-    let keypad = Keypad::docked();
+    events.enable_bluetooth_controls();
+    let keypad = Keypad::direct(true);
     let _one = Input::new(p.P0_28, Pull::None);
     let _two = Input::new(p.P0_29, Pull::None);
     let socket = match port {
@@ -149,7 +150,7 @@ async fn run(
     });
     let mut split = core::pin::pin!(split);
     let mut stopped = false;
-    let mut radio = core::pin::pin!(devices(s140::resources!(p), endpoint, &keypad));
+    let mut radio = core::pin::pin!(devices(s140::resources!(p), endpoint, &keypad, 0));
     core::future::poll_fn(|cx| {
         if !stopped && let Poll::Ready(()) = split.as_mut().poll(cx) {
             stopped = true;

@@ -1,6 +1,6 @@
 use crate::geometry::{COLUMNS, POSITIONS, ROWS};
 
-pub const DEFAULT_WINDOW_MS: u16 = 30;
+pub const DEFAULT_WINDOW_MS: u16 = 100;
 pub const EMPTY_ROW: [u16; 9] = [255, 255, 255, 255, 255, 255, 0, 0, 0];
 
 type Rows = [u16; ROWS];

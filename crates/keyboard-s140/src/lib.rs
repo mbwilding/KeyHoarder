@@ -29,7 +29,7 @@ pub struct Link {
     server_mtu: u16,
     mtu: u16,
     encrypted: bool,
-    secure_only: bool,
+    paired_level: Option<u8>,
     closed: bool,
 }
 
@@ -92,8 +92,8 @@ fn word(bytes: &[u8], offset: usize) -> Option<u16> {
 }
 
 impl Link {
-    pub fn authenticated(&self) -> bool {
-        self.secure_only && self.encrypted && !self.closed
+    pub fn paired(&self) -> bool {
+        self.paired_level.is_some() && self.encrypted && !self.closed
     }
 
     pub fn bind(self, events: &mut usb_composite::Events) -> Option<Session<'_>> {
@@ -116,7 +116,7 @@ impl Link {
             server_mtu,
             mtu: 23,
             encrypted: false,
-            secure_only: false,
+            paired_level: None,
             closed: false,
         })
     }
@@ -164,7 +164,9 @@ impl Link {
                 let &[mode, size] = data.get(8..)?.first_chunk()?;
                 if !matches!(mode, 0x21 | 0x31 | 0x41)
                     || !(7..=16).contains(&size)
-                    || (self.secure_only && (mode, size) != (0x41, 16))
+                    || self
+                        .paired_level
+                        .is_some_and(|level| (mode, size) != (level, 16))
                 {
                     return Some(Action::Close);
                 }
@@ -205,8 +207,8 @@ impl Link {
 #[cfg(any(not(target_os = "none"), feature = "ble-config"))]
 impl<'a> Session<'a> {
     pub fn configuration(&self) -> Option<usb_composite::bluetooth::configuration::Channel<'a>> {
-        (self.link.authenticated())
-            .then(|| usb_composite::bluetooth::configuration::Channel::authenticated(self.events()))
+        (self.link.paired())
+            .then(|| usb_composite::bluetooth::configuration::Channel::paired(self.events()))
     }
 }
 

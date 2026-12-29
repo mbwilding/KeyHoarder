@@ -67,41 +67,6 @@ impl Shortcut {
     }
 }
 
-#[derive(Default)]
-pub struct Passkey {
-    digits: [u8; 6],
-    count: usize,
-    released: bool,
-}
-
-impl Drop for Passkey {
-    fn drop(&mut self) {
-        zeroize::Zeroize::zeroize(&mut self.digits);
-    }
-}
-
-impl Passkey {
-    pub fn sample(&mut self, [top, home, bottom, thumbs]: [u16; 4]) -> Option<[u8; 6]> {
-        if top | home | bottom | thumbs == 0 {
-            self.released = true;
-            return (self.count == 6).then_some(self.digits);
-        }
-        if !core::mem::take(&mut self.released) || bottom | thumbs != 0 {
-            return None;
-        }
-        let column = match (top, home) {
-            (bit, 0) if bit.is_power_of_two() && bit & 0x7fe != 0 => bit.trailing_zeros(),
-            (0, bit) if bit.is_power_of_two() && bit & 0x3e != 0 => 5 + bit.trailing_zeros(),
-            _ => return None,
-        };
-        if self.count < 6 {
-            self.digits[self.count] = b'0' + (column % 10) as u8;
-            self.count += 1;
-        }
-        None
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,22 +112,6 @@ mod tests {
             assert_eq!(sample(0, bit, 1099), None);
             assert_eq!(sample(0, bit, 1100), Some(Choice::Forget(i)));
         }
-    }
-
-    #[test]
-    fn digits_require_release_and_can_be_entered_on_the_left_alone() {
-        let mut pad = Passkey::default();
-        for (i, key) in [2, 2, 8, 16, 32, 32].into_iter().enumerate() {
-            assert_eq!(pad.sample([0; 4]), None);
-            let rows = if i < 3 {
-                [key, 0, 0, 0]
-            } else {
-                [0, key, 0, 0]
-            };
-            assert_eq!(pad.sample(rows), None);
-            assert_eq!(pad.sample(rows), None);
-        }
-        assert_eq!(pad.sample([0; 4]), Some(*b"113900"));
     }
 
     #[test]

@@ -62,7 +62,7 @@ impl Signals {
         self.ble == Ble::Off
             && self.wireless_board
             && self.connectors.contains(&true)
-            && key == keyboard_engine::hid::names::BLUETOOTH_PAIRING
+            && keyboard_engine::hid::names::bluetooth_action(key).is_some()
             && state & 3 == 2
     }
 

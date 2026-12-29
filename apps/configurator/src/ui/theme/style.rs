@@ -74,6 +74,8 @@ impl Palette {
             (14., TOOL)
         };
         let icon = match label {
+            v if v == tr!("linux.download") => Some(Icon::Download),
+            v if v == tr!("linux.copy") => Some(Icon::Copy),
             v if v == tr!("app.app_settings") => Some(Icon::AppSettings),
             v if v == tr!("overlay.overlay") => Some(Icon::Layers),
             v if v == tr!("actions.edit") => Some(Icon::Edit),

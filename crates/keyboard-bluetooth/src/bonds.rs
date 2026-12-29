@@ -148,7 +148,7 @@ impl<const BASE: u32, const PAGE: u32> Bonds<BASE, PAGE> {
         Ok(self)
     }
 
-    async fn choose(&mut self, flash: &mut impl NorFlash, slot: u8) -> Result<(), Error> {
+    pub async fn choose(&mut self, flash: &mut impl NorFlash, slot: u8) -> Result<(), Error> {
         if usize::from(slot) >= COUNT {
             return Err(Error::Slot);
         }

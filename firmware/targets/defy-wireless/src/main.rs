@@ -47,9 +47,17 @@ async fn main(_spawner: Spawner) {
     #[cfg(feature = "radio-trial")]
     #[cfg_attr(not(feature = "rf-controller"), allow(unused_variables))]
     let report = match radio_trial::take() {
-        Some(radio_trial::Mail::Run(mode)) => {
+        Some(mail @ (radio_trial::Mail::Run(_) | radio_trial::Mail::Bluetooth(_))) => {
+            let (mode, action) = match mail {
+                radio_trial::Mail::Run(mode) => (mode, 0),
+                radio_trial::Mail::Bluetooth(action) => {
+                    (dygma_device::defy::trial::Mode::Bluetooth, action)
+                }
+                _ => unreachable!(),
+            };
             radio_trial::run(
                 mode,
+                action,
                 p,
                 #[cfg(all(
                     feature = "ble-config",
@@ -135,6 +143,19 @@ async fn main(_spawner: Spawner) {
             info.ram().read().0,
             info.flash().read().0,
         ]);
+        #[cfg(all(feature = "radio-trial", feature = "first-save"))]
+        {
+            let mut store = dygma_neuron_wireless::ble_host::bonds::Bonds::blank();
+            if let Ok(Ok(())) = dygma_neuron_wireless::BondFlash::load_into(
+                embassy_nrf::nvmc::Nvmc::new(p.NVMC.reborrow()),
+                &mut store,
+                true,
+            )
+            .await
+            {
+                events.maintenance.bluetooth_slots.set(store.occupied());
+            }
+        }
         #[cfg(any(feature = "settings-diagnostics", feature = "n2-reboot"))]
         #[cfg_attr(not(feature = "settings-diagnostics"), allow(unused_mut))]
         let mut flash = embassy_nrf::nvmc::Nvmc::new({
@@ -309,8 +330,8 @@ async fn main(_spawner: Spawner) {
     {
         #[cfg(feature = "radio-trial")]
         if events.maintenance.bluetooth_requested() {
-            radio_trial::restart(radio_trial::Mail::Run(
-                dygma_device::defy::trial::Mode::Bluetooth,
+            radio_trial::restart(radio_trial::Mail::Bluetooth(
+                events.maintenance.bluetooth_action.get(),
             ));
         }
         Timer::after_millis(250).await;

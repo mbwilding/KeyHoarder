@@ -3,7 +3,9 @@ use embedded_storage_async::nor_flash::NorFlash;
 use keyboard_bluetooth::bonds::{Bonds, COUNT, Error, MAX_PEER};
 use zeroize::Zeroizing;
 
-pub const PARAMETERS: [u8; 5] = [0x27, 16, 16, 1, 2];
+pub const PARAMETERS: [u8; 5] = [super::NO_IO | super::LESC | 1, 16, 16, 1, 2];
+const JUST_WORKS_KEY: u8 = 16 << 2 | 1;
+const AUTHENTICATED_KEY: u8 = JUST_WORKS_KEY | 2;
 const FORMAT: u8 = 2;
 const FIXED: u8 = 3;
 const HEADER: usize = 2 + 17 + 23;
@@ -85,16 +87,15 @@ impl Bonding {
         self.pairing.advance(link, data, true)
     }
 
-    pub fn submitted(&mut self) -> bool {
-        self.pairing.submitted()
-    }
-
     pub fn finish(
         self,
         link: Link,
         encryption: &[u8; 17],
         identity: &[u8; 23],
     ) -> Option<(Link, Pending)> {
+        if encryption[16] != JUST_WORKS_KEY {
+            return None;
+        }
         let fixed = self.pairing.fixed_address;
         let link = self.pairing.authorise(link)?;
         let mut record = Zeroizing::new([0; MAX_PEER]);
@@ -162,7 +163,7 @@ impl<'a> Peer<'a> {
         attributes: &'a [u8],
     ) -> Option<Self> {
         let address = &identity[16..];
-        if encryption[16] != (16 << 2 | 3)
+        if !matches!(encryption[16], JUST_WORKS_KEY | AUTHENTICATED_KEY)
             || encryption[..16] == [0; 16]
             || !matches!(format, FORMAT | FIXED)
             || (identity[..16] == [0; 16]) != (format == FIXED)
@@ -198,6 +199,14 @@ impl<'a> Peer<'a> {
             &raw[HEADER..],
         )
         .ok_or(Error::Format)
+    }
+
+    fn level(&self) -> u8 {
+        if self.encryption[16] == AUTHENTICATED_KEY {
+            0x41
+        } else {
+            LEVEL
+        }
     }
 
     pub fn attributes(&self) -> &[u8] {
@@ -295,7 +304,7 @@ impl Reconnect<'_> {
                 }
                 Some(super::super::SECURITY)
                     if matches!(self.state, State::Replied)
-                        && data.get(8..10) == Some(&[LEVEL, 16]) =>
+                        && data.get(8..10) == Some(&[self.peer.level(), 16]) =>
                 {
                     self.state = State::Encrypted;
                     return Step::Ready;
@@ -327,7 +336,7 @@ impl Reconnect<'_> {
             return None;
         }
         link.encrypted = true;
-        link.secure_only = true;
+        link.paired_level = Some(self.peer.level());
         Some(link)
     }
 }

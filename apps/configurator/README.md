@@ -5,6 +5,8 @@
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../DISCLAIMER.md) before installing or updating.
 
+On Linux, open **Linux setup (udev)** on the welcome screen or in **App settings**. Both versions include the [device rules and setup instructions](../../docs/linux.md).
+
 ## Keyboard menu
 
 The editor opens the first keyboard that finishes connecting. Select the keyboard name to see each live layout, active layer and connection. Pressed keys light up in the previews. Select a keyboard to switch to it. Each keyboard keeps its pending edits.
@@ -91,7 +93,8 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 * Drag to swap a pair of keys and their colours. To swap across layers, keep dragging while pressing the physical layer key. Drop on the destination layer. Escape cancels a drag.
 * Use the layer menu to rename, copy or clear a layer. The eye follows physical layer changes. Turn it off to work on a different layer.
 * Expand the layout to watch held keys. Press Escape to return to editing.
-* In **Chords**, choose the keys to press together and the action they should produce.
+* In **Wireless**, tap **BT1** through **BT5** to assign a slot. Press the assigned key to connect or disconnect. Assign **Clear BT1** through **Clear BT5** separately to forget a pairing. On a Defy with **Bluetooth key colours** enabled, the tap action determines the colour. A clear action on hold uses the normal hold time.
+* In **Chords**, choose the keys to press together and the action they should produce. The default chord window allows 100 ms between the first and last key presses. Saved layouts keep their own timing.
 
 ![Expanded Defy layout showing Q, D and a thumb key held](../../docs/images/live.png)
 
@@ -134,6 +137,26 @@ In **Colors**, select a palette entry and edit the channels or choose **HSL**. P
 Enter `#RRGGBB` for red, green and blue. If the keyboard has a white channel, use `#RRGGBBWW` to set it too. Six digits leave the white channel unchanged. Use `#000000ff` for white alone.
 
 Under **Settings → Lighting**, choose brightness and idle limits. Some keyboards offer separate wired and wireless settings.
+
+## Screens
+
+Select the monitor icon in the top bar to open **Screens** on a keyboard with compatible display firmware. Try **Add virtual → Foostan → Corne Mini (36 keys)** for a preview with sample readings. See the [Corne display build instructions](../../docs/devices/foostan/corne-mini-36.md#optional-niceview-displays) for physical hardware.
+
+![The Screens editor with two nice!view previews and the layer number selected](../../docs/images/screens.png)
+
+Choose **Main**, **Bluetooth**, **Startup** or **Pairing**. Each half has its own layouts. The Bluetooth picker runs on the left half. The right preview continues to show its main layout while editing the picker. The Bluetooth preview uses sample slot states. On the keyboard, each saved indicator and status label follows its selected slot.
+
+On **Main**, choose **Preview → Bluetooth** to see BT 1 and position the signal bars while connected over USB. Choose **USB** to check the layout without the bars, or **Live** to follow the keyboard again. The preview only changes how the editor shows the left connection. It leaves the keyboard connected and the right link reading unchanged. Edits made in any preview apply to the same layout.
+
+Select a side and drag components onto the preview. The strip at the top is three independent components. Remove the rectangle to leave just the connection label and signal bars. A rectangle inverts the pixels underneath, so the label remains readable when you move the rectangle. Use **Outline** for a border. Select a component listed under **Also here** to edit a component underneath another one.
+
+Drag a graphic’s corner handle or use the pixel sliders to resize it. The spinning logo keeps its proportions. Move components with the mouse or arrow keys. Hold Shift during a drag to bypass snapping. Select **Text** to add up to 11 printable ASCII characters in the display font. Font sizes depend on what fits. **Move back** and **Move forward** change the drawing order. **Dark** and **Light** set the background for the whole display. Its power switch retains all layouts.
+
+Choose **Import image** or drop a PNG, JPEG or GIF on a preview. KeyHoarder fits the image to the panel, converts it to black and white and samples up to ten animation frames. The size limit is 16 MiB. Very large decoded images and long animations may need resizing or trimming. Each half stores one image or animation shared by its pages. Importing replaces that half’s artwork and places it over the spinning logo if present.
+
+Each page holds up to 20 components. The pages and artwork share 505 bytes per half. A square picture can use up to 58 × 58 pixels, or 18 × 18 pixels per frame for a ten frame animation. The editor fits new artwork into the remaining space. The preview shows the converted result.
+
+**Clear screen** removes the selected page’s components. **Reset screen** restores the selected page. Edits apply live when the keyboard displays that page. Close the editor and choose **Save changes** to keep edits after restart. Backups include all pages and converted artwork. Earlier firmware supports only the main page and combined connection bar. Update both halves to use the full editor.
 
 ## Save a backup
 

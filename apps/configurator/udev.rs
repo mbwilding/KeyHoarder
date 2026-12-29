@@ -1,7 +1,7 @@
 use keyboards::{Advertisement, InstallDriver};
 use std::{collections::BTreeSet, fmt::Write};
 
-pub fn rules() -> crate::Result<String> {
+pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
     let mut devices = BTreeSet::new();
     let mut ports = BTreeSet::new();
     let mut bluetooth = BTreeSet::new();
@@ -90,40 +90,4 @@ pub fn rules() -> crate::Result<String> {
     }
     rules.push_str("LABEL=\"keyhoarder_end\"\n");
     Ok(rules)
-}
-
-#[test]
-fn only_supported_devices_and_required_loaders_get_access() {
-    let generated = rules().unwrap();
-    for slot in 1..=5 {
-        assert!(generated.contains(&format!(r#"ENV{{HID_NAME}}=="Corne Mini {slot}""#)));
-    }
-    for board in keyboards::ALL {
-        let id = format!(
-            r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
-            board.usb_vendor, board.usb_product
-        );
-        assert_eq!(generated.contains(&id), !board.firmware.is_empty());
-    }
-    let shared: Vec<_> = generated
-        .lines()
-        .filter(|line| line.contains("1209"))
-        .collect();
-    assert_eq!(shared.len(), 1);
-    assert!(
-        shared[0].contains(
-            r#"ATTRS{manufacturer}=="Foostan", ATTRS{product}=="Corne Mini", ENV{ID_USB_INTERFACE_NUM}=="01""#
-        )
-    );
-    for target in firmware_installer::targets() {
-        let (vendor, product) = target.loader();
-        let id = format!(r#"ATTR{{idVendor}}=="{vendor:04x}", ATTR{{idProduct}}=="{product:04x}""#);
-        assert_eq!(
-            generated.contains(&id),
-            target.profile.driver != InstallDriver::FocusUf2
-        );
-    }
-    assert!(generated.contains("Dygma Defy 1\""));
-    assert!(generated.contains("Dygma Defy 5\""));
-    assert!(!generated.contains("Dygma Defy 6\""));
 }

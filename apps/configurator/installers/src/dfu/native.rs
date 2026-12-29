@@ -14,7 +14,7 @@ fn dfu_error(error: nusb::Error) -> String {
     let advice = if cfg!(windows) {
         "Check the STM32 DFU bootloader uses WinUSB. Leave the keyboard HID driver unchanged."
     } else if cfg!(target_os = "linux") {
-        "Install the KeyHoarder udev rules and reconnect the keyboard."
+        "Open Linux setup (udev) in KeyHoarder and install the rules."
     } else {
         "Reconnect the keyboard in DFU mode."
     };

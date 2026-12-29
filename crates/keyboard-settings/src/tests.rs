@@ -254,7 +254,7 @@ fn an_unsaved_keyboard_runs_the_settings_it_reports() {
     let model = Model::default();
     let settings = model.settings();
     let keyboard = Keyboard::default();
-    assert_eq!(settings.chords.window_ms, 30);
+    assert_eq!(settings.chords.window_ms, 100);
     assert_eq!(keyboard.chords.status()[1], settings.chords.window_ms);
     assert_eq!(
         Configuration::new().engine_state(0),
@@ -289,6 +289,7 @@ fn settings_match_the_board_capabilities() {
         ] {
             assert_eq!(has(field), f.caps_word);
         }
+        assert_eq!(has(BluetoothColours), f.lighting && f.bluetooth);
         assert_eq!(has(WiredKeys), f.lighting);
         assert_eq!(has(AnimationSpeed), f.lighting && f.animations);
         assert_eq!(has(WiredUnderglow), f.lighting && !board.strips.is_empty());
@@ -439,6 +440,10 @@ fn short_sections_replace_old_tails_and_keep_interior_padding() {
 #[test]
 fn full_tables_still_fit_the_maximum_record() {
     let mut model = Model::default();
+    #[cfg(feature = "screens")]
+    {
+        model.screens = Some(nice_view::Screens::factory(nice_view::DisplayMode::Light));
+    }
     model.set_macros(2047, &[1]).unwrap();
     model.set_chord_words(288, &[1]).unwrap();
     model.set_multi_actions(773, &[1]).unwrap();
@@ -449,6 +454,8 @@ fn full_tables_still_fit_the_maximum_record() {
     assert_eq!(model.encode_record(&mut bytes), Ok(MAX_RECORD));
     assert_eq!(model.encode_record(&mut [0; MAX_RECORD - 1]), Err(Rejected));
     let loaded = Model::decode_record(&bytes).unwrap();
+    #[cfg(feature = "screens")]
+    assert_eq!(loaded.screens, model.screens);
     assert_eq!(loaded.multi_actions(), model.multi_actions());
     assert_eq!(loaded.macros(), model.macros());
     assert_eq!(loaded.colors(), model.colors());

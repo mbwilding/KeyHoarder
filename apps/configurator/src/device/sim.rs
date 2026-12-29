@@ -38,7 +38,10 @@ impl Default for Sim {
 impl Sim {
     /// A keyboard of this model with its factory layers.
     pub fn new(board: &'static keyboards::Keyboard) -> Self {
-        let model = factory::model(board);
+        let mut model = factory::model(board);
+        if let Some(profile) = board.firmware.iter().find(|f| f.nice_nano()) {
+            model.screens = Some(nice_view::Screens::factory(profile.display_mode));
+        }
         let keys = (0..tables(board)[Table::Keys as usize] / 2)
             .map(|i| model.key(i).unwrap())
             .collect();
@@ -274,6 +277,19 @@ impl Sim {
                 self.schema
                     .field(index.into())
                     .is_some_and(|field| self.model.set(field, value).is_ok()),
+                Reason::OutOfRange,
+            ),
+            Request::ReadScreenStatus if self.model.screens.is_some() => {
+                Response::ScreenStatus(protocol::ScreenStatus {
+                    bluetooth: Some((0, Some(-59))),
+                    signal: Some(78),
+                    synchronised: true,
+                    locks: 0,
+                })
+            }
+            Request::ReadScreenStatus => Response::Rejected(Reason::Unsupported),
+            Request::WriteScreen { right, data } => done(
+                self.model.set_screen(right, data).is_ok(),
                 Reason::OutOfRange,
             ),
             Request::ReadLayerName { layer } => match self.model.layer_name(layer.into()) {

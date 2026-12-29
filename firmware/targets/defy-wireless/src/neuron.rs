@@ -34,7 +34,10 @@ impl<'d> Neuron<'d> {
         }
         let mut config = Configuration::new();
         crate::nvmc::store::load(&mut config, flash, &mut neuron.record);
-        if config.save_state != keyboard_settings::SaveState::Loaded {
+        if !matches!(
+            config.save_state,
+            keyboard_settings::SaveState::Loaded | keyboard_settings::SaveState::Ready
+        ) {
             return false;
         }
         events.load_settings(&mut config);

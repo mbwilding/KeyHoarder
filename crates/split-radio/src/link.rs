@@ -29,54 +29,76 @@ impl Link {
         nonce
     }
 
-    pub fn poll(&mut self) -> Poll {
+    fn seal(&mut self, domain: &[u8], frame: &mut [u8]) {
         let nonce = self.nonce();
+        let (header, rest) = frame.split_at_mut(24);
+        let (payload, tag) = rest.split_at_mut(rest.len() - 16);
+        header.copy_from_slice(&nonce);
+        tag.copy_from_slice(
+            &self
+                .cipher
+                .encrypt_in_place_detached(&nonce.into(), domain, payload)
+                .unwrap(),
+        );
+    }
+
+    fn open(&self, domain: &[u8], frame: &[u8], payload: &mut [u8]) -> Option<()> {
+        if frame.len() != 40 + payload.len() {
+            return None;
+        }
+        let (header, rest) = frame.split_at(24);
+        let (body, tag) = rest.split_at(payload.len());
+        payload.copy_from_slice(body);
+        self.cipher
+            .decrypt_in_place_detached(header.into(), domain, payload, tag.into())
+            .ok()
+    }
+
+    pub fn poll(&mut self) -> Poll {
         let mut poll = [0; 40];
-        poll[..24].copy_from_slice(&nonce);
-        let tag = self
-            .cipher
-            .encrypt_in_place_detached(&nonce.into(), POLL_DOMAIN, &mut [])
-            .unwrap();
-        poll[24..].copy_from_slice(&tag);
+        self.seal(POLL_DOMAIN, &mut poll);
         poll
     }
 
     pub fn reply(&mut self, poll: &Poll, rows: Rows, battery: Battery) -> Option<Reply> {
-        self.cipher
-            .decrypt_in_place_detached(
-                (&poll[..24]).into(),
-                POLL_DOMAIN,
-                &mut [],
-                (&poll[24..]).into(),
-            )
-            .ok()?;
-        let nonce = self.nonce();
+        self.open(POLL_DOMAIN, poll, &mut [])?;
         let mut reply = [0; 46];
         reply[24..28].copy_from_slice(&rows);
         reply[28..30].copy_from_slice(&battery.encode());
-        let tag = self
-            .cipher
-            .encrypt_in_place_detached(&nonce.into(), poll, &mut reply[24..30])
-            .ok()?;
-        reply[..24].copy_from_slice(&nonce);
-        reply[30..].copy_from_slice(&tag);
+        self.seal(poll, &mut reply);
         Some(reply)
     }
 
     pub fn read(&self, poll: &Poll, reply: &Reply) -> Option<(Rows, Battery)> {
-        let mut rows: [u8; 6] = reply[24..30].try_into().ok()?;
-        self.cipher
-            .decrypt_in_place_detached(
-                (&reply[..24]).into(),
-                poll,
-                &mut rows,
-                (&reply[30..]).into(),
-            )
-            .ok()?;
+        let mut rows = [0; 6];
+        self.open(poll, reply, &mut rows)?;
         Some((
             rows[..4].try_into().ok()?,
             Battery::decode([rows[4], rows[5]]),
         ))
+    }
+
+    pub fn screen_request(&mut self, data: &[u8], out: &mut [u8]) {
+        assert_eq!(out.len(), 40 + data.len());
+        out[24..24 + data.len()].copy_from_slice(data);
+        self.seal(b"Corne screen v1", out);
+    }
+
+    pub fn read_screen_request(&self, packet: &[u8], data: &mut [u8]) -> Option<()> {
+        self.open(b"Corne screen v1", packet, data)
+    }
+
+    pub fn screen_reply(&mut self, request: &[u8], data: &[u8; 15]) -> [u8; 55] {
+        let mut out = [0; 55];
+        out[24..39].copy_from_slice(data);
+        self.seal(request, &mut out);
+        out
+    }
+
+    pub fn read_screen_reply(&self, request: &[u8], reply: &[u8]) -> Option<[u8; 15]> {
+        let mut data = [0; 15];
+        self.open(request, reply, &mut data)?;
+        Some(data)
     }
 }
 

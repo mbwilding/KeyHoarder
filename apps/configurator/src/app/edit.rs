@@ -1051,6 +1051,22 @@ impl State {
         self.write(&Request::WriteMode { mode });
     }
 
+    pub(crate) fn set_screen(&mut self, index: usize, layout: nice_view::Layout) {
+        if !layout.fits() {
+            return self.notify(Tone::Bad, tr!("screens.storage"));
+        }
+        if let Some(screens) = self.kb.as_mut().and_then(|kb| kb.screens.as_mut())
+            && let Some(current) = screens.layouts.get_mut(index)
+            && *current != layout
+        {
+            *current = layout;
+            self.write(&Request::WriteScreen {
+                right: index == 1,
+                data: &layout.encode()[..layout.wire_len()],
+            });
+        }
+    }
+
     pub fn set_default_layer(&mut self, default_layer: u8) {
         if let Some(kb) = &mut self.kb {
             kb.default_layer = default_layer;

@@ -10,6 +10,7 @@ pub fn page_icon(page: Page) -> Icon {
     match page {
         Page::Layout => Icon::Keyboard,
         Page::Firmware => Icon::Firmware,
+        Page::Screens => Icon::Screen,
         Page::Preferences => Icon::Settings,
     }
 }
@@ -273,8 +274,9 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     } else {
         6.
     };
-    let compact = width < 340.;
-    let show_logo = !cfg!(target_arch = "wasm32") || !compact;
+    let screens = s.ready().is_some_and(|kb| kb.screens.is_some());
+    let compact = width < if screens { 390. } else { 340. };
+    let show_logo = (!cfg!(target_arch = "wasm32") || !compact) && (!screens || width >= 290.);
     let logo_space = if show_logo { LOGO + gap } else { 0. };
     let download_space = if cfg!(target_arch = "wasm32") {
         36. + gap
@@ -286,12 +288,17 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     } else {
         0.
     };
-    let selector_width = width - logo_space - download_space - 3. * (TOUCH_ICON + gap) - extra;
+    let selector_width = width
+        - logo_space
+        - download_space
+        - (if screens { 4. } else { 3. }) * (TOUCH_ICON + gap)
+        - extra;
     let mut bar = row()
         .items_center()
         .gap(gap)
         .children(show_logo.then(|| logo(p, LOGO).key("app-logo").inert()))
         .child(selector(s, p, height, selector_width, compact))
+        .children(screens.then(|| item(p, Page::Screens)))
         .child(item(p, Page::Preferences))
         .child(firmware)
         .child(command(

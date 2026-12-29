@@ -17,6 +17,13 @@ const MODE: u16 = 10;
 const SETTINGS: u16 = 12;
 const PACKED_COLORS: u16 = 13;
 
+#[cfg(feature = "screens")]
+const SCREENS: u16 = 14;
+#[cfg(feature = "screens")]
+const SCREEN_SIZE: usize = section(true, nice_view::SCREENS_BYTES);
+#[cfg(not(feature = "screens"))]
+const SCREEN_SIZE: usize = 0;
+
 // Six ID bits and two encoding bits for false, true, byte or little endian word.
 const ID: u8 = 0x3f;
 const TRUE: u8 = 0x40;
@@ -80,7 +87,8 @@ pub const MAX_RECORD: usize = section(true, keyboard_engine::geometry::KEYS * 2)
     + section(FEATURES.lighting, 1)
     + section(true, setting_bytes())
     + section(true, 4)
-    + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES);
+    + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES)
+    + SCREEN_SIZE;
 
 /// Lays the record out and keeps the part of it that falls in `out`, which starts `skip`
 /// bytes in. Everything outside that part is skipped without reading it.
@@ -261,6 +269,12 @@ impl Model {
                 b.bytes(name);
             }
         });
+        #[cfg(feature = "screens")]
+        if let Some(screens) = self.screens {
+            w.section(SCREENS, screens.wire_len(), |b| {
+                b.bytes(&screens.encode()[..screens.wire_len()])
+            });
+        }
         w.at
     }
 
@@ -351,6 +365,8 @@ impl Model {
                     self.default_layer = u16::from_le_bytes([lo, hi]);
                 }
             }
+            #[cfg(feature = "screens")]
+            SCREENS => self.screens = nice_view::Screens::decode(data),
             LAYER_NAMES => {
                 for (name, chunk) in self
                     .layer_names

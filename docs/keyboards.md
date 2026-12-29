@@ -68,7 +68,7 @@ keys = [
 * Set `rf`, `bluetooth`, `battery` and `split` independently. The registry derives wireless lighting support from RF or Bluetooth. The flags describe capabilities. Actual transport drivers belong in the controller package.
 * Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
 * Each `[[firmware]]` entry describes one controller image. `board` is the reported name or half, `controller` selects a hardware profile and `shield` selects an optional PCB. The [registry](../crates/hardware-profiles) supplies the Cargo package, compilation target and features. Remove the former `package`, `target` and `features` fields from firmware entries when migrating a local manifest.
-* To reuse a sibling model’s layout, set `layout_from` at the top of the file. The [wired Defy](../keyboards/dygma/defy-wired/keyboard.toml) uses `layout_from = "defy-wireless"`. At build time, `bluetooth = false` clears the `Bluetooth` binding and `battery = false` clears `Battery`. These are the only two automatic exclusions. They apply to factory keys and leave saved layouts alone. See the [Defy defaults](devices/dygma/defy.md#default-layout).
+* To reuse a sibling model’s layout, set `layout_from` at the top of the file. The [wired Defy](../keyboards/dygma/defy-wired/keyboard.toml) uses `layout_from = "defy-wireless"`. At build time, `bluetooth = false` clears Bluetooth slot and clear actions, including those in multi actions and `battery = false` clears `Battery`. These are the only two automatic exclusions. They apply to factory keys and leave saved layouts alone. See the [Defy defaults](devices/dygma/defy.md#default-layout).
 * Use `unassigned` for other keys to leave blank. It accepts a mix of names and numeric codes, for example `unassigned = ["Bluetooth", "Battery", "OSL(1)", 0x4300]`. Unknown names fail the build.
 * Set `experimental = true` under `[keyboard]` to show the Experimental badge. Use `display_name` for a Configurator label that differs from the advertised USB or Bluetooth name.
 * Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build, `focus-uf2` for the experimental wired Defy with manual UF2 copying, or `stm32-dfu` for STM32F303 with the loader selected by the controller. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. The two values in `loader_usb` are the USB vendor ID and product ID reported in bootloader mode. These can differ from the IDs in `[usb]` during normal use. The RP2040 ROM bootloader uses `2e8a:0003` on many boards, so those IDs alone cannot identify a Wired Neuron. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
@@ -205,7 +205,7 @@ For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to 
 
 Each `[[layers]]` entry is one factory layer. Write one line per matrix row in increasing column order. List only the physical switches in `layout.keys`, including their mirrors. The same rule applies to colour grids. Use `No` for an unassigned switch. Full matrix rows allow `__` or `Trans` in the gaps. Set `keys = "Trans"` to make every position transparent.
 
-The [Defy](../keyboards/dygma/defy-wireless/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/hardware-virtual/DefyWireless.ts). Defy Wireless keeps the Bluetooth and battery bindings. [Defy Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) leaves those positions blank. Both start with an empty macro list and the last right thumb key unassigned. The right thumb can select Navigation for one key. Hold the left layer key for FKeys. Only these three layers are defined. The remaining slots are available for your own layers. Existing saved settings take precedence.
+The [Defy](../keyboards/dygma/defy-wireless/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/hardware-virtual/DefyWireless.ts). Defy Wireless uses BT1 on the original Bluetooth key and keeps the battery binding. Its Navigation layer adds the five slot keys with matching clear actions on hold. [Defy Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) leaves those positions blank. Both start with an empty macro list and the last right thumb key unassigned. The right thumb can select Navigation for one key. Hold the left layer key for FKeys. Only these three layers are defined. The remaining slots are available for your own layers. Existing saved settings take precedence.
 
 The [Corne Mini (36 keys)](../keyboards/foostan/corne-mini-36/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#virtual-keyboards) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
@@ -222,7 +222,7 @@ keys = 0
 strips = [7, 7, 7]
 ```
 
-Use a [key name](../crates/hid-reports/src/key.rs) such as `Esc`, a digit, `No` for an unassigned key or `Trans` to pass through to a lower layer. [Named actions](../crates/hid-reports/src/names.rs) include `Bluetooth`, `Battery`, `VolUp`, `VolDown`, `MediaPlay`, `CapsWord` and `NextEffect`. Hexadecimal codes such as `0x4300` also work.
+Use a [key name](../crates/hid-reports/src/key.rs) such as `Esc`, a digit, `No` for an unassigned key or `Trans` to pass through to a lower layer. [Named actions](../crates/hid-reports/src/names.rs) include `BT1` through `BT5`, `ClearBT1` through `ClearBT5`, `Battery`, `VolUp`, `VolDown`, `MediaPlay`, `CapsWord` and `NextEffect`. Hexadecimal codes such as `0x4300` also work.
 
 The short [QMK layer names](https://docs.qmk.fm/feature_layers) count from zero. The Defy’s Base, Navigation and FKeys layers are 0, 1 and 2. The Configurator displays them as 1, 2 and 3.
 
@@ -248,14 +248,14 @@ The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-ma
 
 ### Preview actions
 
-Use `[preview]` for an external firmware action that has no native implementation. Use the native `Bluetooth` key for a keyboard with a pairing menu, as on the Corne Mini and Defy Wireless.
+Use `[preview]` for an external firmware action that has no native implementation. On the Corne Mini and Defy Wireless, use `BT1/ClearBT1` to select slot 1 on tap and clear it on hold. The legacy name `Bluetooth` selects BT1.
 
 ```toml
 [preview]
-Bt1 = { code = 0xf00d, top = "BT", label = "1", description = "Bluetooth profile 1" }
+Custom = { code = 0xf00d, top = "App", label = "1", description = "Application profile 1" }
 ```
 
-Use the name `Bt1` in a layer. KeyHoarder shows the legend and marks its description as preview only. Choose a stable code from `0xf00d..=0xfeff`. Lighting, audio and the bootloader use `0xf000..=0xf00c`. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
+Use the name `Custom` in a layer. KeyHoarder shows the legend and marks its description as preview only. Choose a stable code from `0xf00d..=0xfeff`, excluding the Bluetooth actions at `0xf011..=0xf019`. Lighting, audio and the bootloader use `0xf000..=0xf00c`. Names are local to the manifest and cannot replace built in key names. Codes are shared across the catalogue. Reusing one requires identical labels and descriptions. Actual actions need firmware support.
 
 ## Registry
 

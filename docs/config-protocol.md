@@ -6,7 +6,7 @@ The desktop and web apps use the same framed HID requests for editing. The brows
 
 The device has two USB interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/targets/defy-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
-Use one configuration client per keyboard at a time. Authenticated Bluetooth connections that expose the configuration service carry the same protocol. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
+Use one configuration client per keyboard at a time. Paired Bluetooth connections that expose the configuration service carry the same protocol. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
 
 ## Frames and messages
 
@@ -26,6 +26,8 @@ The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by
 | `ReadKeyscan`, `WriteKeyscan` | Stored scan interval from the original protocol. Current KeyHoarder scanners ignore it. |
 | `ActivateLayer`, `DeactivateLayer`, `SetLayers`, `StepMode`, `TriggerMacro` | Live actions |
 | `WatchKeys` | Starts or stops the `Keys` and `Overlay` events. Off at the start of every session |
+| `ReadScreenStatus` | Current Bluetooth slot and signal, lock indicators, right link signal and screen synchronisation state |
+| `WriteScreen` | Replace one live screen layout after validating component types, bounds and any artwork |
 | `WatchTelemetry` | Subscribe to changes in each side’s link, battery, voltage and optional firmware version |
 | `WatchBattery` | Subscribe to or stop the `Battery` event on builds with a battery. Off at session start |
 | `Telemetry`, `RefreshBattery`, `State` | Side connection, battery and engine state readbacks |
@@ -60,7 +62,15 @@ After `Describe`, the Configurator requests a snapshot of live settings, includi
 
 The Neuron encodes and checksums the record in 64 byte pieces, servicing other tasks between pieces. A Defy scanner abandons its cable after 16 blank retries. Keep uninterrupted Neuron work well under 2 ms. The [scanner simulation](../firmware/boards/defy-half/tests.rs) checks that short repeated delays preserve typing and lighting. A 2.7 ms stall can interrupt the simulated link. Actual timing depends on hardware and load.
 
-The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID and authenticated Bluetooth use the same requests.
+The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID and paired Bluetooth use the same requests.
+
+### Screens
+
+[Section 14](settings-store.md#record) in the live record advertises the nice!view editor. A client reads both screen layouts from that record. Devices without the section reject the screen requests. The editor uses normal layer and battery events and requests additional status once per second while open.
+
+`WriteScreen` carries the side and up to 505 bytes for that half. The first byte holds the display flags and identifies which optional pages and artwork follow the main page. Each page has an occupancy bitmap followed by the components in drawing order, including any custom sizes and text. Unchanged secondary pages use the firmware defaults. The configurator still sends the original 49 or 493 byte messages when connected to version 1 firmware.
+
+The controller applies the edit only after reassembly. It compares live and saved CRC32 values reported by the right half and transfers changed layouts in authenticated chunks. The right keeps displaying its previous layout until the complete replacement is valid. A matching live copy only needs a commit request. `Save` confirms the left flash write. The right confirms its own write by reporting the verified saved checksum.
 
 ### Battery and link events
 

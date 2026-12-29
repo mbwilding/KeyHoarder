@@ -51,10 +51,6 @@ impl Challenge for Bonding {
         self.receive(link, data)
     }
 
-    fn submit(&mut self) -> bool {
-        self.submitted()
-    }
-
     fn complete(self, link: Link) -> Option<Self::Outcome> {
         let result = unsafe {
             self.finish(
@@ -109,10 +105,8 @@ async fn rejoin(
         other => other,
     };
     restored?;
-    check::<0x7e>(
-        Stage::SECURITY,
-        [handle.into(), address(&bonded::PARAMETERS), 0, 0],
-    )?;
+    keyboard_s140::gatt::request_security(handle, &bonded::PARAMETERS)
+        .map_err(|e| (Stage::SECURITY, e, 0x7e))?;
     loop {
         let packet = rx.next().await?;
         let bytes = packet.as_ref();
@@ -196,7 +190,14 @@ impl Live {
                 self.active.set(false);
             }
         }
-        core::future::pending().await
+        loop {
+            let i = keypad.wait_clear().await;
+            self.active.set(true);
+            if store.clear(&mut Pages::Live, i).await.is_ok() {
+                keypad.cleared(i);
+            }
+            self.active.set(false);
+        }
     }
 }
 
@@ -248,9 +249,6 @@ async fn session(
             .bind_endpoint(endpoint)
             .ok_or((Stage::HID, 1, 0))?
             .restore_subscriptions(&service, subscription)?;
-        if !keypad.resume() {
-            return Err((Stage::PASSKEY, 2, 0));
-        }
         (
             handle,
             session,
@@ -265,20 +263,20 @@ async fn session(
             .ok_or((Stage::CONNECT, 1, 0x10))?;
         let (link, pending) = with_timeout(
             Duration::from_secs(28),
-            authenticate(&mut rx, &service, keypad, handle, secret, pairing),
+            authenticate(&mut rx, &service, handle, secret, pairing),
         )
         .await
-        .map_err(|_| (Stage::TIMEOUT, 2, keypad.timeout_detail()))??;
-        if !keypad.unlock() {
-            return Err((Stage::PASSKEY, 2, 0));
-        }
+        .map_err(|_| (Stage::TIMEOUT, 2, 0x7e))??;
         let session = link.bind_endpoint(endpoint).ok_or((Stage::HID, 1, 0))?;
         (handle, session, pending)
     };
+    if !keypad.resume() {
+        return Err((Stage::KEYPAD, 2, 0));
+    }
     let new = pending.is_new();
     let live = Live {
         active: Cell::new(false),
-        done: Cell::new(!docked() || !new),
+        done: Cell::new(!(docked() || keypad.is_direct()) || !new),
     };
     let detail = {
         let save = live.save(&service, keypad, handle, &mut pending, store);
@@ -287,7 +285,7 @@ async fn session(
     if detail & (typing::CORNERS | typing::EXPIRED) != 0 {
         disconnect(&mut rx, handle).await?;
     }
-    let unsaved = !docked() || (new && !live.done.get());
+    let unsaved = (!docked() && !keypad.is_direct()) || (new && !live.done.get());
     let mut attributes = Zeroizing::new([0; MAX_ATTRIBUTES]);
     let len = if unsaved {
         attributes_of(handle, &mut attributes)?
@@ -323,6 +321,7 @@ pub(crate) async fn run(
     .await
     {
         Either::First(()) => Ok(None),
+        Either::Second(Err(_)) if keypad.is_direct() => Ok(None),
         Either::Second(Err(_)) if keypad.retry_dock_menu() => Ok(None),
         Either::Second(outcome) => outcome.map(Some),
     };

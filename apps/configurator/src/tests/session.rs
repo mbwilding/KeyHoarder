@@ -38,14 +38,14 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
     assert!(!kb.settings.caps_word.enabled);
     assert_eq!(kb.settings.tap_hold.hold_ms, 200);
-    assert_eq!(kb.settings.chords.window_ms, 30);
+    assert_eq!(kb.settings.chords.window_ms, 100);
     assert_eq!(kb.layer_names[..3], ["Base", "Navigation", "FKeys"]);
     assert_eq!(kb.layer_title(3), "Layer 4");
     assert_eq!(kb.keyscan, 15);
     assert_eq!(kb.active_layer, Some(0));
     assert!(kb.sides.is_some() && !kb.dirty);
     assert!(kb.macros.is_empty());
-    assert_eq!(kb.multi_actions, [[262, 281, 2329, 283, 1]]);
+    assert_eq!(kb.multi_actions, keyboards::DYGMA_DEFY.multi_actions);
     assert!(kb.chords.is_empty());
 }
 

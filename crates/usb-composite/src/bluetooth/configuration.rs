@@ -1,4 +1,4 @@
-//! One serial request stream per authenticated peer. Finish each reply before taking an event.
+//! One serial request stream per paired peer. Finish each reply before taking an event.
 use crate::{Events, Platform, config};
 use config_protocol::{
     self as protocol, Assembler, BLE_REPORT, EVENT, FrameError, MAX_CHUNK, MAX_MESSAGE, Reason,
@@ -49,7 +49,7 @@ impl Message {
 }
 
 impl<'a> Channel<'a> {
-    pub fn authenticated(events: &'a Events) -> Self {
+    pub fn paired(events: &'a Events) -> Self {
         Self {
             events,
             input: Assembler::default(),
@@ -150,6 +150,8 @@ fn allowed(request: Request<'_>) -> bool {
             | WriteScalar { .. }
             | ReadLayerName { .. }
             | WriteLayerName { .. }
+            | ReadScreenStatus
+            | WriteScreen { .. }
             | ReadMode
             | WriteMode { .. }
             | Layers
@@ -168,11 +170,11 @@ fn allowed(request: Request<'_>) -> bool {
 
 #[cfg(all(test, has_battery))]
 #[test]
-fn link_only_changes_reach_an_authenticated_host_and_stop_on_drop() {
+fn link_only_changes_reach_a_paired_host_and_stop_on_drop() {
     use embassy_futures::block_on;
     let events = Events::new();
     let mut settings = Configuration::new();
-    let mut channel = Channel::authenticated(&events);
+    let mut channel = Channel::paired(&events);
     let mut buf = [0; MAX_MESSAGE];
     let request = protocol::encode(&Request::WatchTelemetry { on: true }, &mut buf).unwrap();
     let frame = protocol::bluetooth_frames(1, false, request)
@@ -219,4 +221,51 @@ fn link_only_changes_reach_an_authenticated_host_and_stop_on_drop() {
     t.right.link = protocol::Link::Cable;
     events.set_telemetry(t);
     assert!(events.take_config_event().is_none());
+}
+
+#[cfg(all(test, feature = "screens"))]
+#[test]
+fn screen_edits_arrive_atomically_over_bluetooth() {
+    let mut settings = Configuration::new();
+    let events = Events::new();
+    let mut channel = Channel::paired(&events);
+    let mut screens = keyboard_settings::Screens::factory(Default::default());
+    settings.model_mut().screens = Some(screens);
+    screens.layouts[1].enabled = false;
+    let data = screens.layouts[1].encode();
+    for (bytes, expected) in [
+        (&data[..4], Response::Rejected(Reason::OutOfRange)),
+        (&data[..], Response::Done),
+    ] {
+        let mut buf = [0; MAX_MESSAGE];
+        let message = protocol::encode(
+            &Request::WriteScreen {
+                right: true,
+                data: bytes,
+            },
+            &mut buf,
+        )
+        .unwrap();
+        let mut response = None;
+        for frame in protocol::bluetooth_frames(1, false, message) {
+            let result = embassy_futures::block_on(channel.receive(
+                &frame,
+                &mut settings,
+                &mut crate::NoPlatform,
+            ))
+            .unwrap();
+            if result.is_none() {
+                assert!(settings.model().screens.unwrap().layouts[1].enabled);
+            }
+            response = result;
+        }
+        let response = response.unwrap();
+        assert_eq!(
+            protocol::decode(&response.bytes[..response.len]),
+            Some(expected)
+        );
+    }
+    assert_eq!(settings.model().screens, Some(screens));
+    assert_eq!(events.take_screens(), Some(screens));
+    assert_eq!(events.take_screens(), None);
 }

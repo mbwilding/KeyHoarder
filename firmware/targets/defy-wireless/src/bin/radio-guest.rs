@@ -204,15 +204,15 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             assert_eq!(
                 bytes::<3>(read(c + 4)),
                 [
-                    if matches!(item, 11 | 13) { 0 } else { 0x41 },
-                    if props & 12 == 0 { 0 } else { 0x41 },
+                    if matches!(item, 11 | 13) { 0 } else { 0x21 },
+                    if props & 12 == 0 { 0 } else { 0x21 },
                     2
                 ]
             );
             assert_eq!((read(c + 8), read(c + 12)), (len, len));
             assert_ne!(read(c + 16), 0);
             if item < 6 || item == 12 {
-                assert_eq!(bytes::<3>(read(b + 20)), [0x11, 0x41, 2])
+                assert_eq!(bytes::<3>(read(b + 20)), [0x11, 0x21, 2])
             } else {
                 assert_eq!(read(b + 20), 0)
             }
@@ -233,7 +233,7 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
         (11 | 13 | 15 | 17 | 21, 0xab) => {
             let i = ITEM.load(Ordering::Relaxed);
             assert_eq!((a, read(read(b))), (6 + 4 * i, 0x12908));
-            assert_eq!(bytes::<3>(read(b + 4)), [0x41, 0, 2]);
+            assert_eq!(bytes::<3>(read(b + 4)), [0x21, 0, 2]);
             assert_eq!(
                 bytes::<2>(read(b + 16)),
                 match i {

@@ -95,12 +95,21 @@ pub struct Events {
     telemetry_changed: Cell<bool>,
     #[cfg(all(has_battery, feature = "voltage"))]
     voltage_changed: Cell<bool>,
+    local_controls: Cell<bool>,
     configured: Cell<bool>,
     suspended: Cell<bool>,
     wake_enabled: Cell<bool>,
     wake: Signal<NoopRawMutex, ()>,
     changed: Signal<NoopRawMutex, ()>,
     invalidate_hid: Signal<NoopRawMutex, ()>,
+    #[cfg(feature = "screens")]
+    screens: Cell<Option<keyboard_settings::Screens>>,
+    #[cfg(feature = "screens")]
+    pub screen_host: Cell<Option<(u8, Option<i8>)>>,
+    #[cfg(feature = "screens")]
+    pub screen_link: Cell<(Option<u8>, bool)>,
+    #[cfg(feature = "screens")]
+    screens_changed: Cell<bool>,
     #[cfg(feature = "layer-names")]
     layer_names: RefCell<keyboard_settings::LayerNames>,
     pub keyboard: RefCell<Keyboard>,
@@ -148,12 +157,21 @@ impl Default for Events {
             telemetry_changed: Cell::default(),
             #[cfg(all(has_battery, feature = "voltage"))]
             voltage_changed: Cell::default(),
+            local_controls: Cell::new(false),
             configured: Cell::new(false),
             suspended: Cell::new(false),
             wake_enabled: Cell::new(false),
             wake: Signal::new(),
             changed: Signal::new(),
             invalidate_hid: Signal::new(),
+            #[cfg(feature = "screens")]
+            screens: Cell::new(None),
+            #[cfg(feature = "screens")]
+            screen_host: Cell::new(None),
+            #[cfg(feature = "screens")]
+            screen_link: Cell::new((None, false)),
+            #[cfg(feature = "screens")]
+            screens_changed: Cell::new(false),
             #[cfg(feature = "layer-names")]
             layer_names: RefCell::default(),
             keyboard: RefCell::default(),
@@ -181,6 +199,17 @@ impl Default for Events {
         }
     }
 }
+#[cfg(feature = "screens")]
+impl Events {
+    pub fn take_screens(&self) -> Option<keyboard_settings::Screens> {
+        if self.screens_changed.replace(false) {
+            self.screens.get()
+        } else {
+            None
+        }
+    }
+}
+
 impl Events {
     #[cfg(feature = "ble-replay")]
     pub fn load_settings(&mut self, config: &mut Configuration) {
@@ -204,6 +233,53 @@ impl Events {
 
     pub fn online(&self) -> bool {
         self.configured.get() && !self.suspended.get()
+    }
+
+    #[cfg(feature = "radio-trial")]
+    pub fn bluetooth_palette(&self, palette: [u8; 11]) {
+        self.maintenance.bluetooth_palette.set(Some(palette));
+        self.maintenance.bluetooth_layers.set(None);
+        self.refresh_bluetooth(&self.keyboard.borrow());
+    }
+
+    #[cfg(feature = "radio-trial")]
+    fn refresh_bluetooth(&self, keyboard: &Keyboard) {
+        let Some(palette) = self.maintenance.bluetooth_palette.get() else {
+            return;
+        };
+        let layers = Some((keyboard.active_layers(), keyboard.top_layer()));
+        if self.maintenance.bluetooth_layers.replace(layers) == layers {
+            return;
+        }
+        let mut colours = [[0; 18]; 2];
+        for pixels in &mut colours {
+            pixels[17] = palette[10] << 4;
+        }
+        if self.maintenance.bluetooth_colours.get() {
+            for key in keyboards::BOARD.keys {
+                let Some(led @ 0..=69) = key.led else {
+                    continue;
+                };
+                let position = usize::from(key.row) * usize::from(keyboards::BOARD.columns)
+                    + usize::from(key.column);
+                if let Some(action) = keyboard.bluetooth_tap(position) {
+                    let i = led as usize % 35;
+                    colours[led as usize / 35][i / 2] |=
+                        palette[usize::from(action)] << (4 * (i % 2));
+                }
+            }
+        }
+        if self.display.borrow_mut().bluetooth(colours) {
+            invalidate_polls();
+        }
+    }
+
+    pub fn enable_bluetooth_controls(&self) {
+        self.local_controls.set(true);
+    }
+
+    pub fn scanning(&self) -> bool {
+        self.local_controls.get() || self.online()
     }
 
     pub fn status(&self, host: keyboard_links::Host) -> keyboard_links::Status {
@@ -454,7 +530,7 @@ impl Events {
     }
 
     pub fn tick(&self, now: u32) {
-        if !self.online() {
+        if !self.scanning() {
             return;
         }
         let mut keyboard = self.keyboard.borrow_mut();
@@ -462,7 +538,8 @@ impl Events {
             self.reports.playback_space() >= MACRO_REPORTS + SCAN_RESERVE + usize::from(hidden_keys)
         }) {
             self.rescan.set(true);
-        } else if self.reports.playback_space() > 0
+        } else if self.online()
+            && self.reports.playback_space() > 0
             && let Some(data) = keyboard.mouse_report(false)
         {
             let _ = self.reports.try_send(Report::new(&data));
@@ -509,7 +586,9 @@ impl Events {
             if self.wake_enabled.get() && pressed {
                 self.wake.signal(());
             }
-            return;
+            if !self.local_controls.get() {
+                return;
+            }
         }
         if !changed && !self.rescan.get() {
             return;
@@ -518,9 +597,19 @@ impl Events {
         if !self.reports.scan_space() {
             self.release();
         }
-        self.keyboard
-            .borrow_mut()
-            .scan_rows(rows, service, |out| self.output(out));
+        self.keyboard.borrow_mut().scan_rows(rows, service, |out| {
+            if self.online()
+                || !matches!(
+                    out,
+                    Output::Keyboard(_)
+                        | Output::Consumer(_)
+                        | Output::System(_)
+                        | Output::Overlay { .. }
+                )
+            {
+                self.output(out);
+            }
+        });
         #[cfg(feature = "loader-key")]
         {
             let mut keyboard = self.keyboard.borrow_mut();
@@ -530,20 +619,29 @@ impl Events {
                 let mask = 1 << (pos % cols);
                 origin.replace(origin.get() & !mask) & mask != 0
             };
-            if keyboard.take_loader_press().is_some_and(wired_press) {
+            if keyboard.take_loader_press().is_some_and(wired_press) && !self.local_controls.get() {
                 self.loader_requested.set(true);
                 self.config_wake.signal(());
             }
             #[cfg(feature = "radio-trial")]
-            if keyboard.take_pairing_press().is_some_and(wired_press) {
+            if !self.local_controls.get()
+                && let Some(request) = keyboard.take_bluetooth()
+                && request
+                    .position
+                    .is_none_or(|pos| wired_press(usize::from(pos)))
+            {
+                self.maintenance.bluetooth_action.set(request.action);
                 self.maintenance.pair_requested.set(true);
                 self.config_wake.signal(());
             }
         }
+        #[cfg(feature = "radio-trial")]
+        self.refresh_bluetooth(&self.keyboard.borrow());
         self.change_display()
             .set_layer(self.keyboard.borrow().top_layer());
         self.rescan.set(false);
-        if let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
+        if self.online()
+            && let Some(data) = self.keyboard.borrow_mut().mouse_report(true)
             && self.reports.try_send(Report::new(&data)).is_err()
         {
             self.overflow.set(true);
@@ -900,6 +998,16 @@ pub struct Maintenance {
     recovery_armed: Cell<Option<keyboard_links::Recovery>>,
     recover: Cell<Option<keyboard_links::Recovery>>,
     restart_halves: Cell<bool>,
+    #[cfg(feature = "radio-trial")]
+    pub bluetooth_action: Cell<u8>,
+    #[cfg(feature = "radio-trial")]
+    pub bluetooth_colours: Cell<bool>,
+    #[cfg(feature = "radio-trial")]
+    bluetooth_palette: Cell<Option<[u8; 11]>>,
+    #[cfg(feature = "radio-trial")]
+    bluetooth_layers: Cell<Option<(u32, u8)>>,
+    #[cfg(feature = "radio-trial")]
+    pub bluetooth_slots: Cell<[bool; 5]>,
     #[cfg(feature = "radio-trial")]
     bluetooth_requested: Cell<bool>,
 }

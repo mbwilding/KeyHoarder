@@ -64,10 +64,10 @@ Assign an **Overlay** key to hide all views and press it again to restore them. 
 | Auto Shift | [Enable it on individual keys](https://dygma.com/blogs/product-development/3-new-features-for-your-dygma-keyboard). | One setting covers letters, numbers and punctuation. Assigned hold actions take priority. |
 | Several keyboards | [Device Manager](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/DeviceManager.tsx#L104-L108) disconnects the current keyboard when switching to another. | Keep several keyboards connected and switch between them with separate pending edits. |
 | Battery and connections | [Requests](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/Wireless.tsx#L63-L75) the level and charging state of each half. | Keyboard details show the host connection and each half’s battery and link (cable, RF or docked Bluetooth). Hover over a battery to see its voltage. |
-| Return to USB | Open the [Bluetooth menu](https://support.dygma.com/hc/en-us/articles/22674044372381-How-to-switch-between-wired-RF-and-Bluetooth) and press the top left key. | Use the same menu or hold both outer top corner keys for one second and release. |
-| Forget a Bluetooth host | Hold the red key below the slot for [three seconds](https://github.com/Dygmalab/NeuronWirelessLibs/blob/9454a60e2a772fbad5b954f00ae107286cd791be/Ble_manager/Ble_hmi.cpp#L22). | Hold the same key for one second. |
+| Return to USB | Open the [Bluetooth menu](https://support.dygma.com/hc/en-us/articles/22674044372381-How-to-switch-between-wired-RF-and-Bluetooth) and press the top left key. | With both halves cabled, tap the active BT slot again. |
+| Forget a Bluetooth host | Hold the red key below the slot for [three seconds](https://github.com/Dygmalab/NeuronWirelessLibs/blob/9454a60e2a772fbad5b954f00ae107286cd791be/Ble_manager/Ble_hmi.cpp#L22). | Assign **Clear BT1** through **Clear BT5** to a key, hold or chord. |
 
-With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/devices/dygma/defy.md#bluetooth) while the Neuron stays plugged into your computer for power. Typing moves to the selected host. You can also edit over Bluetooth if the host exposes the keyboard's configuration interface.
+With both halves cabled and both battery switches off, you can [switch to one of five Bluetooth hosts](docs/devices/dygma/defy.md#bluetooth) while the Neuron stays plugged into your computer for power. Typing moves to the selected host. You can also edit over Bluetooth if the host exposes the keyboard's configuration interface.
 
 **Keep your original Bazecor JSON backup.** KeyHoarder can import compatible layouts, colours, macros, Superkeys, combos and preferences. Pairings and some settings do not transfer. You'll need the original backup if you [return to Dygma firmware](docs/devices/dygma/defy.md#return-to-stock).
 
@@ -76,7 +76,7 @@ With both halves cabled, you can [switch to one of five Bluetooth hosts](docs/de
 | Neuron light | What it means |
 | --- | --- |
 | Steady green | Normal operation on USB, RF or Bluetooth, even when the keyboard lights have timed out |
-| Steady orange | The Bluetooth menu is open, the Neuron is waiting for a host or you need to enter a pairing code |
+| Steady orange | The Neuron is waiting for a Bluetooth host |
 | Steady red | At least one half running on battery reports 20% or less |
 | Green or red fading gently every five seconds | **True sleep** on RF or docked Bluetooth. Red still means low battery |
 

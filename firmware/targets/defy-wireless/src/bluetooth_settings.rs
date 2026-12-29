@@ -11,7 +11,7 @@ const LAYOUT: Layout = Layout {
 
 pub struct Storage<F> {
     flash: F,
-    current: Found,
+    current: Option<Found>,
 }
 
 impl<F: NorFlash> Storage<F> {
@@ -23,15 +23,19 @@ impl<F: NorFlash> Storage<F> {
         let mut data = [0; MAX_RECORD];
         let current = settings_store::load(&mut flash, LAYOUT, &mut data)
             .await
-            .ok()??;
-        settings
-            .model_mut()
-            .load_record(data.get(..current.len)?)
             .ok()?;
+        if let Some(record) = current {
+            settings
+                .model_mut()
+                .load_record(data.get(..record.len)?)
+                .ok()?;
+        }
         settings.save_state = if docked {
             SaveState::Disabled
-        } else {
+        } else if current.is_some() {
             SaveState::Loaded
+        } else {
+            SaveState::Ready
         };
         Some(Self { flash, current })
     }
@@ -46,10 +50,9 @@ impl<F: NorFlash> Platform for Storage<F> {
         let Ok(len) = settings.model().encode_record(&mut data) else {
             return SaveState::Failed;
         };
-        match settings_store::save(&mut self.flash, LAYOUT, Some(self.current), &data[..len]).await
-        {
+        match settings_store::save(&mut self.flash, LAYOUT, self.current, &data[..len]).await {
             Ok(found) => {
-                self.current = found;
+                self.current = Some(found);
                 SaveState::Saved
             }
             Err(_) => SaveState::Failed,

@@ -18,7 +18,7 @@ Both Defy models start with three layers. **Base** is the typing layer. Tap the 
 
 | Right thumb keys | Defy Wireless | Defy Wired |
 | --- | --- | --- |
-| Bluetooth | Opens the [Bluetooth menu](#bluetooth) | Unassigned |
+| BT1 | Connects or disconnects [Bluetooth slot 1](#bluetooth) | Unassigned |
 | Battery | Preserves the Bazecor binding. The shortcut is inactive. Check [battery readings in Details](#battery-readings-and-connection-status). | Unassigned |
 
 The [Wireless](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) defaults follow Bazecor’s reset layouts for those three layers. KeyHoarder leaves the greeting key unassigned and starts with no macros. Saved and imported layouts keep their own assignments.
@@ -57,25 +57,43 @@ To retry an interrupted halves update, reconnect both halves and choose the halv
 
 ## Bluetooth
 
-To switch to a phone or another computer while the Neuron stays plugged into your PC, cable **both** halves to the Neuron. If your layout has no Bluetooth key, assign **Wireless → Bluetooth** to a key and **Save changes**. The PC supplies power while typing and configuration move away from USB. Unsaved edits can block the switch. Save first.
+Pair in a trusted place. Bluetooth Just Works encrypts the connection without verifying the host with a PIN. Hosts that require a passkey may refuse to pair.
 
-![Choosing the Bluetooth action for a Defy key](../../images/wireless.png)
+With both halves cabled to the Wireless Neuron and the Neuron connected to a computer over USB, **both battery switches can stay off**. The Neuron handles Bluetooth. The cables carry power and key presses. Save layout edits before switching because the Neuron restarts to leave USB.
 
-1. Tap the Bluetooth key and release all keys. Wait for the slot lights. You can also switch on both batteries and dock the Neuron in the left half to open the menu without a USB cable.
-2. Choose one of the five lit slots on the top row of either half. **Blue** is empty, **white** is saved and **green** marks the connected slot.
-3. For an empty slot, choose **Dygma Defy** with that slot number on your host. Enter the six digits it displays using the lit pad on the right. Release the last digit to submit. The top right key deletes a digit. The top left cancels and returns to the menu.
-4. To change hosts, tap the Bluetooth key again and release it before choosing another slot. To forget a host, hold the **red key below its slot for one second**. Remove the saved pairing on that host before pairing again.
+For the dock, switch on both batteries and put the Neuron in the left half. It tries the last selected host if that slot is saved. Layer keys keep working even when no host is connected.
+
+1. On the factory layout, tap the right thumb layer key for **Navigation**. The five keys to the right of Esc select **BT1** through **BT5**. The original Bluetooth thumb key also selects **BT1**.
+2. Tap a slot to reconnect or pair. An empty slot advertises for one minute. Choose **Dygma Defy 1** through **Dygma Defy 5** in the host’s Bluetooth settings and confirm if prompted. Allow a few seconds for the pairing to save.
+3. Tap another slot to switch. Tap the current slot again to cancel or disconnect. The keyboard returns to USB when cabled and waits for a selection when docked. It retries a saved host after an unexpected drop.
+4. To forget a host, use **Clear BT1** through **Clear BT5**. On the factory Navigation layer, hold the corresponding slot key. This uses your normal hold timing, which defaults to 200 ms. Remove the keyboard in that host’s Bluetooth settings before pairing again.
+
+Under **Wireless** in the Configurator you can assign selection and clearing independently, including on chords. Existing layouts keep their keys. An old Bluetooth binding selects BT1. Add the other slots wherever you want them.
+
+### Bluetooth lighting
+
+Update the Wireless Neuron and **both halves** for these colours. The active layer remains visible while you select a host.
+
+| State | Slot key | Thumb keys and underglow |
+| --- | --- | --- |
+| Waiting with no host | Blue for empty, white for saved | Breathing red |
+| Pairing | Breathing blue | Breathing blue |
+| Reconnecting | Breathing white | Breathing white |
+| Connected | Green | Normal lighting |
+| Pairing cleared | Two red flashes | Two red flashes |
+
+A key’s tap assignment determines its colour, including on a thumb key. **BT1** on tap and **Clear BT1** on hold shows the status of BT1. A dedicated clear key is red. A regular tap with a Bluetooth hold keeps its normal colour. Under **Preferences → Lighting**, turn off **Bluetooth key colours** to keep your chosen key colours. The thumb and underglow status still applies. Brightness, sleep and low battery settings continue to apply.
 
 ### Return to USB
 
-With both halves cabled, **hold just the top left and top right outer corner keys together for one second, then release both**. A third key or a missing half interrupts the gesture. You can also open the Bluetooth menu, release the keys and tap the top left key. If the Neuron is docked, move it back to the computer and reconnect the cables.
+With both halves cabled, tap the active slot again. If docked, reconnect the Neuron to the computer and reconnect the halves.
 
 ### Neuron status light
 
 | Light | Meaning |
 | --- | --- |
 | Steady green | Normal operation on USB, RF or Bluetooth, including when only the keyboard lights have timed out |
-| Steady orange | Bluetooth menu open, waiting for a host or entering a pairing code |
+| Steady orange | Waiting for a Bluetooth host |
 | Steady red | A half running on battery reports 20% or less |
 | Fading green | True sleep |
 | Fading red | True sleep with a low battery |

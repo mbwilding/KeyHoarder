@@ -7,4 +7,4 @@ publish.workspace = true
 [dependencies]
 hardware-profiles.workspace = true
 keyboard-drivers = { path = "../../drivers" }
-keyboard-links.workspace = true
+keyboard-links = { workspace = true, features = ["voltage"] }

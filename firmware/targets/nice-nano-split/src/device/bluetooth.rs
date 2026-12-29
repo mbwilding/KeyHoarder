@@ -2,8 +2,9 @@ mod flash;
 mod host;
 mod timeslot;
 
-use super::{Cell, Duration, Link, Local, Ticker, now};
+use super::{Duration, Link, Local, Ticker, now};
 use crate::Matrix;
+use core::cell::Cell;
 use core::ptr;
 use corne::{
     Corne,
@@ -12,15 +13,21 @@ use corne::{
 use cortex_m::peripheral::SCB;
 use embassy_futures::select::{Either, select};
 use embassy_nrf::{Peri, pac, peripherals};
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::Timer;
 use embedded_storage_async::nor_flash::NorFlash;
-use keyboard_bluetooth::menu::Choice;
+use keyboard_bluetooth::{
+    menu::Choice,
+    slots::{Command, command},
+};
 use mcu_nrf52::usb_powered;
 use split_matrix::Columns;
 use usb_composite::{Events, bluetooth::Endpoint};
 
 const MENU: u8 = 0x4d;
-const RETRY: u8 = 0x52;
+const SELECT: u8 = 0x60;
+const CLEAR: u8 = 0x68;
+const IDLE: u8 = 0x70;
 const FAILED: u8 = 0x46;
 const BASE: u32 = nice_nano_v2::BONDS;
 const _: () = assert!(Bonds::END == nice_nano_v2::PAIRING);
@@ -41,14 +48,21 @@ fn svc<const ID: u8>(a: u32, b: u32, c: u32, d: u32) -> Result<()> {
     unsafe { mcu_nrf52::svc::<ID>(a, b, c, d) }
 }
 
-pub(super) fn menu_on_reset() -> ! {
-    pac::POWER.gpregret2().write(|w| w.set_gpregret(MENU));
+pub(super) async fn from_usb(action: u8, flash: &mut impl NorFlash) {
+    if let Some(i) = action.checked_sub(5) {
+        if let Ok(mut store) = Bonds::load(flash).await {
+            let _ = store.clear(flash, i).await;
+        }
+        return;
+    }
+    let request = SELECT + action;
+    pac::POWER.gpregret2().write(|w| w.set_gpregret(request));
     SCB::sys_reset()
 }
 
 pub(super) struct Selection {
     store: Bonds,
-    slot: u8,
+    slot: Option<u8>,
 }
 
 pub(super) async fn start<const N: usize>(
@@ -56,13 +70,15 @@ pub(super) async fn start<const N: usize>(
     flash: &mut impl NorFlash,
 ) -> Option<Selection> {
     let request = pac::POWER.gpregret2().read().gpregret();
-    if matches!(request, MENU | RETRY | FAILED) {
+    let select = request.checked_sub(SELECT).filter(|&i| i < 5);
+    let clear = request.checked_sub(CLEAR).filter(|&i| i < 5);
+    if select.is_some() || clear.is_some() || matches!(request, MENU | IDLE | FAILED) {
         pac::POWER.gpregret2().write(|w| w.set_gpregret(0));
     }
     let rows = || local.rows.get().map(|r| Corne::<N>::join(r, 0));
-    let menu = request == MENU || rows() == THUMBS;
+    let menu = request == MENU || (request == 0 && rows() == THUMBS);
     let mut powered = usb_powered();
-    if !menu && powered && request != RETRY {
+    if !menu && powered && select.is_none() && clear.is_none() {
         return None;
     }
     let Ok(mut store) = Bonds::load(flash).await else {
@@ -71,11 +87,23 @@ pub(super) async fn start<const N: usize>(
         }
         return None;
     };
-    if !menu && request != FAILED && store.peer().is_some() {
-        return Some(Selection {
-            slot: store.selected(),
-            store,
+    if let Some(slot) = clear {
+        store.clear(flash, slot).await.ok()?;
+        if powered {
+            return None;
+        }
+    }
+    if !menu {
+        let slot = select.or_else(|| {
+            (clear.is_none() && !matches!(request, IDLE | FAILED) && store.peer().is_some())
+                .then(|| store.selected())
         });
+        if let Some(i) = slot
+            && store.occupied()[usize::from(i)]
+        {
+            store.choose(flash, i).await.ok()?;
+        }
+        return Some(Selection { store, slot });
     }
     let mut picker = Picker::new(now());
     let mut ticker = Ticker::every(Duration::from_millis(2));
@@ -89,11 +117,16 @@ pub(super) async fn start<const N: usize>(
         local.view.set(nice_view::View::Slots(store.occupied()));
         match picker.sample(rows(), store.occupied(), powered, now()) {
             Some(Choice::Forget(slot)) => store.clear(flash, slot).await.ok()?,
-            Some(Choice::Pair(slot)) => return Some(Selection { store, slot }),
+            Some(Choice::Pair(slot)) => {
+                return Some(Selection {
+                    store,
+                    slot: Some(slot),
+                });
+            }
             Some(Choice::Reconnect(slot)) => {
                 return Some(Selection {
                     store: store.select(flash, slot).await.ok()?,
-                    slot,
+                    slot: Some(slot),
                 });
             }
             Some(Choice::Exit) => return None,
@@ -163,17 +196,23 @@ pub(super) async fn run<const N: usize>(
         SCB::sys_reset();
     }
     let _ = svc::<0x3d>(1, 0xff, 0, 0);
+    events.enable_bluetooth_controls();
     let endpoint = Endpoint::new(events);
     let events = endpoint.events();
     #[cfg(feature = "nice-view")]
     let rssi = Cell::new(None);
-    let keys = Cell::new([0u16; 4]);
+    let occupied = Cell::new(store.occupied());
+    let forget = Signal::<NoopRawMutex, u8>::new();
+    let active = slot;
+    let slot = active.unwrap_or_else(|| store.selected());
     let mut matrix = Matrix::<N>::default();
     let mut shortcut = Shortcut::default();
     let mut ticker = Ticker::every(Duration::from_millis(1));
+    let mut sync = super::left::Poller::new(local);
     let scan = async {
-        let mut request = None;
+        let mut request: Option<super::left::Request> = None;
         let mut ready = false;
+        let mut online = false;
         loop {
             let mut event = 0u32;
             while svc::<0x4b>(output(&mut event), 0, 0, 0).is_ok() {
@@ -183,7 +222,7 @@ pub(super) async fn run<const N: usize>(
                         if let Some(poll) = request.take()
                             && event == 7
                             && let Some(reply) = timeslot::reply()
-                            && let Some(rows) = link.read(&poll, &reply)
+                            && let Some(rows) = sync.read(&link, &poll, reply.as_slice(), events)
                         {
                             matrix.receive_remote(now(), rows);
                         }
@@ -193,14 +232,13 @@ pub(super) async fn run<const N: usize>(
                 }
             }
             if request.is_none() && !flash::active() {
-                let poll = link.poll();
-                if timeslot::request(&poll).is_ok() {
+                let poll = sync.poll(&mut link, local, events);
+                if timeslot::request(poll.bytes()).is_ok() {
                     request = Some(poll);
                 }
             }
             let now = now();
             let rows = matrix.sample(now, local.rows.get());
-            keys.set(rows);
             let mut vbus = 0u32;
             if svc::<0x50>(output(&mut vbus), 0, 0, 0).is_ok() {
                 if !powered && vbus & 1 != 0 {
@@ -212,50 +250,68 @@ pub(super) async fn run<const N: usize>(
                 matrix.telemetry(local.power(powered), keyboard_links::Link::Bluetooth),
             );
             #[cfg(feature = "nice-view")]
-            local.view.set(nice_view::View::Host(events.status(
-                keyboard_links::Host::Bluetooth {
-                    slot,
-                    rssi_dbm: rssi.get(),
-                },
-            )));
+            events.screen_host.set(Some((slot, rssi.get())));
+            #[cfg(feature = "nice-view")]
+            if local.screen.enabled.get() {
+                local.view.set(nice_view::View::Wireless {
+                    status: events.status(keyboard_links::Host::Bluetooth {
+                        slot,
+                        rssi_dbm: rssi.get(),
+                    }),
+                    active: active.is_some(),
+                    saved: occupied.get()[usize::from(slot)],
+                    usb: powered,
+                });
+            }
             if !events.online() && shortcut.pressed(rows, now) {
                 return MENU;
             }
-            if events.online() {
-                ready |= rows == [0; 4];
-                events.tick(now);
-                if ready {
-                    events.scan_rows(rows, &mut || {});
-                    if events.keyboard.borrow_mut().take_pairing_request() {
-                        return MENU;
+            if online != events.online() {
+                online = events.online();
+                ready = false;
+            }
+            ready |= rows == [0; 4];
+            events.tick(now);
+            events.scan_rows(if ready { rows } else { [0; 4] }, &mut || {});
+            if let Some(request) = events.keyboard.borrow_mut().take_bluetooth() {
+                match command(request.action, active, occupied.get()) {
+                    Some(Command::Disconnect) => return IDLE,
+                    Some(Command::Select(i)) => return SELECT + i,
+                    Some(Command::Clear(i)) if active == Some(i) || active.is_none() => {
+                        return CLEAR + i;
                     }
+                    Some(Command::Clear(i)) => forget.signal(i),
+                    None => (),
                 }
             }
             ticker.next().await;
         }
     };
-    let reason = match select(
-        scan,
+    let host = async {
+        if active.is_none() {
+            core::future::pending::<()>().await;
+        }
         host::serve(
             endpoint,
-            &keys,
             &mut store,
             slot,
             settings,
             storage,
+            &occupied,
+            &forget,
             #[cfg(feature = "nice-view")]
             &rssi,
-        ),
-    )
-    .await
-    {
+        )
+        .await
+    };
+    let reason = match select(scan, host).await {
         Either::First(reason) => reason,
-        Either::Second(result) => {
-            Timer::after_millis(1000).await;
-            if result.is_ok() || store.peer_at(usize::from(slot)).is_some() {
-                RETRY
+        Either::Second(_) => {
+            Timer::after_millis(500).await;
+            if store.peer_at(usize::from(slot)).is_some() {
+                SELECT + slot
             } else {
-                0
+                IDLE
             }
         }
     };

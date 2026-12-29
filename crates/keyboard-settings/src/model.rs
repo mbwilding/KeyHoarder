@@ -6,6 +6,8 @@ pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
 pub type LayerNames = [[u8; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT];
 
 pub struct Model {
+    #[cfg(feature = "screens")]
+    pub screens: Option<Screens>,
     pub(crate) settings: Settings,
     pub(crate) tables: Tables,
     pub(crate) lighting: LightingEdits,
@@ -50,6 +52,8 @@ impl Model {
             i += 1;
         }
         Self {
+            #[cfg(feature = "screens")]
+            screens: None,
             settings: Settings::DEFAULT,
             tables: Tables::new(),
             lighting: LightingEdits::new(),
@@ -73,6 +77,15 @@ impl Model {
             alias_rewrites: false,
             layer_names,
         }
+    }
+
+    #[cfg(feature = "screens")]
+    pub fn set_screen(&mut self, right: bool, data: &[u8]) -> Result<(), Rejected> {
+        let screens = self.screens.as_mut().ok_or(Rejected)?;
+        let mut layout = ScreenLayout::decode(data, right).ok_or(Rejected)?;
+        layout.upgrade();
+        screens.layouts[usize::from(right)] = layout;
+        Ok(())
     }
 
     pub fn layer_names(&self) -> &LayerNames {
@@ -263,7 +276,7 @@ impl Model {
             }
             AnimationSpeed => self.lighting.mode = true,
             SleepEnabled | SleepDelay | WiredIdle | WirelessIdle => self.idle_dirty = true,
-            BatterySaving | TransmitPower | ChannelHop => {}
+            BatterySaving | TransmitPower | ChannelHop | BluetoothColours => {}
         }
         Ok(())
     }

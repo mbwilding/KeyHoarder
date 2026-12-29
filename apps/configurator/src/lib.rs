@@ -52,7 +52,7 @@ pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
     if let Some(at) = again {
         tx.wake_at(at.min(t + 1.0 / 30.0));
     }
-    changed
+    ui::pages::screens::tick(s, t, tx) || changed
 }
 
 fn demo_notice(s: &mut State) {
@@ -267,6 +267,11 @@ const SCENES: &[Scene] = scenes!(
     ("settings-lighting", |s| {
         demo_settings(s);
         s.ui.prefs = app::PrefsTab::Lighting;
+    }),
+    ("screens", |s| {
+        s.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
+        s.go(Page::Screens);
+        s.ui.screen.selected = Some(4);
     }),
     ("settings-backups", |s| {
         demo_settings(s);

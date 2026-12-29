@@ -29,9 +29,16 @@ pub trait Socket {
     fn exchange(&mut self, tx: &[u8], rx: &mut [u8]) -> impl Future<Output = Option<usize>>;
 }
 
+#[cfg(feature = "radio-trial")]
+mod bluetooth;
+#[cfg(feature = "radio-trial")]
+pub(crate) use bluetooth::BluetoothState;
+
 pub struct Bridge<'a> {
     #[cfg(feature = "radio-trial")]
     keypad: Option<&'a crate::ble_host::pairing::Keypad>,
+    #[cfg(feature = "radio-trial")]
+    lights: bluetooth::Overlay,
     controller: RefCell<Controller>,
     events: &'a Events,
     both_wired: Cell<bool>,
@@ -96,13 +103,18 @@ impl<'a> Bridge<'a> {
         rows
     }
     pub fn new(events: &'a Events) -> Self {
-        Self {
+        let bridge = Self {
             #[cfg(feature = "radio-trial")]
             keypad: None,
+            #[cfg(feature = "radio-trial")]
+            lights: bluetooth::Overlay::default(),
             controller: RefCell::default(),
             events,
             both_wired: Cell::default(),
-        }
+        };
+        #[cfg(feature = "radio-trial")]
+        bridge.lights.update(events, None);
+        bridge
     }
 
     #[cfg(feature = "radio-trial")]
@@ -125,6 +137,8 @@ impl<'a> Bridge<'a> {
         {
             invalidate_polls();
         }
+        #[cfg(feature = "radio-trial")]
+        self.lights.update(self.events, self.keypad);
         controller.set_host_connected(self.host_connected());
         let both_wired = reset_high == [true; 2];
         if self.both_wired.replace(both_wired) != both_wired {
@@ -144,7 +158,7 @@ impl<'a> Bridge<'a> {
         self.events.set_telemetry(controller.telemetry());
         let rows = self.rows(&mut controller, || now_ms);
         drop(controller);
-        if self.events.online() {
+        if self.events.scanning() {
             self.events
                 .keyboard
                 .borrow_mut()

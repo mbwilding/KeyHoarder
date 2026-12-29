@@ -7,6 +7,5 @@ description = "Corne shield matrix and Bluetooth controls."
 
 [dependencies]
 hardware-profiles.workspace = true
-zeroize = { version = "1.9", default-features = false }
 keyboard-bluetooth.workspace = true
 split-matrix.workspace = true

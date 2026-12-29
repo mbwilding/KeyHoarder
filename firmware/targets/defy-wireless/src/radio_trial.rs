@@ -136,6 +136,7 @@ fn deadline(mode: Mode) {
 
 pub async fn run(
     mode: Mode,
+    action: u8,
     p: Peripherals,
     #[cfg(all(
         feature = "ble-config",
@@ -165,6 +166,7 @@ pub async fn run(
                     pair(
                         p,
                         mode,
+                        action,
                         #[cfg(all(
                             feature = "ble-config",
                             feature = "first-save",
@@ -190,7 +192,7 @@ pub async fn run(
 }
 
 #[cfg(not(feature = "first-save"))]
-async fn pair(_: Peripherals, _: Mode) -> Trial {
+async fn pair(_: Peripherals, _: Mode, _: u8) -> Trial {
     Err((Stage::SETTINGS, 1, 0))
 }
 
@@ -198,6 +200,7 @@ async fn pair(_: Peripherals, _: Mode) -> Trial {
 async fn pair(
     mut p: Peripherals,
     mode: Mode,
+    action: u8,
     #[cfg(feature = "ble-config")] events: &mut dygma_neuron_wireless::Events,
 ) -> Trial {
     use crate::spis;
@@ -223,7 +226,8 @@ async fn pair(
     let endpoint = Endpoint::new(events);
     let events = endpoint.events();
     let keypad = if mode == Mode::Bluetooth {
-        Keypad::mapped()
+        events.enable_bluetooth_controls();
+        Keypad::direct(false)
     } else if mode == Mode::Devices {
         Keypad::default()
     } else {
@@ -257,7 +261,7 @@ async fn pair(
     let radio = async {
         let resources = s140::resources!(p);
         if matches!(mode, Mode::Devices | Mode::Bluetooth) {
-            return devices(resources, endpoint, &keypad).await;
+            return devices(resources, endpoint, &keypad, action).await;
         }
         // Only the device menu and Bluetooth modes support pairing.
         Err((Stage::START, 10, 0))
@@ -273,6 +277,7 @@ async fn devices(
     mut resources: dygma_neuron_wireless::ble_host::startup::Resources,
     mut endpoint: dygma_neuron_wireless::bluetooth::Endpoint<'_>,
     keypad: &dygma_neuron_wireless::ble_host::pairing::Keypad,
+    action: u8,
 ) -> Trial {
     use dygma_device::defy::trial::typing;
     use dygma_neuron_wireless::{
@@ -295,6 +300,7 @@ async fn devices(
             return Err((Stage::SETTINGS, 4, 0));
         }
     }
+    keypad.start(store.occupied(), store.selected(), action);
     let core = cortex_m::Peripherals::take().ok_or((Stage::RESOURCES, 4, 0))?;
     loop {
         let mut removed = 0;
@@ -312,6 +318,10 @@ async fn devices(
             )
             .await;
             pac::POWER.tasks_lowpwr().write_value(1);
+            if choice.is_err() && keypad.is_direct() {
+                pac::RTC2.tasks_clear().write_value(1);
+                continue;
+            }
             if choice.is_err() && removed != 0 {
                 return Ok(removed);
             }
@@ -326,12 +336,31 @@ async fn devices(
                         .clear(&mut s140::peer::saved::direct(flash.pages()), slot)
                         .await
                         .map_err(|_| (Stage::SETTINGS, 5, 0))?;
+                    if keypad.is_direct() {
+                        keypad.cleared(slot);
+                        if !docked && !keypad.has_choice() {
+                            embassy_time::Timer::after_millis(650).await;
+                            return Ok(0);
+                        }
+                    }
                     removed = (u32::from(slot) + 1) << 16;
                     pac::RTC2.tasks_clear().write_value(1);
+                }
+                Choice::Reconnect(slot) if keypad.is_direct() => {
+                    if store.selected() != slot {
+                        let mut flash = BondFlash::open(Nvmc::new(resources.nvmc.reborrow()))
+                            .map_err(blocked)?;
+                        store
+                            .choose(&mut s140::peer::saved::direct(flash.pages()), slot)
+                            .await
+                            .map_err(|_| (Stage::SETTINGS, 6, 0))?;
+                    }
+                    break slot;
                 }
                 Choice::Pair(slot) | Choice::Reconnect(slot) => break slot,
             };
         };
+        pac::RTC2.tasks_clear().write_value(1);
         let (complete, returned) = s140::peer::saved::run(
             resources,
             &core.NVIC,
@@ -342,6 +371,12 @@ async fn devices(
         )
         .await?;
         resources = returned;
+        if keypad.is_direct() && complete.is_none() {
+            if !keypad.has_choice() && store.occupied()[usize::from(slot)] {
+                embassy_time::Timer::after_millis(200).await;
+            }
+            keypad.ended(store.occupied());
+        }
         let Some(complete) = complete else {
             pac::RTC2.tasks_clear().write_value(1);
             continue;
@@ -355,7 +390,9 @@ async fn devices(
                 .await
                 .map_err(|_| (Stage::SETTINGS, 6, 0))?;
         }
-        if !keypad.reopen() {
+        if keypad.is_direct() {
+            keypad.ended(store.occupied());
+        } else if !keypad.reopen() {
             return Ok(detail);
         }
         pac::RTC2.tasks_clear().write_value(1);

@@ -74,7 +74,7 @@ fn check<const N: usize>() {
 }
 
 #[test]
-fn bluetooth_key_opens_the_menu_once() {
+fn legacy_bluetooth_key_selects_slot_one_once() {
     let mut events = Events::new();
     let mut map = [0; KEYS];
     map[1] = BLUETOOTH_PAIRING;
@@ -85,12 +85,19 @@ fn bluetooth_key_opens_the_menu_once() {
     rows[0] = 2;
     for press in [Some(1), None] {
         events.scan_rows(rows, &mut || {});
-        assert_eq!(events.keyboard.borrow_mut().take_pairing_press(), press);
+        assert_eq!(
+            events
+                .keyboard
+                .borrow_mut()
+                .take_bluetooth()
+                .and_then(|r| r.position.map(usize::from)),
+            press
+        );
     }
 }
 
 #[test]
-fn bluetooth_chord_opens_the_menu_once_without_a_physical_pairing_press() {
+fn bluetooth_chord_selects_once_without_a_physical_press() {
     let mut keyboard = keyboard_engine::keyboard::Keyboard::default();
     let mut table = [0; 289];
     table[..10].copy_from_slice(&[1, 1, 10, 255, 255, 255, 255, 0, 1, BLUETOOTH_PAIRING]);
@@ -98,12 +105,52 @@ fn bluetooth_chord_opens_the_menu_once_without_a_physical_pairing_press() {
     let mut rows = [0; keyboard_engine::geometry::ROWS];
     rows[0] = (1 << 1) | (1 << 10);
     keyboard.scan_rows(rows, || {}, |_| {});
-    assert!(keyboard.take_pairing_request());
+    assert!(keyboard.take_bluetooth().is_some());
     keyboard.scan_rows(rows, || {}, |_| {});
-    assert!(!keyboard.take_pairing_request());
+    assert!(keyboard.take_bluetooth().is_none());
     keyboard.scan_rows([0; keyboard_engine::geometry::ROWS], || {}, |_| {});
     keyboard.scan_rows(rows, || {}, |_| {});
-    assert_eq!(keyboard.take_pairing_press(), None);
+    assert_eq!(keyboard.take_bluetooth().unwrap().position, None);
+}
+
+#[test]
+fn offline_system_layer_resolves_all_five_slot_taps_and_holds() {
+    if keyboards::BOARD.model != "corne-mini-36" {
+        return;
+    }
+    for slot in 0..5 {
+        for hold in [false, true] {
+            let mut events = Events::new();
+            events.load_settings(&mut Configuration::new());
+            events.enable_bluetooth_controls();
+            let events = &events;
+            let mut rows = [0; keyboard_engine::geometry::ROWS];
+            let scan = |now, rows| {
+                events.tick(now);
+                events.scan_rows(rows, &mut || {});
+            };
+            rows[3] = 1 << 4;
+            scan(10, rows);
+            rows[3] |= 1 << 7;
+            scan(20, rows);
+            assert_eq!(events.keyboard.borrow().top_layer(), 3);
+            assert_eq!(
+                events.keyboard.borrow().bluetooth_tap(25 + slot),
+                Some(slot as u8)
+            );
+            rows[2] = 2 << slot;
+            scan(40, rows);
+            assert!(events.keyboard.borrow_mut().take_bluetooth().is_none());
+            if hold {
+                scan(250, rows);
+            }
+            rows[2] = 0;
+            scan(if hold { 280 } else { 80 }, rows);
+            let result = events.keyboard.borrow_mut().take_bluetooth().unwrap();
+            assert_eq!(result.action, slot as u8 + if hold { 5 } else { 0 });
+            assert!(!events.online());
+        }
+    }
 }
 
 #[test]
@@ -131,7 +178,7 @@ fn bluetooth_edits_persist_in_the_usb_settings_format() {
     let mut memory = Memory(vec![]);
     let mut events = Events::new();
     events.load_settings(&mut settings);
-    let mut channel = Channel::authenticated(&events);
+    let mut channel = Channel::paired(&events);
     for (request, response) in [
         (
             Request::WriteLayerName {

@@ -3,6 +3,7 @@
 mod artwork;
 #[path = "src/brand.rs"]
 mod brand;
+mod udev;
 use artwork::{ICON, png};
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -125,6 +126,12 @@ fn main() {
     let out = Path::new(&out);
     translations(out).expect("valid configurator translations");
     scenes(out);
+    println!("cargo:rerun-if-changed=udev.rs");
+    fs::write(
+        out.join("70-keyhoarder.rules"),
+        udev::rules().expect("valid udev rules"),
+    )
+    .unwrap();
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(
         out.join("icon.png"),

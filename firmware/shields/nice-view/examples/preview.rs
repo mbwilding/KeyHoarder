@@ -7,25 +7,25 @@ fn main() {
     } else {
         DisplayMode::Dark
     };
+    let time = std::env::args().nth(2).map(|ms| ms.parse::<u64>().unwrap());
     let mut halves = Telemetry::default();
     halves.left.level = Some(81);
-    halves.right.level = Some(68);
-    halves.right.connected = true;
+    halves.left.millivolts = 4010;
     let host = Status {
         host: Host::Bluetooth {
-            slot: 1,
-            rssi_dbm: Some(-52),
+            slot: 0,
+            rssi_dbm: Some(-59),
         },
         online: true,
-        layer: 2,
-        layer_name: *b"Symbols\0\0\0\0\0",
+        layer: 3,
+        layer_name: *b"System\0\0\0\0\0\0",
         locks: 0,
         halves,
     };
     let screens = [
         View::Host(host),
         View::Right {
-            signal_percent: Some(100),
+            signal_percent: Some(78),
             level: Some(68),
             millivolts: 3910,
             usb: false,
@@ -35,13 +35,18 @@ fn main() {
     ]
     .map(|view| {
         let mut image = Frame::WHITE;
-        view.render_mode(&mut image, mode);
+        view.render_at(&mut image, mode, time.unwrap_or(0));
         image
     });
 
+    let screens = if time.is_some() {
+        &screens[..2]
+    } else {
+        &screens[..]
+    };
     println!("P1\n{} 172", 80 * screens.len());
     for y in 0..172 {
-        for frame in &screens {
+        for frame in screens {
             for x in 0..80 {
                 let dark = if (6..74).contains(&x) && (6..166).contains(&y) {
                     !frame.white(165 - y, x - 6)

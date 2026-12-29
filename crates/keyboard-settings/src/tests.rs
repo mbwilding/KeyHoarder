@@ -442,7 +442,9 @@ fn full_tables_still_fit_the_maximum_record() {
     let mut model = Model::default();
     #[cfg(feature = "screens")]
     {
-        model.screens = Some(nice_view::Screens::factory(nice_view::DisplayMode::Light));
+        model.screens = Some(keyboard_screens::Screens::factory(
+            keyboard_screens::DisplayMode::Light,
+        ));
     }
     model.set_macros(2047, &[1]).unwrap();
     model.set_chord_words(288, &[1]).unwrap();

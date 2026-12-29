@@ -341,12 +341,17 @@ mod tests {
         assert_eq!(install.scanner_artifact, Some("dygma-defy-wired-halves"));
         assert!(install_artifacts().any(|name| name == firmware.artifact));
         assert_eq!(wired.layers.len(), wireless.layers.len());
-        let mut base = wireless.layers[0].keys.to_vec();
-        assert!(base[72..74].iter().all(|&key| key != 0));
-        base[72..74].fill(0);
-        assert_eq!(wired.layers[0].keys, base);
-        assert_eq!(wired.layers[0].colors, wireless.layers[0].colors);
-        assert_eq!(wired.layers[1..], wireless.layers[1..]);
+        for (index, slots) in [(0, 72..74), (1, 1..6)] {
+            let mut layer = wireless.layers[index];
+            let mut keys = layer.keys.to_vec();
+            assert!(keys[slots.clone()].iter().all(|&key| key != 0));
+            keys[slots].fill(0);
+            let wired_layer = wired.layers[index];
+            assert_eq!(wired_layer.keys, keys);
+            layer.keys = wired_layer.keys;
+            assert_eq!(wired_layer, layer);
+        }
+        assert_eq!(wired.layers[2..], wireless.layers[2..]);
     }
 
     #[test]

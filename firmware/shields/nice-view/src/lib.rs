@@ -2,16 +2,14 @@
 #![forbid(unsafe_code)]
 
 mod canvas;
-mod layout;
-mod media;
-pub use layout::*;
-pub use media::*;
+#[cfg(test)]
+mod render_tests;
 
 use canvas::Canvas;
-pub use hardware_profiles::DisplayMode;
 pub use keyboard_drivers::ls011b7dh03::Frame;
 use keyboard_drivers::ls011b7dh03::Panel;
 use keyboard_links::Status;
+pub use keyboard_screens::*;
 
 pub const INVERSION_MS: u64 = 33;
 pub const FRAME_MS: u64 = 2 * INVERSION_MS;

@@ -20,7 +20,7 @@ const PACKED_COLORS: u16 = 13;
 #[cfg(feature = "screens")]
 const SCREENS: u16 = 14;
 #[cfg(feature = "screens")]
-const SCREEN_SIZE: usize = section(true, nice_view::SCREENS_BYTES);
+const SCREEN_SIZE: usize = section(true, keyboard_screens::SCREENS_BYTES);
 #[cfg(not(feature = "screens"))]
 const SCREEN_SIZE: usize = 0;
 
@@ -366,7 +366,7 @@ impl Model {
                 }
             }
             #[cfg(feature = "screens")]
-            SCREENS => self.screens = nice_view::Screens::decode(data),
+            SCREENS => self.screens = keyboard_screens::Screens::decode(data),
             LAYER_NAMES => {
                 for (name, chunk) in self
                     .layer_names

@@ -2119,14 +2119,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyboard-screens"
+version = "0.1.0"
+dependencies = [
+ "hardware-profiles",
+]
+
+[[package]]
 name = "keyboard-settings"
 version = "0.1.0"
 dependencies = [
  "hid-reports",
  "keyboard-engine",
  "keyboard-links",
+ "keyboard-screens",
  "keyboards",
- "nice-view",
 ]
 
 [[package]]
@@ -2468,9 +2475,9 @@ dependencies = [
 name = "nice-view"
 version = "0.1.0"
 dependencies = [
- "hardware-profiles",
  "keyboard-drivers",
  "keyboard-links",
+ "keyboard-screens",
 ]
 
 [[package]]

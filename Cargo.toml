@@ -17,6 +17,7 @@ members = [
     "crates/keyboard-links",
     "crates/keyboard-manifest",
     "crates/keyboard-s140",
+    "crates/keyboard-screens",
     "crates/keyboard-settings",
     "crates/keyboards",
     "crates/keycap-geometry",
@@ -63,6 +64,7 @@ default-members = [
     "crates/keyboard-links",
     "crates/keyboard-manifest",
     "crates/keyboard-s140",
+    "crates/keyboard-screens",
     "crates/keyboard-settings",
     "crates/keyboards",
     "crates/keycap-geometry",
@@ -116,6 +118,7 @@ keyboard-lighting = { path = "crates/keyboard-lighting" }
 nice-view = { path = "firmware/shields/nice-view" }
 keyboard-links = { path = "crates/keyboard-links" }
 keyboard-manifest = { path = "crates/keyboard-manifest" }
+keyboard-screens = { path = "crates/keyboard-screens" }
 keyboard-settings = { path = "crates/keyboard-settings" }
 keyboards = { path = "crates/keyboards" }
 keycap-geometry = { path = "crates/keycap-geometry" }

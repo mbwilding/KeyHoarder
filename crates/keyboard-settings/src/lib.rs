@@ -17,7 +17,7 @@ mod model;
 pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, LayerNames, MAX_RECORD, Model, Rejected};
 pub mod settings;
 #[cfg(feature = "screens")]
-pub use nice_view::{Layout as ScreenLayout, Screens};
+pub use keyboard_screens::{Layout as ScreenLayout, Screens};
 mod support;
 mod tables;
 

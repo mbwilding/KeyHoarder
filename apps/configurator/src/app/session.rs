@@ -403,9 +403,8 @@ impl State {
             Event::Keys(held) => {
                 if let Some(kb) = &mut self.kb {
                     #[cfg(not(target_arch = "wasm32"))]
-                    if kb.held != held {
-                        self.overlay.keys_changed(held);
-                    }
+                    self.overlay
+                        .keys_changed(kb, held, self.manager.desktop.options);
                     kb.held = held;
                 }
             }

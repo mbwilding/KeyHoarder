@@ -9,27 +9,46 @@ use super::{
 };
 use crate::app::{
     Keyboard, State,
-    overlay::{Alignment, Background, Fade, Mode, Options},
+    overlay::{Appearance, Background, Fade, View, input::Graph},
 };
 use rune::{AppHandle, Color, Cx, El, col, el, row, text};
-use rune_kit::{ColorPicker, Hsv};
+pub(crate) mod editor;
+mod keystrokes;
+mod settings;
+pub(crate) use keystrokes::Keystrokes;
+pub(crate) use settings::settings;
 
 const PADDING: f32 = 14.;
 const HEADER: f32 = 36.;
 
 pub(crate) struct Window {
     pub app: AppHandle<State>,
+    pub panes: [Pane; 3],
+}
+
+pub(crate) struct Pane {
     pub frame: Option<Frame>,
     pub fade: Option<Fade>,
     pub alpha: rune::Live<f32>,
 }
 
 pub(crate) struct Frame {
+    pub content: Content,
+    pub appearance: Appearance,
+    pub layouts: crate::app::overlay::ScreenLayouts,
+    pub theme: Theme,
+}
+
+pub(crate) enum Content {
+    Layer(Layer),
+    Speed(Graph),
+    Keys(Keystrokes),
+}
+
+pub(crate) struct Layer {
     layout: &'static keyboards::Keyboard,
     layer: u8,
     title: String,
-    options: Options,
-    theme: Theme,
     faces: Vec<Face>,
 }
 
@@ -71,62 +90,249 @@ pub(crate) fn display_target(
         .map_or(DisplayTarget::Primary, DisplayTarget::Id)
 }
 
-impl Frame {
-    pub(crate) fn new(kb: &Keyboard, layer: u8, options: Options, theme: Theme) -> Self {
-        Self {
+impl Content {
+    pub(crate) fn layer(kb: &Keyboard, layer: u8) -> Self {
+        Self::Layer(Layer {
             layout: kb.layout.expect("overlay requires a physical layout"),
             layer,
             title: kb.layer_title(layer),
-            options,
-            theme,
             faces: (0..kb.positions())
                 .map(|i| key_face(kb, layer, i, None))
                 .collect(),
+        })
+    }
+    pub(crate) fn held(&mut self, held: [u8; config_protocol::KEY_BYTES]) {
+        let Self::Layer(board) = self else { return };
+        for (i, face) in board.faces.iter_mut().enumerate() {
+            face.marked = config_protocol::key_bit(board.layout.rows, board.layout.columns, i)
+                .is_some_and(|(byte, mask)| held[byte] & mask != 0);
         }
     }
 
-    pub(crate) fn held(&mut self, held: [u8; config_protocol::KEY_BYTES]) {
-        for (i, face) in self.faces.iter_mut().enumerate() {
-            face.marked = config_protocol::key_bit(self.layout.rows, self.layout.columns, i)
-                .is_some_and(|(byte, mask)| held[byte] & mask != 0);
+    pub(crate) fn bounds(
+        &self,
+        a: &Appearance,
+        (width, height): (f32, f32),
+    ) -> (f32, f32, f32, f32) {
+        let w = width * (f32::from(a.width_percent) / 100.);
+        let h = match self {
+            Self::Layer(layer) => size(layer.layout, w, a.background).1,
+            Self::Speed(_) => w * 0.26,
+            Self::Keys(keys) => keys.height(w),
         }
+        .min((height - 80.).max(1.));
+        let offset = |spare: f32, inset: f32, at: u16| {
+            let inset = inset.min(spare / 2.);
+            inset + (spare - 2. * inset) * (f32::from(at) / 10000.)
+        };
+        (
+            offset(width - w, 20., a.x),
+            offset(height - h, 40., a.y),
+            w,
+            h,
+        )
+    }
+
+    pub(crate) fn render(&self, p: &Palette, a: &Appearance, (w, h): (f32, f32)) -> El {
+        let overlay = col().size(w, h).layer_opacity(f32::from(a.opacity) / 100.);
+        let (fill, ink) = match a.background {
+            Background::None => (None, p.text),
+            Background::Theme => (Some(p.panel), p.text),
+            Background::Custom([r, g, b]) => {
+                let c = Color::srgb_u8(r, g, b);
+                (
+                    Some(c),
+                    if c.luminance() > 0.18 {
+                        Color::BLACK
+                    } else {
+                        Color::WHITE
+                    },
+                )
+            }
+        };
+        let overlay = if let Some(fill) = fill {
+            overlay
+                .radius(16_f32.min(h / 5.))
+                .fill(fill)
+                .border(1., p.line)
+        } else {
+            overlay
+        };
+        match self {
+            Self::Layer(frame) => {
+                let (horizontal, vertical) = insets(a.background);
+                let board = keyboard::thumbnail_with(
+                    p,
+                    frame.layout,
+                    [(w - horizontal).max(1.), (h - vertical).max(1.)],
+                    |i| frame.faces[i].clone(),
+                )
+                .self_center();
+                let overlay = overlay.key("overlay");
+                if fill.is_none() {
+                    return overlay.child(board);
+                }
+                let header = row()
+                    .w_full()
+                    .h(26.)
+                    .gap(9.)
+                    .items_center()
+                    .child(select::number_badge(
+                        p,
+                        &format!("#{}", frame.layer + 1),
+                        true,
+                    ))
+                    .child(
+                        text(frame.title.clone())
+                            .font(theme::HEADING)
+                            .color(ink)
+                            .shrink(),
+                    )
+                    .child(el().grow(1.));
+                let header = if w > 360. {
+                    header
+                        .child(Icon::Keyboard.draw(ink.alpha(0.7), 16.))
+                        .child(
+                            text(frame.layout.display_name)
+                                .font(theme::SMALL)
+                                .color(ink.alpha(0.85)),
+                        )
+                } else {
+                    header
+                };
+                overlay
+                    .padding(PADDING)
+                    .gap(HEADER - 26.)
+                    .child(header)
+                    .child(board)
+            }
+            Self::Speed(graph) => {
+                let accent = if matches!(a.background, Background::Custom(_)) {
+                    ink
+                } else {
+                    p.accent_soft
+                };
+                let number = col()
+                    .center()
+                    .size(w * 0.3, h)
+                    .child(
+                        text(graph.wpm.to_string())
+                            .font(rune::TextStyle::new(h * 0.38, 700.))
+                            .color(ink),
+                    )
+                    .child(
+                        text(tr!("overlay.wpm"))
+                            .font(rune::TextStyle::new(h * 0.16, 600.))
+                            .color(ink.alpha(0.8)),
+                    );
+                overlay.key("overlay/speed-graph").child(
+                    row().items_center().child(number).child(sparkline(
+                        graph,
+                        w * 0.64,
+                        h * 0.62,
+                        accent,
+                    )),
+                )
+            }
+            Self::Keys(strokes) => overlay
+                .key("overlay/keystrokes")
+                .child(strokes.render(p, w, h, ink)),
+        }
+    }
+}
+
+fn sparkline(graph: &Graph, w: f32, h: f32, colour: Color) -> El {
+    let max = f32::from(
+        graph
+            .points
+            .iter()
+            .flatten()
+            .copied()
+            .max()
+            .unwrap_or(0)
+            .max(40),
+    );
+    let dx = w / graph.points.len().saturating_sub(1).max(1) as f32;
+    let mut shape = rune::Shape::new().stroke([[0., h], [w, h]], 1., colour.alpha(0.35));
+    let mut path = Vec::new();
+    for (i, value) in graph.points.iter().chain([&None]).enumerate() {
+        if let Some(value) = value {
+            path.push([i as f32 * dx, h - h * f32::from(*value) / max]);
+        } else if let Some(&end) = path.last() {
+            if path.len() == 1 {
+                path.push([end[0] + 1., end[1]]);
+            }
+            let mut area = path.clone();
+            area.extend([[end[0], h], [path[0][0], h]]);
+            shape = shape.fill(area, colour.alpha(0.16)).stroke(
+                std::mem::take(&mut path),
+                (h * 0.045).clamp(1., 4.),
+                colour,
+            );
+        }
+    }
+    el().size(w, h).shape(shape)
+}
+
+pub(crate) fn sample(s: &State, view: View) -> Content {
+    match view {
+        View::Layer => {
+            if let Some(kb) = s.sample_keyboard() {
+                let mut content = Content::layer(kb, kb.active_layer.unwrap_or(kb.default_layer));
+                content.held([0; config_protocol::KEY_BYTES]);
+                return content;
+            }
+            let layout = &keyboards::DYGMA_DEFY;
+            let mut faces = vec![Face::default(); layout.positions()];
+            for key in layout.keys {
+                faces[layout.index(key)].led = key
+                    .led
+                    .map(|led| layout.factory_color(usize::from(led)))
+                    .and_then(|entry| layout.palette.get(usize::from(entry)).copied())
+                    .map(crate::app::colour::preview)
+                    .filter(|rgb| *rgb != [0; 3]);
+            }
+            Content::Layer(Layer {
+                layout,
+                layer: 0,
+                title: tr!("overlay.layer_view").into(),
+                faces,
+            })
+        }
+        View::Speed => Content::Speed(Graph {
+            wpm: 82,
+            points: [
+                34, 41, 38, 48, 70, 74, 68, 61, 57, 52, 0, 0, 0, 55, 61, 70, 83, 86, 79, 64, 58,
+                71, 77, 69, 78, 82,
+            ]
+            .into_iter()
+            .map(|v| (v != 0).then_some(v))
+            .collect(),
+        }),
+        View::Keys => Content::Keys(Keystrokes::sample(s.manager.desktop.options.keys)),
     }
 }
 
 pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
-    let Some(frame) = &window.frame else {
-        return el();
-    };
     let screen = (cx.window_width(), cx.window_height());
-    let (x, y, w, h) = bounds(frame.layout, frame.options, screen);
-    el().w_full()
-        .h_full()
-        .child(render(frame, (w, h), cx).live_opacity(&window.alpha).pin(
-            Some(x),
-            Some(y),
-            None,
-            None,
-        ))
-}
-
-fn bounds(
-    layout: &keyboards::Keyboard,
-    options: Options,
-    (width, height): (f32, f32),
-) -> (f32, f32, f32, f32) {
-    let w = width * (f32::from(options.width_percent) / 100.);
-    let h = size(layout, w, options.background)
-        .1
-        .min((height - 80.).max(1.));
-    let spare = width - w;
-    let inset = 20_f32.min(spare / 2.);
-    let x = match options.align {
-        Alignment::Left => inset,
-        Alignment::Centre => spare / 2.,
-        Alignment::Right => spare - inset,
-    };
-    let y = if options.top { 40. } else { height - h - 40. };
-    (x, y, w, h)
+    let mut root = el().w_full().h_full();
+    for pane in &window.panes {
+        let Some(frame) = &pane.frame else { continue };
+        let appearance = frame
+            .layouts
+            .for_window(screen)
+            .unwrap_or(&frame.appearance);
+        let (x, y, w, h) = frame.content.bounds(appearance, screen);
+        let p = frame.theme.for_window(cx);
+        root = root.child(
+            frame
+                .content
+                .render(&p, appearance, (w, h))
+                .live_opacity(&pane.alpha)
+                .pin(Some(x), Some(y), None, None),
+        );
+    }
+    root
 }
 
 fn insets(background: Background) -> (f32, f32) {
@@ -147,421 +353,44 @@ pub fn overlay_snapshot(spec: &mut rune::AppSpec<State>, layout: &keyboards::Key
     spec.view = preview;
 }
 
+pub fn overlay_views_snapshot(spec: &mut rune::AppSpec<State>) {
+    spec.size = (1240., 418.);
+    spec.view = |s, cx| {
+        let p = s.manager.appearance.for_window(cx);
+        let kb = s.ready().expect("connected keyboard");
+        let mut layer = Content::layer(kb, kb.active_layer.unwrap_or_default());
+        layer.held(kb.held);
+        let o = &s.manager.desktop.options;
+        row()
+            .size(1240., 418.)
+            .items_center()
+            .padding(28.)
+            .gap(32.)
+            .fill(p.page)
+            .child(layer.render(
+                &p,
+                &o.layer,
+                size(kb.layout.unwrap(), 784., o.layer.background),
+            ))
+            .child(
+                col()
+                    .gap(22.)
+                    .items_center()
+                    .child(sample(s, View::Speed).render(&p, &o.speed.appearance, (368., 96.)))
+                    .child(sample(s, View::Keys).render(&p, &o.keys.appearance, (368., 66.))),
+            )
+    }
+}
+
 fn preview(s: &State, cx: &mut Cx<State>) -> El {
     let kb = s.ready().expect("connected keyboard");
-    let mut frame = Frame::new(
-        kb,
-        kb.active_layer.unwrap_or_default(),
-        s.manager.desktop.options,
-        s.manager.appearance,
-    );
-    frame.held(kb.held);
-    render(&frame, (cx.window_width(), cx.window_height()), cx)
-}
-
-fn render<S: 'static>(frame: &Frame, (w, h): (f32, f32), cx: &mut Cx<S>) -> El {
-    let p = frame.theme.for_window(cx);
-    let (horizontal, vertical) = insets(frame.options.background);
-    let width = (w - horizontal).max(1.);
-    let height = (h - vertical).max(1.);
-    let board = keyboard::thumbnail_with(&p, frame.layout, [width, height], |i| {
-        frame.faces[i].clone()
-    })
-    .self_center();
-    let overlay = col()
-        .key("overlay")
-        .size(w, h)
-        .layer_opacity(f32::from(frame.options.opacity) / 100.);
-    let background = match frame.options.background {
-        Background::None => return overlay.child(board),
-        Background::Theme => None,
-        Background::Custom([r, g, b]) => Some(Color::srgb_u8(r, g, b)),
-    };
-    let ink = background.map(|c| {
-        if c.luminance() > 0.18 {
-            Color::BLACK
-        } else {
-            Color::WHITE
-        }
-    });
-    let header = row()
-        .w_full()
-        .h(26.)
-        .gap(9.)
-        .items_center()
-        .child(select::number_badge(
-            &p,
-            &format!("#{}", frame.layer + 1),
-            true,
-        ))
-        .child(
-            text(frame.title.clone())
-                .font(theme::HEADING)
-                .color(ink.unwrap_or(p.text))
-                .shrink(),
-        )
-        .child(el().grow(1.))
-        .child(Icon::Keyboard.draw(ink.unwrap_or(p.muted), 16.))
-        .child(
-            text(frame.layout.display_name)
-                .font(theme::SMALL)
-                .color(ink.unwrap_or(p.soft)),
-        );
-    overlay
-        .radius(16.)
-        .padding(PADDING)
-        .gap(HEADER - 26.)
-        .fill(background.unwrap_or(p.panel))
-        .border(1., p.line)
-        .child(header)
-        .child(board)
-}
-
-fn adjustment(
-    p: &Palette,
-    (id, label, hint): (&str, &str, &str),
-    value: u16,
-    (min, max): (u16, u16),
-    display: String,
-    set: fn(&mut Options, u16),
-) -> El {
-    let span = f32::from(max - min);
-    let slider = controls::slider(
-        p,
-        format!("overlay/{id}"),
-        label,
-        f32::from(value - min) / span,
-        move |s, fraction, _| s.change_overlay(|o| set(o, min + (fraction * span).round() as u16)),
-        move |s, by, _| {
-            s.change_overlay(|o| {
-                set(
-                    o,
-                    (i32::from(value) + by).clamp(min.into(), max.into()) as u16,
-                )
-            })
-        },
-    );
-    surface::setting_row(p, label, hint, &display, slider)
-}
-
-fn timing(
-    p: &Palette,
-    label: (&str, &str, &str),
-    ms: u16,
-    max: u16,
-    set: fn(&mut Options, u16),
-) -> El {
-    let display = if ms == 0 {
-        tr!("overlay.instant").to_owned()
-    } else {
-        tr!("units.milliseconds", ms = ms)
-    };
-    adjustment(p, label, ms, (0, max), display, set)
-}
-
-fn position(p: &Palette, options: Options) -> El {
-    let mut edges = row().gap(6.).flex_wrap();
-    for (top, id, label) in [
-        (true, "Top", tr!("overlay.top")),
-        (false, "Bottom", tr!("overlay.bottom")),
-    ] {
-        edges = edges.child(controls::chip(
-            p,
-            format!("overlay/{id}"),
-            label,
-            top == options.top,
-            true,
-            move |s| s.change_overlay(|o| o.top = top),
-        ));
-    }
-    let mut alignments = row().gap(6.).flex_wrap();
-    for (align, id, label) in [
-        (Alignment::Left, "Left", tr!("nav.left")),
-        (Alignment::Centre, "Centre", tr!("overlay.centre")),
-        (Alignment::Right, "Right", tr!("nav.right")),
-    ] {
-        alignments = alignments.child(controls::chip(
-            p,
-            format!("overlay/{id}"),
-            label,
-            align == options.align,
-            true,
-            move |s| s.change_overlay(|o| o.align = align),
-        ));
-    }
-    surface::setting_row(
-        p,
-        tr!("overlay.position"),
-        tr!("overlay.position_help"),
-        "",
-        row()
-            .gap(18.)
-            .flex_wrap()
-            .shrink()
-            .child(edges)
-            .child(alignments),
+    let mut content = Content::layer(kb, kb.active_layer.unwrap_or_default());
+    content.held(kb.held);
+    content.render(
+        &s.manager.appearance.for_window(cx),
+        &s.manager.desktop.options.layer,
+        (cx.window_width(), cx.window_height()),
     )
-}
-
-fn background(s: &State, p: &Palette) -> El {
-    let desktop = &s.manager.desktop;
-    let current = desktop.options.background;
-    let hsv = desktop.background_edit.unwrap_or_else(|| match current {
-        Background::Custom(rgb) => Hsv::from_srgb8(rgb),
-        _ => Hsv::from_color(p.panel),
-    });
-    let custom = match current {
-        Background::Custom(_) => current,
-        _ => Background::Custom(hsv.to_srgb8()),
-    };
-    let mut choices = row().items_center().gap(6.).flex_wrap();
-    for (id, label, background) in [
-        ("overlay/none", tr!("overlay.none"), Background::None),
-        ("overlay/theme", tr!("actions.theme"), Background::Theme),
-        ("overlay/custom", tr!("overlay.custom"), custom),
-    ] {
-        choices = choices.child(controls::chip(
-            p,
-            id,
-            label,
-            current == background,
-            true,
-            move |s| {
-                if current == custom {
-                    s.manager.desktop.background_edit = Some(hsv);
-                }
-                s.change_overlay(|o| o.background = background);
-            },
-        ));
-    }
-    if current == custom {
-        choices = choices.child(
-            el().size(30., 30.)
-                .radius(6.)
-                .border(1., p.line)
-                .fill(hsv.to_color()),
-        );
-    }
-    let mut editor = col().gap(10.).shrink().child(choices);
-    if current == custom {
-        let apply = |s: &mut State, hsv: Hsv| {
-            s.manager.desktop.background_edit = Some(hsv);
-            s.change_overlay(|o| o.background = Background::Custom(hsv.to_srgb8()));
-        };
-        let width = (super::room() - 90.).clamp(160., 340.);
-        editor = editor.child(
-            controls::colour_picker(
-                ColorPicker::new(hsv)
-                    .size(width, 128.)
-                    .on_change(|s: &mut State, hsv, _| {
-                        s.manager.desktop.background_edit = Some(hsv)
-                    })
-                    .on_commit(move |s: &mut State, hsv, _| apply(s, hsv))
-                    .build(&p.kit()),
-                hsv,
-                apply,
-            )
-            .key("overlay/background-picker"),
-        );
-    }
-    surface::setting_row(
-        p,
-        tr!("overlay.background"),
-        tr!("overlay.background_help"),
-        "",
-        editor,
-    )
-}
-
-fn display_choices(s: &State, p: &Palette) -> El {
-    let mut displays = row().gap(6.).flex_wrap().shrink();
-    for (primary, id, label) in [
-        (false, "Follow Cursor", tr!("overlay.follow_cursor")),
-        (true, "Primary", tr!("overlay.primary")),
-    ] {
-        displays = displays.child(controls::chip(
-            p,
-            format!("overlay/{id}"),
-            label,
-            s.manager.desktop.options.primary_display == primary,
-            true,
-            move |s| s.change_overlay(|o| o.primary_display = primary),
-        ));
-    }
-    displays
-}
-
-pub(crate) fn settings(s: &State, p: &Palette) -> El {
-    let options = s.manager.desktop.options;
-    let available = options.mode != Mode::Off && s.overlay_available();
-    let mut modes = row().gap(6.).flex_wrap().shrink();
-    for mode in Mode::ALL {
-        modes = modes.child(controls::chip(
-            p,
-            mode.id(),
-            mode.label(),
-            options.mode == mode,
-            true,
-            move |s| s.change_overlay(|o| o.mode = mode),
-        ));
-    }
-    let hint = match options.mode {
-        Mode::Off => tr!("overlay.off_help"),
-        Mode::Always => tr!("overlay.always_help"),
-        Mode::Layers => tr!("overlay.layers_help"),
-        Mode::Shortcut => tr!("overlay.shortcut_help"),
-    };
-    let mut content = col().gap(16.).child(
-        surface::card(
-            p,
-            tr!("overlay.overlay"),
-            col()
-                .gap(10.)
-                .child(surface::setting_row(
-                    p,
-                    tr!("overlay.show_overlay"),
-                    hint,
-                    "",
-                    modes,
-                ))
-                .children((options.mode == Mode::Layers).then(|| {
-                    controls::check(
-                        p,
-                        "overlay/include-persistent",
-                        tr!("overlay.include_persistent"),
-                        tr!("overlay.include_persistent_help"),
-                        options.include_persistent,
-                        true,
-                        |s| s.change_overlay(|o| o.include_persistent = !o.include_persistent),
-                    )
-                }))
-                .child(
-                    row()
-                        .w_full()
-                        .items_center()
-                        .flex_wrap()
-                        .gap(12.)
-                        .child(controls::check(
-                            p,
-                            "overlay/focus",
-                            tr!("overlay.show_when_focused"),
-                            tr!("overlay.focus_help"),
-                            options.show_focused,
-                            options.mode != Mode::Off,
-                            |s| s.change_overlay(|o| o.show_focused = !o.show_focused),
-                        ))
-                        .child(el().grow(1.))
-                        .child(
-                            controls::button(
-                                p,
-                                "overlay/preview",
-                                tr!("overlay.preview_for_3s"),
-                                available,
-                                false,
-                            )
-                            .on_press(State::preview_overlay),
-                        ),
-                ),
-        )
-        .key("overlay/mode"),
-    );
-    if options.mode == Mode::Off {
-        return content;
-    }
-    content = content.child(
-        surface::card(
-            p,
-            tr!("overlay.overlay_appearance"),
-            col()
-                .gap(18.)
-                .child(surface::setting_row(
-                    p,
-                    tr!("overlay.display"),
-                    tr!("overlay.display_help"),
-                    "",
-                    display_choices(s, p),
-                ))
-                .child(position(p, options))
-                .child(adjustment(
-                    p,
-                    ("Width", tr!("overlay.width"), tr!("overlay.width_help")),
-                    options.width_percent,
-                    Options::WIDTH,
-                    tr!("units.percent", value = options.width_percent),
-                    |o, v| o.width_percent = v,
-                ))
-                .child(adjustment(
-                    p,
-                    (
-                        "Opacity",
-                        tr!("overlay.opacity"),
-                        tr!("overlay.opacity_help"),
-                    ),
-                    options.opacity,
-                    Options::OPACITY,
-                    tr!("units.percent", value = options.opacity),
-                    |o, v| o.opacity = v,
-                ))
-                .child(timing(
-                    p,
-                    ("Delay", tr!("overlay.delay"), tr!("overlay.delay_help")),
-                    options.show_delay_ms,
-                    Options::MAX_DELAY_MS,
-                    |o, v| o.show_delay_ms = v,
-                ))
-                .child(timing(
-                    p,
-                    (
-                        "Fade in",
-                        tr!("overlay.fade_in"),
-                        tr!("overlay.fade_in_help"),
-                    ),
-                    options.fade_in_ms,
-                    Options::MAX_FADE_MS,
-                    |o, v| o.fade_in_ms = v,
-                ))
-                .child(timing(
-                    p,
-                    (
-                        "Fade out",
-                        tr!("overlay.fade_out"),
-                        tr!("overlay.fade_out_help"),
-                    ),
-                    options.fade_out_ms,
-                    Options::MAX_FADE_MS,
-                    |o, v| o.fade_out_ms = v,
-                ))
-                .child(background(s, p)),
-        )
-        .key("overlay/appearance"),
-    );
-    for session in s.sessions().filter(|s| s.simulated()) {
-        let Some(kb) = session.ready() else { continue };
-        let Some(layout) = kb.layout else { continue };
-        let id = session.id;
-        let preview = col()
-            .gap(12.)
-            .child(surface::note(
-                p,
-                tr!("overlay.choose_a_layer_then_preview_it_above"),
-            ))
-            .child(layer_chips(
-                p,
-                kb,
-                kb.active_layer.unwrap_or_default(),
-                &format!("overlay/layer/{id}"),
-                move |s, layer| s.route(id, move |keyboard| keyboard.select_layer(layer)),
-            ));
-        content = content.child(surface::card(
-            p,
-            &tr!(
-                "overlay.try_it_on_a_virtual_layout_display_name",
-                layout_display_name = layout.display_name
-            ),
-            preview,
-        ));
-    }
-    content
 }
 
 #[test]
@@ -578,7 +407,7 @@ fn only_the_keyboard_is_visible_without_a_background() {
         Background::Theme,
         Background::Custom([20, 40, 60]),
     ] {
-        state.manager.desktop.options.background = background;
+        state.manager.desktop.options.layer.background = background;
         let dimensions = size(layout, 800., background);
         let mut rt = rune::Runtime::new(state, preview, dimensions, env);
         rt.frame(1.);
@@ -649,7 +478,6 @@ fn primary_display_is_pinned_even_when_listed_second() {
 
 #[test]
 fn overlay_uses_logical_display_width_and_fits_both_orientations() {
-    let layout = &keyboards::DYGMA_DEFY;
     for (width, height, scale) in [
         (3840., 2160., 1.),
         (1440., 3440., 1.),
@@ -658,14 +486,14 @@ fn overlay_uses_logical_display_width_and_fits_both_orientations() {
         (5120., 1440., 1.),
     ] {
         let logical = (width / scale, height / scale);
-        for align in [Alignment::Left, Alignment::Centre, Alignment::Right] {
+        for align in [0, 5000, 10000] {
             for width_percent in [10, 20, 40, 60, 99, 100] {
-                let options = Options {
+                let options = Appearance {
                     width_percent,
-                    align,
+                    x: align,
                     ..Default::default()
                 };
-                let (x, y, w, h) = bounds(layout, options, logical);
+                let (x, y, w, h) = sample(&State::new(), View::Layer).bounds(&options, logical);
                 assert!((w / logical.0 - f32::from(width_percent) / 100.).abs() < 0.0001);
                 assert!(x >= 0. && y >= 0. && x + w <= logical.0 && y + h <= logical.1);
                 if width_percent == 100 {

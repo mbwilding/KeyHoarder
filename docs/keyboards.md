@@ -150,7 +150,7 @@ The build isolates shared package outputs in `target/controllers/<artifact>` and
 
 ### Overlay key
 
-Use `Overlay` in a layout or a multi action entry. A dedicated key toggles the desktop Overlay on tap and shows it temporarily on hold. Set only the hold action to `Overlay` to keep the current tap. The controller resolves gestures before sending the [Overlay event](config-protocol.md) to the desktop app.
+Use `Overlay` in a layout or a multi action entry. A dedicated key switches all desktop views off or restores their previous settings. To keep the current tap action, assign `Overlay` only to **Hold**. Releasing the key leaves the views in their new state. The controller resolves gestures before sending the [Overlay event](config-protocol.md) to the desktop app.
 
 The [key names](../crates/hid-reports/src/names.rs) reserve `0xef00..=0xefff` for desktop actions. `Overlay` is `0xef00`. Keep the full code when storing multi actions. Board preview codes start at `0xf00d` and cannot use this range.
 

@@ -35,19 +35,17 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 
 ### Desktop overlay and system tray
 
-The [desktop app](https://github.com/mbwilding/KeyHoarder/releases) can show your active layer and highlight held keys over other apps. Layer changes appear instantly. Clicks pass through to the app underneath.
+The [desktop app](https://github.com/mbwilding/KeyHoarder/releases) can show your active layer, typing speed and recent keystrokes over KeyHoarder and other apps. Clicks pass through to the app underneath.
 
-[![Desktop overlay showing the current Defy layer and held keys](docs/images/overlay.png)](docs/overlay.md)
+[![Defy layer with held keys, a typing speed graph and three recent shortcuts](docs/images/overlay-views.png)](docs/overlay.md)
 
-Overlay starts **Off**. Open **Home → Settings → Overlay** and choose **Always**, **Other layers** or **On key**. Set a delay to skip brief layer changes. Choose the display, position and background colour, then adjust the fade in and fade out independently.
+Open **Overlay** from Home or the keyboard editor. Each view can follow the cursor with its own position and size on each screen, or stay pinned to one monitor. All three start off. **All keys** can expose passwords.
 
-Tap an Overlay key to toggle the layout or hold it for a quick look. Each keyboard can have its own key. See the [overlay guide](docs/overlay.md) for supported firmware, setup and multiple keyboards.
-
-Choose **Hide to tray** to keep the overlay running in the background. Right click the tray icon to check its status or change modes. To start hidden at sign in, enable **Start at login** and **Start in tray** in [desktop settings](apps/configurator/README.md#desktop-settings).
+Assign an **Overlay** key to hide all views and press it again to restore them. Choose **Hide to tray** to keep the app running in the background. See the [overlay guide](docs/overlay.md) for setup, privacy and firmware support.
 
 ### Manage your keyboards
 
-* **Connect several keyboards at once.** One keyboard opens directly by default. In the desktop app, turn off **Open editor for one keyboard** in **Home → Settings** to stay on Home. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
+* **Connect several keyboards at once.** One keyboard opens directly by default. In the desktop app, turn off **Open editor for one keyboard** in **App settings** to stay on Home. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
 * **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.

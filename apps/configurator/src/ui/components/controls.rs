@@ -6,21 +6,35 @@ use crate::ui::theme::{self, Palette};
 use rune::{El, Phase, TextEdit, col, el, row, text, text_input};
 use rune_kit::{ScrollBar, ScrollBarStyle};
 
-fn download_link(s: &State, p: &Palette, key: &str) -> El {
-    let (label, url) = s.manager.updates.download();
-    text(label.clone())
-        .key(key.to_owned())
-        .font(theme::STRONG)
-        .color(if p.dark { p.accent_soft } else { p.accent })
-        .hover_brightness(1.15)
+pub fn project_link(p: &Palette, key: &'static str, label: &str, url: impl Into<String>) -> El {
+    row()
+        .key(key)
+        .h(36.)
+        .center()
+        .radius(theme::RADIUS)
+        .fill(p.card)
+        .border(1., p.line)
+        .hover_brightness(if p.dark { 1.25 } else { 0.94 })
         .label(label)
         .focusable(true)
         .href(url)
 }
 
-pub fn desktop_release(s: &State, p: &Palette) -> Option<El> {
+fn download_link(s: &State, p: &Palette, key: &'static str, label: &str) -> El {
+    let (help, url) = s.manager.updates.download();
+    let ink = if p.dark { p.accent_soft } else { p.accent };
+    project_link(p, key, label, url)
+        .description(&help)
+        .help(help)
+        .px(10.)
+        .gap(6.)
+        .child(Icon::Download.draw(ink, 18.))
+        .child(text(label).font(theme::STRONG).color(ink))
+}
+
+pub fn desktop_release(s: &State, p: &Palette, key: &'static str) -> Option<El> {
     #[cfg(target_arch = "wasm32")]
-    return Some(download_link(s, p, "desktop-download"));
+    return Some(download_link(s, p, key, tr!("updates.desktop")));
     #[cfg(not(target_arch = "wasm32"))]
     {
         if !firmware_installer::Package::hosted() {
@@ -37,7 +51,7 @@ pub fn desktop_release(s: &State, p: &Palette) -> Option<El> {
                         .font(theme::STRONG)
                         .color(p.text),
                 )
-                .child(download_link(s, p, "desktop-download")),
+                .child(download_link(s, p, key, tr!("updates.download"))),
         )
     }
 }
@@ -56,7 +70,12 @@ pub fn overlay_hint(s: &State, p: &Palette) -> El {
                 .wrap()
                 .shrink(),
         )
-        .child(download_link(s, p, "overlay-download"))
+        .child(download_link(
+            s,
+            p,
+            "overlay-download",
+            tr!("updates.download"),
+        ))
 }
 
 pub fn experimental(p: &Palette) -> El {
@@ -382,8 +401,9 @@ pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: Icon) -> E
 fn tool_icon(label: &str) -> Option<Icon> {
     Some(match label {
         v if v == tr!("devices.install_firmware") => Icon::Firmware,
-        v if v == tr!("devices.add_virtual") => Icon::Add,
-        v if v == tr!("app.settings") => Icon::Settings,
+        v if v == tr!("devices.add_virtual") => Icon::Keyboard,
+        v if v == tr!("app.app_settings") => Icon::AppSettings,
+        v if v == tr!("overlay.overlay") => Icon::Layers,
         v if v == tr!("layout.exit_keyboard_view") => Icon::Collapse,
         v if v == tr!("firmware.back_to_keyboard") => Icon::Back,
         v if v == tr!("layout.rename") => Icon::Edit,

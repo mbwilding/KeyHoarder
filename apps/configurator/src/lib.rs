@@ -319,13 +319,40 @@ const SCENES: &[Scene] = scenes!(
     #[cfg(not(target_arch = "wasm32"))]
     ("overlay", demo_live),
     #[cfg(not(target_arch = "wasm32"))]
+    ("overlay-views", |s| {
+        demo_live(s);
+        s.manager.desktop.options.keys.limit = 3;
+    }),
+    #[cfg(not(target_arch = "wasm32"))]
     ("app-settings", |s| {
         demo(s);
         s.go_home();
-        s.manager.desktop.options.mode = app::overlay::Mode::Layers;
-        s.manager.desktop.options.background = app::overlay::Background::Custom([26, 32, 56]);
-        s.ui.app_settings = true;
+        s.ui.desktop_panel = Some(app::DesktopPanel::App);
         s.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
+    }),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("overlay-settings", |s| {
+        demo(s);
+        s.overlay_displays(
+            [("DP-1", (1920, 1080)), ("DP-2", (1080, 1920))]
+                .into_iter()
+                .enumerate()
+                .map(|(i, (name, size))| rune::Display {
+                    id: None,
+                    name: Some(name.into()),
+                    position: (if i == 0 { 0 } else { 1920 }, 0),
+                    primary: i == 0,
+                    scale: 1.,
+                    size,
+                })
+                .collect(),
+        );
+        s.ui.desktop_panel = Some(app::DesktopPanel::Overlay);
+        s.manager.desktop.options.mode = app::overlay::Mode::Layers;
+        s.manager.desktop.options.enabled = true;
+        s.manager.desktop.options.speed.mode = app::overlay::SpeedMode::Typing;
+        s.manager.desktop.options.keys.mode = app::overlay::KeyMode::Shortcuts;
+        s.manager.desktop.options.layer.background = app::overlay::Background::Custom([26, 32, 56]);
     }),
     ("home", |s| {
         demo(s);
@@ -368,6 +395,8 @@ pub fn start() {
     };
     let appearance = app::panel::load_appearance();
     let app = rune::App::new(app_spec()).color_scheme(appearance.scheme());
+    #[cfg(not(target_arch = "wasm32"))]
+    let app = app.titlebar(ui::window::TITLEBAR);
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
     let app = {

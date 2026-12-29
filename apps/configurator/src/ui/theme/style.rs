@@ -71,14 +71,15 @@ impl Palette {
             (14., TOOL)
         };
         let icon = match label {
-            v if v == tr!("app.settings") => Some(Icon::Settings),
+            v if v == tr!("app.app_settings") => Some(Icon::AppSettings),
+            v if v == tr!("overlay.overlay") => Some(Icon::Layers),
             v if v == tr!("actions.edit") => Some(Icon::Edit),
             v if v == tr!("macros.run") && ui::room() >= 1000. => Some(Icon::Play),
             v if v == tr!("dialogs.clear") && ui::room() >= 1000. => Some(Icon::Delete),
             v if v == tr!("devices.remove") || v == tr!("layout.delete") => Some(Icon::Delete),
             v if v == tr!("devices.disconnect") => Some(Icon::Close),
-            v if v == tr!("devices.add_virtual")
-                || v == tr!("picker.new_macro")
+            v if v == tr!("devices.add_virtual") => Some(Icon::Keyboard),
+            v if v == tr!("picker.new_macro")
                 || v == tr!("layout.new_chord")
                 || v == tr!("macros.add_to_timeline") =>
             {
@@ -88,7 +89,7 @@ impl Palette {
             v if v == tr!("firmware.get_latest_firmware")
                 || v == tr!("install.get_matching_firmware") =>
             {
-                Some(Icon::Backup)
+                Some(Icon::Download)
             }
             v if v == tr!("firmware.choose_a_file")
                 || v == tr!("install.choose_neuron_file")

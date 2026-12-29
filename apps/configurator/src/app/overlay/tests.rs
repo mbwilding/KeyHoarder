@@ -3,7 +3,7 @@ use config_protocol::Event;
 
 #[test]
 fn background_defaults_to_none_and_reads_saved_colours() {
-    assert_eq!(Options::default().background, Background::None);
+    assert_eq!(Options::default().layer.background, Background::None);
     for (json, background) in [
         ("{}", Background::None),
         (r#"{"background":null}"#, Background::None),
@@ -14,7 +14,7 @@ fn background_defaults_to_none_and_reads_saved_colours() {
         ),
     ] {
         let options = Options::from_saved(json).unwrap();
-        assert_eq!(options.background, background);
+        assert_eq!(options.layer.background, background);
         let saved = serde_json::to_string(&options).unwrap();
         assert_eq!(Options::from_saved(&saved), Some(options));
     }
@@ -47,11 +47,10 @@ fn every_model_follows_the_device_and_respects_its_default_layer() {
 }
 
 #[test]
-fn on_key_follows_resolved_actions_across_layers_and_ignores_raw_keys() {
+fn overlay_action_toggles_once_per_tap_or_hold_on_every_model() {
     for board in keyboards::ALL {
         let mut s = State::new();
         s.connect_virtual(board);
-        s.change_overlay(|o| o.mode = Mode::Shortcut);
         let tap = Event::Overlay {
             toggle: true,
             held: false,
@@ -67,23 +66,22 @@ fn on_key_follows_resolved_actions_across_layers_and_ignores_raw_keys() {
         let mut keys = [0; KEY_BYTES];
         keys[0] = 1;
         s.device_event(Event::Keys(keys));
+        s.sync_overlay();
         assert!(s.overlay_source().is_none());
-        s.device_event(hold);
-        s.device_event(Event::Layer(1));
+        for event in [hold, hold, Event::Layer(1), release] {
+            s.device_event(event);
+            s.sync_overlay();
+            assert!(s.overlay_source().is_some());
+        }
         let stamp = s.overlay_source().unwrap().0;
         assert_eq!(stamp.held, keys);
         assert_eq!(stamp.layer, 1);
-        s.device_event(release);
+        s.device_event(tap);
+        s.sync_overlay();
         assert!(s.overlay_source().is_none());
         s.device_event(tap);
-        s.device_event(hold);
-        s.device_event(release);
+        s.sync_overlay();
         assert!(s.overlay_source().is_some());
-        s.device_event(tap);
-        assert!(s.overlay_source().is_none());
-        s.change_overlay(|o| o.mode = Mode::Off);
-        s.device_event(tap);
-        assert!(s.overlay_source().is_none());
     }
 }
 
@@ -108,143 +106,165 @@ fn background_sessions_follow_activity_and_remove_stale_images() {
 }
 
 #[test]
-fn focused_overlay_is_opt_in_except_for_explicit_previews() {
-    let mut s = State::new();
-    s.connect_demo();
-    s.change_overlay(|o| o.mode = Mode::Always);
-    s.manager.desktop.focused = true;
-    assert!(s.overlay_source().is_none());
-    s.change_overlay(|o| o.show_focused = true);
-    assert!(s.overlay_source().is_some());
-    s.change_overlay(|o| o.show_focused = false);
-    s.manager.desktop.preview_until = Some(3.);
-    assert!(s.overlay_source().is_some());
-    s.change_overlay(|o| o.mode = Mode::Off);
-    assert!(s.overlay_source().is_none());
-}
-
-#[test]
 fn saved_overlay_dimensions_override_the_defaults() {
     let mut options = Options::from_saved(r#"{"width":1400,"opacity":80}"#).unwrap();
     options.validate();
-    assert_eq!((options.width_percent, options.opacity), (31, 80));
-    options.width_percent = u16::MAX;
+    assert_eq!(
+        (options.layer.width_percent, options.layer.opacity),
+        (31, 80)
+    );
+    options.layer.width_percent = u16::MAX;
     options.validate();
-    assert_eq!(options.width_percent, 100);
+    assert_eq!(options.layer.width_percent, 100);
 }
 
 #[test]
 fn saved_options_validate_size_and_ignore_old_key_selections() {
-    let mut options: Options =
-        serde_json::from_str(r#"{"mode":"Shortcut","shortcut":17}"#).unwrap();
+    let mut options: Options = Options::from_saved(r#"{"mode":"Shortcut","shortcut":17}"#).unwrap();
     assert_eq!(
         options,
         Options {
-            mode: Mode::Shortcut,
+            mode: Mode::Always,
             ..Options::default()
         }
     );
-    options.width_percent = 1;
-    options.opacity = 300;
-    options.fade_in_ms = 6000;
-    options.fade_out_ms = 6000;
-    options.show_delay_ms = 6000;
+    options.layer.width_percent = 1;
+    options.layer.opacity = 300;
+    options.layer.fade_in_ms = 6000;
+    options.layer.fade_out_ms = 6000;
+    options.layer.show_delay_ms = 6000;
     options.validate();
-    assert_eq!(options.width_percent, Options::WIDTH.0);
-    assert_eq!(options.opacity, Options::OPACITY.1);
-    assert_eq!(options.fade_in_ms, 1000);
-    assert_eq!((options.show_delay_ms, options.fade_out_ms), (5000, 1000));
+    assert_eq!(options.layer.width_percent, Appearance::WIDTH.0);
+    assert_eq!(options.layer.opacity, Appearance::OPACITY.1);
+    assert_eq!(options.layer.fade_in_ms, 1000);
+    assert_eq!(
+        (options.layer.show_delay_ms, options.layer.fade_out_ms),
+        (5000, 1000)
+    );
     let saved = serde_json::to_string(&options).unwrap();
     assert_eq!(serde_json::from_str::<Options>(&saved).unwrap(), options);
     assert!(!saved.contains("shortcut"));
 }
 
 #[test]
-fn shared_options_keep_overlay_keys_independent() {
+fn keystroke_limits_migrate_and_slider_values_survive_restart() {
+    for (json, limit) in [
+        (r#"{"keys":{"history":false,"limit":3}}"#, 1),
+        (r#"{"keys":{"history":true,"limit":4}}"#, 4),
+        (r#"{"keys":{"limit":0}}"#, 1),
+        (r#"{"keys":{"limit":99}}"#, 10),
+    ] {
+        let mut options = Options::from_saved(json).unwrap();
+        assert_eq!(options.keys.limit, limit);
+        options.speed.window = 7;
+        options.speed.history = 73;
+        let saved = serde_json::to_string(&options).unwrap();
+        assert_eq!(Options::from_saved(&saved), Some(options));
+    }
+}
+
+#[test]
+fn a_background_keyboard_toggles_every_view_without_losing_preferences_or_replaying_input() {
     let mut s = State::new();
     s.connect_demo();
-    s.change_overlay(|o| o.mode = Mode::Shortcut);
     let first = s.id;
     s.add_virtual(&keyboards::ZSA_VOYAGER);
-    let second = s.id;
-    s.go_home();
-    let tap = Event::Overlay {
+    s.change_overlay(|o| {
+        o.mode = Mode::Layers;
+        o.speed.mode = SpeedMode::Typing;
+        o.keys.mode = KeyMode::All;
+        o.speed.appearance.x = 700;
+        o.keys.limit = 3;
+    });
+    let before = s.manager.desktop.options;
+    s.device_event(Event::Keys([0; KEY_BYTES]));
+    let key = s
+        .ready()
+        .unwrap()
+        .keys
+        .iter()
+        .position(|code| *code == 4)
+        .unwrap();
+    s.simulate_key(key);
+    assert!(s.overlay.input.last_key().is_some());
+    let action = Event::Overlay {
         toggle: true,
         held: false,
     };
-    s.route(first, |s| s.device_event(tap));
-    s.route(second, |s| s.device_event(tap));
-    assert_eq!(s.overlay_source().unwrap().0.id, second);
-    s.route(second, |s| s.device_event(tap));
-    assert_eq!(s.overlay_source().unwrap().0.id, first);
-    s.change_overlay(|o| o.mode = Mode::Off);
-    s.change_overlay(|o| o.mode = Mode::Shortcut);
-    assert!(s.overlay_source().is_none());
+    s.route(first, |k| k.device_event(action));
+    assert!(!s.manager.desktop.options.enabled);
+    assert!(s.overlay.input.last_key().is_none());
+    assert!(s.overlay.input.last_typing().is_none());
+    s.device_event(action);
+    s.sync_overlay();
+    assert_eq!(s.manager.desktop.options, before);
+    let saved = serde_json::to_string(&before).unwrap();
+    assert_eq!(Options::from_saved(&saved), Some(before));
+    assert!(s.overlay.input.keys(Instant::now(), before.keys).is_none());
 }
 
 #[test]
-fn holding_another_overlay_key_temporarily_takes_over_a_pinned_layout() {
-    let mut s = State::new();
-    s.connect_virtual(&keyboards::DYGMA_DEFY);
-    s.change_overlay(|o| o.mode = Mode::Shortcut);
-    let defy = s.id;
-    s.add_virtual(&keyboards::ZSA_MOONLANDER);
-    let moonlander = s.id;
-    s.go_home();
-    s.route(defy, |s| {
-        s.device_event(Event::Overlay {
-            toggle: true,
-            held: false,
-        });
-        s.simulate_key(17);
-    });
-    let hold = |held| Event::Overlay {
-        toggle: false,
-        held,
-    };
-    s.route(moonlander, |s| s.device_event(hold(true)));
-    s.route(defy, |s| s.simulate_key(17));
-    let (stamp, kb) = s.overlay_source().unwrap();
-    assert_eq!(stamp.id, moonlander);
-    assert_eq!(kb.layout, Some(&keyboards::ZSA_MOONLANDER));
-    s.route(moonlander, |s| s.device_event(Event::Layer(1)));
-    assert_eq!(s.overlay_source().unwrap().0.layer, 1);
-    s.route(moonlander, |s| s.device_event(hold(false)));
-    let (stamp, kb) = s.overlay_source().unwrap();
-    assert_eq!((stamp.id, stamp.layer), (defy, 0));
-    assert_eq!(kb.layout, Some(&keyboards::DYGMA_DEFY));
-}
-
-#[test]
-fn tray_tracks_the_shared_mode_and_active_keyboard() {
+fn tray_tracks_the_master_switch_and_offers_a_separate_privacy_control() {
     let mut s = State::new();
     assert_eq!(s.overlay_status(), "Disabled");
-    s.change_overlay(|o| o.mode = Mode::Shortcut);
+    s.change_overlay(|o| o.mode = Mode::Layers);
     assert_eq!(s.overlay_status(), "Waiting for a keyboard");
     s.connect_demo();
-    assert_eq!(s.overlay_status(), "Waiting for the Overlay key");
-    for mode in Mode::ALL {
-        s.change_overlay(|o| o.mode = mode);
-        let menu = tray_menu(s.manager.desktop.options.mode, s.overlay_status());
-        let TrayItem::Submenu { items, .. } = &menu[1] else {
-            panic!("Missing Overlay menu")
-        };
-        let checked: Vec<_> = items
-            .iter()
-            .filter_map(|item| match item {
-                TrayItem::Check {
-                    id, checked: true, ..
-                } => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(checked, [mode.id()]);
+    assert_eq!(s.overlay_status(), "Waiting for a layer change");
+    for keys in [KeyMode::Shortcuts, KeyMode::All, KeyMode::Off] {
+        s.change_overlay(|o| o.keys.mode = keys);
+        for _ in 0..2 {
+            let options = s.manager.desktop.options;
+            let menu = tray_menu(options, s.overlay_status());
+            let TrayItem::Submenu { items, .. } = &menu[1] else {
+                panic!("Missing Overlay menu")
+            };
+            assert!(items.iter().any(|i|matches!(i,TrayItem::Check{id,checked,..} if id=="overlay-master" && *checked==options.enabled)));
+            assert_eq!(items.len(), if keys == KeyMode::Off { 3 } else { 4 });
+            s.toggle_overlay();
+        }
     }
-    s.change_overlay(|o| o.mode = Mode::Always);
-    s.manager.desktop.shown = Some(s.overlay_source().unwrap().0);
-    assert_eq!(s.overlay_status(), keyboards::DYGMA_DEFY.display_name);
-    s.change_overlay(|o| o.mode = Mode::Off);
-    assert_eq!(s.overlay_status(), "Disabled");
+}
+
+#[test]
+fn saved_positions_and_monitors_migrate_and_disconnected_displays_fall_back() {
+    let options = Options::from_saved(
+        r#"{"mode":"Layers","align":"Right","top":true,"primary_display":true}"#,
+    )
+    .unwrap();
+    assert!(options.enabled);
+    assert_eq!((options.layer.x, options.layer.y), (10000, 0));
+    let mut d = Desktop {
+        options,
+        ..Default::default()
+    };
+    let monitor = |name: &str, width, primary| rune::Display {
+        name: Some(name.into()),
+        size: (width, 1080),
+        position: (0, 0),
+        primary,
+        id: None,
+        scale: 1.,
+    };
+    d.replace_displays(vec![
+        monitor("DP-1", 1920, true),
+        monitor("DP-2", 2560, false),
+    ]);
+    d.options.keys.appearance.display = d.monitor_choice(1);
+    assert!(!d.same_display(View::Layer, View::Keys));
+    d.replace_displays(vec![
+        monitor("DP-2", 2560, false),
+        monitor("DP-1", 1920, true),
+    ]);
+    assert_eq!(d.screen(View::Keys).0, 2560.);
+    d.replace_displays(vec![monitor("DP-1", 1920, true)]);
+    assert!(d.same_display(View::Layer, View::Keys));
+    assert_eq!(d.screen(View::Keys).0, 1920.);
+    d.replace_displays(vec![
+        monitor("DP-1", 1920, true),
+        monitor("DP-2", 2560, false),
+    ]);
+    assert_eq!(d.screen(View::Keys).0, 2560.);
 }
 
 #[test]
@@ -264,23 +284,22 @@ fn show_delay_requires_a_continuous_trigger_from_one_keyboard() {
 
 #[test]
 fn delayed_reveal_gets_the_full_fade_without_rebuilding_the_keyboard() {
-    let options = Options {
-        mode: Mode::Always,
+    let options = Appearance {
         width_percent: 40,
         opacity: 85,
         show_delay_ms: 2000,
         fade_in_ms: 100,
-        ..Options::default()
+        ..Appearance::default()
     };
     let mut state = State::new();
     state.connect_virtual(&keyboards::DYGMA_DEFY);
     let mut window = Window::new(App::new(crate::app_spec()).handle());
-    window.frame = Some(Frame::new(
-        state.ready().unwrap(),
-        0,
-        options,
-        state.manager.appearance,
-    ));
+    window.panes[0].frame = Some(Frame {
+        content: Content::layer(state.ready().unwrap(), 0),
+        appearance: options,
+        layouts: Default::default(),
+        theme: state.manager.appearance,
+    });
     let mut tx = rune::Tx::default();
     let mut delay = ShowDelay::default();
     let trigger = Instant::now();
@@ -292,10 +311,10 @@ fn delayed_reveal_gets_the_full_fade_without_rebuilding_the_keyboard() {
         delay.waiting(Some(state.id), options.show_delay_ms, request),
         None
     );
-    window.prepare_reveal(options.fade_in_ms, &mut tx);
+    window.panes[0].prepare_reveal(options.fade_in_ms, &mut tx);
     let ready = request + Duration::from_millis(140);
     window.advance(ready, &mut tx);
-    let initial = window.alpha.get();
+    let initial = window.panes[0].alpha.get();
     assert!(initial > 0. && (255. * initial).round() == 0.);
     assert!(tx.wakes.is_empty());
 
@@ -306,7 +325,7 @@ fn delayed_reveal_gets_the_full_fade_without_rebuilding_the_keyboard() {
     let mut rt = rune::Runtime::new(window, crate::ui::overlay::view, (1920., 1080.), env);
     rt.frame(0.);
     let commits = rt.present_view_commits();
-    rt.state.begin_reveal(ready, &mut tx);
+    rt.state.panes[0].begin_reveal(ready, &mut tx);
     for ms in (5..=100).step_by(5) {
         assert_eq!(tx.wakes.pop(), Some(Duration::ZERO));
         rt.state.advance(ready + Duration::from_millis(ms), &mut tx);
@@ -320,13 +339,13 @@ fn delayed_reveal_gets_the_full_fade_without_rebuilding_the_keyboard() {
         assert!((overlay.opacity * overlay.layer_opacity - expected).abs() < 0.001);
         assert_eq!(rt.present_view_commits(), commits);
     }
-    assert!(rt.state.fade.is_none());
+    assert!(rt.state.panes[0].fade.is_none());
     assert!(tx.wakes.is_empty());
 }
 
 #[test]
 fn late_surface_callbacks_cannot_restart_cancelled_or_reversed_fades() {
-    let mut window = Window::new(App::new(crate::app_spec()).handle());
+    let mut window = Pane::new();
     let mut tx = rune::Tx::default();
     let now = Instant::now();
     window.prepare_reveal(100, &mut tx);
@@ -394,7 +413,7 @@ fn other_layers_uses_live_bindings_and_follows_discard() {
 fn including_persistent_layers_survives_restart_and_skips_the_default() {
     let previous = Options::from_saved(r#"{"mode":"Layers","fade_in_ms":100}"#).unwrap();
     assert!(!previous.include_persistent);
-    assert_eq!(previous.fade_in_ms, 100);
+    assert_eq!(previous.layer.fade_in_ms, 100);
     let options = Options {
         include_persistent: true,
         ..previous
@@ -478,10 +497,10 @@ fn short_fades_have_no_minimum_duration() {
 
 #[test]
 fn follow_cursor_is_default_and_primary_is_remembered() {
-    assert!(!Options::default().primary_display);
+    assert_eq!(Options::default().layer.display, DisplayChoice::Cursor);
     let saved = Options::from_saved(r#"{"primary_display":true,"width":2700}"#).unwrap();
-    assert!(saved.primary_display);
-    assert_eq!(saved.width_percent, 60);
+    assert_eq!(saved.layer.display, DisplayChoice::Primary);
+    assert_eq!(saved.layer.width_percent, 60);
     assert_eq!(
         Options::from_saved(&serde_json::to_string(&saved).unwrap()).unwrap(),
         saved

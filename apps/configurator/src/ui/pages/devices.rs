@@ -3,10 +3,13 @@
 use crate::app::{Link, State};
 use crate::device;
 use crate::i18n::{LANGUAGE, language_name};
-use crate::ui::components::{battery, catalogue, controls, keyboard, select, surface};
+use crate::ui::components::{battery, catalogue, controls, keyboard, nav, select, surface};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
+
+const SPACING: f32 = 12.;
+const PREVIEW_INSET: f32 = 10.;
 
 fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
     let narrow = crate::ui::room() < 440.;
@@ -25,7 +28,79 @@ fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
         )
 }
 
-fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
+#[derive(Clone, Copy)]
+struct CardSize {
+    width: f32,
+    preview: f32,
+    padding: f32,
+    gap: f32,
+}
+
+fn device_grid(s: &State, p: &Palette, width: f32, height: f32, count: usize) -> El {
+    const GAP: f32 = 16.;
+    const MIN_CARD_WIDTH: f32 = 307.;
+    let capacity = (((width + GAP) / (MIN_CARD_WIDTH + GAP)) as usize).clamp(1, count);
+    let mut details = 0_f32;
+    let mut aspect = f32::INFINITY;
+    for session in s.sessions() {
+        let kb = session.ready().unwrap();
+        let mut extra = 0.;
+        if kb.battery_sides().is_some() {
+            extra += 72.;
+            if session.needs_link_refresh() {
+                extra += p.button_height() + 6.;
+            }
+        }
+        if let Some(layout) = kb.layout {
+            aspect = aspect.min(layout.width / layout.height);
+            if layout.experimental {
+                extra += 30.;
+            }
+        }
+        details = details.max(extra);
+    }
+    let fit = |columns: usize| {
+        let rows = count.div_ceil(columns);
+        let columns = count.div_ceil(rows);
+        let available = (width + GAP) / columns as f32 - GAP;
+        let height = (height + GAP) / rows as f32 - GAP;
+        let (padding, gap) = if height < 640. { (12., 8.) } else { (16., 12.) };
+        let controls = 48. + p.button_height() + padding * 2. + gap * 3.;
+        let inset = 2. * (padding + PREVIEW_INSET);
+        let board_height = (height - controls - details - 2. * PREVIEW_INSET).max(70.);
+        let width = (board_height * aspect + inset)
+            .max(MIN_CARD_WIDTH)
+            .min(available);
+        let preview = board_height.min((width - inset) / aspect) + 2. * PREVIEW_INSET;
+        (
+            columns,
+            CardSize {
+                width,
+                preview,
+                padding,
+                gap,
+            },
+        )
+    };
+    let (columns, size) = (1..=capacity)
+        .map(fit)
+        .max_by(|(_, a), (_, b)| a.preview.total_cmp(&b.preview))
+        .unwrap();
+    el().key("device-grid")
+        .w((size.width + GAP) * columns as f32 - GAP)
+        .self_center()
+        .equal_columns(columns)
+        .gap(GAP)
+        .children(s.sessions().map(|session| connected(p, session, size)))
+}
+
+fn connected(p: &Palette, session: &State, size: CardSize) -> El {
+    let CardSize {
+        width,
+        preview,
+        padding,
+        gap,
+    } = size;
     let kb = session.ready().unwrap();
     let id = session.id;
     let virtual_board = session.simulated();
@@ -39,9 +114,9 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
     );
     let mut card = col()
         .key(key("session"))
-        .w(width)
-        .padding(if compact { 12. } else { 16. })
-        .gap(if compact { 8. } else { 12. })
+        .w_full()
+        .padding(padding)
+        .gap(gap)
         .radius(12.)
         .fill(p.card)
         .border(1., p.line)
@@ -98,15 +173,25 @@ fn connected(p: &Palette, session: &State, width: f32, compact: bool) -> El {
         if layout.experimental {
             card = card.child(controls::experimental(p).key(key("experimental")));
         }
-        let w = (width - 52.).min(if compact { 215. } else { 340. });
         card = card.child(
             el().key(key("home-preview"))
                 .w_full()
-                .h((w * 0.48).max(90.))
+                .h(preview)
                 .center()
                 .fill(p.well)
                 .radius(theme::RADIUS)
-                .child(keyboard::thumbnail(p, layout, [w, w * 0.44], Some(kb))),
+                .child(
+                    keyboard::thumbnail(
+                        p,
+                        layout,
+                        [
+                            width - 2. * (padding + PREVIEW_INSET),
+                            preview - 2. * PREVIEW_INSET,
+                        ],
+                        Some(kb),
+                    )
+                    .key(key("home-keyboard")),
+                ),
         );
     }
     let sub = if kb.dirty {
@@ -226,11 +311,7 @@ fn tools(s: &State, p: &Palette) -> El {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let settings = |s: &mut State| {
-            s.ui.app_settings = true;
-            s.overlay_displays(rune::displays());
-            s.load_startup(false);
-        };
+        use crate::app::DesktopPanel;
         let compact = crate::ui::room() < 860.;
         let action = if compact {
             controls::tool
@@ -240,7 +321,7 @@ fn tools(s: &State, p: &Palette) -> El {
         row()
             .items_center()
             .flex_wrap()
-            .gap(if compact { 6. } else { 10. })
+            .gap(6.)
             .child(action(
                 p,
                 "nav/Firmware",
@@ -255,13 +336,7 @@ fn tools(s: &State, p: &Palette) -> El {
                 true,
                 add,
             ))
-            .child(action(
-                p,
-                "app-settings",
-                tr!("app.settings"),
-                true,
-                settings,
-            ))
+            .children(DesktopPanel::ALL.map(|panel| panel.button(p, compact)))
             .child(el().size(1., 24.).fill(p.line))
             .child(project_links(p))
     }
@@ -335,20 +410,28 @@ fn language(s: &State, p: &Palette, height: f32) -> El {
 }
 
 fn choices(s: &State, p: &Palette, height: f32) -> El {
-    let compact = height < 760.;
     let choosing = s.ui.choosing_virtual;
     let narrow = crate::ui::narrow();
-    #[cfg(not(target_arch = "wasm32"))]
-    if s.ui.app_settings {
-        return settings(s, p);
-    }
-    let mut list = col().w_full().gap(12.);
+    let mut list = col().w_full().gap(SPACING);
     let stacked =
         !choosing && (crate::ui::room() < 360. || (cfg!(target_arch = "wasm32") && narrow));
-    let heading = if stacked { col() } else { row().items_center() };
-    let mut brand = row().items_center().gap(10.).grow(1.);
+    let heading = if stacked {
+        col()
+    } else {
+        row().items_center().flex_wrap()
+    };
+    let mut brand = row()
+        .h(crate::ui::HEADER_ROW)
+        .items_center()
+        .gap(10.)
+        .grow(1.);
     if !choosing || crate::ui::room() >= 350. {
-        brand = brand.child(crate::ui::components::nav::logo(p, 36., choosing));
+        let logo = nav::logo(p, nav::LOGO, choosing);
+        brand = brand.child(if choosing {
+            logo
+        } else {
+            logo.key("home-logo")
+        });
     }
     if choosing || stacked || crate::ui::room() >= 510. {
         let title = if choosing {
@@ -369,7 +452,13 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         }
         brand = brand.child(language(s, p, height));
     }
-    list = list.child(heading.w_full().gap(12.).child(brand).child(tools(s, p)));
+    list = list.child(
+        heading
+            .w_full()
+            .gap(SPACING)
+            .child(brand)
+            .child(tools(s, p)),
+    );
     #[cfg(target_arch = "wasm32")]
     if !choosing {
         list = list.child(
@@ -379,35 +468,36 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                 .items_center()
                 .child(home_preferences(s, p))
                 .child(el().grow(1.))
-                .children(controls::desktop_release(s, p))
+                .children(controls::desktop_release(s, p, "desktop-download"))
                 .child(project_links(p)),
         );
     }
     if choosing {
         return catalogue::choices(s, p, list, catalogue::Mode::Virtual);
     }
+    let toolbar = p.button_height() + SPACING;
+    let mut grid_height =
+        height - crate::ui::header_padding() - crate::ui::HEADER_ROW - 2. * SPACING;
+    if cfg!(target_arch = "wasm32") || stacked {
+        grid_height -= toolbar;
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(update) = controls::desktop_release(s, p) {
+    if let Some(update) = controls::desktop_release(s, p, "desktop-download") {
         list = list.child(update);
+        grid_height -= toolbar;
     }
     if let Link::Failed(why) = &s.link {
         list = list.child(surface::note(p, why.clone()).color(p.bad));
     }
-    let width = (crate::ui::room() - 2. * controls::GUTTER).min(960.);
+    let width = crate::ui::room() - 2. * controls::GUTTER;
     let mut extra = false;
     for session in s.manager.others.iter().filter(|other| other.is_reading()) {
         extra = true;
         list = list.child(surface::reading(p, session));
     }
     let total = s.sessions().count();
-    let columns = if width >= 630. && total > 1 { 2 } else { 1 };
-    let card_width = (width - 16. * (columns - 1) as f32) / columns as f32;
     if total > 0 {
-        let grid = row().w_full().gap(16.).flex_wrap().children(
-            s.sessions()
-                .map(|session| connected(p, session, card_width, compact)),
-        );
-        list = list.child(grid);
+        list = list.child(device_grid(s, p, width, grid_height, total));
     }
     for (i, found) in s.manager.found.iter().enumerate() {
         let session = std::iter::once(s)
@@ -435,12 +525,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         ));
     }
     if total == 0 && !extra {
-        list = list.child(welcome(p, width));
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let info = surface::note(p, tr!("devices.see_your_active_layer_and_held_keys"));
-        list = list.child(surface::card(p, tr!("overlay.overlay"), info));
+        list = list.child(welcome(p, width, height));
     }
     list
 }
@@ -458,159 +543,11 @@ fn home_preferences(s: &State, p: &Palette) -> El {
         ))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn settings(s: &State, p: &Palette) -> El {
-    let title = row()
-        .w_full()
-        .items_center()
-        .gap(12.)
-        .child(controls::outline(
-            p,
-            "settings-back",
-            tr!("devices.back"),
-            true,
-            State::go_home,
-        ))
-        .child(text(tr!("app.settings")).font(theme::BIG).color(p.text));
-    let theme = row()
-        .items_center()
-        .gap(12.)
-        .child(surface::setting_name(
-            p,
-            tr!("actions.theme"),
-            tr!("devices.follow_the_system_appearance_or_choose_a"),
-            p.text,
-        ))
-        .child(controls::appearance(s, p, 148.));
-    let editor = controls::check(
-        p,
-        "open-single-keyboard",
-        tr!("devices.open_editor_for_one_keyboard"),
-        tr!("devices.open_the_layout_automatically_when_only_one"),
-        s.manager.startup.open_editor,
-        true,
-        State::toggle_open_editor,
-    );
-    let general = row()
-        .w_full()
-        .items_center()
-        .flex_wrap()
-        .gap(16.)
-        .child(theme)
-        .child(editor)
-        .children(update_preference(s, p))
-        .children(controls::desktop_release(s, p));
-    let hide = controls::outline(
-        p,
-        "overlay/tray",
-        tr!("devices.hide_to_tray"),
-        true,
-        State::hide_to_tray,
-    );
-    let startup = col()
-        .gap(10.)
-        .child(
-            row()
-                .w_full()
-                .items_center()
-                .flex_wrap()
-                .gap(10.)
-                .children(startup_preferences(s, p))
-                .child(controls::check(
-                    p,
-                    "close-to-tray",
-                    tr!("devices.close_to_tray"),
-                    tr!("devices.close_to_tray_help"),
-                    s.manager.startup.close_to_tray,
-                    true,
-                    State::toggle_close_to_tray,
-                ))
-                .child(el().grow(1.))
-                .child(hide),
-        )
-        .child(surface::note(
-            p,
-            tr!("devices.use_start_in_tray_to_start_hidden"),
-        ));
-    col()
-        .w_full()
-        .gap(16.)
-        .child(title)
-        .child(surface::card(p, tr!("devices.general"), general))
-        .child(surface::card(p, tr!("devices.startup_and_tray"), startup))
-        .child(crate::ui::overlay::settings(s, p))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn startup_preferences(s: &State, p: &Palette) -> Option<El> {
-    use rune::LoginItemStatus as Status;
-    let startup = &s.manager.startup;
-    let status = startup.status?;
-    let enabled = status.is_enabled();
-    let (available, hint) = match status {
-        Status::Unsupported | Status::NotFound => {
-            (false, tr!("devices.start_at_login_is_unavailable_on_this"))
-        }
-        Status::RequiresApproval => (false, tr!("devices.allow_startup")),
-        _ => (true, tr!("devices.start_at_login_help")),
-    };
-    let choices = if crate::ui::room() < 340. {
-        col().w_full()
-    } else {
-        row().items_center().flex_wrap()
-    };
-    Some(
-        choices
-            .gap(10.)
-            .child(controls::check(
-                p,
-                "start-at-login",
-                tr!("devices.start_at_login"),
-                hint,
-                enabled,
-                available && !startup.busy,
-                State::toggle_login,
-            ))
-            .child(controls::check(
-                p,
-                "login-tray",
-                tr!("devices.start_in_tray"),
-                tr!("devices.enable_start_at_login_to_launch_with"),
-                enabled && startup.tray,
-                enabled && !startup.busy,
-                State::toggle_login_tray,
-            )),
-    )
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn update_preference(s: &State, p: &Palette) -> Option<El> {
-    firmware_installer::Package::hosted().then(|| {
-        controls::check(
-            p,
-            "desktop-updates",
-            tr!("devices.check_for_app_updates"),
-            &tr!("devices.updates_help", version = keyboards::VERSION),
-            s.manager.updates.enabled,
-            true,
-            State::toggle_updates,
-        )
-    })
-}
-
 fn project_links(p: &Palette) -> El {
     let link = |key: &'static str, label: &'static str, url: &str, icon: El| {
-        el().key(key)
-            .size(36., 36.)
-            .center()
-            .radius(theme::RADIUS)
-            .fill(p.card)
-            .border(1., p.line)
-            .hover_brightness(if p.dark { 1.25 } else { 0.94 })
-            .label(label)
+        controls::project_link(p, key, label, url)
             .help(label)
-            .focusable(true)
-            .href(url)
+            .w(36.)
             .child(icon)
     };
     let logo = |path: &str, width: f32, height: f32, ink| {
@@ -647,7 +584,7 @@ fn project_links(p: &Palette) -> El {
         ))
 }
 
-fn welcome(p: &Palette, width: f32) -> El {
+fn welcome(p: &Palette, width: f32, height: f32) -> El {
     let hint = if !device::supported() {
         tr!("devices.to_connect_a_real_keyboard_open_this")
     } else if cfg!(target_arch = "wasm32") {
@@ -659,7 +596,7 @@ fn welcome(p: &Palette, width: f32) -> El {
     let w = if stacked {
         (width - 52.).clamp(90., 300.)
     } else {
-        width * 0.41
+        (width * 0.41).min(height.max(400.))
     };
     let board = &keyboards::DYGMA_DEFY;
     let preview = keyboard::thumbnail_with(p, board, [w, w * 0.44], |index| {
@@ -820,10 +757,8 @@ pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let page = col()
         .key("home")
         .w_full()
-        .max_w(960.)
-        .self_center()
-        .py(12.)
+        .pt(crate::ui::header_padding())
+        .pb(SPACING)
         .child(choices(s, p, height));
-    let centred = col().w_full().pl(controls::GUTTER).child(page);
-    body(p, centred)
+    body(p, col().w_full().pl(controls::GUTTER).child(page))
 }

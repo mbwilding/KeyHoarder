@@ -21,6 +21,7 @@ pub struct Sim {
     held: [u8; protocol::KEY_BYTES],
     base: u8,
     held_layers: Vec<(usize, u8)>,
+    held_overlays: Vec<usize>,
     /// Requests answered, for tests.
     pub served: usize,
     pub saves: usize,
@@ -55,6 +56,7 @@ impl Sim {
             held: [0; protocol::KEY_BYTES],
             base: 0,
             held_layers: Vec::new(),
+            held_overlays: Vec::new(),
             served: 0,
             saves: 0,
             loader: LoaderState::KeyRequired,
@@ -67,6 +69,7 @@ impl Sim {
     /// immediately, treating a simulated press as a hold for dual function keys.
     pub fn toggle_key(&mut self, index: usize) {
         use crate::model::keycode::{Action, TRANSPARENT, decode};
+        use hid_reports::names::OVERLAY;
         let Some((byte, mask)) = protocol::key_bit(self.board.rows, self.board.columns, index)
         else {
             return;
@@ -82,10 +85,22 @@ impl Sim {
             .filter(|&code| code != TRANSPARENT)
             .or_else(|| key(0));
         let action = decode(code.unwrap_or_default());
+        let overlay_held = !self.held_overlays.is_empty();
         if !down {
             self.held_layers.retain(|&(key, _)| key != index);
+            self.held_overlays.retain(|&key| key != index);
         } else {
             match action {
+                Action::Special(key) if key.code == OVERLAY => self.held_overlays.push(index),
+                Action::MultiAction(n) => {
+                    let entries = crate::model::multi_actions::parse(self.model.multi_actions());
+                    if entries
+                        .get(usize::from(n))
+                        .is_some_and(|actions| actions[1] == OVERLAY)
+                    {
+                        self.held_overlays.push(index);
+                    }
+                }
                 Action::LayerLock(layer) if usize::from(layer) < LAYER_NAMES_COUNT => {
                     self.held_layers.clear();
                     self.base = layer;
@@ -127,6 +142,13 @@ impl Sim {
             self.events.push(Event::Layer(top));
         }
         if self.watching {
+            let held = !self.held_overlays.is_empty();
+            if overlay_held != held {
+                self.events.push(Event::Overlay {
+                    toggle: false,
+                    held,
+                });
+            }
             self.events.push(Event::Keys(self.held));
         }
     }

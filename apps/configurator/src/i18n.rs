@@ -107,6 +107,14 @@ fn translations_preserve_placeholders_and_expand_branding() {
         let file = format!("locales/app/{}.json", locale.id());
         let messages: std::collections::BTreeMap<String, String> =
             serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        for name in english.keys() {
+            assert!(
+                messages
+                    .get(name)
+                    .is_some_and(|text| !text.trim().is_empty()),
+                "{file}: missing or empty translation for {name}"
+            );
+        }
         for (name, template) in messages {
             assert_eq!(tokens(&template), tokens(&english[&name]), "{file}: {name}");
             let expected = template

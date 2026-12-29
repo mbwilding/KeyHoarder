@@ -79,11 +79,13 @@ impl Modifier {
     }
 }
 
+pub(crate) const OPTION_PATH: &str = "M3 7h6l6 10h6M14 7h7";
+
 impl Os {
     pub fn icon(self, modifier: Modifier) -> Option<Glyph> {
         match (modifier, self) {
             (Modifier::Alt, Self::Mac) => Some(Glyph {
-                path: "M3 7h6l6 10h6M14 7h7",
+                path: OPTION_PATH,
                 size: [24.0, 24.0],
             }),
             _ => None,

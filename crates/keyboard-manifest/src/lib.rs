@@ -1028,6 +1028,9 @@ mod tests {
 
     const DEFY: &str = include_str!("../../../keyboards/dygma/defy-wireless/keyboard.toml");
     const DEFY_WIRED: &str = include_str!("../../../keyboards/dygma/defy-wired/keyboard.toml");
+    const CORNE_MINI: &str = include_str!("../../../keyboards/foostan/corne-mini/keyboard.toml");
+    const MOONLANDER: &str = include_str!("../../../keyboards/zsa/moonlander/keyboard.toml");
+    const VOYAGER: &str = include_str!("../../../keyboards/zsa/voyager/keyboard.toml");
 
     #[test]
     fn shared_layouts_filter_wireless_keys_by_capability_and_accept_named_exclusions() {
@@ -1120,7 +1123,7 @@ mod tests {
 
     #[test]
     fn mirrored_wiring_is_unique_within_each_half() {
-        let text = include_str!("../../../keyboards/zsa/moonlander/keyboard.toml");
+        let text = MOONLANDER;
         let m = Manifest::parse(text).unwrap();
         assert_eq!(usize::from(m.leds.count), m.layout.keys.len());
         let first = &m.layout.keys[0];
@@ -1191,6 +1194,40 @@ mod tests {
     }
 
     #[test]
+    fn finger_keys_are_one_unit_squares_on_a_staggered_grid() {
+        for (source, first_column, row_lengths) in [
+            (DEFY, 0, &[7, 7, 7, 6][..]),
+            (DEFY_WIRED, 0, &[7, 7, 7, 6]),
+            (CORNE_MINI, 1, &[5, 5, 5]),
+            (MOONLANDER, 0, &[7, 7, 7, 6, 5]),
+            (VOYAGER, 0, &[6, 6, 6, 6]),
+        ] {
+            let m = Manifest::parse_with_layout(source, |_| Some(DEFY.into())).unwrap();
+            let width = m.extent().0;
+            let key_at = |row, col| m.layout.keys.iter().find(|k| k.at == [row, col]).unwrap();
+            for (row, &length) in row_lengths.iter().enumerate() {
+                for i in 0..length {
+                    let col = first_column + i;
+                    let x = f32::from(i);
+                    let y = key_at(0, col).y + row as f32;
+                    for (column, x) in [(col, x), (m.matrix.columns - 1 - col, width - x - 1.)] {
+                        let key = key_at(row as u8, column);
+                        assert_eq!((key.w, key.h, key.r), (1., 1., 0.));
+                        assert!(
+                            (key.x - x).abs() < 0.00001 && (key.y - y).abs() < 0.00001,
+                            "{} {:?} expected ({x}, {y}), got ({}, {})",
+                            m.keyboard.model,
+                            key.at,
+                            key.x,
+                            key.y
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn defy_notches_are_centred_on_the_highest_keys() {
         let m = Manifest::parse(DEFY).unwrap();
         for (strip, column) in m.leds.strips.iter().zip([3, 12]) {
@@ -1248,10 +1285,7 @@ mod tests {
         m.keyboard.model = "moonlander".into();
         m.usb.manufacturer = "ZSA Technology Labs".into();
         assert_eq!(m.name(), "ZSA Moonlander");
-        let mini = Manifest::parse(include_str!(
-            "../../../keyboards/foostan/corne-mini/keyboard.toml"
-        ))
-        .unwrap();
+        let mini = Manifest::parse(CORNE_MINI).unwrap();
         assert_eq!(mini.brand(), "Foostan");
         assert_eq!(mini.name(), "Corne Mini Choc");
     }

@@ -37,19 +37,35 @@ Hold **Shift** while dragging a slider or colour picker to move at 1/50 of the n
 
 ## Desktop settings
 
-In the desktop app, choose **Home → Settings**. These preferences apply to every keyboard. In the browser, Theme and desktop downloads are available directly on Home. **Open editor for one keyboard** is on by default. Turn it off to stay on Home while the keyboard connects in the background. KeyHoarder detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder.
+Open **App settings** from Home or select the cog in the keyboard editor. These preferences apply to every keyboard. **Overlay** has its own button beside the cog. In narrow editor windows, open the keyboard selector to find both commands. Press **Escape** or choose **Close** to return to your edit.
+
+![App settings showing theme, automatic editor opening, updates and tray options](../../docs/images/app-settings.png)
+
+In the browser, Theme and desktop downloads are available directly on Home. **Open editor for one keyboard** is on by default. Turn it off to stay on Home while the keyboard connects in the background. KeyHoarder detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder.
 
 On a fresh desktop setup the theme follows the system, **Open editor for one keyboard** is on and **Start at login**, **Start in tray**, **Close to tray** and **Overlay** are off. Official desktop releases check for app updates by default. Local development builds leave those checks off.
 
 Enable **Start at login** to open KeyHoarder when you sign in. Enable **Start in tray** to keep the window hidden at login. Open it from the tray icon. If no tray is available, KeyHoarder opens a window. Launching the app normally still opens a window.
 
-**Close to tray** keeps KeyHoarder and Overlay running when you close the window. It works independently of **Start at login**. Choose **Quit KeyHoarder** from the tray menu to exit.
+Drag the title bar to move the window. The buttons on the right are **Hide to tray**, **Minimise**, **Maximise** or **Restore**, and **Close**. **Hide to tray** keeps KeyHoarder and Overlay running. Click the tray icon to bring the window back. If your desktop has no system tray, use **Minimise** instead.
+
+**Close** quits by default. Enable **Close to tray** to hide the window when you close it. This works independently of **Start at login**. Choose **Quit KeyHoarder** from the tray menu to exit.
 
 Keep the executable in a permanent location. After downloading a new AppImage or Windows release, open it once before removing the old file. KeyHoarder updates its login entry to use the new path.
 
 * Linux uses XDG Autostart or a systemd user service for graphical sessions without the XDG autostart target. If your window manager runs neither, leave **Start at login** off and add the executable with `--start-in-tray` to its startup commands.
 * Windows uses the current user's Run entry.
 * macOS 13 and later use a login agent bundled in the app. Move KeyHoarder to Applications before enabling it and approve it in System Settings if prompted.
+
+### MangoWM window controls
+
+MangoWM ignores minimise and maximise requests by default. To enable these buttons for KeyHoarder, add this rule to your MangoWM configuration and reload it.
+
+```ini
+window_rule=app_id:^KeyHoarder$,ignore_minimize:0,ignore_maximize:0,allow_csd:1
+```
+
+Use your window manager's move shortcut to drag a floating window if dragging the title bar does nothing.
 
 ### Launch flags
 
@@ -77,19 +93,21 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 
 ## Desktop downloads and updates
 
-On the web, **Home** offers the desktop download for your operating system. If the browser cannot identify a supported system, **Desktop downloads** opens the release page.
+On the web, select **Desktop** beside the download arrow on **Home** to get the app for your operating system. Hover over it to see the platform, version and file type. If KeyHoarder can’t find a matching build, the link opens GitHub Releases so you can choose one.
 
 The official desktop app checks for a newer app when it starts and once a day while running. An arrow on the Home logo means a download is available. Open Home to see the version and download it. KeyHoarder never installs an app update automatically.
 
-In **Home → Settings**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
+In **App settings**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
 
 ## Overlay
 
-In the desktop app, choose **Home → Settings → Overlay**. Overlay starts **Off**. Try **Always** with **Preview for 3s**, then switch apps or hide KeyHoarder in the tray. Choose **Other layers** to show temporary layers. Enable **Include toggled layers** to also show layers activated with **Move To** or **Toggle**. The default layer stays hidden in this mode. Choose **On key** to toggle the layout with a keyboard shortcut.
+In the desktop app, open **Overlay** from Home or the keyboard editor. Select **Layer view**, **Typing speed** or **Keystrokes** and choose when each should appear. All three start off. Drag a view to move it or drag a corner to resize it. Select **Preview for 3s** to see the result on your desktop.
 
-By default, only the keys appear. Set **Background** to **Theme** or **Custom** to show a panel with the layer and keyboard names.
+With **Follow Cursor**, use **Layout for** to set a different position and width on each screen. Use **Monitor** to pin a view to one screen. **Reset position** affects the current screen. **Restore defaults** resets the selected view across all screens.
 
-See the [overlay guide](../../docs/overlay.md) for key assignment, firmware compatibility, multiple displays, background colour and timing. The browser can assign the Overlay action but cannot display the layout.
+Use **Enable overlays** in the tray menu to hide and restore all views together. You can also assign the **Overlay** action to a key in the desktop or web editor. The desktop app must be running to show the views.
+
+**All keys** can show passwords and stays selected after a restart. See the [overlay guide](../../docs/overlay.md) for privacy, speed calculations, multiple displays and firmware support.
 
 ## Create a macro
 

@@ -3,9 +3,13 @@
 
 pub mod components;
 #[cfg(not(target_arch = "wasm32"))]
+mod desktop;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod overlay;
 #[cfg(not(target_arch = "wasm32"))]
-pub use overlay::overlay_snapshot;
+pub(crate) mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub use overlay::{overlay_snapshot, overlay_views_snapshot};
 pub mod pages;
 pub mod theme;
 
@@ -20,7 +24,9 @@ pub struct Space {
     pub height: f32,
 }
 
-const HEADER: f32 = 64.0;
+const HEADER_ROW: f32 = 44.;
+const HEADER_PADDING: f32 = 10.;
+const HEADER: f32 = HEADER_ROW + 2. * HEADER_PADDING;
 const COMPACT_HEADER: f32 = 1120.;
 const INLINE_HEADER: f32 = 672.;
 const SMALL_HEADER: f32 = 860.;
@@ -28,7 +34,7 @@ const TWO_ROWS: f32 = 336.;
 const TOOLS_INLINE: f32 = 1260.0;
 const MARGIN: f32 = 16.0;
 const SIDE: f32 = 42.0;
-const TOP: f32 = 20.0;
+const VERTICAL_INSET: f32 = 20.0;
 /// Below this window width the views stack their panels, as on a phone.
 const NARROW: f32 = 760.0;
 
@@ -44,16 +50,25 @@ pub fn narrow() -> bool {
     room() + 24.0 < NARROW
 }
 
+fn header_padding() -> f32 {
+    if room() < COMPACT_HEADER {
+        8.
+    } else {
+        HEADER_PADDING
+    }
+}
+
 /// The header: navigation, the page's own selectors, then the keyboard's state and the save.
 fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32) {
     let touch = room() < COMPACT_HEADER;
     let compact = room() < SMALL_HEADER;
-    let inset = if touch { 8. } else { 16. };
+    let inset = controls::GUTTER;
+    let inner = room() - 2. * inset;
     let mut right = row()
         .gap(if compact { 6. } else { 12. })
         .items_center()
         .flex_wrap()
-        .max_w(room() - 2. * inset);
+        .max_w(inner);
     // Reserve space for the progress label while idle.
     right = right.children((!touch).then(|| {
         text(tr!("ui.working"))
@@ -113,19 +128,20 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
     }
     if touch {
         let width = if room() < TWO_ROWS {
-            room() - 2. * inset
+            inner
         } else if tools.is_none() {
-            (room() - 290.).min(360.)
+            (inner - 274.).min(360.)
         } else {
-            let remaining = if separate { room() } else { room() - 280. };
+            let remaining = if separate { inner } else { inner - 280. };
             (remaining * 0.5 + 66.).min(360.)
         };
-        let nav = nav::bar(s, p, available, width);
+        let nav = nav::bar(s, p, available, width).h(HEADER_ROW);
         let top = row().w_full().items_center().gap(6.).justify_between();
         let rows = col().w_full().gap(6.);
         let (rows, height) = if separate && room() < TWO_ROWS {
             (
-                rows.child(nav.w_full())
+                rows.gap(4.)
+                    .child(nav.w_full())
                     .children(tools)
                     .child(right.w_full()),
                 154.,
@@ -144,8 +160,9 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
             p.header()
                 .w_full()
                 .h(height)
-                .padding(8.)
-                .items_center()
+                .px(inset)
+                .py(header_padding())
+                .items_start()
                 .radius(theme::RADIUS)
                 .child(rows),
             height,
@@ -156,12 +173,12 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
             .w_full()
             .min_h(HEADER)
             .px(inset)
-            .py(10.0)
+            .py(header_padding())
             .gap(10.)
             .flex_wrap()
             .items_center()
             .radius(theme::RADIUS)
-            .child(nav::bar(s, p, available, room()))
+            .child(nav::bar(s, p, available, room()).h(HEADER_ROW))
             .child(
                 row()
                     .grow(1.0)
@@ -209,17 +226,20 @@ fn dismiss(s: &mut State) {
     }
 }
 
+struct Workspace {
+    width: f32,
+    frame: El,
+    icon: components::Icon,
+    title: String,
+    body: El,
+    close: &'static str,
+    dismiss: fn(&mut State),
+}
+
 fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     if installing(s) {
         return None;
     }
-    let (max_w, max_h) = match s.page {
-        Page::Devices => return pages::devices::details(s, p, space.height),
-        Page::Layout => return None,
-        Page::Preferences if s.ready().is_some() => (1030., 1200.),
-        Page::Preferences => return None,
-        Page::Firmware => (800., 620.),
-    };
     let padding = if narrow() {
         10.
     } else if space.height < 700. {
@@ -227,36 +247,63 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
     } else {
         20.
     };
-    let width = space.width.min(max_w);
-    let height = space.height.min(max_h);
-    let dialog = if s.page == Page::Preferences {
-        col().h(height)
-    } else {
-        col().max_h(height)
+    let old = room();
+    let panel = match s.page {
+        #[cfg(not(target_arch = "wasm32"))]
+        _ if let Some(panel) = s.ui.desktop_panel => {
+            let width = space.width.min(panel.width());
+            ROOM.set((width - 2. * padding).max(1.));
+            Workspace {
+                width,
+                frame: col().max_h(space.height),
+                icon: panel.icon(),
+                title: panel.title().into(),
+                body: panel.body(s, p, space.height - 2. * padding - p.button_height() - 14.),
+                close: "settings-close",
+                dismiss: State::close_panel,
+            }
+        }
+        Page::Devices => return pages::devices::details(s, p, space.height),
+        Page::Layout => return None,
+        Page::Preferences if s.ready().is_none() => return None,
+        Page::Preferences | Page::Firmware => {
+            let preferences = s.page == Page::Preferences;
+            let width = space.width.min(if preferences { 1030. } else { 800. });
+            let height = space.height.min(if preferences { 1200. } else { 620. });
+            ROOM.set((width - 2. * padding).max(1.));
+            let (frame, body) = if preferences {
+                (col().h(height), pages::preferences::view(s, p, height))
+            } else {
+                (col().max_h(height), pages::firmware::view(s, p))
+            };
+            let title = if s.ready().is_some() && width >= 520. {
+                format!("{}  ·  {}", s.page.title(), s.session_name())
+            } else {
+                s.page.title().into()
+            };
+            Workspace {
+                width,
+                frame,
+                body,
+                title,
+                icon: nav::page_icon(s.page),
+                close: if s.ready().is_some() {
+                    "nav/Layout"
+                } else {
+                    "nav/Devices"
+                },
+                dismiss,
+            }
+        }
     };
-    let old = ROOM.replace((width - 2. * padding).max(1.));
-    let body = match s.page {
-        Page::Preferences => pages::preferences::view(s, p, height),
-        Page::Firmware => pages::firmware::view(s, p),
-        Page::Layout | Page::Devices => unreachable!(),
-    };
-    let close = if s.ready().is_some() {
-        "nav/Layout"
-    } else {
-        "nav/Devices"
-    };
-    let title = if s.ready().is_some() && width >= 520. {
-        format!("{}  ·  {}", s.page.title(), s.session_name())
-    } else {
-        s.page.title().into()
-    };
+    ROOM.set(old);
     let header = row()
         .items_center()
         .gap(10.)
-        .child(nav::page_icon(s.page).badge(p, 32.))
+        .child(panel.icon.badge(p, 32.))
         .child(
-            text(title)
-                .font(if width < 420. {
+            text(panel.title)
+                .font(if panel.width < 420. {
                     theme::HEADING
                 } else {
                     theme::TITLE
@@ -266,32 +313,32 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                 .shrink()
                 .truncate(),
         );
-    ROOM.set(old);
     Some(
         el().key("workspace-scrim")
             .pin(Some(0.), Some(0.), Some(0.), Some(0.))
             .center()
             .fill(p.scrim)
-            .on_press(dismiss)
+            .on_press(panel.dismiss)
             .child(
-                dialog
+                panel
+                    .frame
                     .key("workspace-dialog")
-                    .w(width)
+                    .w(panel.width)
                     .padding(padding)
                     .gap(12.)
                     .fill(p.page)
                     .border(1., p.line)
                     .radius(14.)
-                    .modal(true, dismiss)
+                    .modal(true, panel.dismiss)
                     .on_press(|_: &mut State| {})
                     .child(header.child(controls::outline(
                         p,
-                        close,
+                        panel.close,
                         tr!("ui.close"),
                         !s.flash.busy(),
-                        dismiss,
+                        panel.dismiss,
                     )))
-                    .child(body),
+                    .child(panel.body),
             ),
     )
 }
@@ -308,16 +355,21 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         SIDE
     };
-    let top = if s.ui.expanded {
+    let bottom = if s.ui.expanded {
         12.
     } else if cx.window_width() < 1024. {
         10.
     } else {
-        TOP
+        VERTICAL_INSET
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let caption = window::height(cx);
+    #[cfg(target_arch = "wasm32")]
+    let caption = 0.;
+    let top = if caption > 0. { caption + 10. } else { bottom };
     let space = Space {
         width: cx.window_width() - 2.0 * side,
-        height: cx.window_height() - 2.0 * top,
+        height: cx.window_height() - top - bottom,
     };
     ROOM.set(space.width);
     let mut root = row()
@@ -343,18 +395,28 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
                 .h_full()
                 .min_h(0.0)
                 .px(side)
-                .py(top)
+                .pt(top)
+                .pb(bottom)
                 .gap(12.0)
                 .child(page(s, &p, &space)),
         );
-    if let Some(dialog) = overlay(s, &p, &space) {
-        root = root.child(dialog);
+    for dialog in [
+        overlay(s, &p, &space),
+        pages::layout::dialog(s, &p, space.height),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        root = root.child(dialog.pin(Some(0.), Some(caption), Some(0.), Some(0.)));
     }
-    if let Some(dialog) = pages::layout::dialog(s, &p, space.height) {
-        root = root.child(dialog);
-    }
-    root.child(components::notice::view(s, &p, space.width))
+    root = root
+        .child(components::notice::view(s, &p, space.width))
         .child(components::select::overlays())
         .children(keyboard::drag_preview(s, &p, cx.window_width()))
-        .children(pages::macros::drag_preview(s, &p, cx.window_width()))
+        .children(pages::macros::drag_preview(s, &p, cx.window_width()));
+    #[cfg(not(target_arch = "wasm32"))]
+    if caption > 0. {
+        root = root.child(window::bar(s, &p, cx.is_maximized()));
+    }
+    root
 }

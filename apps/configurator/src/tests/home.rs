@@ -1,6 +1,32 @@
 use super::*;
 
 #[test]
+fn home_logo_stays_put_when_editing_one_keyboard() {
+    use crate::ui::theme::Theme;
+    for theme in [Theme::Dark, Theme::Light] {
+        for width in [
+            320., 390., 520., 680., 720., 768., 820., 1024., 1120., 1204., 1280., 1360., 1910.,
+        ] {
+            let mut s = connected();
+            s.manager.appearance = theme;
+            let edit = format!("edit-device/{}", s.id);
+            s.go_home();
+            let mut rt = sized(s, (width, 720.));
+            let before = rt.presented("home-logo").unwrap().0;
+            for (button, logo) in [(edit.as_str(), "nav/Home"), ("nav/Home", "home-logo")] {
+                let (x, y) = rt.find(button).unwrap();
+                rt.pointer_down(x, y);
+                rt.pointer_up(x, y);
+                rt.frame(1. / 60.);
+                assert_eq!(rt.presented(logo).unwrap().0, before, "{theme:?} {width}");
+                settle(&mut rt);
+                assert_eq!(rt.presented(logo).unwrap().0, before, "{theme:?} {width}");
+            }
+        }
+    }
+}
+
+#[test]
 fn keyboard_details_leave_home_actions_aligned() {
     let mut s = connected();
     let defy = s.id;
@@ -39,7 +65,7 @@ fn disconnecting_returns_to_empty_home() {
 }
 
 #[test]
-fn home_centres_the_list_and_switches_to_the_virtual_chooser() {
+fn home_and_the_virtual_chooser_fill_the_available_width() {
     for width in [320., 412., 1024., 1904.] {
         let mut state = State::new();
         state.scanned(vec![crate::device::Found {
@@ -53,10 +79,16 @@ fn home_centres_the_list_and_switches_to_the_virtual_chooser() {
         }]);
         let mut rt = sized(state, (width, 700.));
         let [x, _, w, _] = rt.presented("connect-found/0").unwrap().0;
-        assert!((x + w / 2. - width / 2.).abs() < 1. && w <= 960.);
+        let [_, _, available, _] = rt.presented("page-body").unwrap().0;
+        assert!((x + w / 2. - width / 2.).abs() < 1.);
+        assert!((available - crate::ui::components::controls::GUTTER - w).abs() < 1.);
         assert!(rt.find("virtual/dygma/defy").is_none());
         click(&mut rt, "add-virtual");
         assert!(rt.find("connect-found/0").is_none());
+        for key in ["model-search", "brand/dygma"] {
+            let [left, _, span, _] = rt.presented(key).unwrap().0;
+            assert_eq!((x, w), (left, span), "{key} at {width}");
+        }
         for board in keyboards::ALL {
             assert!(rt.find(&format!("brand/{}", board.vendor)).is_some());
         }
@@ -65,6 +97,93 @@ fn home_centres_the_list_and_switches_to_the_virtual_chooser() {
         assert_eq!(rt.state.page, Page::Layout);
         assert_eq!(rt.state.ready().unwrap().layout, Some(last));
     }
+}
+
+#[test]
+fn wide_home_fits_more_keyboards_in_a_row_and_scales_the_previews() {
+    for count in 1..=keyboards::ALL.len().min(4) {
+        let mut state = State::new();
+        for board in &keyboards::ALL[..count] {
+            state.add_virtual(board);
+        }
+        state.go_home();
+        let rt = sized(state, (1910., 720.));
+        let [x, _, width, _] = rt.presented("device-grid").unwrap().0;
+        assert!((x + width / 2. - 955.).abs() < 1.);
+        let mut edge = x;
+        let mut top = None;
+        for session in rt.state.sessions() {
+            let [left, y, w, _] = rt.presented(&format!("session/{}", session.id)).unwrap().0;
+            assert!(
+                (left - edge).abs() < 1.,
+                "{count}: {left} {edge} {w} {width}"
+            );
+            assert_eq!(*top.get_or_insert(y), y);
+            edge = left + w + 16.;
+            let [_, _, board, _] = rt
+                .presented(&format!("home-keyboard/{}", session.id))
+                .unwrap()
+                .0;
+            assert!((w - board - 44.).abs() < 1., "{count}: {w} {board}");
+            if count <= 2 {
+                let [_, _, _, h] = rt
+                    .presented(&format!("home-preview/{}", session.id))
+                    .unwrap()
+                    .0;
+                assert!(h > 250.);
+                let [_, y, _, h] = rt
+                    .presented(&format!("edit-device/{}", session.id))
+                    .unwrap()
+                    .0;
+                assert!(y + h <= 720.);
+            }
+        }
+        assert!((edge - 16. - x - width).abs() < 1.);
+        assert!((rt.find("language").unwrap().1 - rt.find("app-settings").unwrap().1).abs() < 1.);
+    }
+}
+
+#[test]
+fn a_single_card_fits_the_keyboard_on_wide_and_short_screens() {
+    for board in keyboards::ALL {
+        let mut s = State::new();
+        s.add_virtual(board);
+        let id = s.id;
+        s.go_home();
+        let rt = sized(s, (1983., 650.));
+        let bounds = |name: &str| rt.presented(&format!("{name}/{id}")).unwrap().0;
+        let [x, y, width, height] = bounds("session");
+        let [px, py, pw, ph] = bounds("home-preview");
+        let [kx, ky, kw, kh] = bounds("home-keyboard");
+        assert!((x + width / 2. - 991.5).abs() < 1.);
+        assert!(y + height <= 650.);
+        assert!((kx - px - 10.).abs() < 1. && (ky - py - 10.).abs() < 1.);
+        assert!((pw - kw - 20.).abs() < 1. && (ph - kh - 20.).abs() < 1.);
+        assert!((kw / kh - board.width / board.height).abs() < 0.01);
+    }
+}
+
+#[test]
+fn taller_home_uses_two_rows_when_the_previews_can_be_larger() {
+    let mut state = State::new();
+    for _ in 0..4 {
+        state.add_virtual(&keyboards::DYGMA_DEFY);
+    }
+    state.go_home();
+    let rt = sized(state, (1910., 1080.));
+    let cards: Vec<_> = rt
+        .state
+        .sessions()
+        .map(|s| rt.presented(&format!("session/{}", s.id)).unwrap().0)
+        .collect();
+    let [left, top, width, height] = cards[0];
+    assert_eq!(cards[1][1], top);
+    assert!(cards[1][0] >= left + width);
+    assert_eq!(cards[2][0], left);
+    assert!(cards[2][1] >= top + height);
+    let [_, y, _, h] = rt.presented("page-body").unwrap().0;
+    let spare = y + h - cards[3][1] - cards[3][3];
+    assert!((0.0..36.).contains(&spare), "{spare}");
 }
 
 #[test]
@@ -197,7 +316,9 @@ fn light_keyboard_selector_and_home_highlight_actions_on_hover() {
     assert_ne!(hovered(&mut rt, &other), selected);
     hovered(&mut rt, &active);
     let id = rt.state.id;
-    click(&mut rt, "keyboard-home");
+    assert!(rt.find("keyboard-home").is_none());
+    click(&mut rt, "keyboard-select");
+    click(&mut rt, "nav/Home");
     let p = rt.state.manager.appearance.palette(true);
     assert_eq!(
         hovered(&mut rt, &format!("disconnect/{id}")),
@@ -335,8 +456,7 @@ fn virtual_picker_reaches_its_final_layout_on_the_first_frame() {
     let mut rt = runtime(connected());
     let edit = format!("edit-device/{}", rt.state.id);
     for (button, target) in [
-        ("keyboard-select", "keyboard-home"),
-        ("keyboard-home", "add-virtual"),
+        ("nav/Home", "add-virtual"),
         ("add-virtual", "brand/zsa"),
         ("brand/zsa", "virtual/zsa/voyager"),
         ("virtual-back", "brand/zsa"),
@@ -387,8 +507,13 @@ fn empty_home_offers_a_virtual_defy() {
     for width in [320., 390., 740., 1360.] {
         let mut rt = sized(State::new(), (width, 700.));
         assert!(rt.find("quick-start").is_none());
+        let elements = rt.elements();
+        let has_heading = |title: &str| elements.iter().any(|e| e.text.as_deref() == Some(title));
+        assert!(has_heading(tr!("devices.set_up_your_keyboard")));
+        assert!(rt.find("overlay/placement").is_none());
         for key in [
             "try-defy",
+            "overlay-settings",
             "app-settings",
             "add-virtual",
             "nav/Firmware",
@@ -498,8 +623,12 @@ fn auto_open_requires_one_keyboard_on_home() {
     };
     s.scanned(vec![keyboard.clone()]);
     assert!(s.should_open_editor());
-    s.ui.app_settings = true;
-    assert!(!s.should_open_editor());
+    for panel in crate::app::DesktopPanel::ALL {
+        s.open_panel(panel);
+        assert!(!s.should_open_editor());
+        s.close_panel();
+        assert!(s.should_open_editor());
+    }
     s.go_home();
     s.toggle_open_editor();
     assert!(!s.should_open_editor());
@@ -535,6 +664,7 @@ fn desktop_home_and_settings_rely_on_automatic_detection() {
         for key in [
             "nav/Firmware",
             "add-virtual",
+            "overlay-settings",
             "app-settings",
             "discord",
             "github",

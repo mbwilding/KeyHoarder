@@ -4,7 +4,9 @@ use std::{collections::HashSet, fs, path::Path};
 const GALLERY: &[&str] = &[
     "welcome",
     "overlay",
+    "overlay-views",
     "app-settings",
+    "overlay-settings",
     "home",
     "defy",
     "live",
@@ -73,9 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut spec = app_spec();
         match name {
             "overlay" => configurator::ui::overlay_snapshot(&mut spec, &keyboards::DYGMA_DEFY),
-            "welcome" => spec.size = (1080., 464.),
-            "home" => spec.size = (1080., 520.),
-            "app-settings" => spec.size = (1080., 1300.),
+            "overlay-views" => configurator::ui::overlay_views_snapshot(&mut spec),
+            "welcome" => spec.size = (1080., 392.),
+            "home" => spec.size = (1080., 640.),
+            "app-settings" => spec.size = (1080., 520.),
+            "overlay-settings" => spec.size = (1560., 1100.),
             _ => {}
         }
         spec.with_state(state)

@@ -51,14 +51,20 @@ impl Updates {
 fn download_for(version: &Version, system: Option<(&str, &str)>) -> (String, String) {
     if let Some((os, arch)) = system
         && let Some(file) = desktop_filename(os, arch, &version.to_string())
+        && let Some((_, extension)) = file.rsplit_once('.')
     {
-        let name = match os {
+        let system = match os {
             "macos" => "macOS",
             "windows" => "Windows",
             _ => "Linux",
         };
         return (
-            tr!("updates.download_for_name", name = name),
+            tr!(
+                "updates.download_desktop",
+                system = system,
+                version = version,
+                extension = extension
+            ),
             format!("{RELEASES}/download/v{version}/{file}"),
         );
     }
@@ -141,17 +147,33 @@ mod tests {
     #[test]
     fn desktop_downloads_match_the_published_file_names() {
         let version = Version::new(0, 1, 57);
-        for (agent, suffix) in [
-            ("Windows NT 10.0; Win64; x64", "windows-x86_64.exe"),
-            ("X11; Linux x86_64", "linux-x86_64.AppImage"),
-            ("Macintosh; Intel Mac OS X 10_15_7", "macos-universal.dmg"),
+        for (agent, system, suffix) in [
+            (
+                "Windows NT 10.0; Win64; x64",
+                "Windows",
+                "windows-x86_64.exe",
+            ),
+            ("X11; Linux x86_64", "Linux", "linux-x86_64.AppImage"),
+            (
+                "Macintosh; Intel Mac OS X 10_15_7",
+                "macOS",
+                "macos-universal.dmg",
+            ),
         ] {
-            let (_, url) = download_for(&version, identify(agent));
+            let (help, url) = download_for(&version, identify(agent));
+            let extension = suffix.rsplit_once('.').unwrap().1;
+            assert!(help.contains(crate::brand::NAME));
+            assert!(help.contains(system));
+            assert!(help.contains("0.1.57"));
+            assert!(help.contains(&format!(".{extension}")));
             assert_eq!(
                 url,
                 format!("{RELEASES}/download/v0.1.57/KeyHoarder-0.1.57-{suffix}")
             );
         }
+        let (fallback, releases) = Updates::default().download();
+        assert!(fallback.contains("GitHub"));
+        assert_eq!(releases, RELEASES);
         for agent in [
             "Android; Linux x86_64",
             "iPhone like Mac OS X",
@@ -159,10 +181,9 @@ mod tests {
             "CrOS x86_64",
             "unknown",
         ] {
-            assert_eq!(
-                download_for(&version, identify(agent)).1,
-                format!("{RELEASES}/tag/v0.1.57")
-            );
+            let (help, url) = download_for(&version, identify(agent));
+            assert_eq!(help, fallback);
+            assert_eq!(url, format!("{RELEASES}/tag/v0.1.57"));
         }
     }
 }

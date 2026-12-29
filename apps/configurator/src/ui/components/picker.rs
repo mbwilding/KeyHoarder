@@ -129,11 +129,6 @@ enum Legend {
     Name(String),
 }
 
-const UP: &str = "M12 19V5M6 11l6-6 6 6";
-const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
-const LEFT: &str = "M19 12H5M11 6l-6 6 6 6";
-const RIGHT: &str = "M5 12h14M13 6l6 6-6 6";
-
 fn glyph(modifier: Modifier) -> Option<Legend> {
     crate::platform::current().icon(modifier).map(Legend::Glyph)
 }
@@ -143,12 +138,12 @@ fn legend(usage: u8) -> Legend {
     if let Some((plain, shifted)) = crate::model::text::symbols(usage) {
         return Pair(plain, shifted);
     }
+    if (usage != 42 || compact())
+        && let Some(path) = super::icons::key_path(usage)
+    {
+        return Icon(path);
+    }
     match usage {
-        40 => Icon("M19 6v7H6M10 9l-4 4 4 4"),
-        42 if compact() => Icon("M3 12l6-7h12v14H9zM12 9l6 6M18 9l-6 6"),
-        43 => Icon("M3 12h13M10 6l6 6-6 6M21 5v14"),
-        44 => Icon("M5 10v4h14v-4"),
-        57 => Icon("M12 4l8 9h-4.5v3h-7v-3H4zM8.5 20h7"),
         70 => Two("Print", "Scr"),
         71 => Two("Scroll", "Lock"),
         72 => Two("Pause", "Break"),
@@ -158,10 +153,6 @@ fn legend(usage: u8) -> Legend {
         76 => One("Del"),
         77 => One("End"),
         78 => Two("Page", "Dwn"),
-        79 => Icon(RIGHT),
-        80 => Icon(LEFT),
-        81 => Icon(DOWN),
-        82 => Icon(UP),
         83 => Two("Num", "Lock"),
         84 => One("/"),
         85 => One("*"),
@@ -179,9 +170,7 @@ fn legend(usage: u8) -> Legend {
         97 => Pair("9", "PgUp"),
         98 => Pair("0", "Ins"),
         99 => Pair(".", "Del"),
-        101 => Icon("M5 7h14M5 12h14M5 17h14"),
         224 => One("Ctrl"),
-        225 => Icon("M12 4l8 9h-4.5v6h-7v-6H4z"),
         226 => glyph(Modifier::Alt).unwrap_or(One("Alt")),
         227 => One(crate::platform::current().super_key().short),
         _ => Name(kc::usage_label(usage).unwrap_or_default()),
@@ -1058,45 +1047,8 @@ fn numbered_tab(
 }
 
 fn special_icon(p: &Palette, special: &Special, selected: bool) -> El {
-    let path = match (special.top, special.label) {
-        ("Media", "Play") => "M4 5v14l9-7zM16 6v12M20 6v12",
-        ("Media", "Stop") => "M6 6h12v12H6z",
-        ("Media", "Prev") => "M6 5v14M18 5 8 12l10 7z",
-        ("Media", "Next") => "M18 5v14M6 5l10 7-10 7z",
-        ("Media", "Shuf") => {
-            "M3 6h3c6 0 6 12 12 12h3l-3-3M21 18l-3 3M3 18h3q2 0 4-3M14 9q2-3 4-3h3l-3-3M21 6l-3 3"
-        }
-        ("Media", "Mute") => "M3 9h4l5-4v14l-5-4H3zM16 10l5 5M21 10l-5 5",
-        ("Media", "Vol-") => "M3 9h4l5-4v14l-5-4H3zM16 12h6",
-        ("Media", "Vol+") => "M3 9h4l5-4v14l-5-4H3zM16 12h6M19 9v6",
-        ("LED", "Dim" | "Hue−") => "M5 12h14",
-        ("LED", "Bright" | "Hue+") => "M5 12h14M12 5v14",
-        ("LED", "Layers") => Icon::Layers.path(),
-        ("LED", "Solid" | "Red" | "Green" | "Blue") => {
-            "M12 3C7 10 5 12 5 15a7 7 0 0 0 14 0c0-3-2-5-7-12Z"
-        }
-        ("Audio" | "Music", _) => Icon::Media.path(),
-        ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
-        ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
-        ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
-        (_, "Overlay") => Icon::Layers.path(),
-        (_, "Flash") => "M14 2 4 14h7l-1 8 10-13h-7z",
-        ("Browser", "Back") => "M10 6l-6 6 6 6M5 12h15",
-        ("Media", "Eject") => "M4 14l8-10 8 10zM4 18h16",
-        ("App", "Calc") => "M5 3h14v18H5zM8 7h8M9 12h.1M15 12h.1M9 16h.1M15 16h.1",
-        ("App", "Camera") => "M2 7h6l2-3h4l2 3h6v13H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
-        ("Screen", "Dim") => "M3 5h18v12H3zM8 21h8M9 11h6",
-        ("Screen", "Bright") => "M3 5h18v12H3zM8 21h8M9 11h6M12 8v6",
-        ("System", "Sleep") => "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11",
-        ("System", "Power") => "M12 2v10M7 5a9 9 0 1 0 10 0",
-        ("Click", _) | ("Mouse", "Back" | "Fwd") => Icon::Mouse.path(),
-        ("Mouse", "Up") | ("Scroll", "Up") => "M6 10l6-6 6 6M12 4v16",
-        ("Mouse", "Down") | ("Scroll", "Down") => "M6 14l6 6 6-6M12 20V4",
-        ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
-        ("Mouse", "Right") | ("Scroll", "Right") => "M14 6l6 6-6 6M19 12H4",
-        ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
-        ("", "Bluetooth") => super::BLUETOOTH_ICON,
-        _ => return el(),
+    let Some(path) = super::icons::special_path(special) else {
+        return el();
     };
     let ink = if selected {
         p.on_selected

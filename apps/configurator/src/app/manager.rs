@@ -55,6 +55,10 @@ impl State {
         if self.id == id {
             change(self);
         } else if let Some(other) = self.manager.others.iter_mut().find(|s| s.id == id) {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                other.manager.desktop.options = self.manager.desktop.options;
+            }
             change(other);
             self.manager.others.retain(|s| {
                 s.port.is_open() || matches!(s.link, Link::Connecting | Link::Failed(_))
@@ -188,7 +192,7 @@ impl State {
 
     pub(crate) fn should_open_editor(&self) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if !self.manager.startup.open_editor {
+        if !self.manager.startup.open_editor || self.ui.desktop_panel.is_some() {
             return false;
         }
         self.manager.found.len() == 1
@@ -196,7 +200,6 @@ impl State {
             && !self.port.is_open()
             && self.page == Page::Devices
             && !self.ui.choosing_virtual
-            && !self.ui.app_settings
     }
 
     pub fn scanned(&mut self, found: Vec<Found>) {

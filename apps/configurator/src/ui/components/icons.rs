@@ -13,6 +13,7 @@ pub enum Icon {
     Colors,
     Paint,
     Settings,
+    AppSettings,
     Firmware,
     Expand,
     Collapse,
@@ -22,7 +23,8 @@ pub enum Icon {
     Lighting,
     Battery,
     Wired,
-    Backup,
+    Download,
+    Tray,
     Restore,
     Reset,
     Record,
@@ -45,7 +47,7 @@ pub enum Icon {
     Folder,
 }
 
-pub(super) fn line(path: &str, ink: Color, size: f32) -> El {
+pub(in crate::ui) fn line(path: &str, ink: Color, size: f32) -> El {
     el().size(size, size).shape(
         Shape::new()
             .stroke_svg(path, 1.8, LineCap::Round, ink)
@@ -73,6 +75,9 @@ impl Icon {
                 "M12 3a9 9 0 1 0 0 18c1.2 0 1.8-1.4 1-2.3-.9-1 0-2.7 1.4-2.7H17a4 4 0 0 0 4-4c0-5-4-9-9-9zM7 12h.3M9.5 8h.3M15 8h.3M17 12h.3"
             }
             Self::Paint => "M4 4h14v6H4zM18 7h3v6h-9v3M10 16h4v5h-4z",
+            Self::AppSettings => {
+                "M10 2h4l.6 2.4 1.7.7 2.1-1.3 2.8 2.8-1.3 2.1.7 1.7L23 11v2l-2.4.6-.7 1.7 1.3 2.1-2.8 2.8-2.1-1.3-1.7.7L14 22h-4l-.6-2.4-1.7-.7-2.1 1.3-2.8-2.8 1.3-2.1-.7-1.7L1 13v-2l2.4-.6.7-1.7-1.3-2.1 2.8-2.8 2.1 1.3 1.7-.7zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"
+            }
             Self::Settings => {
                 "M3 6h4M11 6h10M3 12h10M17 12h4M3 18h4M11 18h10M7 4h4v4H7zM13 10h4v4h-4zM7 16h4v4H7z"
             }
@@ -89,7 +94,8 @@ impl Icon {
             }
             Self::Battery => "M2 7h17v10H2zM22 10v4M6 10v4M10 10v4M14 10v4",
             Self::Wired => "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-            Self::Backup => "M12 3v12M7 10l5 5 5-5M4 15v5h16v-5",
+            Self::Tray => "M7 5l5 5 5-5M5 12l-3 5v3h20v-3l-3-5M2 16h6l2 2h4l2-2h6",
+            Self::Download => "M12 3v12M7 10l5 5 5-5M4 15v5h16v-5",
             Self::Restore => "M12 15V3M7 8l5-5 5 5M4 15v5h16v-5",
             Self::Reset => "M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
             Self::Record => {
@@ -131,7 +137,7 @@ impl Icon {
             | Self::Add => p.good,
             Self::Keyboard
             | Self::Wireless
-            | Self::Backup
+            | Self::Download
             | Self::Expand
             | Self::Collapse
             | Self::TapHold
@@ -153,4 +159,71 @@ impl Icon {
             .fill(ink.alpha(0.12))
             .child(self.draw(ink, (size * 0.66).round()))
     }
+}
+
+const UP: &str = "M12 19V5M6 11l6-6 6 6";
+const DOWN: &str = "M12 5v14M6 13l6 6 6-6";
+const LEFT: &str = "M19 12H5M11 6l-6 6 6 6";
+const RIGHT: &str = "M5 12h14M13 6l6 6-6 6";
+
+pub(in crate::ui) fn key_path(usage: u8) -> Option<&'static str> {
+    Some(match usage {
+        40 => "M19 6v7H6M10 9l-4 4 4 4",
+        42 => "M3 12l6-7h12v14H9zM12 9l6 6M18 9l-6 6",
+        43 => "M3 12h13M10 6l6 6-6 6M21 5v14",
+        44 => "M5 10v4h14v-4",
+        57 => "M12 4l8 9h-4.5v3h-7v-3H4zM8.5 20h7",
+        79 => RIGHT,
+        80 => LEFT,
+        81 => DOWN,
+        82 => UP,
+        101 => "M5 7h14M5 12h14M5 17h14",
+        225 => "M12 4l8 9h-4.5v6h-7v-6H4z",
+        _ => return None,
+    })
+}
+
+pub(in crate::ui) fn special_path(
+    special: &crate::model::keycode::Special,
+) -> Option<&'static str> {
+    Some(match (special.top, special.label) {
+        ("Media", "Play") => "M4 5v14l9-7zM16 6v12M20 6v12",
+        ("Media", "Stop") => "M6 6h12v12H6z",
+        ("Media", "Prev") => "M6 5v14M18 5 8 12l10 7z",
+        ("Media", "Next") => "M18 5v14M6 5l10 7-10 7z",
+        ("Media", "Shuf") => {
+            "M3 6h3c6 0 6 12 12 12h3l-3-3M21 18l-3 3M3 18h3q2 0 4-3M14 9q2-3 4-3h3l-3-3M21 6l-3 3"
+        }
+        ("Media", "Mute") => "M3 9h4l5-4v14l-5-4H3zM16 10l5 5M21 10l-5 5",
+        ("Media", "Vol-") => "M3 9h4l5-4v14l-5-4H3zM16 12h6",
+        ("Media", "Vol+") => "M3 9h4l5-4v14l-5-4H3zM16 12h6M19 9v6",
+        ("LED", "Dim" | "Hue−") => "M5 12h14",
+        ("LED", "Bright" | "Hue+") => "M5 12h14M12 5v14",
+        ("LED", "Layers") => Icon::Layers.path(),
+        ("LED", "Solid" | "Red" | "Green" | "Blue") => {
+            "M12 3C7 10 5 12 5 15a7 7 0 0 0 14 0c0-3-2-5-7-12Z"
+        }
+        ("Audio" | "Music", _) => Icon::Media.path(),
+        ("LED", "Toggle") => "M9 17q0-2-2-4a7 7 0 1 1 10 0q-2 2-2 4zM10 21h4",
+        ("LED", "Prev") => "M10 6l-6 6 6 6M5 12h15",
+        ("LED", "Next") => "M14 6l6 6-6 6M19 12H4",
+        (_, "Overlay") => Icon::Layers.path(),
+        (_, "Flash") => "M14 2 4 14h7l-1 8 10-13h-7z",
+        ("Browser", "Back") => "M10 6l-6 6 6 6M5 12h15",
+        ("Media", "Eject") => "M4 14l8-10 8 10zM4 18h16",
+        ("App", "Calc") => "M5 3h14v18H5zM8 7h8M9 12h.1M15 12h.1M9 16h.1M15 16h.1",
+        ("App", "Camera") => "M2 7h6l2-3h4l2 3h6v13H2zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+        ("Screen", "Dim") => "M3 5h18v12H3zM8 21h8M9 11h6",
+        ("Screen", "Bright") => "M3 5h18v12H3zM8 21h8M9 11h6M12 8v6",
+        ("System", "Sleep") => "M20 14A9 9 0 0 1 10 3a9 9 0 1 0 10 11",
+        ("System", "Power") => "M12 2v10M7 5a9 9 0 1 0 10 0",
+        ("Click", _) | ("Mouse", "Back" | "Fwd") => Icon::Mouse.path(),
+        ("Mouse", "Up") | ("Scroll", "Up") => "M6 10l6-6 6 6M12 4v16",
+        ("Mouse", "Down") | ("Scroll", "Down") => "M6 14l6 6 6-6M12 20V4",
+        ("Mouse", "Left") | ("Scroll", "Left") => "M10 6l-6 6 6 6M5 12h15",
+        ("Mouse", "Right") | ("Scroll", "Right") => "M14 6l6 6-6 6M19 12H4",
+        ("Batt", "Level") => "M3 7h15v10H3zM18 10h3v4h-3M7 10v4M11 10v4",
+        ("", "Bluetooth") => super::BLUETOOTH_ICON,
+        _ => return None,
+    })
 }

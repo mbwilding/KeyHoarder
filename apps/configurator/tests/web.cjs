@@ -168,16 +168,24 @@ async function test(browser, hid) {
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/mbwilding/KeyHoarder');
   const manifestPath = path.join(root, 'firmware', 'manifest.json');
   const desktop = fs.existsSync(manifestPath) && JSON.parse(fs.readFileSync(manifestPath)).desktop;
-  const download = page.getByRole('link', { name: 'Download for Linux' });
-  const href = 'https://github.com/mbwilding/KeyHoarder/releases/download/v' + desktop +
-    '/KeyHoarder-' + desktop + '-linux-x86_64.AppImage';
-  if (desktop) assert.equal(await download.getAttribute('href'), href);
+  const releases = 'https://github.com/mbwilding/KeyHoarder/releases';
+  const href = desktop
+    ? `${releases}/download/v${desktop}/KeyHoarder-${desktop}-linux-x86_64.AppImage`
+    : releases;
+  const details = desktop
+    ? `Download the KeyHoarder desktop app for Linux (${desktop}, .AppImage)`
+    : 'Choose a desktop version of KeyHoarder on GitHub.';
+  const desktopLink = page.getByRole('link', { name: 'Desktop', exact: true });
+  assert.equal(await desktopLink.getAttribute('href'), href);
+  assert.equal(await desktopLink.getAttribute('aria-description'), details);
   await click(button('Try a virtual Defy Wireless'));
   await click(button('Key 17'));
   await click(page.getByRole('tab', { name: 'Media & LED' }));
   await button('Overlay').waitFor();
   if (desktop) {
+    const download = page.getByRole('link', { name: 'Download', exact: true });
     assert.equal(await download.getAttribute('href'), href);
+    assert.equal(await download.getAttribute('aria-description'), details);
     const link = await download.boundingBox();
     assert.ok(link.y + link.height <= page.viewportSize().height);
   }
@@ -214,6 +222,7 @@ async function test(browser, hid) {
     await click(option('Deutsch (DE)'));
     await button('Sprache').waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'de');
+    assert.match(await desktopLink.getAttribute('aria-description'), desktop ? /herunterladen/ : /Wähle/);
     await page.reload();
     await click(button('Sprache'));
     await click(option('Automatisch'));

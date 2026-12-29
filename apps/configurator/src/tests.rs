@@ -6,6 +6,7 @@ mod home;
 mod macro_drag;
 mod overlay;
 mod session;
+mod window;
 
 use crate::app::{Link, Page, State, Tone};
 use crate::device::Port;
@@ -67,11 +68,7 @@ fn choose_virtual(rt: &mut Runtime<State>, board: &keyboards::Keyboard) {
 }
 
 fn open_home(rt: &mut Runtime<State>) {
-    click(rt, "keyboard-select");
-    assert_eq!(rt.state.page, Page::Layout);
-    assert!(rt.find("workspace-dialog").is_none());
-    assert!(rt.find(&format!("switch/{}", rt.state.id)).is_some());
-    click(rt, "keyboard-home");
+    click(rt, "nav/Home");
     assert_eq!(rt.state.page, Page::Devices);
 }
 
@@ -2464,6 +2461,15 @@ fn layer_actions_wrap_inside_the_picker_and_chord_editor() {
 #[test]
 fn overlay_is_a_layout_action_and_can_share_a_key_with_a_normal_tap() {
     use hid_reports::names::OVERLAY;
+    let hold_and_release = |s: &mut State, pos| {
+        let before = s.manager.desktop.options.enabled;
+        s.simulate_key(pos);
+        s.sync_overlay();
+        assert_ne!(s.manager.desktop.options.enabled, before);
+        s.simulate_key(pos);
+        s.sync_overlay();
+        assert_ne!(s.manager.desktop.options.enabled, before);
+    };
     for board in keyboards::ALL {
         let mut state = State::new();
         state.connect_virtual(board);
@@ -2476,6 +2482,7 @@ fn overlay_is_a_layout_action_and_can_share_a_key_with_a_normal_tap() {
         rt.state.save();
         rt.state.reload();
         assert_eq!(rt.state.ready().unwrap().key(0, pos), OVERLAY);
+        hold_and_release(&mut rt.state, pos);
         if board.features.multi {
             rt.state.set_key(0, pos, 4);
             rt.state.ui.selected = Some(pos);
@@ -2485,6 +2492,7 @@ fn overlay_is_a_layout_action_and_can_share_a_key_with_a_normal_tap() {
             rt.state.reload();
             let kb = rt.state.ready().unwrap();
             assert_eq!(kb.slots(kb.key(0, pos)), [4, OVERLAY, 0, 0, 0]);
+            hold_and_release(&mut rt.state, pos);
         }
     }
 }
@@ -3298,7 +3306,7 @@ fn layout_fits_all_keyboards_and_their_leds_to_the_window() {
                     "{info}"
                 );
             } else if width < 760. {
-                let height_limit = (height - 196.) * 0.4;
+                let height_limit = (height - crate::ui::window::TITLEBAR.height() - 196.) * 0.4;
                 assert!(
                     (bw - available).abs() < 2. || bh >= height_limit - 1.,
                     "{info}"
@@ -3327,6 +3335,7 @@ fn desktop_updates_follow_the_global_preference_across_keyboards() {
     click(&mut rt, "nav/Home");
     assert!(rt.find("desktop-download").is_some());
     click(&mut rt, "app-settings");
+    assert!(rt.find("settings-download").is_some());
     click(&mut rt, "desktop-updates");
     assert!(!rt.state.manager.updates.enabled);
     assert!(rt.find("desktop-download").is_none());
@@ -3694,7 +3703,7 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
             assert_eq!(rt.clear_color(), rune::Color::srgb(page).premul_srgb(1.));
         }
     }
-    click(&mut rt, "settings-back");
+    click(&mut rt, "settings-close");
     click(&mut rt, &edit);
     assert_eq!(rt.state.record().unwrap(), original);
     assert!(!rt.state.ready().unwrap().dirty);

@@ -4,7 +4,7 @@ pub mod actions;
 pub mod battery;
 pub mod catalogue;
 pub mod controls;
-mod icons;
+pub(super) mod icons;
 pub use icons::Icon;
 pub mod keyboard;
 pub mod nav;

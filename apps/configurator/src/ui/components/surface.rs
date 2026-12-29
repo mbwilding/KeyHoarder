@@ -216,7 +216,7 @@ pub fn card(p: &Palette, title: &str, body: El) -> El {
 
 fn icon(title: &str) -> Option<Icon> {
     Some(match title {
-        v if v == tr!("picker.layers") || v == tr!("overlay.overlay") => Icon::Layers,
+        v if v == tr!("picker.layers") => Icon::Layers,
         v if v == tr!("settings.tap_and_hold") => Icon::TapHold,
         v if v == tr!("settings.auto_shift") => Icon::Shift,
         v if v == tr!("settings.chords") => Icon::Chords,
@@ -233,7 +233,7 @@ fn icon(title: &str) -> Option<Icon> {
         v if v == tr!("devices.general") => Icon::Settings,
         v if v == tr!("devices.startup_and_tray") => Icon::Play,
         v if v == tr!("overlay.overlay_appearance") => Icon::Colors,
-        v if v == tr!("preferences.save_a_backup") => Icon::Backup,
+        v if v == tr!("preferences.save_a_backup") => Icon::Download,
         v if v == tr!("firmware.installed_firmware") => Icon::Firmware,
         v if v == tr!("firmware.update") => Icon::Restore,
         _ => return None,

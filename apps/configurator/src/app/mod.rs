@@ -110,11 +110,19 @@ pub struct ChordDraft {
     pub listening: bool,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DesktopPanel {
+    App,
+    Overlay,
+}
+
 /// Selections and text fields of the editors.
 pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
-    pub app_settings: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) desktop_panel: Option<DesktopPanel>,
     pub details: Option<usize>,
     pub model_brand: Option<&'static str>,
     pub model_search: TextEdit,
@@ -161,7 +169,8 @@ impl Default for Ui {
         Self {
             expanded: false,
             choosing_virtual: false,
-            app_settings: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            desktop_panel: None,
             details: None,
             model_brand: None,
             model_search: TextEdit::new(""),
@@ -293,6 +302,25 @@ impl State {
         self.ui.language_menu = false;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn open_panel(&mut self, panel: DesktopPanel) {
+        self.close_menus();
+        self.stop_capture();
+        self.ui.macro_recording = false;
+        self.ui.desktop_panel = Some(panel);
+        match panel {
+            DesktopPanel::App => self.load_startup(false),
+            DesktopPanel::Overlay => self.overlay_displays(rune::displays()),
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn close_panel(&mut self) {
+        self.ui.desktop_panel = None;
+        self.close_menus();
+        self.cancel_overlay_preview();
+    }
+
     pub fn go(&mut self, page: Page) {
         if page == Page::Devices && self.ready().is_some() {
             return self.go_home();
@@ -310,7 +338,10 @@ impl State {
         }
         self.page = page;
         self.ui.choosing_virtual = false;
-        self.ui.app_settings = false;
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.ui.desktop_panel.is_some() {
+            self.close_panel();
+        }
         self.ui.model_brand = None;
         self.ui.model_search = TextEdit::new("");
         self.ui.dialog = None;

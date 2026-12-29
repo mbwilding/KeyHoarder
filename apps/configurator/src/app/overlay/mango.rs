@@ -23,7 +23,7 @@ fn monitor(socket: &Path) -> Option<String> {
     Some(serde_json::from_str::<Cursor>(&line).ok()?.monitor)
 }
 
-pub(super) fn watch(app: AppHandle<State>) -> Option<mpsc::Sender<()>> {
+pub(super) fn watch(app: AppHandle<State>, generation: u64) -> Option<mpsc::Sender<()>> {
     let socket = std::env::var_os("MANGO_INSTANCE_SIGNATURE")?;
     let (stop, rx) = mpsc::channel();
     std::thread::Builder::new()
@@ -36,15 +36,14 @@ pub(super) fn watch(app: AppHandle<State>) -> Option<mpsc::Sender<()>> {
                     previous.clone_from(&current);
                     app.update_if(move |s, _| {
                         let desktop = &s.manager.desktop;
-                        if desktop.cursor.is_some()
-                            && !desktop.options.primary_display
-                            && let Some(host) = &desktop.host
-                        {
-                            host.set_display(crate::ui::overlay::display_target(
-                                false,
-                                current.as_deref(),
-                                &desktop.displays,
-                            ));
+                        if desktop.cursor.is_some() {
+                            let index = current.and_then(|name| {
+                                desktop
+                                    .displays
+                                    .iter()
+                                    .position(|d| d.name.as_ref() == Some(&name))
+                            });
+                            s.cursor_screen(generation, index);
                         }
                         false
                     });

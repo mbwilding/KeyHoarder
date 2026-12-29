@@ -15,7 +15,7 @@ pub fn page_icon(page: Page) -> Icon {
 }
 
 const TOUCH_ICON: f32 = 40.;
-const LOGO: f32 = 36.;
+pub(crate) const LOGO: f32 = 36.;
 
 fn command(
     p: &Palette,
@@ -46,13 +46,17 @@ fn item(p: &Palette, page: Page) -> El {
     command(
         p,
         format!("nav/{page:?}"),
-        page.title(),
+        if page == Page::Preferences {
+            tr!("preferences.keyboard_settings")
+        } else {
+            page.title()
+        },
         page_icon(page).badge(p, 32.),
         move |s| s.go(page),
     )
 }
 
-fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
+fn selector(s: &State, p: &Palette, height: f32, width: f32, _compact: bool) -> El {
     use super::select;
     let room = crate::ui::room();
     let touch = room < crate::ui::COMPACT_HEADER;
@@ -198,14 +202,13 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32) -> El {
                     .on_press(move |s: &mut State| s.edit_session(id)),
             );
         }
-        list.child(super::controls::tool(
-            p,
-            "keyboard-home",
-            tr!("app.home"),
-            true,
-            State::go_home,
-        ))
-        .vertical(p)
+        #[cfg(not(target_arch = "wasm32"))]
+        if _compact {
+            list = list.children(
+                crate::app::DesktopPanel::ALL.map(|panel| panel.button(p, false).w_full()),
+            );
+        }
+        list.vertical(p)
     });
     let dropdown = select::dropdown(trigger, menu, |s| s.manager.menu = false);
     if touch {
@@ -274,6 +277,7 @@ pub fn status(s: &State, p: &Palette) -> El {
 pub fn logo(p: &Palette, size: f32, home: bool) -> El {
     let g = p.gradient;
     let u = size / 52.0;
+    let stroke = size / LOGO;
     let mark = el()
         .size(size, size)
         .radius(13.0 * u)
@@ -288,13 +292,13 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
                 rune::Shape::new()
                     .stroke_svg(
                         "M15 17h22M15 29h22",
-                        3.5,
+                        3.5 * stroke,
                         rune::LineCap::Round,
                         p.on_dark.alpha(0.75),
                     )
                     .stroke_svg(
                         "M31 17h.01M21 29h.01",
-                        10.5,
+                        10.5 * stroke,
                         rune::LineCap::Round,
                         p.on_dark,
                     )
@@ -342,12 +346,18 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     } else {
         6.
     };
-    let selector_width = width - LOGO - 3. * TOUCH_ICON - 4. * gap;
-    row()
+    let compact = width < 340.;
+    let extra = if cfg!(not(target_arch = "wasm32")) && !compact {
+        2. * (TOUCH_ICON + gap) + 1. + gap
+    } else {
+        0.
+    };
+    let selector_width = width - LOGO - 3. * TOUCH_ICON - 4. * gap - extra;
+    let bar = row()
         .items_center()
         .gap(gap)
         .child(home)
-        .child(selector(s, p, height, selector_width))
+        .child(selector(s, p, height, selector_width, compact))
         .child(item(p, Page::Preferences))
         .child(firmware)
         .child(command(
@@ -356,5 +366,20 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
             tr!("nav.expand_keyboard"),
             Icon::Expand.badge(p, 32.),
             State::toggle_expanded,
-        ))
+        ));
+    #[cfg(not(target_arch = "wasm32"))]
+    if !compact {
+        return bar.child(el().size(1., 24.).fill(p.line)).children(
+            crate::app::DesktopPanel::ALL.map(|panel| {
+                command(
+                    p,
+                    panel.key().into(),
+                    panel.title(),
+                    panel.icon().badge(p, 32.),
+                    move |s| s.open_panel(panel),
+                )
+            }),
+        );
+    }
+    bar
 }

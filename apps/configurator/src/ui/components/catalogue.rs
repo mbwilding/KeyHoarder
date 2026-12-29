@@ -15,17 +15,11 @@ pub fn back(s: &mut State) -> bool {
 }
 
 pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
-    let (width, models): (f32, Vec<_>) = match mode {
-        Mode::Virtual => (
-            960.,
-            keyboards::ALL.iter().map(|board| (board, None)).collect(),
-        ),
-        Mode::Install => (
-            720.,
-            firmware_installer::targets()
-                .map(|target| (target.keyboard, Some(target)))
-                .collect(),
-        ),
+    let models: Vec<_> = match mode {
+        Mode::Virtual => keyboards::ALL.iter().map(|board| (board, None)).collect(),
+        Mode::Install => firmware_installer::targets()
+            .map(|target| (target.keyboard, Some(target)))
+            .collect(),
     };
     let vendor = s.ui.model_brand;
     let query = s.ui.model_search.text.trim().to_lowercase();
@@ -38,10 +32,11 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
             tr!("catalogue.search_brands_or_models")
         },
         &s.ui.model_search,
-        (crate::ui::room() - 2. * controls::GUTTER).min(width),
+        0.,
         |s| &mut s.ui.model_search,
         |_| {},
-    );
+    )
+    .w_full();
     let mut list = list.child(if crate::ui::narrow() {
         search.h(42.)
     } else {

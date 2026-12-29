@@ -619,6 +619,8 @@ pub(crate) async fn apply_edits(config: &mut Configuration, events: &Events) {
 }
 
 pub(crate) fn apply_settings(config: &mut Configuration, events: &Events, starting: bool) {
+    #[cfg(feature = "layer-names")]
+    events.layer_names.replace(*config.model().layer_names());
     let mut keyboard = events.keyboard.borrow_mut();
     if starting {
         #[cfg(feature = "rf-replay")]

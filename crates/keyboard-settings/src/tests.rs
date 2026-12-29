@@ -402,7 +402,7 @@ fn colour_edits_preserve_the_neighbour_and_reject_invalid_indices_atomically() {
     assert_eq!(&model.colors().packed()[..2], &[0xf1, 0x40]);
     assert_eq!(model.set_colors(1, &[2, 16]), Err(Rejected));
     assert_eq!(model.set_colors(usize::MAX, &[0]), Err(Rejected));
-    assert_eq!(&model.colors().unpack()[..4], &[1, 15, 0, 4]);
+    assert_eq!(model.colors().unpack().get(..4).unwrap(), &[1, 15, 0, 4]);
 }
 
 #[test]

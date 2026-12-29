@@ -85,6 +85,8 @@ pub(super) async fn start<const N: usize>(
             return None;
         }
         powered = plugged;
+        #[cfg(feature = "nice-view")]
+        local.view.set(nice_view::View::Slots(store.occupied()));
         match picker.sample(rows(), store.occupied(), powered, now()) {
             Some(Choice::Forget(slot)) => store.clear(flash, slot).await.ok()?,
             Some(Choice::Pair(slot)) => return Some(Selection { store, slot }),
@@ -163,6 +165,8 @@ pub(super) async fn run<const N: usize>(
     let _ = svc::<0x3d>(1, 0xff, 0, 0);
     let endpoint = Endpoint::new(events);
     let events = endpoint.events();
+    #[cfg(feature = "nice-view")]
+    let rssi = Cell::new(None);
     let keys = Cell::new([0u16; 4]);
     let mut matrix = Matrix::<N>::default();
     let mut shortcut = Shortcut::default();
@@ -207,6 +211,13 @@ pub(super) async fn run<const N: usize>(
             events.set_telemetry(
                 matrix.telemetry(local.power(powered), keyboard_links::Link::Bluetooth),
             );
+            #[cfg(feature = "nice-view")]
+            local.view.set(nice_view::View::Host(events.status(
+                keyboard_links::Host::Bluetooth {
+                    slot,
+                    rssi_dbm: rssi.get(),
+                },
+            )));
             if !events.online() && shortcut.pressed(rows, now) {
                 return MENU;
             }
@@ -215,7 +226,7 @@ pub(super) async fn run<const N: usize>(
                 events.tick(now);
                 if ready {
                     events.scan_rows(rows, &mut || {});
-                    if events.keyboard.borrow_mut().take_pairing_press().is_some() {
+                    if events.keyboard.borrow_mut().take_pairing_request() {
                         return MENU;
                     }
                 }
@@ -225,7 +236,16 @@ pub(super) async fn run<const N: usize>(
     };
     let reason = match select(
         scan,
-        host::serve(endpoint, &keys, &mut store, slot, settings, storage),
+        host::serve(
+            endpoint,
+            &keys,
+            &mut store,
+            slot,
+            settings,
+            storage,
+            #[cfg(feature = "nice-view")]
+            &rssi,
+        ),
     )
     .await
     {

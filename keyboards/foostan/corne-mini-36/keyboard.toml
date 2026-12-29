@@ -104,10 +104,14 @@ Trans  Trans  Trans    Trans  Trans  Trans
 board = "left"
 controller = "nice-nano-v2"
 shield = "corne-5col"
+# display = "nice-view"
+# display_mode = "dark"
 artifact = "foostan-corne-mini-36-left"
 
 [[firmware]]
 board = "right"
 controller = "nice-nano-v2"
 shield = "corne-5col"
+# display = "nice-view"
+# display_mode = "dark"
 artifact = "foostan-corne-mini-36-right"

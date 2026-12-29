@@ -12,6 +12,8 @@ required-features = ["device"]
 
 [features]
 device = []
+nice-view = ["dep:nice-view", "usb-composite?/layer-names"]
+nice-view-light = ["nice-view"]
 left = ["mcu-nrf52/softdevice",
     "dep:usb-composite", "dep:settings-store", "dep:embassy-embedded-hal",
     "dep:keyboard-settings", "dep:keyboard-s140",
@@ -33,6 +35,7 @@ keyboard-links = { workspace = true, features = ["voltage"] }
 keyboards.workspace = true
 
 [target.thumbv7em-none-eabihf.dependencies]
+nice-view = { path = "../../shields/nice-view", optional = true }
 nice-nano-v2 = { path = "../../boards/nice-nano-v2" }
 cortex-m = "0.7"
 cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }

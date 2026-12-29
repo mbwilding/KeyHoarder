@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod is31fl3731;
+pub mod ls011b7dh03;
 pub mod mcp23018;
 
 /// The I2C bus shared by the right half's expander and the LED drivers. Every transfer is

@@ -55,13 +55,14 @@ jobs:
       - run: cargo test --locked -p defy-half --features dock-budget,mixed-budget
       - run: KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
       - run: KEYBOARD=example/corne-42 cargo test --locked -p keyboards -p nice-nano-split
-      - name: Build both halves of the six column fixture
+      - name: Build both halves of the six column fixture with nice!view
         run: |
-          for features in device device,left; do
+          for features in device,nice-view device,left,nice-view; do
             KEYBOARD=example/corne-42 cargo build --locked --release --target thumbv7em-none-eabihf -p nice-nano-split --features "$features"
           done
+      - run: KEYBOARD=foostan/corne-mini-36 cargo check --locked --target thumbv7em-none-eabihf -p nice-nano-split --features device,left,nice-view
       - run: KEYBOARD=foostan/corne-mini-36 cargo check --locked --target thumbv7em-none-eabihf -p nice-nano-split --features device,left
-      - run: KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140
+      - run: KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140 -p usb-composite --features nice-nano-split/nice-view,usb-composite/layer-names
       - run: cargo test --locked -p configurator --all-targets
       - name: Check the shared crates without a Defy
         run: |

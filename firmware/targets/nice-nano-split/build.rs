@@ -3,6 +3,7 @@ use std::{env, fs, path::PathBuf};
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(corne_6col)");
+    println!("cargo:rustc-check-cfg=cfg(light_display)");
     if env::var("TARGET").as_deref() != Ok("thumbv7em-none-eabihf") {
         return;
     }
@@ -16,6 +17,13 @@ fn main() {
         .iter()
         .find(|f| f.nice_nano() && f.board == side)
         .expect("KEYBOARD must declare this nice!nano half");
+    assert!(
+        profile.display.is_none() || cfg!(feature = "nice-view"),
+        "the selected half requires the nice-view feature"
+    );
+    if profile.display_mode == keyboards::DisplayMode::Light || cfg!(feature = "nice-view-light") {
+        println!("cargo:rustc-cfg=light_display");
+    }
     if profile.shield == Some(Shield::Corne6) {
         println!("cargo:rustc-cfg=corne_6col");
     }

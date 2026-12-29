@@ -153,6 +153,17 @@ shield = "corne-5col"
 artifact = "foostan-corne-mini-36-right"
 ```
 
+For a [nice!view display](devices/foostan/corne-mini-36.md#optional-niceview-displays), add these fields to the existing `[[firmware]]` entry for each half with a screen. Leave both fields out on halves without a screen. Keep the same matrix shield.
+
+```toml
+display = "nice-view"
+display_mode = "dark"
+```
+
+Dark mode shows light text on a black background and is the default when you omit `display_mode`. Set `display_mode = "light"` for black text on a white background. The [42 key fixture](../fixtures/keyboards/example/corne-42/keyboard.toml) uses dark on the left and light on the right. The build rejects a mode without a display or a display on an incompatible controller.
+
+Run `cargo xtask firmware foostan/corne-mini-36` to build both halves using the manifest. Flash each half you changed.
+
 For an existing controller and shield, add only the new manifest and device guide. For new hardware, follow the [hardware boundaries](architecture.md#hardware-boundaries) and register the combination before publishing images.
 
 ### STM32F303 wiring

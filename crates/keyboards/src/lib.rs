@@ -108,7 +108,7 @@ pub struct FirstInstall {
 }
 
 pub use hardware_profiles::{
-    Controller, Loader, Mcu, Shield, neuron_wired, nice_nano, zsa_stm32f303,
+    Controller, Display, DisplayMode, Loader, Mcu, Shield, neuron_wired, nice_nano, zsa_stm32f303,
 };
 
 /// A firmware binary built for one controller of a keyboard.
@@ -117,6 +117,8 @@ pub struct Firmware {
     pub board: &'static str,
     pub controller: Controller,
     pub shield: Option<Shield>,
+    pub display: Option<Display>,
+    pub display_mode: DisplayMode,
     pub artifact: &'static str,
     pub first_install: Option<FirstInstall>,
 }
@@ -129,7 +131,7 @@ impl Firmware {
         self.controller.package()
     }
     pub fn features(&self) -> &'static [&'static str] {
-        self.controller.features(self.board)
+        self.controller.features(self.board, self.display)
     }
     pub const fn nice_nano(&self) -> bool {
         matches!(self.controller.loader(), Loader::NiceNanoUf2)
@@ -355,12 +357,16 @@ mod tests {
             assert_eq!(BOARD.positions(), 48);
             if BOARD.model == "corne-42" {
                 assert_eq!(BOARD.keys.len(), 42);
+                assert_eq!(BOARD.firmware[0].display_mode, DisplayMode::Dark);
+                assert_eq!(BOARD.firmware[1].display_mode, DisplayMode::Light);
                 assert_eq!(install_artifacts().count(), 2);
                 assert!(
                     BOARD
                         .firmware
                         .iter()
-                        .all(|f| f.shield == Some(Shield::Corne6))
+                        .all(|f| f.shield == Some(Shield::Corne6)
+                            && f.display == Some(Display::NiceView)
+                            && f.features().contains(&"nice-view"))
                 );
             } else {
                 let features = BOARD.features;

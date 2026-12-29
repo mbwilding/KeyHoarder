@@ -57,7 +57,7 @@ fn read_setting(data: &mut &[u8]) -> Result<(u8, u16), Rejected> {
     Ok((tag & ID, value))
 }
 
-pub const LAYER_NAME_BYTES: usize = 12;
+pub use keyboard_links::LAYER_NAME_BYTES;
 pub const LAYER_NAMES_COUNT: usize = 10;
 
 const fn section(enabled: bool, size: usize) -> usize {

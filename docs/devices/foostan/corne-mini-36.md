@@ -15,7 +15,33 @@ The [keyboard manifest](../../../keyboards/foostan/corne-mini-36/keyboard.toml) 
 
 Use the [Corne Mini profile](../../../keyboards/foostan/corne-mini-36/keyboard.toml) only with the standard [Corne wiring](https://github.com/zmkfirmware/zmk/tree/main/app/boards/shields/corne) and [nice!nano pinout](https://github.com/zmkfirmware/zmk/blob/main/app/module/boards/nicekeyboards/nice_nano/arduino_pro_micro_pins.dtsi). This build targets the nRF52840 with the [Adafruit UF2 bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) and S140 6.1.1 at application offset `0x26000`. The bootloader name alone does not confirm the PCB wiring.
 
-The **left** half connects to the computer. The **right** half always sends keys to the left over an encrypted radio link. Its USB cable supplies power during normal use. Displays and power saving are unavailable. Switch off both halves when idle.
+The **left** half connects to the computer. The **right** half always sends keys to the left over an encrypted radio link. Its USB cable supplies power during normal use. Power saving is unavailable. Switch off both halves when idle.
+
+### Optional nice!view displays
+
+Use the [standard nice!view wiring](https://nicekeyboards.com/docs/nice-view/pinout-schematic/) on each half with a screen. Check the extra chip select connection on boards designed for an OLED.
+
+| Signal | Pro Micro | nice!nano v2 |
+| --- | --- | --- |
+| Chip select | D1 | P0.06 |
+| Data | D2 | P0.17 |
+| Clock | D3 | P0.20 |
+
+Uncomment `display = "nice-view"` in the [firmware entry](../../keyboards.md#controller-profiles) for each half with a screen. Dark mode is the default. For a white background, also uncomment `display_mode` and set it to `"light"`. Rebuild with `cargo xtask firmware foostan/corne-mini-36` after changing the manifest.
+
+To try both screens without editing the standard manifest, build in dark mode with the command below. Replace `nice-view` with `nice-view-light` for light mode on both halves.
+
+```sh
+cargo xtask firmware foostan/corne-mini-36 --features nice-view
+```
+
+Choose the local left and right UF2 files from `target/thumbv7em-none-eabihf/release` in the installer. Use **Keep pairing** if the halves already share a key. The standard downloads omit the display driver.
+
+![Firmware preview of the host, right half, Bluetooth slot picker and pairing prompt](../../images/nice-view.png)
+
+The left screen shows the USB or Bluetooth connection, active layer and both battery estimates. Layer numbers start at 1 as in the Configurator. The layer name appears below the number and follows edits in the Configurator. When connected over Bluetooth, up to five bars beside the slot number show the signal received from the computer. The bars disappear on USB or while waiting for a reading. The Bluetooth menu marks saved slots. A controller without a pairing record prompts you to pair both halves in the installer.
+
+The right screen shows the signal received from the left half, its own battery estimate, voltage and power source. The meter averages signal quality over 250 ms, doubles the percentage and caps it at 100%. A signal at 40% of the radio’s range shows 80% and four bars. At 50% or above it shows 100% and five bars. The bars empty and `NO LINK` appears after 60 ms without a valid poll. The left screen’s right battery reading confirms that replies are reaching the left half.
 
 ### Battery levels
 
@@ -31,7 +57,7 @@ Choose **Keep pairing** for later updates. This writes only the application and 
 
 Save edits before switching connections. Switching restarts the left controller. On battery it reconnects to the last selected host. A USB connection takes priority at startup.
 
-1. Press the **Bluetooth** key and release all keys. On the factory layout, hold both middle thumbs and tap **Z**. You can also hold all three left thumbs while resetting the left half, then release them. This works with a saved layout that has no Bluetooth key.
+1. Press the **Bluetooth** key and release all keys. On the factory layout, hold both middle thumbs for **System** (layer 4) and tap **Z**. You can assign **Bluetooth** to another key or a chord in the Configurator. You can also hold all three left thumbs while resetting the left half, then release them. This works with a saved layout that has no Bluetooth key.
 2. Within 30 seconds, tap one of the five top left keys. From left to right they select hosts **1** to **5**. A saved slot reconnects to its host. An empty slot advertises for one minute as **Corne Mini 1** through **Corne Mini 5**.
 3. In the computer’s Bluetooth settings, choose that name. Enter the six digits shown on the computer within 30 seconds. Use the ten top row positions for **1 2 3 4 5 6 7 8 9 0**, or use the left top row for **1 2 3 4 5** and the left home row for **6 7 8 9 0**. These positions ignore your keymap. Release each key before the next digit. The sixth release submits the code.
 4. Allow a few seconds for the host to finish connecting and for the bond to save. Open KeyHoarder to edit. The [verification page](../../verification.md) lists outstanding hardware checks.

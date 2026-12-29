@@ -4,7 +4,7 @@
 //! identity, matrix, physical key layout, lighting and factory layers once, for the firmware
 //! and the Configurator.
 
-pub use hardware_profiles::{Controller, Loader, Shield};
+pub use hardware_profiles::{Controller, Display, DisplayMode, Loader, Shield};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -195,6 +195,8 @@ pub struct Firmware {
     pub board: String,
     pub controller: Controller,
     pub shield: Option<Shield>,
+    pub display: Option<Display>,
+    pub display_mode: Option<DisplayMode>,
     pub artifact: Option<String>,
     pub first_install: Option<FirstInstall>,
 }
@@ -302,6 +304,7 @@ pub enum Error {
     Wiring([u8; 2]),
     Artifact(String),
     Hardware(String),
+    MissingDisplay(String),
     Installer(String),
     Mirror,
     Shape([u8; 2]),
@@ -336,8 +339,12 @@ impl fmt::Display for Error {
                 "key {at:?} needs a unique switch and, for RGB wiring, unique channels and a consecutive LED index"
             ),
             Self::Hardware(board) => {
-                write!(f, "incompatible controller, shield or matrix for {board}")
+                write!(
+                    f,
+                    "incompatible controller, shield, display or matrix for {board}"
+                )
             }
+            Self::MissingDisplay(board) => write!(f, "display_mode requires a display on {board}"),
             Self::Installer(board) => write!(f, "invalid first install profile for {board}"),
             Self::Artifact(name) => write!(f, "invalid firmware artifact {name:?}"),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
@@ -566,9 +573,13 @@ impl Manifest {
         }
         let model = format!("{}-{}", self.keyboard.vendor, self.device_model());
         for firmware in &self.firmware {
+            if firmware.display_mode.is_some() && firmware.display.is_none() {
+                return Err(Error::MissingDisplay(firmware.board.clone()));
+            }
             if !firmware.controller.supports(
                 &firmware.board,
                 firmware.shield,
+                firmware.display,
                 [self.matrix.rows, self.matrix.columns],
             ) || self
                 .firmware
@@ -1058,6 +1069,8 @@ mod tests {
     const DEFY: &str = include_str!("../../../keyboards/dygma/defy-wireless/keyboard.toml");
     const DEFY_WIRED: &str = include_str!("../../../keyboards/dygma/defy-wired/keyboard.toml");
     const CORNE_MINI: &str = include_str!("../../../keyboards/foostan/corne-mini-36/keyboard.toml");
+    const CORNE_42: &str =
+        include_str!("../../../fixtures/keyboards/example/corne-42/keyboard.toml");
     const MOONLANDER: &str = include_str!("../../../keyboards/zsa/moonlander/keyboard.toml");
     const VOYAGER: &str = include_str!("../../../keyboards/zsa/voyager-classic/keyboard.toml");
 
@@ -1332,16 +1345,64 @@ mod tests {
     }
 
     #[test]
+    fn display_modes_default_to_dark_and_require_a_display() {
+        let m = Manifest::parse(CORNE_42).unwrap();
+        assert_eq!(
+            m.firmware[0].display_mode.unwrap_or_default(),
+            DisplayMode::Dark
+        );
+        assert_eq!(m.firmware[1].display_mode, Some(DisplayMode::Light));
+        let parsed = |mode| Manifest::parse(&CORNE_42.replace("\"light\"", mode));
+        assert_eq!(
+            parsed("\"dark\"").unwrap().firmware[1].display_mode,
+            Some(DisplayMode::Dark)
+        );
+        assert!(parsed("\"auto\"").is_err());
+        let missing = CORNE_42.replace("display = \"nice-view\"", "");
+        assert!(matches!(
+            Manifest::parse(&missing),
+            Err(Error::MissingDisplay(board)) if board == "right"
+        ));
+    }
+
+    #[test]
+    fn displays_are_optional_per_half_and_require_a_compatible_connector() {
+        let source = CORNE_42.replace("display = \"nice-view\"\ndisplay_mode = \"light\"", "");
+        let board = Manifest::parse(&source).unwrap();
+        let [left, right] = board.firmware.as_slice() else {
+            panic!()
+        };
+        assert_eq!(left.display, Some(Display::NiceView));
+        assert_eq!(right.display, None);
+        assert_eq!(
+            left.controller.features(&left.board, left.display),
+            ["device", "left", "nice-view"]
+        );
+        assert_eq!(
+            right.controller.features(&right.board, right.display),
+            ["device"]
+        );
+        assert!(Manifest::parse(&source.replace("nice-view", "unknown")).is_err());
+        assert!(
+            Manifest::parse(
+                &VOYAGER.replace("[[firmware]]", "[[firmware]]\ndisplay = \"nice-view\"")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn corne_profiles_require_matching_halves_and_wiring() {
-        let full = include_str!("../../../fixtures/keyboards/example/corne-42/keyboard.toml");
-        for (source, width) in [(full, 6), (CORNE_MINI, 5)] {
+        for (source, width) in [(CORNE_42, 6), (CORNE_MINI, 5)] {
             let board = Manifest::parse(source).unwrap();
             for half in &board.firmware {
                 assert_eq!(half.shield.unwrap().columns(), width);
                 assert_eq!(half.controller.package(), "nice-nano-split");
                 assert_eq!(half.controller.mcu(), hardware_profiles::Mcu::Nrf52840);
                 assert_eq!(
-                    half.controller.features(&half.board).contains(&"left"),
+                    half.controller
+                        .features(&half.board, half.display)
+                        .contains(&"left"),
                     half.board == "left"
                 );
             }

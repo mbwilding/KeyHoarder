@@ -14,7 +14,7 @@ use crate::entries::{
 #[cfg(feature = "key-confirm")]
 pub mod boot_key;
 mod model;
-pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, Model, Rejected};
+pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, LayerNames, MAX_RECORD, Model, Rejected};
 pub mod settings;
 mod support;
 mod tables;

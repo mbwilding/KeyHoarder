@@ -70,10 +70,13 @@ LGui LAlt Space          Enter Bluetooth RAlt
 board = "left"
 controller = "nice-nano-v2"
 shield = "corne-6col"
+display = "nice-view"
 artifact = "example-corne-42-left"
 
 [[firmware]]
 board = "right"
 controller = "nice-nano-v2"
 shield = "corne-6col"
+display = "nice-view"
+display_mode = "light"
 artifact = "example-corne-42-right"

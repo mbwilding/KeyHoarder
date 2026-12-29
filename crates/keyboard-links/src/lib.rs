@@ -64,14 +64,17 @@ pub struct Telemetry {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Host {
     Usb,
-    Bluetooth { slot: u8 },
+    Bluetooth { slot: u8, rssi_dbm: Option<i8> },
 }
+
+pub const LAYER_NAME_BYTES: usize = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     pub host: Host,
     pub online: bool,
     pub layer: u8,
+    pub layer_name: [u8; LAYER_NAME_BYTES],
     pub locks: u8,
     pub halves: Telemetry,
 }

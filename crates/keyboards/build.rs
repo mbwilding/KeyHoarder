@@ -157,8 +157,9 @@ fn main() {
                 m.firmware
                     .iter()
                     .map(|f| format!(
-                        "Firmware {{ board: {:?}, controller: Controller::{:?}, shield: {}, artifact: {:?}, first_install: {} }}",
-                        f.board, f.controller, f.shield.map_or_else(|| "None".to_owned(), |s| format!("Some(Shield::{s:?})")), f.artifact(),
+                        "Firmware {{ board: {:?}, controller: Controller::{:?}, shield: {}, display: {}, display_mode: DisplayMode::{:?}, artifact: {:?}, first_install: {} }}",
+                        f.board, f.controller, f.shield.map_or_else(|| "None".to_owned(), |s| format!("Some(Shield::{s:?})")),
+                        f.display.map_or_else(|| "None".to_owned(), |d| format!("Some(Display::{d:?})")), f.display_mode.unwrap_or_default(), f.artifact(),
                         f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
                             "Some(FirstInstall {{ driver: InstallDriver::{:?}, scanner_artifact: {:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
                             i.driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description

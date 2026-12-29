@@ -6,6 +6,7 @@ pub mod link;
 
 use split_matrix::{Columns, Half, Split};
 pub type Rows = [u8; 4];
+pub const LINK_TIMEOUT_MS: u32 = 60;
 
 pub struct Matrix<C: Columns> {
     split: Split<4, C>,
@@ -50,7 +51,7 @@ impl<C: Columns> Matrix<C> {
 
     pub fn sample(&mut self, now: u32, left: Rows) -> [u16; 4] {
         self.split.update(Half::Left, left);
-        if now.wrapping_sub(self.last) >= 60 {
+        if now.wrapping_sub(self.last) >= LINK_TIMEOUT_MS {
             self.split.release(Half::Right);
             self.remote = None;
         }

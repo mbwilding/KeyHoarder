@@ -42,6 +42,28 @@ pub enum Shield {
     Corne6,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(rename_all = "kebab-case")
+)]
+pub enum Display {
+    NiceView,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(rename_all = "lowercase")
+)]
+pub enum DisplayMode {
+    #[default]
+    Dark,
+    Light,
+}
+
 impl Shield {
     pub fn fits(self, positions: impl ExactSizeIterator<Item = [u8; 2]>) -> bool {
         let columns = self.columns();
@@ -98,16 +120,30 @@ impl Controller {
         }
     }
 
-    pub fn features(self, board: &str) -> &'static [&'static str] {
+    pub fn features(self, board: &str, display: Option<Display>) -> &'static [&'static str] {
         match self {
-            Self::NiceNanoV2 if board == "left" => &["device", "left"],
+            Self::NiceNanoV2 => match (board, display) {
+                ("left", Some(Display::NiceView)) => &["device", "left", "nice-view"],
+                ("left", None) => &["device", "left"],
+                (_, Some(Display::NiceView)) => &["device", "nice-view"],
+                (_, None) => &["device"],
+            },
             Self::Moonlander => &["device", "rom-dfu", "expander-a7-high"],
             Self::VoyagerClassic => &["device", "ignition"],
             _ => &["device"],
         }
     }
 
-    pub fn supports(self, board: &str, shield: Option<Shield>, matrix: [u8; 2]) -> bool {
+    pub fn supports(
+        self,
+        board: &str,
+        shield: Option<Shield>,
+        display: Option<Display>,
+        matrix: [u8; 2],
+    ) -> bool {
+        if display.is_some() && self != Self::NiceNanoV2 {
+            return false;
+        }
         match self {
             Self::NiceNanoV2 => {
                 matches!(board, "left" | "right") && shield.is_some() && matrix == [4, 12]

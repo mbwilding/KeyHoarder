@@ -70,13 +70,20 @@ cargo test --locked -p xtask
 cargo xtask links
 ```
 
+Preview the nice!view screens on the host. The [renderer](firmware/shields/nice-view) uses the same pixels on the device.
+
+```sh
+cargo run --locked -q -p nice-view --example preview > target/nice-view.pbm
+cargo run --locked -q -p nice-view --example preview -- light > target/nice-view-light.pbm
+```
+
 Check shared code against different layouts. The wired and six column Corne fixtures live outside the public catalogue.
 
 ```sh
 KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
-KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140
+KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140 -p usb-composite --features nice-nano-split/nice-view,usb-composite/layer-names
 KEYBOARD=example/corne-42 cargo test --locked -p keyboards -p nice-nano-split
-for features in device device,left; do
+for features in device,nice-view device,left,nice-view; do
   KEYBOARD=example/corne-42 cargo build --locked --release --target thumbv7em-none-eabihf -p nice-nano-split --features "$features"
 done
 for board in example/wired foostan/corne-mini-36 zsa/voyager-classic zsa/moonlander dygma/defy-wireless; do

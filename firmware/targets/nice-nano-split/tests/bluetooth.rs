@@ -90,6 +90,23 @@ fn bluetooth_key_opens_the_menu_once() {
 }
 
 #[test]
+fn bluetooth_chord_opens_the_menu_once_without_a_physical_pairing_press() {
+    let mut keyboard = keyboard_engine::keyboard::Keyboard::default();
+    let mut table = [0; 289];
+    table[..10].copy_from_slice(&[1, 1, 10, 255, 255, 255, 255, 0, 1, BLUETOOTH_PAIRING]);
+    keyboard.chords.configure(&table, 40, 0);
+    let mut rows = [0; keyboard_engine::geometry::ROWS];
+    rows[0] = (1 << 1) | (1 << 10);
+    keyboard.scan_rows(rows, || {}, |_| {});
+    assert!(keyboard.take_pairing_request());
+    keyboard.scan_rows(rows, || {}, |_| {});
+    assert!(!keyboard.take_pairing_request());
+    keyboard.scan_rows([0; keyboard_engine::geometry::ROWS], || {}, |_| {});
+    keyboard.scan_rows(rows, || {}, |_| {});
+    assert_eq!(keyboard.take_pairing_press(), None);
+}
+
+#[test]
 fn bluetooth_edits_persist_in_the_usb_settings_format() {
     use config_protocol::{self as protocol, Assembler, MAX_MESSAGE, Request, Response};
     use embassy_futures::block_on;

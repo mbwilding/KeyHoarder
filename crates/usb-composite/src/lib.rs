@@ -101,6 +101,8 @@ pub struct Events {
     wake: Signal<NoopRawMutex, ()>,
     changed: Signal<NoopRawMutex, ()>,
     invalidate_hid: Signal<NoopRawMutex, ()>,
+    #[cfg(feature = "layer-names")]
+    layer_names: RefCell<keyboard_settings::LayerNames>,
     pub keyboard: RefCell<Keyboard>,
     pub display: RefCell<Display>,
     #[cfg(feature = "loader-key")]
@@ -152,6 +154,8 @@ impl Default for Events {
             wake: Signal::new(),
             changed: Signal::new(),
             invalidate_hid: Signal::new(),
+            #[cfg(feature = "layer-names")]
+            layer_names: RefCell::default(),
             keyboard: RefCell::default(),
             display: RefCell::default(),
             #[cfg(feature = "loader-key")]
@@ -203,10 +207,20 @@ impl Events {
     }
 
     pub fn status(&self, host: keyboard_links::Host) -> keyboard_links::Status {
+        let layer = self.keyboard.borrow().top_layer();
         keyboard_links::Status {
             host,
             online: self.online(),
-            layer: self.keyboard.borrow().top_layer(),
+            layer,
+            #[cfg(feature = "layer-names")]
+            layer_name: self
+                .layer_names
+                .borrow()
+                .get(usize::from(layer))
+                .copied()
+                .unwrap_or_default(),
+            #[cfg(not(feature = "layer-names"))]
+            layer_name: Default::default(),
             locks: self.leds(),
             halves: self.telemetry.get(),
         }
@@ -923,6 +937,27 @@ impl Events {
     }
 }
 
+#[cfg(feature = "layer-names")]
+#[test]
+fn status_tracks_layer_switches_and_live_name_edits() {
+    use keyboard_links::Host;
+    let events = Events::new();
+    let mut settings = Configuration::new();
+    settings.model_mut().set_layer_name(0, "Base").unwrap();
+    settings.model_mut().set_layer_name(1, "NavNum").unwrap();
+    config::apply_settings(&mut settings, &events, true);
+    assert_eq!(&events.status(Host::Usb).layer_name[..5], b"Base\0");
+    events.keyboard.borrow_mut().set_active_layers(2);
+    let host = Host::Bluetooth {
+        slot: 0,
+        rssi_dbm: None,
+    };
+    assert_eq!(&events.status(host).layer_name[..7], b"NavNum\0");
+    settings.model_mut().set_layer_name(1, "Nav").unwrap();
+    config::apply_settings(&mut settings, &events, false);
+    assert_eq!(&events.status(host).layer_name[..7], b"Nav\0\0\0\0");
+}
+
 #[test]
 fn peripheral_status_does_not_consume_configuration_events_or_lighting() {
     use keyboard_links::{Host, Link, Telemetry};
@@ -936,7 +971,10 @@ fn peripheral_status_does_not_consume_configuration_events_or_lighting() {
     events.set_configured(true);
     events.leds.set(2);
     let _lighting = events.display.borrow_mut();
-    let host = Host::Bluetooth { slot: 2 };
+    let host = Host::Bluetooth {
+        slot: 2,
+        rssi_dbm: None,
+    };
     let status = events.status(host);
     assert!(status.online);
     assert_eq!(status.host, host);

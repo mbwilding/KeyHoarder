@@ -1,6 +1,7 @@
 use core::cell::Cell;
 use embassy_nrf::{
     Peri, bind_interrupts,
+    gpio::{Level, Output, OutputDrive},
     interrupt::{InterruptExt, Priority},
     peripherals, saadc,
 };
@@ -10,14 +11,26 @@ bind_interrupts!(struct Irqs {
     SAADC => saadc::InterruptHandler;
 });
 
+pub type MatrixPins = hardware_profiles::MatrixPins<Peri<'static, embassy_nrf::gpio::AnyPin>>;
+
 pub struct Board {
-    pub matrix: hardware_profiles::MatrixPins<Peri<'static, embassy_nrf::gpio::AnyPin>>,
+    pub external_power: ExternalPower,
     pub display: DisplayPins,
     pub rng: Peri<'static, peripherals::RNG>,
     pub radio: Peri<'static, peripherals::RADIO>,
     pub usbd: Peri<'static, peripherals::USBD>,
     pub nvmc: Peri<'static, peripherals::NVMC>,
     pub saadc: Peri<'static, peripherals::SAADC>,
+}
+
+pub struct ExternalPower(Peri<'static, peripherals::P0_13>);
+
+impl ExternalPower {
+    pub async fn enable(self) -> Output<'static> {
+        let enable = Output::new(self.0, Level::High, OutputDrive::Standard);
+        embassy_time::Timer::after_millis(50).await;
+        enable
+    }
 }
 
 pub struct DisplayPins {
@@ -27,33 +40,37 @@ pub struct DisplayPins {
     pub twispi1: Peri<'static, peripherals::TWISPI1>,
 }
 
-pub fn init() -> Board {
+pub fn init() -> (MatrixPins, Board) {
     let p = embassy_nrf::init(mcu_nrf52::config());
-    Board {
-        display: DisplayPins {
-            twispi1: p.TWISPI1,
-            cs: p.P0_06,
-            mosi: p.P0_17,
-            sck: p.P0_20,
+    let matrix = MatrixPins {
+        d4: p.P0_22.into(),
+        d5: p.P0_24.into(),
+        d6: p.P1_00.into(),
+        d7: p.P0_11.into(),
+        d14: p.P1_11.into(),
+        d15: p.P1_13.into(),
+        d18: p.P1_15.into(),
+        d19: p.P0_02.into(),
+        d20: p.P0_29.into(),
+        d21: p.P0_31.into(),
+    };
+    (
+        matrix,
+        Board {
+            external_power: ExternalPower(p.P0_13),
+            display: DisplayPins {
+                twispi1: p.TWISPI1,
+                cs: p.P0_06,
+                mosi: p.P0_17,
+                sck: p.P0_20,
+            },
+            rng: p.RNG,
+            radio: p.RADIO,
+            usbd: p.USBD,
+            nvmc: p.NVMC,
+            saadc: p.SAADC,
         },
-        matrix: hardware_profiles::MatrixPins {
-            d4: p.P0_22.into(),
-            d5: p.P0_24.into(),
-            d6: p.P1_00.into(),
-            d7: p.P0_11.into(),
-            d14: p.P1_11.into(),
-            d15: p.P1_13.into(),
-            d18: p.P1_15.into(),
-            d19: p.P0_02.into(),
-            d20: p.P0_29.into(),
-            d21: p.P0_31.into(),
-        },
-        rng: p.RNG,
-        radio: p.RADIO,
-        usbd: p.USBD,
-        nvmc: p.NVMC,
-        saadc: p.SAADC,
-    }
+    )
 }
 
 pub fn enter_loader() -> ! {

@@ -1,5 +1,7 @@
 #[cfg(feature = "left")]
 mod bluetooth;
+#[cfg(feature = "nice-view")]
+mod display;
 #[cfg(feature = "left")]
 mod left;
 
@@ -35,6 +37,10 @@ fn radio(peripheral: Peri<'static, peripherals::RADIO>) -> Radio<'static> {
 struct Local {
     rows: Cell<Rows>,
     mv: Cell<u16>,
+    #[cfg(all(feature = "nice-view", feature = "left"))]
+    view: Cell<nice_view::View>,
+    #[cfg(all(feature = "nice-view", not(feature = "left")))]
+    signal: Cell<crate::signal::Signal>,
 }
 
 impl Local {
@@ -49,47 +55,59 @@ impl Local {
 pub async fn run<const N: usize>(
     inputs: [Input<'static>; 4],
     mut columns: [Output<'static>; N],
-    rng: Peri<'static, peripherals::RNG>,
-    rf: Peri<'static, peripherals::RADIO>,
-    #[cfg(feature = "left")] usbd: Peri<'static, peripherals::USBD>,
-    #[cfg(feature = "left")] nvmc: Peri<'static, peripherals::NVMC>,
-    adc: Peri<'static, peripherals::SAADC>,
+    board: nice_nano_v2::device::Board,
 ) {
     const { assert!(N == 5 || N == 6) };
-    let Some(key) = nice_nano_v2::device::pairing_key() else {
-        return core::future::pending().await;
-    };
-    let mut rng = Rng::new_blocking(rng);
-    rng.set_bias_correction(true);
-    let mut boot = [0; 16];
-    rng.blocking_fill_bytes(&mut boot);
-    drop(rng);
-    let link = Link::new(key, boot);
     let local = Local::default();
-    let scan = async {
-        let mut keys = PerKey::<4, 5>::default();
-        let mut ticker = Ticker::every(Duration::from_millis(1));
-        loop {
-            let mut rows = [0; 4];
-            for (bit, pin) in columns.iter_mut().enumerate() {
-                pin.set_high();
-                cortex_m::asm::delay(640);
-                for (sample, input) in rows.iter_mut().zip(&inputs) {
-                    *sample |= u8::from(input.is_high()) << bit;
+    let key = nice_nano_v2::device::pairing_key();
+    let keyboard = async {
+        let Some(key) = key else {
+            return core::future::pending().await;
+        };
+        let mut rng = Rng::new_blocking(board.rng);
+        rng.set_bias_correction(true);
+        let mut boot = [0; 16];
+        rng.blocking_fill_bytes(&mut boot);
+        drop(rng);
+        let link = Link::new(key, boot);
+        let scan = async {
+            let mut keys = PerKey::<4, 5>::default();
+            let mut ticker = Ticker::every(Duration::from_millis(1));
+            loop {
+                let mut rows = [0; 4];
+                for (bit, pin) in columns.iter_mut().enumerate() {
+                    pin.set_high();
+                    cortex_m::asm::delay(640);
+                    for (sample, input) in rows.iter_mut().zip(&inputs) {
+                        *sample |= u8::from(input.is_high()) << bit;
+                    }
+                    pin.set_low();
                 }
-                pin.set_low();
+                rows[3] &= corne::thumb_mask(N);
+                keys.scan(now(), rows);
+                local.rows.set(keys.stable);
+                ticker.next().await;
             }
-            rows[3] &= corne::thumb_mask(N);
-            keys.scan(now(), rows);
-            local.rows.set(keys.stable);
-            ticker.next().await;
-        }
+        };
+        #[cfg(not(feature = "left"))]
+        let run = respond(radio(board.radio), link, &local);
+        #[cfg(feature = "left")]
+        let run = left::run::<N>(board.radio, link, &local, board.usbd, board.nvmc);
+        join3(
+            scan,
+            nice_nano_v2::device::measure(board.saadc, &local.mv),
+            run,
+        )
+        .await;
     };
-    #[cfg(not(feature = "left"))]
-    let run = respond(radio(rf), link, &local);
-    #[cfg(feature = "left")]
-    let run = left::run::<N>(rf, link, &local, usbd, nvmc);
-    join3(scan, nice_nano_v2::device::measure(adc, &local.mv), run).await;
+    #[cfg(feature = "nice-view")]
+    embassy_futures::join::join(keyboard, async {
+        let _power = board.external_power.enable().await;
+        display::run(board.display, &local, key.is_some()).await;
+    })
+    .await;
+    #[cfg(not(feature = "nice-view"))]
+    keyboard.await;
 }
 
 #[cfg(not(feature = "left"))]
@@ -105,6 +123,13 @@ async fn respond(mut radio: Radio<'static>, mut link: Link, local: &Local) {
                 local.power(mcu_nrf52::usb_powered()),
             )
         {
+            #[cfg(feature = "nice-view")]
+            local.signal.set(
+                local
+                    .signal
+                    .get()
+                    .received(Instant::now().as_millis(), packet.lqi()),
+            );
             packet.copy_from_slice(&reply);
             let _ = radio.try_send(&mut packet).await;
         }

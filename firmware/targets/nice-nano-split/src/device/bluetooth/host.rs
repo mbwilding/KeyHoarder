@@ -288,6 +288,32 @@ async fn save(
     .map_err(|_| 1u32)
 }
 
+#[cfg(feature = "nice-view")]
+async fn monitor_rssi(handle: u16, rssi: &Cell<Option<i8>>) -> ! {
+    const RSSI_START: u8 = 0x88;
+    const RSSI_GET: u8 = 0x8e;
+    if svc::<RSSI_START>(handle.into(), 0xff, 0, 0).is_err() {
+        core::future::pending::<()>().await;
+    }
+    let mut average = None;
+    loop {
+        Timer::after_millis(250).await;
+        let mut dbm = 0i8;
+        let mut channel = 0u8;
+        if svc::<RSSI_GET>(handle.into(), output(&mut dbm), output(&mut channel), 0).is_ok()
+            && dbm != 127
+        {
+            let sample = i16::from(dbm) * 16;
+            let filtered = (3 * average.unwrap_or(sample) + sample) / 4;
+            average = Some(filtered);
+            rssi.set(Some(((filtered + 8) >> 4) as i8));
+        } else {
+            average = None;
+            rssi.set(None);
+        }
+    }
+}
+
 pub(super) async fn serve(
     endpoint: Endpoint<'_>,
     keys: &Cell<[u16; 4]>,
@@ -295,6 +321,7 @@ pub(super) async fn serve(
     slot: u8,
     settings: &mut keyboard_settings::Configuration,
     storage: &mut impl usb_composite::Platform,
+    #[cfg(feature = "nice-view")] rssi: &Cell<Option<i8>>,
 ) -> Result<()> {
     let service = gatt::register().map_err(|(_, e, _)| e)?;
     let exchange = if store.peer_at(usize::from(slot)).is_none() {
@@ -349,6 +376,13 @@ pub(super) async fn serve(
         mtu,
         notify,
     );
+    #[cfg(feature = "nice-view")]
+    let task = async {
+        match select(task, monitor_rssi(handle, rssi)).await {
+            Either::First(result) => result,
+            Either::Second(never) => match never {},
+        }
+    };
     let mut typing = core::pin::pin!(async {
         match select(task, config.run(settings, storage)).await {
             Either::First(result) => result,

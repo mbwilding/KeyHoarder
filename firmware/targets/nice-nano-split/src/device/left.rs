@@ -160,7 +160,11 @@ pub(super) async fn run<const N: usize>(
             );
             events.wired_sample(rows.map(|r| r & 0x3f));
             events.scan_rows(rows, &mut || {});
-            if events.keyboard.borrow_mut().take_pairing_press().is_some() {
+            #[cfg(feature = "nice-view")]
+            local.view.set(nice_view::View::Host(
+                events.status(keyboard_links::Host::Usb),
+            ));
+            if events.keyboard.borrow_mut().take_pairing_request() {
                 bluetooth::menu_on_reset();
             }
             if events.online() {

@@ -3,6 +3,12 @@
 
 pub type Matrix<const N: usize> = split_radio::Matrix<corne::Corne<N>>;
 
+#[cfg(any(
+    test,
+    all(target_os = "none", feature = "nice-view", not(feature = "left"))
+))]
+mod signal;
+
 #[cfg(target_os = "none")]
 pub mod device;
 

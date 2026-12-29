@@ -3,6 +3,8 @@ use super::*;
 mod record;
 pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
 
+pub type LayerNames = [[u8; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT];
+
 pub struct Model {
     pub(crate) settings: Settings,
     pub(crate) tables: Tables,
@@ -25,7 +27,7 @@ pub struct Model {
     pub(crate) keyscan: u8,
     pub(crate) keyscan_pending: bool,
     pub(crate) alias_rewrites: bool,
-    pub(crate) layer_names: [[u8; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT],
+    pub(crate) layer_names: LayerNames,
 }
 
 impl Default for Model {
@@ -71,6 +73,10 @@ impl Model {
             alias_rewrites: false,
             layer_names,
         }
+    }
+
+    pub fn layer_names(&self) -> &LayerNames {
+        &self.layer_names
     }
 
     pub fn default_layer(&self) -> u16 {

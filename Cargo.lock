@@ -2389,6 +2389,7 @@ dependencies = [
  "keyboards",
  "mcu-nrf52",
  "nice-nano-v2",
+ "nice-view",
  "settings-store",
  "split-matrix",
  "split-radio",
@@ -2407,6 +2408,15 @@ dependencies = [
  "hardware-profiles",
  "keyboard-links",
  "mcu-nrf52",
+]
+
+[[package]]
+name = "nice-view"
+version = "0.1.0"
+dependencies = [
+ "hardware-profiles",
+ "keyboard-drivers",
+ "keyboard-links",
 ]
 
 [[package]]

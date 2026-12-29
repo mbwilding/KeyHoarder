@@ -82,14 +82,14 @@ For a separate copy of the bundled macOS app, use `open -n -a KeyHoarder --args 
 
 Select a key on the top keyboard and pick an action below. The lower keyboard can use QWERTY, Dvorak, Colemak or Workman. This changes the picker, leaving the connected keyboard alone. Use the action slots for **Tap**, **Hold**, **Tap then hold**, **Double tap** and **Double tap hold** where supported.
 
-![Defy layout and action picker](../../docs/images/defy.png)
+![Defy action picker with Q selected, Left Shift on hold and Escape on double tap](../../docs/images/defy.png)
 
 * Drag to swap a pair of keys and their colours. To swap across layers, keep dragging while pressing the physical layer key. Drop on the destination layer. Escape cancels a drag.
 * Use the layer menu to rename, copy or clear a layer. The eye follows physical layer changes. Turn it off to work on a different layer.
 * Expand the layout to watch held keys. Press Escape to return to editing.
 * In **Chords**, choose the keys to press together and the action they should produce.
 
-![Held keys highlighted on the active layer](../../docs/images/live.png)
+![Expanded Defy layout showing Q, D and a thumb key held](../../docs/images/live.png)
 
 ## Desktop downloads and updates
 

@@ -22,14 +22,22 @@ const GALLERY: &[&str] = &[
 fn scenes() -> Result<Vec<(&'static str, State)>, String> {
     let mut names = HashSet::new();
     let mut scenes = Vec::new();
-    for &(name, setup) in app_spec().scenes {
-        if !GALLERY.contains(&name) {
-            continue;
-        }
+    let spec = app_spec();
+    for &name in GALLERY {
+        let scene = match name {
+            "defy" => "multi_actions",
+            "live" => "expanded",
+            _ => name,
+        };
+        let mut matches = spec.scenes.iter().filter(|(id, _)| *id == scene);
+        let Some(&(_, setup)) = matches.next() else {
+            return Err(format!("Missing scene {scene}"));
+        };
         let mut state = State::new();
         state.manager.appearance = Theme::Dark;
         setup(&mut state);
         if !names.insert(name)
+            || matches.next().is_some()
             || state.sessions().any(|s| {
                 !s.simulated() || s.ready().and_then(|kb| kb.layout) != Some(&keyboards::DYGMA_DEFY)
             })
@@ -37,9 +45,6 @@ fn scenes() -> Result<Vec<(&'static str, State)>, String> {
             return Err(format!("Duplicate or non-virtual Defy scene {name}"));
         }
         scenes.push((name, state));
-    }
-    if let Some(missing) = GALLERY.iter().find(|name| !names.contains(**name)) {
-        return Err(format!("Missing scene {missing}"));
     }
     Ok(scenes)
 }
@@ -80,7 +85,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "home" => spec.size = (1080., 640.),
             "app-settings" => spec.size = (1080., 520.),
             "overlay-settings" => spec.size = (1560., 1100.),
-            _ => {}
+            "live" => spec.size = (1280., 724.),
+            "install-source" => spec.size = (880., 356.),
+            "firmware" => spec.size = (944., 588.),
+            "settings-backups" => spec.size = (1160., 668.),
+            _ => spec.size = (1360., 1040.),
         }
         spec.with_state(state)
             .transparent(name == "overlay")
@@ -112,6 +121,32 @@ fn screenshots_use_unique_names_and_virtual_defy_sessions() {
         scenes
             .iter()
             .any(|(name, s)| *name == "defy" && s.sessions().count() == 1)
+    );
+}
+
+#[test]
+fn editor_examples_show_an_active_picker_and_held_keys() {
+    use hid_reports::Key;
+
+    let gallery = scenes().unwrap();
+    let scene = |id: &str| &gallery.iter().find(|(name, _)| *name == id).unwrap().1;
+    let editor = scene("defy");
+    let keyboard = editor.ready().unwrap();
+    let code = keyboard.key(editor.ui.layer, editor.ui.selected.unwrap());
+    let [tap, hold, _, double_tap, _] = keyboard.slots(code);
+    assert_eq!(
+        [tap, hold, double_tap],
+        [Key::Q as u16, Key::LShift as u16, Key::Esc as u16]
+    );
+
+    let live = scene("live");
+    assert!(live.ui.expanded);
+    let keyboard = live.ready().unwrap();
+    assert_eq!(
+        (0..keyboard.positions())
+            .filter(|&i| keyboard.is_held(i))
+            .count(),
+        3
     );
 }
 

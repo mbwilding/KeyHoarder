@@ -86,9 +86,17 @@ The Bluetooth prompt takes priority. The [two idle timers](docs/devices/dygma/de
 
 The screenshots show a virtual Dygma Defy. Choose **Add virtual** in the keyboard menu to explore a different layout. Available controls depend on the keyboard.
 
-Firmware is available for the [Dygma Defy Wireless](docs/devices/dygma/defy.md), [ZSA Voyager Classic](docs/devices/zsa/voyager-classic.md) with STM32 and Ignition, and [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) revision A. The [Foostan Corne Mini (36 keys)](docs/devices/foostan/corne-mini-36.md) supports USB, Bluetooth and battery readings for both nice!nano v2 controllers. The installer pairs the halves locally.
+### Supported keyboards
 
-[Dygma Defy Wired](docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) is **experimental**. The Configurator installs both halves, then you copy the UF2 to the Y-shaped Neuron. Installation and recovery still need hardware testing.
+| Keyboard | Details | Status |
+| --- | --- | --- |
+| [Dygma Defy Wireless](docs/devices/dygma/defy.md) | USB, RF and Bluetooth | Supported |
+| [Dygma Defy Wired](docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) | USB | Experimental |
+| [ZSA Voyager Classic](docs/devices/zsa/voyager-classic.md) | STM32 and Ignition | Supported |
+| [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) | Revision A | Supported |
+| [Foostan Corne Mini (36 keys)](docs/devices/foostan/corne-mini-36.md) | USB, Bluetooth and battery readings with nice!nano v2 controllers | Supported |
+
+The Defy Wired is **experimental**. The Configurator installs both halves, then you copy the UF2 to the Y-shaped Neuron. Installation and recovery still need hardware testing.
 
 **Back up your layout first.** Installing KeyHoarder replaces the original firmware. Check your exact model and read the [installation and recovery instructions](docs/devices/README.md) before flashing.
 

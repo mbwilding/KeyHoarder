@@ -135,7 +135,7 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
             let remaining = if separate { inner } else { inner - 280. };
             (remaining * 0.5 + 66.).min(360.)
         };
-        let nav = nav::bar(s, p, available, width).h(HEADER_ROW);
+        let nav = nav::bar(s, p, available, width, None).h(HEADER_ROW);
         let top = row().w_full().items_center().gap(6.).justify_between();
         let rows = col().w_full().gap(6.);
         let (rows, height) = if separate && room() < TWO_ROWS {
@@ -178,15 +178,8 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
             .flex_wrap()
             .items_center()
             .radius(theme::RADIUS)
-            .child(nav::bar(s, p, available, room()).h(HEADER_ROW))
-            .child(
-                row()
-                    .grow(1.0)
-                    .shrink()
-                    .gap(10.0)
-                    .items_center()
-                    .children(tools),
-            )
+            .child(nav::bar(s, p, available, room(), tools).h(HEADER_ROW))
+            .child(row().grow(1.0).shrink().gap(10.0).items_center())
             .child(right),
         HEADER,
     )

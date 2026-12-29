@@ -119,7 +119,15 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32, compact: bool) -> E
             })
             .to_owned()
     } else {
-        s.session_name()
+        let mut name = s.session_name();
+        let limit = width - 42.;
+        while rune::text::measure(&name, &[], font, None).0 > limit {
+            let Some((shorter, _)) = name.rsplit_once(' ') else {
+                break;
+            };
+            name = shorter.to_owned();
+        }
+        name
     };
     if experimental {
         label = label.child(
@@ -257,7 +265,7 @@ pub fn logo(p: &Palette, size: f32) -> El {
         )
 }
 
-pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
+pub fn bar(s: &State, p: &Palette, height: f32, width: f32, tools: Option<El>) -> El {
     let mut firmware = item(p, Page::Firmware);
     if let Some((title, badge)) = super::controls::firmware_badge(s, p, 18.) {
         firmware = firmware
@@ -284,7 +292,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
         0.
     };
     let extra = if !compact {
-        AppPanel::ALL.len() as f32 * (TOUCH_ICON + gap) + 1. + gap
+        AppPanel::ALL.len() as f32 * (TOUCH_ICON + gap)
     } else {
         0.
     };
@@ -298,30 +306,29 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
         .gap(gap)
         .children(show_logo.then(|| logo(p, LOGO).key("app-logo").inert()))
         .child(selector(s, p, height, selector_width, compact))
+        .children(tools)
         .children(screens.then(|| item(p, Page::Screens)))
-        .child(item(p, Page::Preferences))
         .child(firmware)
-        .child(command(
-            p,
-            "expand".into(),
-            tr!("nav.expand_keyboard"),
-            Icon::Expand.badge(p, 32.),
-            State::toggle_expanded,
-        ));
+        .child(item(p, Page::Preferences));
     if !compact {
-        bar = bar
-            .child(el().size(1., 24.).fill(p.line))
-            .children(AppPanel::ALL.map(|panel| {
-                let button = command(
-                    p,
-                    panel.key().into(),
-                    panel.title(),
-                    panel.icon().badge(p, 32.),
-                    move |s| s.open_panel(panel),
-                );
-                panel.update_badge(s, p, button)
-            }));
+        bar = bar.children(AppPanel::ALL.map(|panel| {
+            let button = command(
+                p,
+                panel.key().into(),
+                panel.title(),
+                panel.icon().badge(p, 32.),
+                move |s| s.open_panel(panel),
+            );
+            panel.update_badge(s, p, button)
+        }));
     }
+    bar = bar.child(command(
+        p,
+        "expand".into(),
+        tr!("nav.expand_keyboard"),
+        Icon::Expand.badge(p, 32.),
+        State::toggle_expanded,
+    ));
     #[cfg(target_arch = "wasm32")]
     let bar = bar.child(super::controls::desktop_download(
         s,

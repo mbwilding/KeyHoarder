@@ -43,16 +43,27 @@ impl Mode {
     }
 }
 
+#[derive(Clone, Copy, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub(crate) enum Background {
+    Theme,
+    #[serde(untagged)]
+    Custom([u8; 3]),
+    #[default]
+    #[serde(untagged)]
+    None,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub(crate) struct Options {
     pub mode: Mode,
     pub width_percent: u16,
     pub opacity: u16,
-    pub background: Option<[u8; 3]>,
+    pub background: Background,
     pub show_delay_ms: u16,
     pub fade_in_ms: u16,
     pub fade_out_ms: u16,
+    pub include_persistent: bool,
     pub show_focused: bool,
     pub primary_display: bool,
     pub top: bool,
@@ -73,10 +84,11 @@ impl Default for Options {
             mode: Mode::default(),
             width_percent: 20,
             opacity: 85,
-            background: None,
+            background: Background::None,
             show_delay_ms: 0,
-            fade_in_ms: 100,
-            fade_out_ms: 100,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            include_persistent: false,
             show_focused: false,
             primary_display: false,
             top: false,
@@ -260,17 +272,18 @@ impl Session {
         self.held = held;
     }
 
-    fn visible(&self, mode: Mode, layer: u8, kb: &Keyboard) -> bool {
-        match mode {
+    fn visible(&self, options: &Options, layer: u8, kb: &Keyboard) -> bool {
+        match options.mode {
             Mode::Off => false,
             Mode::Always => true,
             Mode::Layers => {
                 layer != kb.default_layer
-                    && self
-                        .bindings
-                        .get_or_init(|| LayerBindings::from_layout(kb))
-                        .get(usize::from(layer))
-                        .is_some_and(|bindings| bindings.temporary(kb, self))
+                    && (options.include_persistent
+                        || self
+                            .bindings
+                            .get_or_init(|| LayerBindings::from_layout(kb))
+                            .get(usize::from(layer))
+                            .is_some_and(|bindings| bindings.temporary(kb, self)))
             }
             Mode::Shortcut => self.pinned || self.held,
         }
@@ -291,7 +304,7 @@ struct Stamp {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Fade {
-    start: Instant,
+    start: Option<Instant>,
     from: f32,
     to: f32,
     duration: Duration,
@@ -304,41 +317,72 @@ impl Fade {
             return (self.to, Duration::ZERO);
         }
         let fraction = remaining.as_secs_f32() / self.duration.as_secs_f32();
-        (
-            self.to + (self.from - self.to) * fraction,
-            remaining.min(Duration::from_millis(16)),
-        )
+        (self.to + (self.from - self.to) * fraction, remaining)
     }
 }
 
 impl Window {
-    fn animate(&mut self, start: Instant, to: f32, ms: u16, tx: &mut rune::Tx) {
+    fn new(app: AppHandle<State>) -> Self {
+        Self {
+            app,
+            frame: None,
+            fade: None,
+            alpha: rune::Live::new(1.),
+        }
+    }
+
+    fn animate(&mut self, start: Option<Instant>, to: f32, ms: u16, tx: &mut rune::Tx) {
+        if ms == 0 {
+            self.fade = None;
+            self.alpha.set(to);
+            return;
+        }
         self.fade = Some(Fade {
             start,
-            from: self.alpha,
+            from: self.alpha.get(),
             to,
             duration: Duration::from_millis(ms.into()),
         });
-        self.advance(tx);
+        if start.is_some() {
+            tx.wake_after(Duration::ZERO);
+        }
+    }
+
+    fn prepare_reveal(&mut self, ms: u16, tx: &mut rune::Tx) {
+        // Prime the renderer above Rune's culling threshold but below half an 8 bit alpha step.
+        if ms > 0 {
+            self.alpha.set(1. / 512.);
+        }
+        self.animate(None, 1., ms, tx);
+    }
+
+    fn begin_reveal(&mut self, now: Instant, tx: &mut rune::Tx) {
+        if let Some(fade) = &mut self.fade
+            && fade.start.is_none()
+        {
+            fade.start = Some(now);
+            tx.wake_after(Duration::ZERO);
+        }
     }
 
     fn reset_fade(&mut self) {
         self.fade = None;
-        self.alpha = 1.;
+        self.alpha.set(1.);
     }
 
-    fn advance(&mut self, tx: &mut rune::Tx) -> bool {
-        let Some(fade) = self.fade else { return false };
-        tx.settle();
-        let (alpha, next) = fade.sample(fade.start.elapsed());
-        if next.is_zero() {
+    fn advance(&mut self, now: Instant, tx: &mut rune::Tx) {
+        let Some(fade) = self.fade else { return };
+        let Some(start) = fade.start else { return };
+        let (alpha, remaining) = fade.sample(now.saturating_duration_since(start));
+        self.alpha.set(alpha);
+        if remaining.is_zero() {
             self.fade = None;
             if fade.to == 0. {
                 self.app.update(move |s, _| {
                     if s.manager
                         .desktop
                         .fading
-                        .is_some_and(|(start, _)| start == fade.start)
+                        .is_some_and(|(requested, _)| requested == start)
                     {
                         s.hide_overlay();
                         s.sync_overlay();
@@ -346,11 +390,8 @@ impl Window {
                 });
             }
         } else {
-            tx.wake_after(next);
+            tx.wake_after(Duration::ZERO);
         }
-        let changed = self.alpha != alpha;
-        self.alpha = alpha;
-        changed
     }
 }
 
@@ -434,7 +475,10 @@ pub(crate) fn attach(app: App<State>, hidden: bool) -> (App<State>, Desktop, boo
         handle.update(move |s, _| s.overlay_displays(displays));
     });
     let spec = rune::OverlaySpec::new("keyhoarder-overlay", (900., 360.), crate::ui::overlay::view)
-        .poll(|window, _, tx| window.advance(tx))
+        .poll(|window, _, tx| {
+            window.advance(Instant::now(), tx);
+            false
+        })
         .options(rune::OverlayOptions {
             placement: Some(rune::OverlayPlacement::FullScreen),
             display: rune::DisplayTarget::UnderPointer,
@@ -452,15 +496,7 @@ pub(crate) fn attach(app: App<State>, hidden: bool) -> (App<State>, Desktop, boo
                 });
             }
         });
-    let host = app.overlay(
-        spec,
-        Window {
-            app: app.handle(),
-            frame: None,
-            fade: None,
-            alpha: 1.,
-        },
-    );
+    let host = app.overlay(spec, Window::new(app.handle()));
     let options = load_options();
     let tray = hidden
         .then(|| tray(app.handle(), options.mode).ok())
@@ -586,7 +622,7 @@ impl State {
                 kb.layout?;
                 let layer = kb.active_layer?;
                 let overlay = &session.overlay;
-                let visible = preview || overlay.visible(options.mode, layer, kb);
+                let visible = preview || overlay.visible(&options, layer, kb);
                 if session.flash.busy() || !visible {
                     return None;
                 }
@@ -647,7 +683,7 @@ impl State {
             return layout.display_name;
         }
         if desktop.focused && !desktop.options.show_focused {
-            return tr!("overlay.hidden_while_using_keyhoarder");
+            return tr!("overlay.hidden_while_focused");
         }
         if desktop.delay.0.is_some() {
             return tr!("overlay.waiting_for_the_show_delay");
@@ -724,7 +760,10 @@ impl State {
                 .is_none_or(|(_, ms)| ms != options.fade_out_ms)
             {
                 let start = Instant::now();
-                host.update(move |window, tx| window.animate(start, 0., options.fade_out_ms, tx));
+                host.update_if(move |window, tx| {
+                    window.animate(Some(start), 0., options.fade_out_ms, tx);
+                    false
+                });
                 self.manager.desktop.fading = Some((start, options.fade_out_ms));
             }
             return;
@@ -732,14 +771,13 @@ impl State {
         let opening = desktop.fading.is_some() || previous.is_none();
         if opening || previous.is_some_and(|old| old.options.fade_in_ms != stamp.options.fade_in_ms)
         {
-            let start = Instant::now();
-            host.update(move |window, tx| {
+            host.update_if(move |window, tx| {
                 if previous.is_none() {
-                    window.alpha = 0.;
+                    window.prepare_reveal(stamp.options.fade_in_ms, tx);
+                } else if opening || window.fade.is_some() {
+                    window.animate(Some(Instant::now()), 1., stamp.options.fade_in_ms, tx);
                 }
-                if opening || window.fade.is_some() {
-                    window.animate(start, 1., stamp.options.fade_in_ms, tx);
-                }
+                false
             });
         }
         if previous == Some(stamp) {
@@ -770,6 +808,12 @@ impl State {
         if previous.is_none() {
             desktop.place();
             host.show();
+            if stamp.options.fade_in_ms > 0 {
+                host.after_committed(|window, _, tx| {
+                    tx.live_only();
+                    window.begin_reveal(Instant::now(), tx);
+                });
+            }
         }
         self.manager.desktop.fading = None;
         self.manager.desktop.shown = Some(stamp);
@@ -798,10 +842,7 @@ impl State {
                     tr!("overlay.no_system_tray_available_close_again_to"),
                 );
             }
-            _ => self.notify(
-                Tone::Info,
-                tr!("overlay.no_system_tray_available_minimise_keyhoarder_instead"),
-            ),
+            _ => self.notify(Tone::Info, tr!("overlay.no_tray_minimise")),
         }
     }
 }
@@ -823,7 +864,7 @@ fn tray_menu(mode: Mode, status: &str) -> Vec<TrayItem> {
 fn tray(handle: AppHandle<State>, mode: Mode) -> Result<Tray, rune::TrayError> {
     let icon =
         TrayIcon::from_png_resized(include_bytes!(concat!(env!("OUT_DIR"), "/icon.png")), 44)?;
-    let spec = TraySpec::new(super::startup::APP_ID, "KeyHoarder", icon)
+    let spec = TraySpec::new(super::startup::APP_ID, crate::brand::NAME, icon)
         .menu(tray_menu(mode, tr!("overlay.waiting_for_a_keyboard")));
     Tray::new(spec, move |event| match event {
         TrayEvent::Activate { token: Some(token) } => handle.activate(token),

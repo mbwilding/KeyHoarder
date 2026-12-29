@@ -34,7 +34,7 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 
 | Command | Result |
 | --- | --- |
-| `cargo desktop` | Run the native Configurator |
+| `cargo run` or `cargo desktop` | Run the native Configurator |
 | `cargo build-desktop` | Build the optimised native Configurator for packaging |
 | `cargo web` or `cargo web serve` | Build WebAssembly and serve it on http://localhost:8000 |
 | `cargo web serve 8080` | Use another port |

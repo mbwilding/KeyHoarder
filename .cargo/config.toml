@@ -1,6 +1,6 @@
 [alias]
 neuron = "xtask firmware dygma/defy-wireless"
-inspect-neuron = "run --locked --quiet -p neuron-inspect --"
+inspect-neuron = "run --locked --quiet -p neuron-inspect --bin neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"
 check-recovery = "run --locked --quiet -p neuron-inspect --features recovery --bin neuron-recovery --"
 xtask = "run --locked --quiet -p xtask --"

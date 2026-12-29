@@ -75,10 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "overlay" => configurator::ui::overlay_snapshot(&mut spec, &keyboards::DYGMA_DEFY),
             "welcome" => spec.size = (1080., 464.),
             "home" => spec.size = (1080., 520.),
-            "app-settings" => spec.size = (1080., 1254.),
+            "app-settings" => spec.size = (1080., 1300.),
             _ => {}
         }
         spec.with_state(state)
+            .transparent(name == "overlay")
             .args([
                 "--snap".into(),
                 file.display().to_string(),

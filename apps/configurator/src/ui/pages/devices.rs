@@ -354,7 +354,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         let title = if choosing {
             tr!("devices.virtual_keyboards")
         } else {
-            "KeyHoarder"
+            crate::brand::NAME
         };
         let font = if choosing && narrow {
             theme::HEADING
@@ -520,7 +520,7 @@ fn settings(s: &State, p: &Palette) -> El {
                     p,
                     "close-to-tray",
                     tr!("devices.close_to_tray"),
-                    tr!("devices.keep_keyhoarder_running_when_you_close_the"),
+                    tr!("devices.close_to_tray_help"),
                     s.manager.startup.close_to_tray,
                     true,
                     State::toggle_close_to_tray,
@@ -551,11 +551,8 @@ fn startup_preferences(s: &State, p: &Palette) -> Option<El> {
         Status::Unsupported | Status::NotFound => {
             (false, tr!("devices.start_at_login_is_unavailable_on_this"))
         }
-        Status::RequiresApproval => (
-            false,
-            tr!("devices.allow_keyhoarder_in_your_system_startup_settings"),
-        ),
-        _ => (true, tr!("devices.open_keyhoarder_when_you_sign_in_to")),
+        Status::RequiresApproval => (false, tr!("devices.allow_startup")),
+        _ => (true, tr!("devices.start_at_login_help")),
     };
     let choices = if crate::ui::room() < 340. {
         col().w_full()
@@ -656,7 +653,7 @@ fn welcome(p: &Palette, width: f32) -> El {
     } else if cfg!(target_arch = "wasm32") {
         tr!("devices.choose_install_firmware_for_a_first_install")
     } else {
-        tr!("devices.plug_in_a_keyboard_running_keyhoarder_to")
+        tr!("devices.connect_automatically")
     };
     let stacked = width < 680.;
     let w = if stacked {
@@ -790,10 +787,7 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
                 .map_or(tr!("manager.unknown").into(), |l| kb.layer_title(l)),
         ));
     if kb.layout.is_none() {
-        facts = facts.child(surface::note(
-            p,
-            tr!("devices.keyhoarder_has_no_manifest_for_this_model"),
-        ));
+        facts = facts.child(surface::note(p, tr!("devices.missing_manifest")));
     }
     let actions = row()
         .gap(8.)

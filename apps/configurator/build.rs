@@ -1,8 +1,10 @@
 //! Rasterise the shared SVG and embed the Windows icon and licences.
 
 mod artwork;
+#[path = "src/brand.rs"]
+mod brand;
 use artwork::{ICON, png};
-use std::path::Path;
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 const SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
 
@@ -82,18 +84,46 @@ fn scenes(out: &Path) {
     std::fs::write(out.join("scenes.rs"), source).unwrap();
 }
 
+fn translations(out: &Path) -> io::Result<()> {
+    println!("cargo:rerun-if-changed=locales");
+    println!("cargo:rerun-if-changed=src/brand.rs");
+    let dir = out.join("locales");
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::create_dir_all(dir.join("app"))?;
+    fs::copy("locales/locales.json", dir.join("locales.json"))?;
+    for entry in fs::read_dir("locales/app")? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let mut messages: BTreeMap<String, String> = serde_json::from_slice(&fs::read(&path)?)?;
+        for text in messages.values_mut() {
+            *text = text
+                .replace("{{app_name}}", brand::NAME)
+                .replace("{{app_domain}}", brand::DOMAIN);
+        }
+        fs::write(
+            dir.join("app").join(entry.file_name()),
+            serde_json::to_vec(&messages)?,
+        )?;
+    }
+    rune_i18n::codegen::generate_with(
+        &dir,
+        out,
+        rune_i18n::codegen::Options::new().with_later(false),
+    )
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon.svg");
     println!("cargo:rerun-if-changed=artwork.rs");
     let out = std::env::var("OUT_DIR").unwrap();
     let out = Path::new(&out);
-    rune_i18n::codegen::generate_with(
-        Path::new("locales"),
-        out,
-        rune_i18n::codegen::Options::new().with_later(false),
-    )
-    .expect("valid configurator translations");
+    translations(out).expect("valid configurator translations");
     scenes(out);
     let images: Vec<(u32, Vec<u8>)> = SIZES.iter().map(|&s| (s, draw(s))).collect();
     std::fs::write(

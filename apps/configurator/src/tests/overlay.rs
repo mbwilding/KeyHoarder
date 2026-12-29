@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::overlay::Mode;
+use crate::app::overlay::{Background, Mode};
 
 #[test]
 fn configure_overlay_on_every_virtual_keyboard_without_writing_settings() {
@@ -12,15 +12,20 @@ fn configure_overlay_on_every_virtual_keyboard_without_writing_settings() {
         click(&mut rt, "app-settings");
         click_visible(&mut rt, "overlay/Always");
         assert_eq!(rt.state.manager.desktop.options.mode, Mode::Always);
+        assert!(rt.find("overlay/include-persistent").is_none());
         click_visible(&mut rt, "overlay/Top");
         assert!(rt.state.manager.desktop.options.top);
         click_visible(&mut rt, "overlay/Layers");
+        assert!(!rt.state.manager.desktop.options.include_persistent);
+        click_visible(&mut rt, "overlay/include-persistent");
+        assert!(rt.state.manager.desktop.options.include_persistent);
         click_visible(&mut rt, &format!("overlay/layer/{id}/1"));
         let kb = rt.state.sessions().next().unwrap().ready().unwrap();
         assert_eq!(kb.active_layer, Some(1));
         assert!(!kb.dirty);
         click_visible(&mut rt, "overlay/Shortcut");
         assert_eq!(rt.state.manager.desktop.options.mode, Mode::Shortcut);
+        assert!(rt.find("overlay/include-persistent").is_none());
     }
 }
 
@@ -62,10 +67,17 @@ fn overlay_timing_sliders_and_display_preferences_are_independent() {
         let o = s.manager.desktop.options;
         (o.show_delay_ms, o.fade_in_ms, o.fade_out_ms)
     };
-    assert_eq!(timings(&rt.state), (0, 100, 100));
+    assert_eq!(timings(&rt.state), (0, 0, 0));
+    assert_eq!(
+        rt.elements()
+            .iter()
+            .filter(|el| el.text.as_deref() == Some(tr!("overlay.instant")))
+            .count(),
+        3
+    );
     for (label, expected) in [
-        ("Delay", (1365, 100, 100)),
-        ("Fade in", (1365, 273, 100)),
+        ("Delay", (1365, 0, 0)),
+        ("Fade in", (1365, 273, 0)),
         ("Fade out", (1365, 273, 273)),
     ] {
         let ([x, y, w, h], _) = rt.presented(&format!("overlay/{label}")).unwrap();
@@ -90,17 +102,42 @@ fn overlay_timing_sliders_and_display_preferences_are_independent() {
     assert!(o.primary_display && o.show_focused);
     click_visible(&mut rt, "overlay/Follow Cursor");
     assert!(!rt.state.manager.desktop.options.primary_display);
-    assert!(o.background.is_none());
+}
+
+#[test]
+fn overlay_background_choices_switch_the_panel_and_picker() {
+    let mut rt = sized(State::new(), (1000., 1600.));
+    click(&mut rt, "app-settings");
+    click_visible(&mut rt, "overlay/Always");
+    assert_eq!(
+        rt.state.manager.desktop.options.background,
+        Background::None
+    );
+    assert!(rt.find("overlay/background-picker").is_none());
     click_visible(&mut rt, "overlay/custom");
-    assert!(rt.state.manager.desktop.options.background.is_some());
+    let colour = rt.state.manager.desktop.options.background;
+    assert!(matches!(colour, Background::Custom(_)));
     assert!(rt.find("overlay/background-picker").is_some());
     click_visible(&mut rt, "overlay/theme");
-    assert!(rt.state.manager.desktop.options.background.is_none());
+    assert_eq!(
+        rt.state.manager.desktop.options.background,
+        Background::Theme
+    );
+    assert!(rt.find("overlay/background-picker").is_none());
+    click_visible(&mut rt, "overlay/none");
+    assert_eq!(
+        rt.state.manager.desktop.options.background,
+        Background::None
+    );
+    click_visible(&mut rt, "overlay/custom");
+    assert_eq!(rt.state.manager.desktop.options.background, colour);
 }
 
 #[test]
 fn shift_slows_overlay_drag_without_jumping_when_modifiers_change() {
-    let mut rt = sized(State::new(), (1000., 1600.));
+    let mut state = State::new();
+    state.manager.desktop.options.fade_in_ms = 100;
+    let mut rt = sized(state, (1000., 1600.));
     click(&mut rt, "app-settings");
     click(&mut rt, "overlay/Always");
     let [x, y, w, h] = rt.presented("overlay/Fade in").unwrap().0;

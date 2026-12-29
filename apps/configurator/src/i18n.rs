@@ -68,13 +68,19 @@ fn missing_messages_use_english_without_changing_the_language() {
     assert_eq!(language.locales()[0].id(), "en");
     let de = language.find_locale("de").unwrap();
     TEST_CATALOG
-        .load_json(0, include_str!("../locales/app/en.json"))
+        .load_json(
+            0,
+            include_str!(concat!(env!("OUT_DIR"), "/locales/app/en.json")),
+        )
         .unwrap();
     TEST_CATALOG
         .load_json(de, r#"{"language.label":"Sprache"}"#)
         .unwrap();
     language.set_locale(de);
-    assert_eq!(language.text(key("tray.open")), "Open KeyHoarder");
+    assert_eq!(
+        language.text(key("tray.open")),
+        format!("Open {}", crate::brand::NAME)
+    );
     assert_eq!(
         language.format(key("units.milliseconds"), &[("ms", &10)]),
         "10 ms"
@@ -83,26 +89,34 @@ fn missing_messages_use_english_without_changing_the_language() {
 }
 
 #[test]
-fn translations_preserve_the_product_name_and_placeholders() {
+fn translations_preserve_placeholders_and_expand_branding() {
     fn tokens(text: &str) -> Vec<&str> {
         let mut tokens: Vec<_> = text
             .split("{{")
             .skip(1)
             .map(|s| s.split_once("}}").unwrap().0)
             .collect();
-        tokens.extend(text.matches("KeyHoarder"));
-        tokens.extend(text.matches("keyhoarder.com"));
         tokens.sort_unstable();
         tokens
     }
 
     let language = I18n::new(&CATALOG);
-    for &name in KEYS {
-        let key = key(name);
-        let expected = tokens(language.text_in(0, key));
-        for (index, locale) in language.locales().iter().enumerate().skip(1) {
-            let text = language.text_in(index, key);
-            assert_eq!(tokens(text), expected, "{}: {name}", locale.tag());
+    let english: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(include_str!("../locales/app/en.json")).unwrap();
+    for (index, locale) in language.locales().iter().enumerate() {
+        let file = format!("locales/app/{}.json", locale.id());
+        let messages: std::collections::BTreeMap<String, String> =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        for (name, template) in messages {
+            assert_eq!(tokens(&template), tokens(&english[&name]), "{file}: {name}");
+            let expected = template
+                .replace("{{app_name}}", crate::brand::NAME)
+                .replace("{{app_domain}}", crate::brand::DOMAIN);
+            assert_eq!(
+                language.text_in(index, key(&name)),
+                expected,
+                "{file}: {name}"
+            );
         }
     }
 }

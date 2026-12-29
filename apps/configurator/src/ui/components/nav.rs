@@ -307,7 +307,7 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
     mark.key("nav/Home")
         .role("button")
         .label(tr!("app.home"))
-        .help(tr!("nav.keyhoarder_home"))
+        .help(tr!("nav.app_home"))
         .focusable(true)
         .on_press(State::go_home)
 }
@@ -316,10 +316,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
     let home = logo(p, LOGO, true);
     #[cfg(not(target_arch = "wasm32"))]
     let home = if let Some(version) = s.manager.updates.available() {
-        let title = tr!(
-            "nav.keyhoarder_version_available_open_home_to_download",
-            version = version
-        );
+        let title = tr!("nav.update_available", version = version);
         home.label(title.clone()).help(title).child(
             super::controls::update_badge(p, 18.)
                 .key("desktop-badge")

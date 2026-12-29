@@ -229,9 +229,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(package) => {
-                        s.accept_package(package, tr!("install.latest_keyhoarder_firmware").into())
-                    }
+                    Ok(package) => s.accept_package(package, tr!("install.latest_firmware").into()),
                     Err(why) => s.install.stage = Stage::Source(Some(why)),
                 }
             });
@@ -337,7 +335,7 @@ impl State {
         } else {
             "bin"
         };
-        let options = FileDialogOptions::new().filter(tr!("install.keyhoarder_firmware"), &[ext]);
+        let options = FileDialogOptions::new().filter(tr!("install.firmware_file"), &[ext]);
         tx.pick_file(options, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.request == id => {
                 s.install.stage = Stage::Fetching;

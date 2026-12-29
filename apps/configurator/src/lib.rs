@@ -6,6 +6,7 @@
 #[macro_use]
 mod i18n;
 pub mod app;
+pub mod brand;
 pub mod device;
 pub mod model;
 pub mod platform;
@@ -321,8 +322,8 @@ const SCENES: &[Scene] = scenes!(
     ("app-settings", |s| {
         demo(s);
         s.go_home();
-        s.manager.desktop.options.mode = app::overlay::Mode::Shortcut;
-        s.manager.desktop.options.background = Some([26, 32, 56]);
+        s.manager.desktop.options.mode = app::overlay::Mode::Layers;
+        s.manager.desktop.options.background = app::overlay::Background::Custom([26, 32, 56]);
         s.ui.app_settings = true;
         s.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
     }),
@@ -348,7 +349,7 @@ pub fn app_spec() -> rune::AppSpec<State> {
         families: ("Libre Franklin", "ui-monospace"),
         poll: Some(poll),
         on_key: Some(|s, event, _| s.record_key(event)),
-        ..rune::AppSpec::new("KeyHoarder", (1360.0, 900.0), State::new, ui::view)
+        ..rune::AppSpec::new(brand::NAME, (1360.0, 900.0), State::new, ui::view)
     }
 }
 
@@ -451,10 +452,7 @@ fn start_devices(state: &mut State) {
     {
         state.notify(
             app::Tone::Bad,
-            tr!(
-                "lib.could_not_start_automatic_detection_restart_keyhoarder",
-                err = err
-            ),
+            tr!("lib.automatic_detection_failed", err = err),
         );
     }
     if state.page == Page::Devices && !state.ui.choosing_virtual && !state.port.is_open() {

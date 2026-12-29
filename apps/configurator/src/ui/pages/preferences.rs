@@ -288,7 +288,7 @@ fn backups(s: &State, p: &Palette) -> El {
         .child(card(
             tr!("preferences.restore_a_backup"),
             if s.supports_flash() {
-                tr!("preferences.choose_a_keyhoarder_toml_or_a_bazecor")
+                tr!("preferences.restore_backup_help")
             } else {
                 tr!("preferences.choose_a_toml_backup_for_this_model")
             },

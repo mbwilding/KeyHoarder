@@ -33,12 +33,9 @@ pub fn desktop_release(s: &State, p: &Palette) -> Option<El> {
                 .gap(8.)
                 .flex_wrap()
                 .child(
-                    text(tr!(
-                        "actions.keyhoarder_version_available",
-                        version = version
-                    ))
-                    .font(theme::STRONG)
-                    .color(p.text),
+                    text(tr!("actions.version_available", version = version))
+                        .font(theme::STRONG)
+                        .color(p.text),
                 )
                 .child(download_link(s, p, "desktop-download")),
         )

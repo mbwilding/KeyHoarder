@@ -37,6 +37,7 @@ members = [
     "tools/zsa/moonlander",
 ]
 default-members = [
+    "apps/configurator",
     "apps/configurator/installers",
     "crates/config-client",
     "crates/config-protocol",

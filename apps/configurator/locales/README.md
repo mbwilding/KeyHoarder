@@ -6,4 +6,6 @@ To add a language, register its BCP 47 tag, ID and native name in `locales.json`
 
 Use `tr!("overlay.delay")` for a label or `tr!("units.milliseconds", ms = value)` for a template. The build checks message keys. Keep named placeholders such as `{{ms}}` intact. Translate entire sentences so the placeholder order can change.
 
-Keep the product name `KeyHoarder` and domain `keyhoarder.com` exactly as written. Keep control IDs, shortcut codes, saved preferences, hardware identifiers, user text and the Wayland namespace independent of translations.
+Use `{{app_name}}` for the product name and `{{app_domain}}` for the website domain. The build fills these in from [brand.rs](../src/brand.rs) for every language. For example, `Open {{app_name}}` and `{{app_name}} {{version}} available` can place the name wherever it reads naturally. The app fills in `{{version}}` at runtime.
+
+Keep message keys independent of the product name. Keep control IDs, shortcut codes, saved preferences, hardware identifiers, user text and the Wayland namespace independent of translations.

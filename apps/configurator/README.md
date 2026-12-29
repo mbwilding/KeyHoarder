@@ -53,7 +53,7 @@ Keep the executable in a permanent location. After downloading a new AppImage or
 
 ### Launch flags
 
-Opening KeyHoarder again brings the running window forward. Quit the running copy before switching versions. To pass a flag, add it after the executable name. From source, run `cargo desktop --start-in-tray`. The Cargo alias already includes the `--` separator. Run `cargo desktop --help` to list the available flags.
+Opening KeyHoarder again brings the running window forward. Quit the running copy before switching versions. From the repository root, run `cargo run` to launch the desktop app. Pass flags with `cargo run -- --start-in-tray` or `cargo desktop --start-in-tray`. Run `cargo run -- --help` to list the available flags.
 
 | Flag | Effect |
 | --- | --- |
@@ -85,7 +85,9 @@ In **Home → Settings**, choose a **Theme** and turn off **Check for app update
 
 ## Overlay
 
-In the desktop app, choose **Home → Settings → Overlay**. Overlay starts **Off**. Try **Always** with **Preview for 3s**, then switch apps or hide KeyHoarder in the tray. Choose **Other layers** to skip the default layer and persistent gaming layers, or **On key** to toggle the layout with a keyboard shortcut.
+In the desktop app, choose **Home → Settings → Overlay**. Overlay starts **Off**. Try **Always** with **Preview for 3s**, then switch apps or hide KeyHoarder in the tray. Choose **Other layers** to show temporary layers. Enable **Include toggled layers** to also show layers activated with **Move To** or **Toggle**. The default layer stays hidden in this mode. Choose **On key** to toggle the layout with a keyboard shortcut.
+
+By default, only the keys appear. Set **Background** to **Theme** or **Custom** to show a panel with the layer and keyboard names.
 
 See the [overlay guide](../../docs/overlay.md) for key assignment, firmware compatibility, multiple displays, background colour and timing. The browser can assign the Overlay action but cannot display the layout.
 

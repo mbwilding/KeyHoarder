@@ -147,13 +147,12 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     if bytes.len() > 256 * 1024 {
         return Err(tr!("backup.this_file_is_too_large_for_a").into());
     }
-    let raw =
-        std::str::from_utf8(bytes).map_err(|_| tr!("backup.choose_a_keyhoarder_toml_backup"))?;
+    let raw = std::str::from_utf8(bytes).map_err(|_| tr!("backup.choose_toml_backup"))?;
     let file: Backup = toml::from_str(raw)
         .map_err(|e| tr!("backup.invalid_toml_backup_error", error = e.message()))?;
     if file.format_version != 1 || file.vendor != kb.device.vendor || file.model != kb.device.model
     {
-        return Err(tr!("backup.choose_a_keyhoarder_backup_for_this_keyboard").into());
+        return Err(tr!("backup.choose_model_backup").into());
     }
     let size = |id: Table| kb.tables[id as usize].len();
     let mut table = file.tables;

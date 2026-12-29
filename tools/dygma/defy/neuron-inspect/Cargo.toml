@@ -3,7 +3,6 @@ name = "neuron-inspect"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-default-run = "neuron-inspect"
 
 [[bin]]
 name = "neuron-flash"

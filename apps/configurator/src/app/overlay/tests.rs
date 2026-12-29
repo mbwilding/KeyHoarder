@@ -2,6 +2,25 @@ use super::*;
 use config_protocol::Event;
 
 #[test]
+fn background_defaults_to_none_and_reads_saved_colours() {
+    assert_eq!(Options::default().background, Background::None);
+    for (json, background) in [
+        ("{}", Background::None),
+        (r#"{"background":null}"#, Background::None),
+        (r#"{"background":"Theme"}"#, Background::Theme),
+        (
+            r#"{"background":[12,90,180]}"#,
+            Background::Custom([12, 90, 180]),
+        ),
+    ] {
+        let options = Options::from_saved(json).unwrap();
+        assert_eq!(options.background, background);
+        let saved = serde_json::to_string(&options).unwrap();
+        assert_eq!(Options::from_saved(&saved), Some(options));
+    }
+}
+
+#[test]
 fn every_model_follows_the_device_and_respects_its_default_layer() {
     for layout in keyboards::ALL {
         let mut s = State::new();
@@ -125,9 +144,6 @@ fn saved_options_validate_size_and_ignore_old_key_selections() {
             ..Options::default()
         }
     );
-    options.background = Some([12, 90, 180]);
-    let json = serde_json::to_string(&options).unwrap();
-    assert_eq!(serde_json::from_str::<Options>(&json).unwrap(), options);
     options.width_percent = 1;
     options.opacity = 300;
     options.fade_in_ms = 6000;
@@ -140,7 +156,7 @@ fn saved_options_validate_size_and_ignore_old_key_selections() {
     assert_eq!((options.show_delay_ms, options.fade_out_ms), (5000, 1000));
     let saved = serde_json::to_string(&options).unwrap();
     assert_eq!(serde_json::from_str::<Options>(&saved).unwrap(), options);
-    assert!(!json.contains("shortcut"));
+    assert!(!saved.contains("shortcut"));
 }
 
 #[test]
@@ -247,9 +263,92 @@ fn show_delay_requires_a_continuous_trigger_from_one_keyboard() {
 }
 
 #[test]
+fn delayed_reveal_gets_the_full_fade_without_rebuilding_the_keyboard() {
+    let options = Options {
+        mode: Mode::Always,
+        width_percent: 40,
+        opacity: 85,
+        show_delay_ms: 2000,
+        fade_in_ms: 100,
+        ..Options::default()
+    };
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::DYGMA_DEFY);
+    let mut window = Window::new(App::new(crate::app_spec()).handle());
+    window.frame = Some(Frame::new(
+        state.ready().unwrap(),
+        0,
+        options,
+        state.manager.appearance,
+    ));
+    let mut tx = rune::Tx::default();
+    let mut delay = ShowDelay::default();
+    let trigger = Instant::now();
+    let wait = delay
+        .waiting(Some(state.id), options.show_delay_ms, trigger)
+        .unwrap();
+    let request = trigger + wait;
+    assert_eq!(
+        delay.waiting(Some(state.id), options.show_delay_ms, request),
+        None
+    );
+    window.prepare_reveal(options.fade_in_ms, &mut tx);
+    let ready = request + Duration::from_millis(140);
+    window.advance(ready, &mut tx);
+    let initial = window.alpha.get();
+    assert!(initial > 0. && (255. * initial).round() == 0.);
+    assert!(tx.wakes.is_empty());
+
+    let env = rune::Env {
+        system_dark: true,
+        scale: 1.,
+    };
+    let mut rt = rune::Runtime::new(window, crate::ui::overlay::view, (1920., 1080.), env);
+    rt.frame(0.);
+    let commits = rt.present_view_commits();
+    rt.state.begin_reveal(ready, &mut tx);
+    for ms in (5..=100).step_by(5) {
+        assert_eq!(tx.wakes.pop(), Some(Duration::ZERO));
+        rt.state.advance(ready + Duration::from_millis(ms), &mut tx);
+        rt.frame(0.005);
+        let overlay = rt
+            .elements()
+            .into_iter()
+            .find(|el| el.key.as_deref() == Some("overlay"))
+            .unwrap();
+        let expected = 0.85 * (initial + (1. - initial) * ms as f32 / 100.);
+        assert!((overlay.opacity * overlay.layer_opacity - expected).abs() < 0.001);
+        assert_eq!(rt.present_view_commits(), commits);
+    }
+    assert!(rt.state.fade.is_none());
+    assert!(tx.wakes.is_empty());
+}
+
+#[test]
+fn late_surface_callbacks_cannot_restart_cancelled_or_reversed_fades() {
+    let mut window = Window::new(App::new(crate::app_spec()).handle());
+    let mut tx = rune::Tx::default();
+    let now = Instant::now();
+    window.prepare_reveal(100, &mut tx);
+    window.reset_fade();
+    window.begin_reveal(now, &mut tx);
+    assert!(window.fade.is_none() && tx.wakes.is_empty());
+
+    window.prepare_reveal(100, &mut tx);
+    let initial = window.alpha.get();
+    window.animate(Some(now), 0., 100, &mut tx);
+    window.begin_reveal(now + Duration::from_millis(25), &mut tx);
+    window.advance(now + Duration::from_millis(50), &mut tx);
+    assert_eq!(window.alpha.get(), initial / 2.);
+    window.prepare_reveal(0, &mut tx);
+    assert_eq!(window.alpha.get(), 1.);
+    assert!(window.fade.is_none());
+}
+
+#[test]
 fn fades_can_reverse_from_partial_opacity_or_finish_instantly() {
     let mut fade = Fade {
-        start: Instant::now(),
+        start: Some(Instant::now()),
         from: 0.,
         to: 1.,
         duration: Duration::from_millis(500),
@@ -278,6 +377,10 @@ fn other_layers_uses_live_bindings_and_follows_discard() {
         s.set_key(0, 17, code + 9);
         assert!(s.ready().unwrap().dirty);
         assert!(s.overlay_source().is_none());
+        s.change_overlay(|o| o.include_persistent = true);
+        assert_eq!(s.overlay_source().unwrap().0.layer, 9);
+        s.change_overlay(|o| o.include_persistent = false);
+        assert!(s.overlay_source().is_none());
     }
     s.set_key(0, 17, keycode::ONESHOT_LAYER + 1);
     assert!(s.overlay_source().is_some());
@@ -285,6 +388,29 @@ fn other_layers_uses_live_bindings_and_follows_discard() {
     assert!(s.overlay_source().is_none());
     s.discard();
     assert!(s.overlay_source().is_some());
+}
+
+#[test]
+fn including_persistent_layers_survives_restart_and_skips_the_default() {
+    let previous = Options::from_saved(r#"{"mode":"Layers","fade_in_ms":100}"#).unwrap();
+    assert!(!previous.include_persistent);
+    assert_eq!(previous.fade_in_ms, 100);
+    let options = Options {
+        include_persistent: true,
+        ..previous
+    };
+    let saved = serde_json::to_string(&options).unwrap();
+    let mut s = State::new();
+    s.connect_demo();
+    s.manager.desktop.options = Options::from_saved(&saved).unwrap();
+    assert_eq!(s.manager.desktop.options, options);
+    s.set_key(0, 17, keycode::LAYER_TOGGLE + 9);
+    s.device_event(Event::Layer(9));
+    assert_eq!(s.overlay_source().unwrap().0.layer, 9);
+    s.set_default_layer(9);
+    assert!(s.overlay_source().is_none());
+    s.device_event(Event::Layer(0));
+    assert_eq!(s.overlay_source().unwrap().0.layer, 0);
 }
 
 #[test]
@@ -338,7 +464,7 @@ fn short_fades_have_no_minimum_duration() {
         for ms in [0, 1, 5, 10] {
             let duration = Duration::from_millis(ms);
             let fade = Fade {
-                start: Instant::now(),
+                start: Some(Instant::now()),
                 from,
                 to,
                 duration,

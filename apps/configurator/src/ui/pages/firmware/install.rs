@@ -146,7 +146,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
         } else if paired {
             tr!("install.first_installation_only_we_ll_update_both")
         } else {
-            tr!("install.install_or_update_keyhoarder")
+            tr!("install.install_or_update")
         },
     ));
     if hosted && !s.install.resume {
@@ -576,7 +576,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 if data.is_update() {
                     tr!("install.your_settings_will_be_preserved")
                 } else {
-                    tr!("install.keyhoarder_will_start_with_its_default_layout")
+                    tr!("install.default_layout")
                 },
             ))
             .child(caution(
@@ -588,9 +588,9 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 s,
                 p,
                 if data.is_update() {
-                    tr!("install.update_keyhoarder")
+                    tr!("install.update_firmware_action")
                 } else {
-                    tr!("install.install_keyhoarder")
+                    tr!("install.install_firmware_action")
                 },
             ))),
         Install::Recovery(why) => content
@@ -613,7 +613,7 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
             } else if crate::device::supported() {
                 tr!("install.connect_the_restarted_keyboard_to_open_your")
             } else {
-                tr!("install.open_keyhoarder_com_in_desktop_chrome_or")
+                tr!("install.open_website")
             };
             let mut buttons = super::actions();
             if crate::device::supported() {

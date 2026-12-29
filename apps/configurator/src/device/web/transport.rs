@@ -146,8 +146,7 @@ pub(super) async fn choose(usb: Option<(u16, u16)>) -> Result<Device, String> {
         .get(0)
         .dyn_into()
         .map_err(|_| tr!("transport.no_keyboard_was_chosen").to_string())?;
-    Device::keyboard(device)
-        .ok_or_else(|| tr!("transport.choose_a_supported_keyboard_running_keyhoarder").into())
+    Device::keyboard(device).ok_or_else(|| tr!("transport.choose_supported_keyboard").into())
 }
 
 pub(super) async fn granted() -> Result<Vec<Device>, String> {

@@ -9,7 +9,7 @@ use super::{
 };
 use crate::app::{
     Keyboard, State,
-    overlay::{Alignment, Fade, Mode, Options},
+    overlay::{Alignment, Background, Fade, Mode, Options},
 };
 use rune::{AppHandle, Color, Cx, El, col, el, row, text};
 use rune_kit::{ColorPicker, Hsv};
@@ -21,7 +21,7 @@ pub(crate) struct Window {
     pub app: AppHandle<State>,
     pub frame: Option<Frame>,
     pub fade: Option<Fade>,
-    pub alpha: f32,
+    pub alpha: rune::Live<f32>,
 }
 
 pub(crate) struct Frame {
@@ -101,7 +101,12 @@ pub(crate) fn view(window: &Window, cx: &mut Cx<Window>) -> El {
     let (x, y, w, h) = bounds(frame.layout, frame.options, screen);
     el().w_full()
         .h_full()
-        .child(render(frame, window.alpha, (w, h), cx).pin(Some(x), Some(y), None, None))
+        .child(render(frame, (w, h), cx).live_opacity(&window.alpha).pin(
+            Some(x),
+            Some(y),
+            None,
+            None,
+        ))
 }
 
 fn bounds(
@@ -110,7 +115,9 @@ fn bounds(
     (width, height): (f32, f32),
 ) -> (f32, f32, f32, f32) {
     let w = width * (f32::from(options.width_percent) / 100.);
-    let h = size(layout, w).1.min((height - 80.).max(1.));
+    let h = size(layout, w, options.background)
+        .1
+        .min((height - 80.).max(1.));
     let spare = width - w;
     let inset = 20_f32.min(spare / 2.);
     let x = match options.align {
@@ -122,13 +129,21 @@ fn bounds(
     (x, y, w, h)
 }
 
-fn size(layout: &keyboards::Keyboard, width: f32) -> (f32, f32) {
-    let height = (width - 2. * PADDING) * layout.height / layout.width;
-    (width, (height + HEADER + 2. * PADDING).ceil())
+fn insets(background: Background) -> (f32, f32) {
+    match background {
+        Background::None => (0., 0.),
+        Background::Theme | Background::Custom(_) => (2. * PADDING, HEADER + 2. * PADDING),
+    }
+}
+
+fn size(layout: &keyboards::Keyboard, width: f32, background: Background) -> (f32, f32) {
+    let (horizontal, vertical) = insets(background);
+    let height = (width - horizontal).max(1.) * layout.height / layout.width;
+    (width, (height + vertical).ceil())
 }
 
 pub fn overlay_snapshot(spec: &mut rune::AppSpec<State>, layout: &keyboards::Keyboard) {
-    spec.size = size(layout, 1100.);
+    spec.size = size(layout, 1100., Background::default());
     spec.view = preview;
 }
 
@@ -141,20 +156,27 @@ fn preview(s: &State, cx: &mut Cx<State>) -> El {
         s.manager.appearance,
     );
     frame.held(kb.held);
-    render(&frame, 1., (cx.window_width(), cx.window_height()), cx)
+    render(&frame, (cx.window_width(), cx.window_height()), cx)
 }
 
-fn render<S: 'static>(frame: &Frame, alpha: f32, (w, h): (f32, f32), cx: &mut Cx<S>) -> El {
+fn render<S: 'static>(frame: &Frame, (w, h): (f32, f32), cx: &mut Cx<S>) -> El {
     let p = frame.theme.for_window(cx);
-    let width = (w - 2. * PADDING).max(1.);
-    let height = (h - HEADER - 2. * PADDING).max(1.);
+    let (horizontal, vertical) = insets(frame.options.background);
+    let width = (w - horizontal).max(1.);
+    let height = (h - vertical).max(1.);
     let board = keyboard::thumbnail_with(&p, frame.layout, [width, height], |i| {
         frame.faces[i].clone()
-    });
-    let background = frame
-        .options
-        .background
-        .map(|[r, g, b]| Color::srgb_u8(r, g, b));
+    })
+    .self_center();
+    let overlay = col()
+        .key("overlay")
+        .size(w, h)
+        .layer_opacity(f32::from(frame.options.opacity) / 100.);
+    let background = match frame.options.background {
+        Background::None => return overlay.child(board),
+        Background::Theme => None,
+        Background::Custom([r, g, b]) => Some(Color::srgb_u8(r, g, b)),
+    };
     let ink = background.map(|c| {
         if c.luminance() > 0.18 {
             Color::BLACK
@@ -185,17 +207,14 @@ fn render<S: 'static>(frame: &Frame, alpha: f32, (w, h): (f32, f32), cx: &mut Cx
                 .font(theme::SMALL)
                 .color(ink.unwrap_or(p.soft)),
         );
-    col()
-        .key("overlay")
-        .size(w, h)
+    overlay
         .radius(16.)
         .padding(PADDING)
         .gap(HEADER - 26.)
         .fill(background.unwrap_or(p.panel))
         .border(1., p.line)
-        .opacity(f32::from(frame.options.opacity) / 100. * alpha)
         .child(header)
-        .child(board.self_center())
+        .child(board)
 }
 
 fn adjustment(
@@ -230,11 +249,10 @@ fn timing(
     label: (&str, &str, &str),
     ms: u16,
     max: u16,
-    zero: &str,
     set: fn(&mut Options, u16),
 ) -> El {
     let display = if ms == 0 {
-        zero.to_owned()
+        tr!("overlay.instant").to_owned()
     } else {
         tr!("units.milliseconds", ms = ms)
     };
@@ -287,48 +305,48 @@ fn position(p: &Palette, options: Options) -> El {
 
 fn background(s: &State, p: &Palette) -> El {
     let desktop = &s.manager.desktop;
-    let custom = desktop.options.background;
-    let hsv = desktop.background_edit.unwrap_or_else(|| {
-        custom
-            .map(Hsv::from_srgb8)
-            .unwrap_or_else(|| Hsv::from_color(p.panel))
+    let current = desktop.options.background;
+    let hsv = desktop.background_edit.unwrap_or_else(|| match current {
+        Background::Custom(rgb) => Hsv::from_srgb8(rgb),
+        _ => Hsv::from_color(p.panel),
     });
-    let choices = row()
-        .items_center()
-        .gap(6.)
-        .flex_wrap()
-        .child(controls::chip(
+    let custom = match current {
+        Background::Custom(_) => current,
+        _ => Background::Custom(hsv.to_srgb8()),
+    };
+    let mut choices = row().items_center().gap(6.).flex_wrap();
+    for (id, label, background) in [
+        ("overlay/none", tr!("overlay.none"), Background::None),
+        ("overlay/theme", tr!("actions.theme"), Background::Theme),
+        ("overlay/custom", tr!("overlay.custom"), custom),
+    ] {
+        choices = choices.child(controls::chip(
             p,
-            "overlay/theme",
-            tr!("actions.theme"),
-            custom.is_none(),
-            true,
-            |s| {
-                s.manager.desktop.background_edit = None;
-                s.change_overlay(|o| o.background = None);
-            },
-        ))
-        .child(controls::chip(
-            p,
-            "overlay/custom",
-            tr!("overlay.custom"),
-            custom.is_some(),
+            id,
+            label,
+            current == background,
             true,
             move |s| {
-                s.change_overlay(|o| o.background = Some(hsv.to_srgb8()));
+                if current == custom {
+                    s.manager.desktop.background_edit = Some(hsv);
+                }
+                s.change_overlay(|o| o.background = background);
             },
-        ))
-        .child(
+        ));
+    }
+    if current == custom {
+        choices = choices.child(
             el().size(30., 30.)
                 .radius(6.)
                 .border(1., p.line)
                 .fill(hsv.to_color()),
         );
+    }
     let mut editor = col().gap(10.).shrink().child(choices);
-    if custom.is_some() {
+    if current == custom {
         let apply = |s: &mut State, hsv: Hsv| {
             s.manager.desktop.background_edit = Some(hsv);
-            s.change_overlay(|o| o.background = Some(hsv.to_srgb8()));
+            s.change_overlay(|o| o.background = Background::Custom(hsv.to_srgb8()));
         };
         let width = (super::room() - 90.).clamp(160., 340.);
         editor = editor.child(
@@ -388,16 +406,10 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
         ));
     }
     let hint = match options.mode {
-        Mode::Off => {
-            tr!("overlay.off_help")
-        }
+        Mode::Off => tr!("overlay.off_help"),
         Mode::Always => tr!("overlay.always_help"),
-        Mode::Layers => {
-            tr!("overlay.layers_help")
-        }
-        Mode::Shortcut => {
-            tr!("overlay.shortcut_help")
-        }
+        Mode::Layers => tr!("overlay.layers_help"),
+        Mode::Shortcut => tr!("overlay.shortcut_help"),
     };
     let mut content = col().gap(16.).child(
         surface::card(
@@ -412,6 +424,17 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
                     "",
                     modes,
                 ))
+                .children((options.mode == Mode::Layers).then(|| {
+                    controls::check(
+                        p,
+                        "overlay/include-persistent",
+                        tr!("overlay.include_persistent"),
+                        tr!("overlay.include_persistent_help"),
+                        options.include_persistent,
+                        true,
+                        |s| s.change_overlay(|o| o.include_persistent = !o.include_persistent),
+                    )
+                }))
                 .child(
                     row()
                         .w_full()
@@ -421,7 +444,7 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
                         .child(controls::check(
                             p,
                             "overlay/focus",
-                            tr!("overlay.show_when_keyhoarder_has_focus"),
+                            tr!("overlay.show_when_focused"),
                             tr!("overlay.focus_help"),
                             options.show_focused,
                             options.mode != Mode::Off,
@@ -484,7 +507,6 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
                     ("Delay", tr!("overlay.delay"), tr!("overlay.delay_help")),
                     options.show_delay_ms,
                     Options::MAX_DELAY_MS,
-                    tr!("overlay.none"),
                     |o, v| o.show_delay_ms = v,
                 ))
                 .child(timing(
@@ -496,7 +518,6 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
                     ),
                     options.fade_in_ms,
                     Options::MAX_FADE_MS,
-                    tr!("overlay.instant"),
                     |o, v| o.fade_in_ms = v,
                 ))
                 .child(timing(
@@ -508,7 +529,6 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
                     ),
                     options.fade_out_ms,
                     Options::MAX_FADE_MS,
-                    tr!("overlay.instant"),
                     |o, v| o.fade_out_ms = v,
                 ))
                 .child(background(s, p)),
@@ -542,6 +562,47 @@ pub(crate) fn settings(s: &State, p: &Palette) -> El {
         ));
     }
     content
+}
+
+#[test]
+fn only_the_keyboard_is_visible_without_a_background() {
+    let layout = &keyboards::DYGMA_DEFY;
+    let mut state = State::new();
+    state.connect_virtual(layout);
+    let env = rune::Env {
+        system_dark: true,
+        scale: 1.,
+    };
+    for background in [
+        Background::None,
+        Background::Theme,
+        Background::Custom([20, 40, 60]),
+    ] {
+        state.manager.desktop.options.background = background;
+        let dimensions = size(layout, 800., background);
+        let mut rt = rune::Runtime::new(state, preview, dimensions, env);
+        rt.frame(1.);
+        let elements = rt.elements();
+        let panel = elements
+            .iter()
+            .find(|el| el.key.as_deref() == Some("overlay"))
+            .unwrap();
+        let framed = background != Background::None;
+        assert_eq!(panel.fill.a > 0., framed);
+        assert_eq!(panel.border_color.is_some(), framed);
+        assert_eq!(
+            elements
+                .iter()
+                .any(|el| el.text.as_deref() == Some(layout.display_name)),
+            framed
+        );
+        assert!(elements.iter().any(|el| el.text.as_deref() == Some("Q")));
+        if !framed {
+            assert_eq!(panel.inset, [0.; 4]);
+            assert_eq!(dimensions.1, (800. * layout.height / layout.width).ceil());
+        }
+        state = rt.state;
+    }
 }
 
 #[test]

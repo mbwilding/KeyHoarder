@@ -8,7 +8,7 @@ mod linux;
 pub(crate) const APP_ID: &str = "com.keyhoarder.configurator";
 
 #[derive(Parser)]
-#[command(name = "KeyHoarder", about = tr!("cli.about"))]
+#[command(name = crate::brand::NAME, about = tr!("cli.about"))]
 pub(crate) struct Args {
     #[arg(
         long,
@@ -77,7 +77,7 @@ impl Default for Startup {
 fn options() -> LoginItemOptions {
     let options = LoginItemOptions::new()
         .app_id(APP_ID)
-        .display_name("KeyHoarder");
+        .display_name(crate::brand::NAME);
     #[cfg(target_os = "macos")]
     return options.macos_agent_plist("com.keyhoarder.configurator.login.plist");
     #[cfg(not(target_os = "macos"))]

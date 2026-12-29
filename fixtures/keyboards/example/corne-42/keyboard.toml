@@ -1,0 +1,79 @@
+schema = 1
+
+[keyboard]
+vendor = "example"
+model = "corne-42"
+name = "Corne 42"
+display_name = "Example Corne (42 keys)"
+flash_instructions = "Build fixture only. Do not install."
+
+[usb]
+vendor_id = 0
+product_id = 0
+manufacturer = "Example"
+
+[matrix]
+rows = 4
+columns = 12
+
+[features]
+animations = false
+audio = false
+battery = true
+battery_settings = false
+bluetooth = true
+caps_word = true
+chords = true
+lighting = false
+macros = true
+mouse = true
+multi = true
+rf = false
+split = true
+
+[layout]
+mirror = true
+keys = [
+  { at = [0, 0], x = 0, y = 0.375 },
+  { at = [0, 1], x = 1.0, y = 0.375 },
+  { at = [0, 2], x = 2.0, y = 0.125 },
+  { at = [0, 3], x = 3.0, y = 0 },
+  { at = [0, 4], x = 4.0, y = 0.125 },
+  { at = [0, 5], x = 5.0, y = 0.25 },
+  { at = [1, 0], x = 0, y = 1.375 },
+  { at = [1, 1], x = 1.0, y = 1.375 },
+  { at = [1, 2], x = 2.0, y = 1.125 },
+  { at = [1, 3], x = 3.0, y = 1 },
+  { at = [1, 4], x = 4.0, y = 1.125 },
+  { at = [1, 5], x = 5.0, y = 1.25 },
+  { at = [2, 0], x = 0, y = 2.375 },
+  { at = [2, 1], x = 1.0, y = 2.375 },
+  { at = [2, 2], x = 2.0, y = 2.125 },
+  { at = [2, 3], x = 3.0, y = 2 },
+  { at = [2, 4], x = 4.0, y = 2.125 },
+  { at = [2, 5], x = 5.0, y = 2.25 },
+  { at = [3, 3], x = 3.5, y = 3.160714 },
+  { at = [3, 4], x = 4.607143, y = 3.303571, r = 15 },
+  { at = [3, 5], x = 5.767857, y = 3.25, h = 1.5, r = 30 },
+]
+
+[[layers]]
+name = "Base"
+keys = """
+Tab    Q  W  E  R  T     Y  U  I  O  P  Backspace
+LCtrl  A  S  D  F  G     H  J  K  L  Semicolon  Enter
+LShift Z  X  C  V  B     N  M  Comma  Dot  Slash  RShift
+LGui LAlt Space          Enter Bluetooth RAlt
+"""
+
+[[firmware]]
+board = "left"
+controller = "nice-nano-v2"
+shield = "corne-6col"
+artifact = "example-corne-42-left"
+
+[[firmware]]
+board = "right"
+controller = "nice-nano-v2"
+shield = "corne-6col"
+artifact = "example-corne-42-right"

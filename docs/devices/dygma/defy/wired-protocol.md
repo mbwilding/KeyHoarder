@@ -2,7 +2,7 @@
 
 Each half clocks its own SPI connection to the Wireless Neuron. Use mode 1, eight bits per word and the most significant bit first. The nominal clock is 2 MHz. See the [socket pinout and packet format](compatibility.md#half-connections) and the [KeyHoarder SPI implementation](../../../../crates/dygma/protocol/src/spi.rs).
 
-The [Y-shaped Wired Neuron](../../../../firmware/dygma/defy/neuron-wired/src/halves/rp2040.rs) uses the same framing. Its sender ID is 7, while the Wireless Neuron uses 5 over cable. The left and right scanners use 1 and 2 respectively. The wired controller sends host status after registration and skips radio setup.
+The [Y-shaped Wired Neuron](../../../../firmware/boards/neuron-wired/sockets.rs) uses the same framing. Its sender ID is 7, while the Wireless Neuron uses 5 over cable. The left and right scanners use 1 and 2 respectively. The wired controller sends host status after registration and skips radio setup.
 
 ## Transactions
 
@@ -54,4 +54,4 @@ If the Neuron restarts after a send request but before granting it, a half can w
 
 ## Tests
 
-Run `cargo test --locked --test replay --test spi --test usb` from the repository root. The [protocol tests](../../../../crates/dygma/protocol/tests/spi.rs), [controller tests](../../../../crates/dygma/split-link/tests/replay.rs) and [socket tests](../../../../firmware/dygma/defy/neuron-wireless/tests/usb/sockets/lifecycle.rs) cover stale replies, lost grants and held keys across reconnects. Use hardware measurements to establish timing margins.
+Run `cargo test --locked --test replay --test spi --test usb` from the repository root. The [protocol tests](../../../../crates/dygma/protocol/tests/spi.rs), [controller tests](../../../../crates/dygma/split-link/tests/replay.rs) and [socket tests](../../../../firmware/targets/defy-wireless/tests/usb/sockets/lifecycle.rs) cover stale replies, lost grants and held keys across reconnects. Use hardware measurements to establish timing margins.

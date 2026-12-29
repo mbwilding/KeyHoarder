@@ -16,7 +16,7 @@ The [Dygma linker script](https://github.com/Dygmalab/NeuronWireless_defy/blob/2
 | `0x20005978..0x20009400` | RF host RAM |
 | `0x20009400..0x20020000` | Application RAM, 91 KiB including stack |
 
-The [Rust linker](../../../../firmware/dygma/defy/neuron-wireless/memory.x) allows 244 KiB for the application. Check load bytes including initialisers copied to RAM, runtime extents including zeroed data, and worst case stack use separately.
+The [Rust linker](../../../../firmware/boards/neuron-wireless/memory.x) allows 244 KiB for the application. Check load bytes including initialisers copied to RAM, runtime extents including zeroed data, and worst case stack use separately.
 
 ### Bluetooth and settings pages
 
@@ -39,9 +39,9 @@ The [shared addresses](../../../../crates/dygma/device/src/defy/memory.rs) apply
 
 The [settings store](../../../settings-store.md) alternates between two slots. A stock update can erase slot A and stock Bluetooth storage overlaps slot B. Export a KeyHoarder backup before [returning to stock](../defy.md#return-to-stock).
 
-The [board adapter](../../../../firmware/dygma/defy/neuron-wireless/src/nvmc/store.rs) is enabled by `first-save`. Its boot buffer fits the slot payload so a longer record with unknown sections can still be checked. Saving only reserves the current maximum record size. It accepts settings reads, writes and erases only inside `0x6F000..0x75000`. It verifies each erased page and writes only to blank words while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
+The [board adapter](../../../../firmware/targets/defy-wireless/src/nvmc/store.rs) is enabled by `first-save`. Its boot buffer fits the slot payload so a longer record with unknown sections can still be checked. Saving only reserves the current maximum record size. It accepts settings reads, writes and erases only inside `0x6F000..0x75000`. It verifies each erased page and writes only to blank words while USB power is stable and the watchdog is stopped. The store is used only when the MBR and UICR agree on the loader at `0x77000`.
 
-The Neuron erases each page in 100 intervals of 1 ms, keeping the cumulative 100 ms erase time. See the [nRF52833 flash specification](https://docs.nordicsemi.com/r/bundle/ps_nrf52833/page/nvmc.html?section=register.ERASEPAGEPARTIALCFG). A timer gives the wired scanners 1 ms to exchange data after each interval and before each batch of up to 16 words. A single executor yield could start another erase before a scanner retried. The Bluetooth peer store uses ten 10 ms intervals. The [scanner replay](../../../../firmware/dygma/defy/rp2040/src/board/tests.rs) checks both lighting and typing during saves.
+The Neuron erases each page in 100 intervals of 1 ms, keeping the cumulative 100 ms erase time. See the [nRF52833 flash specification](https://docs.nordicsemi.com/r/bundle/ps_nrf52833/page/nvmc.html?section=register.ERASEPAGEPARTIALCFG). A timer gives the wired scanners 1 ms to exchange data after each interval and before each batch of up to 16 words. A single executor yield could start another erase before a scanner retried. The Bluetooth peer store uses ten 10 ms intervals. The [scanner replay](../../../../firmware/boards/defy-half/tests.rs) checks both lighting and typing during saves.
 
 ## Distribution limits
 

@@ -36,6 +36,12 @@ const REQUEST: usize = REPLY + 0x200;
 const MESSAGE: usize = REPLY + 0x400;
 const CAPTURE: usize = 0x200;
 
+mod mcu_nrf52 {
+    pub fn usb_powered() -> bool {
+        embassy_nrf::pac::POWER.usbregstatus().read().vbusdetect()
+    }
+}
+
 struct Power;
 
 impl SessionPower for Power {

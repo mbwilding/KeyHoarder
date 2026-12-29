@@ -19,7 +19,7 @@ Both Defy models start with three layers. **Base** is the typing layer. Tap the 
 | Right thumb keys | Defy Wireless | Defy Wired |
 | --- | --- | --- |
 | Bluetooth | Opens the [Bluetooth menu](#bluetooth) | Unassigned |
-| Battery | Preserves the Bazecor binding. The shortcut is inactive. Check [battery readings on Home](#battery-readings-and-connection-status). | Unassigned |
+| Battery | Preserves the Bazecor binding. The shortcut is inactive. Check [battery readings in Details](#battery-readings-and-connection-status). | Unassigned |
 
 The [Wireless](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) defaults follow Bazecor’s reset layouts for those three layers. KeyHoarder leaves the greeting key unassigned and starts with no macros. Saved and imported layouts keep their own assignments.
 
@@ -43,7 +43,7 @@ Save changes and export a [KeyHoarder backup](../../../apps/configurator/README.
 
 The Neuron and halves have separate version numbers. For example, release 0.1.49 pairs Neuron 0.1.43 with halves 0.1.49. The Configurator checks that your Neuron matches the version listed for it in the same release before updating either half.
 
-An arrow on Home or in the editor means a newer version is available. A **?** means a cabled half hasn’t reported its version. Versions are unknown over RF and Bluetooth.
+An arrow in the keyboard menu or on the firmware button means a newer version is available. A **?** means a cabled half hasn’t reported its version. Versions are unknown over RF and Bluetooth.
 
 * **Check and update halves** checks older firmware that can’t report its version. The installer compares the actual firmware on each half and writes only the ones that differ. This can replace a custom build.
 * **Update halves** leaves the current Neuron alone. **Update Neuron** skips both halves.
@@ -90,13 +90,13 @@ True sleep keeps the key sensors and wireless link available. The first press on
 
 If neither half responds on RF, connect both halves by cable and [check for scanner updates](#update-keyhoarder). Scanner 0.1.49 adds a retry when a half detects a brief RF outage that the Neuron misses. The Neuron can still show as connected over USB during an RF outage.
 
-Hover over either battery on Home, in the editor header or under **Settings → Battery** to see the latest voltage for that half. Update the Neuron and both halves to get voltage readings. A half may report charging without a percentage or voltage when its switch is off.
+Hover over either battery in **Details**, in the editor header or under **Settings → Battery** to see the latest voltage for that half. Update the Neuron and both halves to get voltage readings. A half may report charging without a percentage or voltage when its switch is off.
 
 Each half samples voltage once a second. The percentage uses a rolling average over 60 samples. Once that window fills, the estimate can fall while running on battery and rise again when charging starts. The measured voltage can rise when the lights go out. A reading of 100% is an estimate, while **Full** comes from the charging circuit.
 
 If a reading looks stuck, reconnect in the Configurator. When the Configurator starts listening for battery changes, the Neuron asks each connected KeyHoarder half on RF for its latest percentage. This can correct a missed update. A fresh estimate may still be 100%.
 
-On Home, **Host · USB** means the Configurator is connected to the Neuron over USB. Removing a half's cable changes that half's link. Unplugging the Neuron ends the USB session. Firmware 0.1.38 reports battery changes but can miss a change of link when the readings stay the same. Use **Refresh status** if available, or return to Home to check both halves.
+In the keyboard menu, **Host · USB** means the Configurator is connected to the Neuron over USB. Removing a half's cable changes that half's link. Unplugging the Neuron ends the USB session. Firmware 0.1.38 reports battery changes but can miss a change of link when the readings stay the same. Use **Refresh status** if available, or reopen the keyboard menu to check both halves.
 
 ## Wired Neuron installation and updates
 
@@ -145,9 +145,9 @@ Bazecor skips a half if its program checksum already matches the stock firmware.
 
 ## Hardware reference
 
-The [Wired Neuron](../../../firmware/dygma/defy/neuron-wired) uses the [RP2040 pin assignments](https://github.com/Dygmalab/NeuronWired/blob/cb04c887d66ea3e283810bab6b6cee013143b323/src/common.h) for two SPI links to the [scanners](../../../firmware/dygma/defy/rp2040). It shares the USB HID stack, key engine and settings store with the wired ZSA boards.
+The [Wired Neuron](../../../firmware/targets/defy-wired) uses the [RP2040 pin assignments](https://github.com/Dygmalab/NeuronWired/blob/cb04c887d66ea3e283810bab6b6cee013143b323/src/common.h) for two SPI links to the [scanners](../../../firmware/targets/defy-scanner). It shares the USB HID stack, key engine and settings store with the wired ZSA boards.
 
-The [Wireless Neuron](../../../firmware/dygma/defy/neuron-wireless) handles the USB host connection and RF gateway. In Bluetooth mode the Neuron uses S140. When docked, it reaches the other half through the left scanner. The [battery monitor](../../../firmware/dygma/defy/rp2040/src/power.rs) reads the coprocessor. Hardware controls charging. The [shared battery filter](../../../crates/keyboard-links/src/battery.rs) handles repeated samples and unavailable readings.
+The [Wireless Neuron](../../../firmware/targets/defy-wireless) handles the USB host connection and RF gateway. In Bluetooth mode the Neuron uses S140. When docked, it reaches the other half through the left scanner. The [battery monitor](../../../firmware/targets/defy-scanner/src/power.rs) reads the coprocessor. Hardware controls charging. The [shared battery filter](../../../crates/keyboard-links/src/battery.rs) handles repeated samples and unavailable readings.
 
 The [scanner updater](../../../crates/dygma/half-loader/src/update.rs) verifies the loader, start address and image contents before writing the seal last. Stock migration uses block checks and program validation. Test recovery for each path separately.
 

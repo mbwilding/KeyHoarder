@@ -104,6 +104,8 @@ pub fn keyboard_entry(
         .radius(12.)
         .fill(p.card)
         .hover_fill(p.surface_hover())
+        .press_brightness(0.88)
+        .press_scale(0.985)
         .on_press(run);
     if crate::ui::room() >= 520.
         && let Some(layout) = board

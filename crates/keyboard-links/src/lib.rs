@@ -3,6 +3,7 @@
 
 pub mod battery;
 mod inputs;
+pub mod pairing;
 pub use inputs::{Inputs, Radio, Wired};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,6 +59,21 @@ impl Info {
 pub struct Telemetry {
     pub left: Info,
     pub right: Info,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host {
+    Usb,
+    Bluetooth { slot: u8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Status {
+    pub host: Host,
+    pub online: bool,
+    pub layer: u8,
+    pub locks: u8,
+    pub halves: Telemetry,
 }
 
 impl Telemetry {

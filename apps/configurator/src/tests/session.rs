@@ -86,7 +86,7 @@ fn reload_skips_only_an_unchanged_record() {
 }
 
 #[test]
-fn voltage_hints_follow_each_side_in_the_header_home_and_battery_settings() {
+fn voltage_hints_follow_each_side_in_the_header_details_and_battery_settings() {
     let mut rt = runtime(connected());
     let id = rt.state.id;
     let left = format!("side/{id}/Left half");
@@ -108,7 +108,8 @@ fn voltage_hints_follow_each_side_in_the_header_home_and_battery_settings() {
     assert!(hint(&rt, &left).ends_with("4.005 V"));
     assert!(hint(&rt, &right).ends_with("3.972 V"));
     assert!(hint(&rt, "battery/1").ends_with("3.972 V"));
-    change(&mut rt, |s| s.go_home());
+    click(&mut rt, "nav/Layout");
+    open_details(&mut rt, id);
     assert!(hint(&rt, &left).ends_with("4.005 V"));
     assert!(hint(&rt, &right).ends_with("3.972 V"));
     change(&mut rt, |s| {
@@ -256,7 +257,7 @@ fn wired_defy_hid_session_edits_and_saves_only_the_expected_model() {
 #[test]
 fn voyager_never_requests_or_displays_batteries() {
     let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     s.device_event(protocol::Event::Battery(
         [protocol::Battery {
             connected: true,
@@ -368,7 +369,7 @@ fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
     };
     check_card(&rt);
     click(&mut rt, "nav/Layout");
-    open_home(&mut rt);
+    open_details(&mut rt, id);
     check_card(&rt);
 }
 
@@ -538,7 +539,7 @@ fn imported_battery_shortcuts_keep_their_code_and_explain_the_inactive_action() 
     let code = state.ready().unwrap().key(0, 17);
     assert_eq!(code, 54108);
     assert!(kc::action_label(code).contains("inactive"));
-    assert!(kc::name(code).contains("Home"));
+    assert_eq!(kc::name(code), "Battery shortcut inactive.");
 }
 #[test]
 fn legacy_link_reads_follow_events_and_discard_superseded_replies() {
@@ -575,8 +576,8 @@ fn legacy_link_reads_follow_events_and_discard_superseded_replies() {
         level: None,
         status: None,
     };
-    state.go_home();
-    let session = &mut state.manager.others[0];
+    state.toggle_keyboards();
+    let session = &mut state;
     let initial = next();
     session.device_event(Event::Battery([offline, connected]));
     session.device_event(Event::Battery([connected, connected]));
@@ -611,9 +612,24 @@ fn legacy_link_reads_follow_events_and_discard_superseded_replies() {
     assert!(queue.try_recv().is_err());
     let id = session.id;
     let mut rt = runtime(state);
+    click(&mut rt, &format!("details/{id}"));
     click(&mut rt, &format!("refresh-links/{id}"));
-    let session = &mut rt.state.manager.others[0];
+    let session = &mut rt.state;
     (next().then)(session, Ok(encode(Response::Telemetry(sides()))));
     assert_eq!(session.ready().unwrap().sides, Some(sides()));
     assert!(queue.try_recv().is_err());
+}
+
+#[test]
+fn corne_battery_levels_are_visible_without_sleep_settings() {
+    let mut state = State::new();
+    state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
+    let mut rt = runtime(state);
+    assert!(rt.find("battery-status").is_some());
+    click(&mut rt, "nav/Preferences");
+    click(&mut rt, "prefs-tab/Battery");
+    assert!(rt.find("setting/power.battery_saving_mode").is_none());
+    let kb = rt.state.ready().unwrap();
+    assert_eq!(kb.battery_sides().unwrap().len(), 2);
+    assert_eq!(kb.millivolts, [3965, 3924]);
 }

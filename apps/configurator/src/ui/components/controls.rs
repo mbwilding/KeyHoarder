@@ -15,26 +15,33 @@ pub fn project_link(p: &Palette, key: &'static str, label: &str, url: impl Into<
         .fill(p.card)
         .border(1., p.line)
         .hover_brightness(if p.dark { 1.25 } else { 0.94 })
+        .press_scale(0.95)
+        .press_brightness(0.86)
         .label(label)
         .focusable(true)
         .href(url)
 }
 
-fn download_link(s: &State, p: &Palette, key: &'static str, label: &str) -> El {
+fn download_link(s: &State, p: &Palette, key: &'static str, label: &str, icon_only: bool) -> El {
     let (help, url) = s.manager.updates.download();
     let ink = if p.dark { p.accent_soft } else { p.accent };
     project_link(p, key, label, url)
         .description(&help)
         .help(help)
-        .px(10.)
+        .px(if icon_only { 9. } else { 10. })
         .gap(6.)
         .child(Icon::Download.draw(ink, 18.))
-        .child(text(label).font(theme::STRONG).color(ink))
+        .children((!icon_only).then(|| text(label).font(theme::STRONG).color(ink)))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn desktop_download(s: &State, p: &Palette, icon_only: bool) -> El {
+    download_link(s, p, "desktop-download", tr!("updates.desktop"), icon_only)
 }
 
 pub fn desktop_release(s: &State, p: &Palette, key: &'static str) -> Option<El> {
     #[cfg(target_arch = "wasm32")]
-    return Some(download_link(s, p, key, tr!("updates.desktop")));
+    return Some(download_link(s, p, key, tr!("updates.desktop"), false));
     #[cfg(not(target_arch = "wasm32"))]
     {
         if !firmware_installer::Package::hosted() {
@@ -51,7 +58,7 @@ pub fn desktop_release(s: &State, p: &Palette, key: &'static str) -> Option<El> 
                         .font(theme::STRONG)
                         .color(p.text),
                 )
-                .child(download_link(s, p, key, tr!("updates.download"))),
+                .child(download_link(s, p, key, tr!("updates.download"), false)),
         )
     }
 }
@@ -75,6 +82,7 @@ pub fn overlay_hint(s: &State, p: &Palette) -> El {
             p,
             "overlay-download",
             tr!("updates.download"),
+            false,
         ))
 }
 
@@ -153,6 +161,11 @@ pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)>
 }
 
 fn pressable(base: El, key: String, label: &str, enabled: bool) -> El {
+    let base = if enabled {
+        base.press_scale(0.965).press_brightness(0.87)
+    } else {
+        base
+    };
     base.key(key)
         .role("button")
         .label(label)
@@ -209,20 +222,6 @@ pub fn danger(
         .hover_fill(p.bad.alpha(0.09))
         .press_fill(p.bad.alpha(0.16));
     p.button_label(base, label, p.bad.mix(p.text, 0.24))
-        .on_press(action)
-}
-
-pub fn edit(p: &Palette, key: String, action: impl Fn(&mut State) + 'static) -> El {
-    if p.dark {
-        return primary(p, key, tr!("actions.edit"), true, action);
-    }
-    let base = pressable(row(), key, tr!("actions.edit"), true)
-        .center()
-        .gap(6.)
-        .radius(theme::RADIUS)
-        .fill(p.primary)
-        .hover_fill(p.accent_soft);
-    p.button_label(base, tr!("actions.edit"), p.on_dark)
         .on_press(action)
 }
 
@@ -306,6 +305,7 @@ pub fn appearance(s: &State, p: &Palette, width: f32) -> El {
                     .radius(5.)
                     .fill(if active { p.selected } else { p.raised })
                     .hover_fill(p.option_hover(active))
+                    .press_brightness(0.87)
                     .child(theme_icon(
                         choice,
                         if active { p.on_selected } else { p.soft },
@@ -355,6 +355,8 @@ pub fn compact_tab(
     };
     base.key(key)
         .role("tab")
+        .press_scale(0.965)
+        .press_brightness(0.87)
         .label(title)
         .focusable(true)
         .checked(active)
@@ -379,6 +381,8 @@ pub fn tab(p: &Palette, key: String, title: &str, active: bool, icon: Icon) -> E
     row()
         .key(key)
         .role("tab")
+        .press_scale(0.965)
+        .press_brightness(0.87)
         .label(title)
         .focusable(true)
         .checked(active)
@@ -615,8 +619,12 @@ pub fn chip_with(
     }
     let b = p.frame(b, if selected { p.accent } else { p.line });
     if enabled {
-        b.hover_fill(if selected { p.selected } else { p.chip_hover })
-            .on_press(action)
+        b.hover_fill(if selected {
+            p.option_hover(true)
+        } else {
+            p.chip_hover
+        })
+        .on_press(action)
     } else {
         b
     }
@@ -906,8 +914,12 @@ pub fn tile(
         )
     };
     if enabled {
-        b.hover_fill(if selected { p.selected } else { p.chip_hover })
-            .on_press(action)
+        b.hover_fill(if selected {
+            p.option_hover(true)
+        } else {
+            p.chip_hover
+        })
+        .on_press(action)
     } else {
         b
     }

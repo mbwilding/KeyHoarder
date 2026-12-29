@@ -39,13 +39,13 @@ The [desktop app](https://github.com/mbwilding/KeyHoarder/releases) can show you
 
 [![Defy layer with held keys, a typing speed graph and three recent shortcuts](docs/images/overlay-views.png)](docs/overlay.md)
 
-Open **Overlay** from Home or the keyboard editor. Each view can follow the cursor with its own position and size on each screen, or stay pinned to one monitor. All three start off. **All keys** can expose passwords.
+Open **Overlay** in the desktop app. Each view can follow the cursor with its own position and size on each screen, or stay pinned to one monitor. All three start off. **All keys** can expose passwords.
 
 Assign an **Overlay** key to hide all views and press it again to restore them. Choose **Hide to tray** to keep the app running in the background. See the [overlay guide](docs/overlay.md) for setup, privacy and firmware support.
 
 ### Manage your keyboards
 
-* **Connect several keyboards at once.** One keyboard opens directly by default. In the desktop app, turn off **Open editor for one keyboard** in **App settings** to stay on Home. With several, use Home to check connections and battery readings, then switch between layouts without losing pending edits.
+* **Connect several keyboards at once.** The first keyboard that finishes connecting opens in the editor. Select its name to see live previews, check connections and switch keyboards. Each keyboard keeps its pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
 * **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.
@@ -63,7 +63,7 @@ Assign an **Overlay** key to hide all views and press it again to restore them. 
 | Key assignments | Uses **Superkeys** for multiple actions and **Combos** for keys pressed together. | Assign up to five actions directly on a key. Open **Chords** to combine keys. |
 | Auto Shift | [Enable it on individual keys](https://dygma.com/blogs/product-development/3-new-features-for-your-dygma-keyboard). | One setting covers letters, numbers and punctuation. Assigned hold actions take priority. |
 | Several keyboards | [Device Manager](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/DeviceManager.tsx#L104-L108) disconnects the current keyboard when switching to another. | Keep several keyboards connected and switch between them with separate pending edits. |
-| Battery and connections | [Requests](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/Wireless.tsx#L63-L75) the level and charging state of each half. | Home shows the host connection and each half’s battery and link (cable, RF or docked Bluetooth). Hover over a battery to see its voltage. |
+| Battery and connections | [Requests](https://github.com/Dygmalab/Bazecor/blob/v1.14.0/src/renderer/views/Wireless.tsx#L63-L75) the level and charging state of each half. | Keyboard details show the host connection and each half’s battery and link (cable, RF or docked Bluetooth). Hover over a battery to see its voltage. |
 | Return to USB | Open the [Bluetooth menu](https://support.dygma.com/hc/en-us/articles/22674044372381-How-to-switch-between-wired-RF-and-Bluetooth) and press the top left key. | Use the same menu or hold both outer top corner keys for one second and release. |
 | Forget a Bluetooth host | Hold the red key below the slot for [three seconds](https://github.com/Dygmalab/NeuronWirelessLibs/blob/9454a60e2a772fbad5b954f00ae107286cd791be/Ble_manager/Ble_hmi.cpp#L22). | Hold the same key for one second. |
 
@@ -84,9 +84,9 @@ The Bluetooth prompt takes priority. The [two idle timers](docs/devices/dygma/de
 
 ## Choose your keyboard
 
-The screenshots show a virtual Dygma Defy. Choose **Add virtual** on Home to explore a different layout. Available controls depend on the keyboard.
+The screenshots show a virtual Dygma Defy. Choose **Add virtual** in the keyboard menu to explore a different layout. Available controls depend on the keyboard.
 
-Firmware is available for the [Dygma Defy Wireless](docs/devices/dygma/defy.md), [ZSA Voyager](docs/devices/zsa/voyager.md) with STM32 and Ignition, and [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) revision A. The [Foostan Corne Mini Choc](docs/devices/foostan/corne-mini.md) is a virtual preview only.
+Firmware is available for the [Dygma Defy Wireless](docs/devices/dygma/defy.md), [ZSA Voyager Classic](docs/devices/zsa/voyager-classic.md) with STM32 and Ignition, and [ZSA Moonlander Mark I](docs/devices/zsa/moonlander.md) revision A. The [Foostan Corne Mini (36 keys)](docs/devices/foostan/corne-mini-36.md) supports USB, Bluetooth and battery readings for both nice!nano v2 controllers. The installer pairs the halves locally.
 
 [Dygma Defy Wired](docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) is **experimental**. The Configurator installs both halves, then you copy the UF2 to the Y-shaped Neuron. Installation and recovery still need hardware testing.
 

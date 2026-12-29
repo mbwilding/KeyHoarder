@@ -1,0 +1,9 @@
+[package]
+name = "mcu-stm32f303"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[target.thumbv7em-none-eabihf.dependencies]
+embassy-stm32 = { workspace = true, features = ["stm32f303cc"] }
+keyboard-drivers = { path = "../../drivers" }

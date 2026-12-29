@@ -158,6 +158,31 @@ fn risk_notice(s: &State, p: &Palette) -> El {
 
 fn update(s: &State, p: &Palette) -> El {
     let note = |words: &str| surface::note(p, words.to_owned());
+    if let Some(board) = s
+        .ready()
+        .and_then(|kb| kb.layout)
+        .filter(|board| firmware_installer::uf2::halves(board).is_some())
+    {
+        let clean =
+            !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
+        return col()
+            .gap(12.)
+            .child(
+                note(if clean {
+                    board.flash_instructions
+                } else {
+                    tr!("firmware.save_or_discard_your_changes_before_updating")
+                })
+                .key("flash-instructions"),
+            )
+            .child(row().child(controls::primary(
+                p,
+                "firmware-nano",
+                &format!("{} · UF2", tr!("devices.install_firmware")),
+                clean,
+                move |s| s.open_nano(board),
+            )));
+    }
     if s.ready().and_then(|kb| kb.layout).is_some_and(|board| {
         board.firmware.iter().any(|f| {
             f.first_install
@@ -585,6 +610,15 @@ fn scanners(kb: &Keyboard, p: &Palette) -> Option<El> {
 
 pub fn view(s: &State, p: &Palette) -> El {
     let running = s.ready().map(|kb| {
+        let install = matches!(s.flash, Flash::Idle | Flash::Failed(_)).then(|| {
+            controls::outline(
+                p,
+                "install-firmware",
+                tr!("firmware.install_another"),
+                true,
+                State::show_installer,
+            )
+        });
         surface::card(
             p,
             if s.focus_target().is_some() {
@@ -592,15 +626,24 @@ pub fn view(s: &State, p: &Palette) -> El {
             } else {
                 tr!("firmware.installed_firmware")
             },
-            col()
-                .gap(6.0)
+            row()
+                .w_full()
+                .items_center()
+                .justify_between()
+                .flex_wrap()
+                .gap(10.)
                 .child(
-                    text(tr!("firmware.version_version", version = kb.device.version))
-                        .key("firmware-version")
-                        .font(theme::BIG)
-                        .color(p.text),
+                    col()
+                        .gap(6.)
+                        .child(
+                            text(tr!("firmware.version_version", version = kb.device.version))
+                                .key("firmware-version")
+                                .font(theme::BIG)
+                                .color(p.text),
+                        )
+                        .children(status(p, &kb.firmware_status)),
                 )
-                .children(status(p, &kb.firmware_status)),
+                .children(install),
         )
     });
     super::scrolling(
@@ -616,7 +659,7 @@ pub fn view(s: &State, p: &Palette) -> El {
 }
 
 mod install;
-pub use install::first_install;
+pub use install::{dismiss_install, first_install, install_navigation};
 
 #[test]
 fn missing_versions_explain_the_half_connection() {

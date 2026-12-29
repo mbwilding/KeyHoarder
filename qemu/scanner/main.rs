@@ -1,8 +1,7 @@
 #![no_std]
 #![no_main]
 
-#[path = "../../firmware/dygma/defy/neuron-wireless/src/critical.rs"]
-mod critical;
+use mcu_nrf52 as _;
 #[path = "../replay-guests/examples/common/semihost.rs"]
 mod semihost;
 mod usb;

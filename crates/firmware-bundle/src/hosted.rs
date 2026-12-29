@@ -50,6 +50,14 @@ impl Catalogue {
 }
 
 impl Hosted {
+    pub async fn halves(artifacts: [&str; 2]) -> Result<[Vec<u8>; 2], String> {
+        let catalogue = Catalogue::load().await?;
+        Ok([
+            catalogue.read(artifacts[0]).await?,
+            catalogue.read(artifacts[1]).await?,
+        ])
+    }
+
     pub async fn desktop_version() -> Option<Version> {
         match Catalogue::load().await.ok()? {
             Catalogue::Release(release) => release.desktop,

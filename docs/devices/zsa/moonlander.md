@@ -10,7 +10,7 @@ KeyHoarder supports the **Moonlander Mark I revision A**. Revision B uses a diff
 The browser uses WebUSB to access the STM32 loader. On Windows the loader needs a compatible [WinUSB driver](https://docs.rs/nusb/latest/nusb/). Leave the keyboard's normal HID driver in place.
 
 1. Keep your [Oryx layout](https://configure.zsa.io/) so you can [return to stock](#return-to-stock). KeyHoarder starts with its factory layout and does not back up your original firmware.
-2. Close other keyboard apps. Connect only the Moonlander over USB. On [KeyHoarder](https://keyhoarder.com/) Home, choose **Install firmware → ZSA → ZSA Moonlander → Get latest firmware**.
+2. Close other keyboard apps. Connect only the Moonlander over USB. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → ZSA → ZSA Moonlander → Get latest firmware**.
 3. Press the recessed reset button on the left half. Choose **Check keyboard** and grant access to the USB loader if prompted. Stop if the model, revision or memory check fails.
 4. For a first installation, tick **I accept the risks of flashing firmware**. Choose **Install KeyHoarder**. Keep the keyboard connected and the app open until verification and restart finish.
 5. Choose **Connect ZSA Moonlander** and approve access to the running keyboard. If you cancel the browser prompt, use the same button to retry. Check typing on both halves, layers and lighting.
@@ -62,13 +62,13 @@ The three Oryx colour keys select red (`#f50909`), green (`#37ce00`) and blue (`
 
 ## Geometry
 
-Choose **Add virtual → ZSA → Moonlander** on Home to preview the layout. The tallest column is the fourth from each outside edge. The thumb clusters rotate 30 degrees in opposite directions. Each has one shaped key above three tall keys.
+Choose **Add virtual → ZSA → Moonlander** to preview the layout. The tallest column is the fourth from each outside edge. The thumb clusters rotate 30 degrees in opposite directions. Each has one shaped key above three tall keys.
 
-The [shared scanner](../../../firmware/stm32f303/src/wiring.rs) uses the [manifest wiring](../../keyboards.md#stm32f303-wiring) to map 72 switches into five logical rows of sixteen positions. The first three rows have seven switches per side. The fourth includes the shaped keys and the fifth includes the other six thumbs. LED indices follow Oryx key order, 0 to 35 on the left and 36 to 71 on the right.
+The [shared scanner](../../../firmware/boards/zsa-stm32f303/wiring.rs) uses the [manifest wiring](../../keyboards.md#stm32f303-wiring) to map 72 switches into five logical rows of sixteen positions. The first three rows have seven switches per side. The fourth includes the shaped keys and the fifth includes the other six thumbs. LED indices follow Oryx key order, 0 to 35 on the left and 36 to 71 on the right.
 
 ## Revision A firmware
 
-Run `cargo xtask firmware zsa/moonlander` to build the `zsa-moonlander` image from the [shared STM32F303 firmware](../../../firmware/stm32f303). The wiring reference is [ZSA’s QMK firmware for revision A](https://github.com/zsa/qmk_firmware/tree/677f1bb8272a2ae591e95acde14afbc52b7c42fb/keyboards/zsa/moonlander/reva).
+Run `cargo xtask firmware zsa/moonlander` to build the `zsa-moonlander` image from the [shared STM32F303 firmware](../../../firmware/targets/zsa-wired). The wiring reference is [ZSA’s QMK firmware for revision A](https://github.com/zsa/qmk_firmware/tree/677f1bb8272a2ae591e95acde14afbc52b7c42fb/keyboards/zsa/moonlander/reva).
 
 | Component | KeyHoarder configuration |
 | --- | --- |
@@ -76,8 +76,8 @@ Run `cargo xtask firmware zsa/moonlander` to build the `zsa-moonlander` image fr
 | Right matrix | MCP23018 on PB6 and PB7 with expander port A bit 7 held high |
 | Lighting | One IS31FL3731 per half, each controlling 36 RGB keys |
 | Speaker | PA4 and PA5 |
-| Application | [The linker script](../../../firmware/stm32f303/rom-dfu.x) places the application at `0x08000000`. |
-| Settings | [The settings store](../../../firmware/stm32f303/src/store.rs) uses two alternating 8 KiB slots from `0x0801C000`. |
+| Application | [The linker script](../../../firmware/boards/zsa-stm32f303/memory.x) places the application at `0x08000000`. |
+| Settings | [The settings store](../../../firmware/boards/zsa-stm32f303/store.rs) uses two alternating 8 KiB slots from `0x0801C000`. |
 
 With the factory layout, hold the semicolon key and tap the top right key to request the [Flash action](../../keyboards.md#flash-key). Firmware sets a marker in retained RAM. Startup consumes it once and enters the STM32 ROM loader at `0x1FFFD800`. Use the recessed reset button for installation.
 

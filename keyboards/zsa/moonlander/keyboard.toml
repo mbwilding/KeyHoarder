@@ -31,10 +31,8 @@ split = true
 
 [[firmware]]
 board = "stm32f303"
-package = "stm32f303"
+controller = "moonlander"
 artifact = "zsa-moonlander"
-target = "thumbv7em-none-eabihf"
-features = ["device", "rom-dfu", "expander-a7-high"]
 
 [firmware.first_install]
 driver = "stm32-dfu"

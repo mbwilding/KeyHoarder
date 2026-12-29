@@ -2,7 +2,7 @@
 
 Every keyboard lives in `keyboards/<vendor>/<model>/`. Its `keyboard.toml` manifest is the single description that the firmware build, the tools and [KeyHoarder](../apps/configurator/README.md) share.
 
-Start with the [minimal wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) for one matrix without lighting, the [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) for a Bluetooth preview or the [Voyager](../keyboards/zsa/voyager/keyboard.toml) for a complete STM32 example.
+Start with the [minimal wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) for one matrix without lighting, the [Corne Mini (36 keys)](../keyboards/foostan/corne-mini-36/keyboard.toml) for a split keyboard with USB and Bluetooth or the [Voyager Classic](../keyboards/zsa/voyager-classic/keyboard.toml) for a complete STM32 example.
 
 ## Manifest
 
@@ -45,10 +45,8 @@ split = true
 
 [[firmware]]
 board = "neuron-wireless"
-package = "dygma-neuron-wireless"
+controller = "neuron-wireless"
 artifact = "dygma-defy-neuron-wireless"
-target = "thumbv7em-none-eabihf"
-features = ["device"]
 
 [firmware.first_install]
 driver = "focus-n2"
@@ -63,24 +61,24 @@ keys = [
 ]
 ```
 
-* `vendor` and `model` match the directory names. If an existing keyboard changes directory, set `device_model` to its original model ID. Defy Wireless keeps `defy` in device reports and backups, and retains its USB name and firmware filenames.
-* The brand comes from `vendor`. The default display name combines the brand and model in title case. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. Set `name` in `[keyboard]` only to override the full display name, as in `name = "Corne Mini Choc"`.
-* `[usb]` holds the IDs and the manufacturer string the firmware enumerates with. The product string is the keyboard's `name`, which is what a browser shows when choosing a device. The shared USB runtime reads them from `keyboards::BOARD`.
+* `vendor` and `model` match the directory names. Use `device_model` if a directory move needs to preserve an existing ID in device reports and backups. Defy Wireless keeps `defy` this way.
+* `name` defaults to the brand and device model in title case. The brand comes from `vendor`. A matching uppercase first word in the USB manufacturer preserves acronyms such as ZSA. The Configurator uses `display_name` when set and otherwise uses `name`. The Corne uses `name = "Corne Mini"` for USB and Bluetooth, with `display_name = "Corne Mini (36 keys)"` in the picker.
+* `[usb]` holds the vendor ID, product ID and manufacturer string. Both [Moonlander](https://github.com/zsa/qmk_firmware/blob/677f1bb8272a2ae591e95acde14afbc52b7c42fb/keyboards/zsa/moonlander/reva/keyboard.json) and [Voyager Classic](https://github.com/zsa/qmk_firmware/blob/677f1bb8272a2ae591e95acde14afbc52b7c42fb/keyboards/zsa/voyager/keyboard.json) use `ZSA Technology Labs` and `0x3297`. Their product IDs differ. The [USB runtime](../crates/usb-composite/src/lib.rs) uses `name` as the product string. Builds with `ble-config` omit a matching manufacturer prefix.
 * `[features]` says which editors and picker tabs KeyHoarder offers. List every feature alphabetically as `true` or `false`. The build checks the list. Set `caps_word = true` to include the key, engine and four settings. Caps Word starts off until enabled in Preferences. With `false`, the firmware omits the state and settings, and the Configurator hides the key and section. The `multi` flag enables the gesture strip and tap and hold settings. Without it, selecting an assignment replaces the whole key. The `chords` and `mouse` flags each control both the picker tab and its settings.
 * Set `rf`, `bluetooth`, `battery` and `split` independently. The registry derives wireless lighting support from RF or Bluetooth. The flags describe capabilities. Actual transport drivers belong in the controller package.
 * Set `audio = true` only for a controller with a supported speaker. The Moonlander revision A drives PA4 and PA5. Other boards omit the sound driver, music state and audio controls. Host media keys work independently.
-* Each `[[firmware]]` entry is one binary: the Cargo package, its target and the features of that package to enable.
+* Each `[[firmware]]` entry describes one controller image. `board` is the reported name or half, `controller` selects a hardware profile and `shield` selects an optional PCB. The [registry](../crates/hardware-profiles) supplies the Cargo package, compilation target and features. Remove the former `package`, `target` and `features` fields from firmware entries when migrating a local manifest.
 * To reuse a sibling model’s layout, set `layout_from` at the top of the file. The [wired Defy](../keyboards/dygma/defy-wired/keyboard.toml) uses `layout_from = "defy-wireless"`. At build time, `bluetooth = false` clears the `Bluetooth` binding and `battery = false` clears `Battery`. These are the only two automatic exclusions. They apply to factory keys and leave saved layouts alone. See the [Defy defaults](devices/dygma/defy.md#default-layout).
 * Use `unassigned` for other keys to leave blank. It accepts a mix of names and numeric codes, for example `unassigned = ["Bluetooth", "Battery", "OSL(1)", 0x4300]`. Unknown names fail the build.
 * Set `experimental = true` under `[keyboard]` to show the Experimental badge. Use `display_name` for a Configurator label that differs from the advertised USB or Bluetooth name.
-* Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build, `focus-uf2` for the experimental wired Defy with manual UF2 copying, or `stm32-dfu` for STM32F303 with exactly one of `ignition` and `rom-dfu`. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. The two values in `loader_usb` are the USB vendor ID and product ID reported in bootloader mode. These can differ from the IDs in `[usb]` during normal use. The RP2040 ROM bootloader uses `2e8a:0003` on many boards, so those IDs alone cannot identify a Wired Neuron. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
+* Optional `[firmware.first_install]` enables the [browser installer](architecture.md#firmware-and-installers). Use `focus-n2` for the compatible Wireless Neuron and sealed scanner build, `focus-uf2` for the experimental wired Defy with manual UF2 copying, or `stm32-dfu` for STM32F303 with the loader selected by the controller. Set `hardware` to the stock Focus model or stock USB product string, `loader_usb` to the loader vendor and product IDs, and `description` to the revision guidance for the picker. The two values in `loader_usb` are the USB vendor ID and product ID reported in bootloader mode. These can differ from the IDs in `[usb]` during normal use. The RP2040 ROM bootloader uses `2e8a:0003` on many boards, so those IDs alone cannot identify a Wired Neuron. Every target needs its own compatible build. New loader protocols require a driver in [firmware-installer](../apps/configurator/installers/src/lib.rs).
 * `[layout]` describes the physical keys. `at` is the matrix row and column, so the key's index in a layer is `row * columns + column`. `x` and `y` are the top left corner in key units, `w` and `h` the size (1 by default) and `r` a clockwise rotation in degrees about the key's centre. Matrix positions without a key are simply absent.
 
 ### Mirrored layouts
 
 Set `mirror = true` in `[layout]` and list only the left keys. Use an even number of matrix columns. Each key at column `c` gets a partner at `columns - 1 - c` in the same row. Specify both `led` and `right_led` for lit keys so the wiring order can differ between halves. Factory layers still describe the full matrix.
 
-The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as KeyHoarder. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander, Voyager and Corne Mini. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
+The [manifest parser](../crates/keyboard-manifest/src/lib.rs) measures the innermost edge after rotation, inset and rounding using the same [keycap geometry](../crates/keycap-geometry/src/lib.rs) as KeyHoarder. It places the mirror axis half a key unit beyond that edge. This leaves one key unit between the thumb clusters on the Defy, Moonlander, Voyager Classic and Corne Mini. Rotation, shaped outlines and legend angles reflect across the axis. A mirrored underglow strip uses the same axis automatically.
 
 ```toml
 [shapes]
@@ -99,9 +97,9 @@ For asymmetric layouts, list both sides and use `flip = true` to reflect individ
 
 Set `lighting = true` under `[features]` to enable the lighting editor and firmware output. Setting it to `false` disables both. Rebuild KeyHoarder and the relevant firmware after changing the flag. For the Defy this includes the scanner images.
 
-Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail and the speed slider. Layer changes always take effect immediately. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The virtual Corne Mini has battery and wireless support with lighting off.
+Set `animations = true` alongside `lighting = true` for Rainbow Wave, Rainbow, Key trail and the speed slider. Layer changes always take effect immediately. Without animations, layer colours, solid colours and Off remain available. The key to cycle effects skips disabled modes. Pairing and battery status indicators use the board's separate status display. The Defy and both ZSA boards enable animations. The Corne Mini enables Bluetooth and battery readings. Set `battery_settings = false` on boards that report battery levels without adjustable sleep or power saving.
 
-`LayerColors` switches between layer colours and the last manual effect. The first switch selects Rainbow Wave when available or a solid colour otherwise. `SolidColor`, `HueDown`, `HueUp`, `LayerRed`, `LayerGreen` and `LayerBlue` change the current light output without editing the layer palette. Under `[leds]`, `presets` takes three RGB triples in red, green and blue order. See the [Voyager manifest](../keyboards/zsa/voyager/keyboard.toml). `LedDim` and `LedBright` change each brightness level by 17 on the 0 to 255 scale. These keys do not save to flash.
+`LayerColors` switches between layer colours and the last manual effect. The first switch selects Rainbow Wave when available or a solid colour otherwise. `SolidColor`, `HueDown`, `HueUp`, `LayerRed`, `LayerGreen` and `LayerBlue` change the current light output without editing the layer palette. Under `[leds]`, `presets` takes three RGB triples in red, green and blue order. See the [Voyager Classic manifest](../keyboards/zsa/voyager-classic/keyboard.toml). `LedDim` and `LedBright` change each brightness level by 17 on the 0 to 255 scale. These keys do not save to flash.
 
 Under [settings](settings-store.md#record), separate brightness controls for underglow require strips. The wireless profile requires wireless lighting. Turning lighting off removes the palette, colour and mode sections and all lighting settings. You can retain the wiring and factory colours so the controller can shut down existing LED drivers. For an STM32 board without LEDs, keep `switch` on each key and omit `led`, `right_led`, `rgb`, `[leds]` and `[layers.colors]`.
 
@@ -129,24 +127,50 @@ segments = [[5.29, 10.49, 5.71, 10.32]]
 
 The Defy numbers follow the stock color map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 
+### Controller profiles
+
+| Controller | Board | MCU | Shield |
+| --- | --- | --- | --- |
+| `nice-nano-v2` | `left` and `right` | nRF52840 | `corne-5col` or `corne-6col` |
+| `neuron-wired` | `neuron-wired` | RP2040 | Integrated |
+| `neuron-wireless` | `neuron-wireless` | nRF52833 | Integrated |
+| `moonlander` | `stm32f303` | STM32F303CC | Integrated |
+| `voyager-classic` | `stm32f303` | STM32F303CC | Integrated |
+
+Use one manifest for both halves of a Corne. The [36 key model](../keyboards/foostan/corne-mini-36/keyboard.toml) and [42 key build fixture](../fixtures/keyboards/example/corne-42/keyboard.toml) use the same firmware. Both keep a logical 4 × 12 matrix. The smaller shield leaves the outer column on each half empty. Both use columns 3 through 8 for the thumbs. Set `split`, `bluetooth` and `battery` to true. The nice!nano profile selects the paired UF2 installer automatically.
+
+```toml
+[[firmware]]
+board = "left"
+controller = "nice-nano-v2"
+shield = "corne-5col"
+artifact = "foostan-corne-mini-36-left"
+
+[[firmware]]
+board = "right"
+controller = "nice-nano-v2"
+shield = "corne-5col"
+artifact = "foostan-corne-mini-36-right"
+```
+
+For an existing controller and shield, add only the new manifest and device guide. For new hardware, follow the [hardware boundaries](architecture.md#hardware-boundaries) and register the combination before publishing images.
+
 ### STM32F303 wiring
 
-The Moonlander and Voyager list `switch = [row, column]` and `rgb = [red, green, blue]` on each left key. These are local switch coordinates and zero based PWM channels. The registry mirrors both fields and orders them by LED index. The shared STM32 scanner offsets the right row by six and reverses the seven columns. Each half has its own LED driver. Key counts come from the expanded layout. Without strips, the LED count defaults to the number of keys with an LED.
+The Moonlander and Voyager Classic list `switch = [row, column]` and `rgb = [red, green, blue]` on each left key. These are local switch coordinates and zero based PWM channels. The registry mirrors both fields and orders them by LED index. The shared STM32 scanner offsets the right row by six and reverses the seven columns. Each half has its own LED driver. Key counts come from the expanded layout. Without strips, the LED count defaults to the number of keys with an LED.
 
-The [STM32F303 controller](../firmware/stm32f303) is available to any vendor with this hardware. Check the 8 MHz crystal, USB on PA11 and PA12, six left row outputs on PB10 through PB15, and inputs on PA0 through PA3, PA6, PA7 and PB0. The right MCP23018 at `0x20` and IS31FL3731 drivers at `0x74` and `0x77` use I²C1 on PB6 and PB7. The first half of the key LED indices belongs to the left side. This driver supports key LEDs only.
+The [STM32F303 controller](../firmware/targets/zsa-wired) is available to any vendor with this hardware. Check the 8 MHz crystal, USB on PA11 and PA12, six left row outputs on PB10 through PB15, and inputs on PA0 through PA3, PA6, PA7 and PB0. The right MCP23018 at `0x20` and IS31FL3731 drivers at `0x74` and `0x77` use I²C1 on PB6 and PB7. The first half of the key LED indices belongs to the left side. This driver supports key LEDs only.
 
 ```toml
 [[firmware]]
 board = "stm32f303"
-package = "stm32f303"
+controller = "moonlander"
 artifact = "example-split"
-target = "thumbv7em-none-eabihf"
-features = ["device", "rom-dfu", "expander-a7-high"]
 ```
 
-Choose exactly one loader. `rom-dfu` links at `0x08000000` and enters the STM32 ROM on a Flash request. `ignition` reserves the first 8 KiB, links at `0x08002000` and uses PA9 and PA8 for entry. Both reserve two settings slots at `0x0801C000..0x08020000`. The `expander-a7-high` feature keeps port A bit 7 high while scanning. Leave it out for a low level. Check the schematic and loader before selecting these options.
+The `moonlander` profile uses ROM DFU at `0x08000000` and holds expander A7 high. The `voyager-classic` profile uses Ignition at `0x08002000` with PA9 and PA8 for entry and holds A7 low. Both reserve two settings slots at `0x0801C000..0x08020000`. Confirm the wiring and loader before selecting a profile.
 
-The build isolates shared package outputs in `target/controllers/<artifact>` and publishes each ELF at `target/<target>/release/<artifact>`. The [Voyager](../keyboards/zsa/voyager/keyboard.toml) and [Moonlander](../keyboards/zsa/moonlander/keyboard.toml) use different loader profiles. Their installation tools are specific to those devices.
+The build isolates shared package outputs in `target/controllers/<artifact>` and publishes each ELF at `target/<target>/release/<artifact>`. The [Voyager Classic](../keyboards/zsa/voyager-classic/keyboard.toml) and [Moonlander](../keyboards/zsa/moonlander/keyboard.toml) use different loader profiles. Their installation tools are specific to those devices.
 
 ### Overlay key
 
@@ -156,12 +180,12 @@ The [key names](../crates/hid-reports/src/names.rs) reserve `0xef00..=0xefff` fo
 
 ### Flash key
 
-Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyHoarder calls it **Flash (enter bootloader)**. The factory Voyager and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.
+Assign `Bootloader` (`0xf00c`) on a key or one of its tap and hold actions. KeyHoarder calls it **Flash (enter bootloader)**. The factory Voyager Classic and Moonlander layouts place it at the top right of the third layer. The Defy has no default binding. Existing saved layouts retain their assignments.
 
 Save edits before pressing Flash. The USB runtime accepts a fresh wired press and keeps its origin while a gesture resolves. A held key cannot repeat entry. USB session changes clear pending requests. The key requests the controller loader only. It does not install an image or select a half for recovery.
 
 * Defy builds with `n2-reboot` use the existing [N2 checks and request page](devices/dygma/defy/memory.md). The host installer still uses its own confirmation sequence.
-* The [Voyager](devices/zsa/voyager.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
+* The [Voyager Classic](devices/zsa/voyager-classic.md#firmware-crate) uses its Ignition loader. Update the firmware before trying the key.
 * The [Moonlander](devices/zsa/moonlander.md) revision A enters the STM32 ROM loader on reset after a Flash key press.
 
 For a new board, enable `usb-composite/loader-key`, supply the cabled matrix to `Events::wired_sample` before each scan and implement `Platform::enter_loader_from_key` if entry differs from the existing loader service. Virtual keyboards store the assignment without rebooting.
@@ -172,7 +196,7 @@ Each `[[layers]]` entry is one factory layer. Write one line per matrix row in i
 
 The [Defy](../keyboards/dygma/defy-wireless/keyboard.toml) uses Base, Navigation and FKeys from Bazecor’s [Wireless Defy reset file](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wireless-backup.json) and [virtual keyboard](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/api/hardware-virtual/DefyWireless.ts). Defy Wireless keeps the Bluetooth and battery bindings. [Defy Wired](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c988b3a5ad037f7f66/src/defaultBackups/Defy-wired-backup.json) leaves those positions blank. Both start with an empty macro list and the last right thumb key unassigned. The right thumb can select Navigation for one key. Hold the left layer key for FKeys. Only these three layers are defined. The remaining slots are available for your own layers. Existing saved settings take precedence.
 
-The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#virtual-keyboards) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
+The [Corne Mini (36 keys)](../keyboards/foostan/corne-mini-36/keyboard.toml) uses columns 1 through 10 for fingers and 3 through 8 for thumbs in a 12 column matrix. Each of the five layers contains 36 entries. The [middle thumbs](../apps/configurator/README.md#virtual-keyboards) each activate System from the other thumb’s layer. Other layouts can use `while_held = [2, 3]` to activate a fourth layer while the second and third layers are both held. Layer numbers start at one and must refer to two distinct earlier layers.
 
 ```toml
 [[layers]]
@@ -213,7 +237,7 @@ The schema and its validation are in [`keyboard-manifest`](../crates/keyboard-ma
 
 ### Preview actions
 
-Use `[preview]` for an external firmware action that has no native implementation. The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) defines its Bluetooth profile keys this way.
+Use `[preview]` for an external firmware action that has no native implementation. Use the native `Bluetooth` key for a keyboard with a pairing menu, as on the Corne Mini and Defy Wireless.
 
 ```toml
 [preview]
@@ -234,7 +258,7 @@ cargo xtask firmware dygma/defy-wireless/neuron-wireless
 cargo xtask firmware dygma/defy-wired
 ```
 
-`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy-wireless`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager` builds the [Voyager's controller](devices/zsa/voyager.md#firmware-crate). See the [device guides](devices/README.md) for installation and recovery.
+`keyboards` lists what the registry holds. `firmware` builds every matching `[[firmware]]` entry in release mode. The `cargo neuron` alias selects `dygma/defy-wireless`. The [build command](../tools/xtask/src/firmware.rs) rebuilds `core` with the firmware profile and requires the matching Rust sources. The Nix shell includes them. With rustup, run `rustup component add rust-src`. `cargo xtask firmware zsa/voyager-classic` builds the [Voyager Classic's controller](devices/zsa/voyager-classic.md#firmware-crate). See the [device guides](devices/README.md) for installation and recovery.
 
 ## Add a keyboard
 
@@ -245,8 +269,8 @@ cargo xtask firmware dygma/defy-wired
 5. If you need a device specific utility, put it in `tools/<vendor>/<model>/` and expose it through [xtask](../tools/xtask/src/main.rs). Reuse the [shared firmware checks](../tools/firmware) where possible.
 6. Run `cargo test -p keyboards -p configurator` and `cargo xtask keyboards`. For a keyboard with a firmware target, also run `cargo xtask firmware <vendor>/<model>`.
 
-Rebuild KeyHoarder to refresh **Home → Add virtual**. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
+Rebuild KeyHoarder to refresh the **Add virtual** list. The build generates a preview scene named `<vendor>/<model>` and a short alias when the model name is unique. The virtual keyboard uses the manifest’s physical keys, layer names, assignments, colours and editor features. Use up to ten layers, 12 UTF-8 bytes per layer name and 16 palette entries. Live configuration requires a compatible device protocol and flashing requires a supported loader.
 
 ## Building for a board
 
-Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager through the engine. Run the whole engine suite for every board.
+Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. A board has at most 16 columns and 80 positions. `KEYBOARD=zsa/voyager-classic cargo test -p keyboard-engine the_factory_layer` types every factory key of the Voyager Classic through the engine. Run the whole engine suite for every board.

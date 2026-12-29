@@ -3,25 +3,14 @@ use firmware_manifest::Manifest;
 use serde_json::Value;
 use std::{collections::BTreeMap, env, fs, io::Write, path::Path, process::Command};
 
-const SHARED: &[&str] = &[
-    "keyboards",
-    "keyboard-manifest",
-    "keyboard-links",
-    "keyboard-bluetooth",
-    "keyboard-settings",
-    "keyboard-engine",
-    "keyboard-lighting",
-    "usb-composite",
-    "hid-reports",
-    "split-matrix",
-    "settings-store",
-    "config-protocol",
-    "config-client",
-    "firmware-bundle",
-    "firmware-manifest",
-    "firmware-tools",
-    "stm32f303",
-];
+fn shared(path: &Path) -> bool {
+    path.parent() == Some(Path::new("crates"))
+        || path == Path::new("tools/firmware")
+        || path.starts_with("firmware/drivers")
+        || path.starts_with("firmware/mcu")
+        || path.starts_with("firmware/shields")
+        || path.starts_with("firmware/boards")
+}
 
 fn command(root: &Path, program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new(program)
@@ -79,13 +68,21 @@ fn dependencies<'a>(metadata: &'a Value, name: &str) -> Result<BTreeMap<&'a Path
 }
 
 fn check_shared(metadata: &Value, workspace: &Path, name: &str) -> Result<()> {
-    let dygma = workspace.join("crates/dygma");
-    for (path, package) in dependencies(metadata, name)? {
-        if path.starts_with(&dygma)
-            || ["defy-", "dygma-", "neuron-", "moonlander-"]
-                .iter()
-                .any(|prefix| package.starts_with(prefix))
-        {
+    let deps = dependencies(metadata, name)?;
+    let root = deps
+        .iter()
+        .find_map(|(path, package)| (*package == name).then_some(path))
+        .ok_or_else(|| format!("missing package {name}"))?
+        .strip_prefix(workspace)?;
+    for (path, package) in deps {
+        if name == package {
+            continue;
+        }
+        let relative = path.strip_prefix(workspace)?;
+        let allowed = relative.parent() == Some(Path::new("crates"))
+            || (root.starts_with("firmware") && relative.starts_with("firmware/drivers"))
+            || (root.starts_with("firmware/boards") && relative.starts_with("firmware/mcu"));
+        if !allowed {
             return Err(format!("{name} depends on hardware adapter {package}").into());
         }
     }
@@ -101,8 +98,25 @@ fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
     let workspace = metadata["workspace_root"]
         .as_str()
         .ok_or("missing workspace root")?;
-    for name in SHARED {
-        check_shared(&metadata, Path::new(workspace), name)?;
+    for package in metadata["packages"]
+        .as_array()
+        .ok_or("missing Cargo packages")?
+    {
+        let path = Path::new(
+            package["manifest_path"]
+                .as_str()
+                .ok_or("missing manifest path")?,
+        )
+        .parent()
+        .ok_or("invalid manifest path")?
+        .strip_prefix(workspace)?;
+        if shared(path) {
+            check_shared(
+                &metadata,
+                Path::new(workspace),
+                package["name"].as_str().ok_or("missing package name")?,
+            )?;
+        }
     }
     dependencies(&metadata, "configurator")?
         .keys()
@@ -311,13 +325,34 @@ mod tests {
     }
 
     #[test]
+    fn shared_layers_reject_transitive_build_dependencies_on_any_vendor_or_target() {
+        for path in [
+            "crates/other/radio",
+            "firmware/targets/other",
+            "firmware/boards/other",
+            "firmware/shields/other",
+            "firmware/mcu/other",
+        ] {
+            let metadata = json!({"packages":[
+                {"name":"shared","manifest_path":"crates/shared/Cargo.toml","dependencies":[{"path":"crates/helper"}]},
+                {"name":"helper","manifest_path":"crates/helper/Cargo.toml","dependencies":[{"kind":"build","path":path}]},
+                {"name":"other","manifest_path":format!("{path}/Cargo.toml"),"dependencies":[]}
+            ]});
+            assert!(
+                check_shared(&metadata, Path::new(""), "shared").is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
     fn desktop_changes_exclude_web_and_firmware() {
         let roots = ["apps/configurator/".into(), "crates/config-client/".into()];
         for path in [
             ".github/workflows/release.yml",
             "apps/configurator/assets/web/index.html",
             "apps/configurator/xtask/src/main.rs",
-            "firmware/stm32f303/src/main.rs",
+            "firmware/targets/zsa-wired/src/main.rs",
             "docs/images/defy.png",
             "apps/configurator/tests/web.cjs",
             "tools/xtask/src/desktop/tests.rs",
@@ -330,7 +365,7 @@ mod tests {
             "apps/configurator/Cargo.toml",
             "apps/configurator/src/lib.rs",
             "crates/config-client/src/lib.rs",
-            "keyboards/zsa/voyager/keyboard.toml",
+            "keyboards/zsa/voyager-classic/keyboard.toml",
             "tools/xtask/src/desktop.rs",
             "tools/xtask/src/desktop/udev.rs",
             "docs/linux.md",

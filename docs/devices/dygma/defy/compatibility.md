@@ -26,7 +26,7 @@ The RF host reserves RADIO, TIMER3 and SWI5. Register its clock, PPI and timer c
 
 ## Half connections
 
-The [Neuron SPI adapter](../../../../firmware/dygma/defy/neuron-wireless/src/spis.rs) uses these pins on the v1.1 board. Confirm the board revision before changing pin configuration. P0.28 and P0.29 are active low reset lines.
+The [Neuron SPI adapter](../../../../firmware/boards/neuron-wireless/spis.rs) uses these pins on the v1.1 board. Confirm the board revision before changing pin configuration. P0.28 and P0.29 are active low reset lines.
 
 | Socket | MISO | MOSI | SCK | CS |
 | --- | --- | --- | --- | --- |

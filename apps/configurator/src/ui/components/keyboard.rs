@@ -240,6 +240,8 @@ fn legends(mut key: El, p: &Palette, face: &Face, top: &[[f32; 2]], rotation: f3
 fn key_button(key: El, face: &Face, index: usize) -> El {
     let key = key
         .hover_brightness(1.2)
+        .press_brightness(0.82)
+        .press_scale(0.945)
         .key(format!("key/{index}"))
         .role("button")
         .focusable(true);
@@ -269,6 +271,7 @@ fn keycap(p: &Palette, key: &keyboards::Key, face: &Face, unit: f32) -> El {
 
 fn preview_face(kb: &crate::app::Keyboard, index: usize) -> Face {
     Face {
+        marked: kb.is_held(index),
         led: kb.active_layer.and_then(|layer| kb.led_color(layer, index)),
         ..Face::default()
     }
@@ -469,7 +472,7 @@ mod tests {
 
     #[test]
     fn corne_matches_the_left_half_of_the_base_drawing() {
-        let board = &keyboards::FOOSTAN_CORNE_MINI;
+        let board = &keyboards::FOOSTAN_CORNE_MINI_36;
         for key in board.keys.iter().filter(|k| k.column < board.columns / 2) {
             let (x, y, angle) = match key.row {
                 3 => [(168., 205., 0.), (230., 213., 15.), (295., 224., 30.)]
@@ -545,7 +548,7 @@ mod tests {
             assert_eq!(angle(15 - column as u8), -expected);
         }
         assert!(
-            keyboards::ZSA_VOYAGER
+            keyboards::ZSA_VOYAGER_CLASSIC
                 .keys
                 .iter()
                 .all(|key| key.legend_angle == 0.)
@@ -627,7 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn preview_colours_track_the_active_layer() {
+    fn preview_highlights_held_keys_and_restores_the_active_layer_colour() {
         let mut s = State::new();
         s.connect_demo();
         s.set_default_layer(2);
@@ -642,12 +645,31 @@ mod tests {
         assert!(kb.is_held(18));
         let face = preview_face(kb, 18);
         assert_eq!(face.led, Some([239, 219, 255]));
-        assert!(!face.marked);
+        assert!(face.marked);
         s.device_event(config_protocol::Event::Layer(0));
-        assert_eq!(
-            preview_face(s.ready().unwrap(), 18).led,
-            Some([0, 254, 234])
-        );
+        assert!(preview_face(s.ready().unwrap(), 18).marked);
+        s.simulate_key(18);
+        let released = preview_face(s.ready().unwrap(), 18);
+        assert!(!released.marked);
+        assert_eq!(released.led, Some([0, 254, 234]));
+    }
+
+    #[test]
+    fn menu_highlights_only_the_keyboard_reporting_the_press() {
+        let mut editor = State::new();
+        editor.add_virtual(&keyboards::DYGMA_DEFY);
+        editor.add_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
+        let corne = editor.id;
+        editor.toggle_keyboards();
+        for down in [true, false] {
+            editor.route(corne, |s| s.simulate_key(10));
+            for session in editor.sessions() {
+                let kb = session.ready().unwrap();
+                let face = preview_face(kb, 10);
+                assert_eq!(face.marked, down && session.id == corne);
+                assert!(!preview_face(kb, 9).marked);
+            }
+        }
     }
 
     #[test]

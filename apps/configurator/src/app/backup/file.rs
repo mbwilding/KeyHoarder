@@ -150,8 +150,9 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     let raw = std::str::from_utf8(bytes).map_err(|_| tr!("backup.choose_toml_backup"))?;
     let file: Backup = toml::from_str(raw)
         .map_err(|e| tr!("backup.invalid_toml_backup_error", error = e.message()))?;
-    if file.format_version != 1 || file.vendor != kb.device.vendor || file.model != kb.device.model
-    {
+    let same_model = file.model == kb.device.model
+        || kb.layout.is_some() && keyboards::find(&file.vendor, &file.model) == kb.layout;
+    if file.format_version != 1 || file.vendor != kb.device.vendor || !same_model {
         return Err(tr!("backup.choose_model_backup").into());
     }
     let size = |id: Table| kb.tables[id as usize].len();
@@ -272,7 +273,7 @@ mod tests {
             );
             assert_eq!(
                 contents.contains("[settings.power]"),
-                board.features.battery
+                board.features.battery_settings
             );
             assert_eq!(
                 contents.contains("[settings.lighting.wired]"),
@@ -359,7 +360,7 @@ mod tests {
             assert_eq!(state.record().unwrap(), original);
         };
         reject(b"bad toml".to_vec());
-        file.model = "voyager".into();
+        file.model = "voyager-classic".into();
         reject(toml::to_string(&file).unwrap().into_bytes());
         file.model = "defy".into();
         let original = toml::to_string(&file).unwrap();

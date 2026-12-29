@@ -28,7 +28,7 @@ impl Support {
             underglow,
             wireless_lighting: f.lighting && f.wireless,
             wireless_underglow: underglow && f.wireless,
-            battery: f.battery,
+            battery: f.battery_settings,
             rf: f.rf,
         }
     }

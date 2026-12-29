@@ -294,7 +294,7 @@ fn settings_match_the_board_capabilities() {
         assert_eq!(has(WiredUnderglow), f.lighting && !board.strips.is_empty());
         assert_eq!(has(WirelessKeys), f.lighting && f.wireless);
         assert_eq!(has(WirelessUnderglow), f.wireless && has(WiredUnderglow));
-        assert_eq!(has(BatterySaving), f.battery);
+        assert_eq!(has(BatterySaving), f.battery_settings);
         assert_eq!(has(ChannelHop), f.rf);
         for &field in schema.fields() {
             assert_eq!(Field::from_id(field as u8), Some(field));

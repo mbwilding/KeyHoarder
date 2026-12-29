@@ -218,8 +218,12 @@ impl State {
         self.loading = false;
         self.saving = false;
         self.ui = Ui::default();
-        if self.page.needs_keyboard() {
-            self.page = Page::Devices;
+        if self.page == Page::Preferences
+            || (self.page == Page::Firmware
+                && self.flash == super::Flash::Idle
+                && !self.install.selected())
+        {
+            self.page = Page::Layout;
         }
     }
 
@@ -304,8 +308,12 @@ impl State {
     }
 
     pub fn disconnect(&mut self) {
+        let simulated = self.simulated();
         self.close();
         self.link = Link::Idle;
+        if simulated {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         self.scan_keyboards();
         #[cfg(target_arch = "wasm32")]

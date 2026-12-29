@@ -149,7 +149,7 @@ pub async fn install(
 #[ignore = "requires a Voyager in DFU mode"]
 fn attached_voyager_descriptors_only() {
     let t = crate::targets()
-        .find(|t| t.keyboard.model == "voyager")
+        .find(|t| t.keyboard.model == "voyager-classic")
         .unwrap();
     identify(Layout::for_target(t).unwrap()).unwrap();
 }

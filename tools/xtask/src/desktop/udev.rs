@@ -5,8 +5,25 @@ pub fn rules() -> crate::Result<String> {
     let mut devices = BTreeSet::new();
     let mut ports = BTreeSet::new();
     let mut bluetooth = BTreeSet::new();
+    let mut shared = BTreeSet::new();
     for board in keyboards::ALL.iter().filter(|b| !b.firmware.is_empty()) {
+        if board.features.bluetooth {
+            for slot in 0..keyboard_bluetooth::bonds::COUNT {
+                let ad = board.bluetooth_advertisement(Some(slot as u8), false);
+                let name = std::str::from_utf8(&ad.data[Advertisement::NAME_OFFSET..ad.len])?;
+                if name.contains(['"', '\\', '|', '*', '?', '[', ']', '$', '%'])
+                    || name.chars().any(char::is_control)
+                {
+                    return Err(format!("Invalid udev Bluetooth device name {name:?}").into());
+                }
+                bluetooth.insert(name.to_owned());
+            }
+        }
         let usb = (board.usb_vendor, board.usb_product);
+        if usb == (0x1209, 0x0009) {
+            shared.insert((usb, board.usb_manufacturer, board.name));
+            continue;
+        }
         devices.insert(usb);
         ports.insert(("hidraw", usb));
         for install in board.firmware.iter().filter_map(|f| f.first_install) {
@@ -26,18 +43,6 @@ pub fn rules() -> crate::Result<String> {
                 }
             }
         }
-        if board.features.bluetooth {
-            for slot in 0..keyboard_bluetooth::bonds::COUNT {
-                let ad = board.bluetooth_advertisement(Some(slot as u8), false);
-                let name = std::str::from_utf8(&ad.data[Advertisement::NAME_OFFSET..ad.len])?;
-                if name.contains(['"', '\\', '|', '*', '?', '[', ']', '$', '%'])
-                    || name.chars().any(char::is_control)
-                {
-                    return Err(format!("Invalid udev Bluetooth device name {name:?}").into());
-                }
-                bluetooth.insert(name.to_owned());
-            }
-        }
     }
 
     let mut rules = String::from(
@@ -53,6 +58,25 @@ pub fn rules() -> crate::Result<String> {
         writeln!(
             rules,
             r#"SUBSYSTEM=="{subsystem}", SUBSYSTEMS=="usb", ATTRS{{idVendor}}=="{vendor:04x}", ATTRS{{idProduct}}=="{product:04x}", TAG+="uaccess""#
+        )?;
+    }
+    if !shared.is_empty() {
+        writeln!(
+            rules,
+            r#"SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb", ENV{{ID_USB_INTERFACE_NUM}}=="", IMPORT{{builtin}}="usb_id""#
+        )?;
+    }
+    for ((vendor, product), manufacturer, name) in shared {
+        for value in [manufacturer, name] {
+            if value.contains(['"', '\\', '|', '*', '?', '[', ']'])
+                || value.chars().any(char::is_control)
+            {
+                return Err(format!("Invalid udev USB name {value:?}").into());
+            }
+        }
+        writeln!(
+            rules,
+            r#"SUBSYSTEM=="hidraw", SUBSYSTEMS=="usb", ATTRS{{idVendor}}=="{vendor:04x}", ATTRS{{idProduct}}=="{product:04x}", ATTRS{{manufacturer}}=="{manufacturer}", ATTRS{{product}}=="{name}", ENV{{ID_USB_INTERFACE_NUM}}=="01", TAG+="uaccess""#
         )?;
     }
     if !bluetooth.is_empty() {
@@ -71,6 +95,9 @@ pub fn rules() -> crate::Result<String> {
 #[test]
 fn only_supported_devices_and_required_loaders_get_access() {
     let generated = rules().unwrap();
+    for slot in 1..=5 {
+        assert!(generated.contains(&format!(r#"ENV{{HID_NAME}}=="Corne Mini {slot}""#)));
+    }
     for board in keyboards::ALL {
         let id = format!(
             r#"ATTRS{{idVendor}}=="{:04x}", ATTRS{{idProduct}}=="{:04x}""#,
@@ -78,6 +105,16 @@ fn only_supported_devices_and_required_loaders_get_access() {
         );
         assert_eq!(generated.contains(&id), !board.firmware.is_empty());
     }
+    let shared: Vec<_> = generated
+        .lines()
+        .filter(|line| line.contains("1209"))
+        .collect();
+    assert_eq!(shared.len(), 1);
+    assert!(
+        shared[0].contains(
+            r#"ATTRS{manufacturer}=="Foostan", ATTRS{product}=="Corne Mini", ENV{ID_USB_INTERFACE_NUM}=="01""#
+        )
+    );
     for target in firmware_installer::targets() {
         let (vendor, product) = target.loader();
         let id = format!(r#"ATTR{{idVendor}}=="{vendor:04x}", ATTR{{idProduct}}=="{product:04x}""#);

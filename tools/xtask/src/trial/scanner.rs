@@ -62,9 +62,9 @@ pub(super) fn run(
     copy_tree(&trial.root.join("qemu/scanner"), &work.join("qemu/scanner"))?;
     fs::OpenOptions::new()
         .append(true)
-        .open(work.join("firmware/dygma/defy/neuron-wireless/Cargo.toml"))?
+        .open(work.join("firmware/targets/defy-wireless/Cargo.toml"))?
         .write_all(
-            b"\n[[bin]]\nname=\"scanner-guest\"\npath=\"../../../../qemu/scanner/main.rs\"\n",
+            b"\n[[bin]]\nname=\"scanner-guest\"\npath=\"../../../qemu/scanner/main.rs\"\n",
         )?;
     trial.build_neuron_for(
         &work.join("target"),

@@ -28,10 +28,8 @@ split = true
 
 [[firmware]]
 board = "neuron-wired"
-package = "dygma-neuron-wired"
+controller = "neuron-wired"
 artifact = "dygma-defy-wired-neuron"
-target = "thumbv6m-none-eabi"
-features = ["device"]
 
 [firmware.first_install]
 driver = "focus-uf2"

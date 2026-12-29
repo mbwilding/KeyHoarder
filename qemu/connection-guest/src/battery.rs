@@ -65,7 +65,7 @@ fn event(model: &mut [Battery; 2], i: usize, device: u8, cmd: u8, sample: u8, no
     callback(0, bytes.as_ptr());
     match cmd {
         3 => model[i].disconnected(now),
-        40 => model[i].level_sample(sample),
+        40 => model[i].level_sample(sample, 0),
         _ => model[i].status_sample(policy([Side::Left, Side::Right][i]), reading(sample)),
     }
     if cmd != 41 && get(MINIMUM) != model[0].level.min(model[1].level) {

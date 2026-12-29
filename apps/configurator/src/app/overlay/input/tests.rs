@@ -133,7 +133,7 @@ fn graph_batches_presses_and_keeps_a_full_window_before_long_histories() {
 
 fn board(codes: &[u16]) -> Keyboard {
     let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let mut kb = s.kb.take().unwrap();
     kb.keys[..codes.len()].copy_from_slice(codes);
     kb

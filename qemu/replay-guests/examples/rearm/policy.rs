@@ -206,6 +206,8 @@ pub(super) fn measure(
                     | Event::Save(_)
                     | Event::Keys(_)
                     | Event::Battery(_)
+                    | Event::Voltage(_)
+                    | Event::Overlay { .. }
                     | Event::Telemetry(_) => {
                         unreachable!()
                     }

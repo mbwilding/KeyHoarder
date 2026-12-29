@@ -163,7 +163,7 @@ fn demo_sessions(s: &mut State) {
     s.select_layer(1);
     s.simulate_key(18);
     s.add_virtual(&keyboards::DYGMA_DEFY);
-    s.go_home();
+    s.toggle_keyboards();
 }
 
 include!(concat!(env!("OUT_DIR"), "/scenes.rs"));
@@ -326,8 +326,7 @@ const SCENES: &[Scene] = scenes!(
     #[cfg(not(target_arch = "wasm32"))]
     ("app-settings", |s| {
         demo(s);
-        s.go_home();
-        s.ui.desktop_panel = Some(app::DesktopPanel::App);
+        s.ui.panel = Some(app::AppPanel::App);
         s.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
     }),
     #[cfg(not(target_arch = "wasm32"))]
@@ -347,16 +346,12 @@ const SCENES: &[Scene] = scenes!(
                 })
                 .collect(),
         );
-        s.ui.desktop_panel = Some(app::DesktopPanel::Overlay);
+        s.ui.panel = Some(app::AppPanel::Overlay);
         s.manager.desktop.options.mode = app::overlay::Mode::Layers;
         s.manager.desktop.options.enabled = true;
         s.manager.desktop.options.speed.mode = app::overlay::SpeedMode::Typing;
         s.manager.desktop.options.keys.mode = app::overlay::KeyMode::Shortcuts;
         s.manager.desktop.options.layer.background = app::overlay::Background::Custom([26, 32, 56]);
-    }),
-    ("home", |s| {
-        demo(s);
-        s.go_home();
     }),
     ("virtual", |s| s.ui.choosing_virtual = true),
     ("virtual-dygma", |s| {
@@ -364,6 +359,12 @@ const SCENES: &[Scene] = scenes!(
         s.ui.model_brand = Some(keyboards::DYGMA_DEFY.vendor);
     }),
 );
+
+fn capture_tab(s: &mut State, event: &rune::KeyEvent, _: &mut rune::Tx) -> bool {
+    let mods = &event.mods;
+    event.key == rune::Key::Tab
+        && (s.record_key(event) || !(mods.ctrl || mods.alt || mods.cmd || mods.logo))
+}
 
 pub fn app_spec() -> rune::AppSpec<State> {
     rune::AppSpec {
@@ -394,7 +395,9 @@ pub fn start() {
         args
     };
     let appearance = app::panel::load_appearance();
-    let app = rune::App::new(app_spec()).color_scheme(appearance.scheme());
+    let app = rune::App::new(app_spec())
+        .on_key_capture(capture_tab)
+        .color_scheme(appearance.scheme());
     #[cfg(not(target_arch = "wasm32"))]
     let app = app.titlebar(ui::window::TITLEBAR);
     let handle = app.handle();
@@ -484,7 +487,7 @@ fn start_devices(state: &mut State) {
             tr!("lib.automatic_detection_failed", err = err),
         );
     }
-    if state.page == Page::Devices && !state.ui.choosing_virtual && !state.port.is_open() {
+    if state.page == Page::Layout && !state.ui.choosing_virtual && !state.port.is_open() {
         state.manager.found.clear();
         state.connect();
     }

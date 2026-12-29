@@ -30,32 +30,20 @@ use rune::TextEdit;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
     #[default]
-    Devices,
     Layout,
     Preferences,
     Firmware,
 }
 
 impl Page {
-    pub const ALL: [Page; 4] = [
-        Page::Devices,
-        Page::Layout,
-        Page::Firmware,
-        Page::Preferences,
-    ];
+    pub const ALL: [Page; 3] = [Page::Layout, Page::Firmware, Page::Preferences];
 
     pub fn title(self) -> &'static str {
         match self {
-            Page::Devices => tr!("app.home"),
             Page::Layout => tr!("app.layout_editor"),
             Page::Preferences => tr!("app.settings"),
             Page::Firmware => tr!("app.firmware_update"),
         }
-    }
-
-    /// Whether the page edits a connected keyboard.
-    pub fn needs_keyboard(self) -> bool {
-        !matches!(self, Page::Devices | Page::Firmware)
     }
 }
 
@@ -110,10 +98,10 @@ pub struct ChordDraft {
     pub listening: bool,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DesktopPanel {
+pub(crate) enum AppPanel {
     App,
+    #[cfg(not(target_arch = "wasm32"))]
     Overlay,
 }
 
@@ -121,8 +109,7 @@ pub(crate) enum DesktopPanel {
 pub struct Ui {
     pub expanded: bool,
     pub choosing_virtual: bool,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) desktop_panel: Option<DesktopPanel>,
+    pub(crate) panel: Option<AppPanel>,
     pub details: Option<usize>,
     pub model_brand: Option<&'static str>,
     pub model_search: TextEdit,
@@ -169,8 +156,7 @@ impl Default for Ui {
         Self {
             expanded: false,
             choosing_virtual: false,
-            #[cfg(not(target_arch = "wasm32"))]
-            desktop_panel: None,
+            panel: None,
             details: None,
             model_brand: None,
             model_search: TextEdit::new(""),
@@ -302,35 +288,29 @@ impl State {
         self.ui.language_menu = false;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn open_panel(&mut self, panel: DesktopPanel) {
+    pub(crate) fn open_panel(&mut self, panel: AppPanel) {
         self.close_menus();
         self.stop_capture();
         self.ui.macro_recording = false;
-        self.ui.desktop_panel = Some(panel);
+        self.ui.panel = Some(panel);
+        #[cfg(not(target_arch = "wasm32"))]
         match panel {
-            DesktopPanel::App => self.load_startup(false),
-            DesktopPanel::Overlay => self.overlay_displays(rune::displays()),
+            AppPanel::App => self.load_startup(false),
+            AppPanel::Overlay => self.overlay_displays(rune::displays()),
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn close_panel(&mut self) {
-        self.ui.desktop_panel = None;
+        self.ui.panel = None;
         self.close_menus();
+        #[cfg(not(target_arch = "wasm32"))]
         self.cancel_overlay_preview();
+        self.select_ready();
     }
 
     pub fn go(&mut self, page: Page) {
-        if page == Page::Devices && self.ready().is_some() {
-            return self.go_home();
-        }
-        self.navigate(page);
-    }
-
-    fn navigate(&mut self, page: Page) {
         self.stop_capture();
-        if self.page == Page::Firmware && page != Page::Firmware && self.install.target.is_some() {
+        if self.page == Page::Firmware && page != Page::Firmware && self.install.selected() {
             self.cancel_install();
         }
         if self.page == Page::Firmware && page != Page::Firmware {
@@ -338,15 +318,16 @@ impl State {
         }
         self.page = page;
         self.ui.choosing_virtual = false;
-        #[cfg(not(target_arch = "wasm32"))]
-        if self.ui.desktop_panel.is_some() {
+        if self.ui.panel.is_some() {
             self.close_panel();
         }
         self.ui.model_brand = None;
         self.ui.model_search = TextEdit::new("");
         self.ui.dialog = None;
+        self.ui.details = None;
         self.close_menus();
         self.close_macros();
+        self.select_ready();
     }
 
     /// The keyboard once every setting has been read.

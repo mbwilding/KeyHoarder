@@ -51,7 +51,10 @@ impl Palette {
         };
         let mut card = col().fill(if selected { active } else { idle });
         if enabled {
-            card = card.hover_fill(active);
+            card = card
+                .hover_fill(active)
+                .press_brightness(0.85)
+                .press_scale(0.97);
         }
         if selected {
             card.border_gradient(2., self.gradient.start, self.gradient.end)
@@ -150,7 +153,11 @@ impl Palette {
                 .hover_fill(self.panel)
                 .hover_border(self.accent)
                 .press_fill(self.well),
-            (true, false) => b.border(1., self.faint).hover_fill(self.chip),
+            (true, false) => b
+                .border(1., self.faint)
+                .hover_fill(self.chip)
+                .hover_border(self.accent_soft)
+                .press_fill(self.well),
             (false, false) => b.border(1., self.line),
         }
     }

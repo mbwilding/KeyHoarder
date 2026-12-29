@@ -29,46 +29,42 @@ fn desktop_modals_preserve_the_edit_and_return_to_the_same_screen() {
         let saved = s.record().unwrap();
         let id = s.id;
         let mut rt = sized(s, (width, height));
-        for screen in [Page::Layout, Page::Devices] {
-            if screen == Page::Devices {
-                click(&mut rt, "nav/Home");
+        let screen = Page::Layout;
+        for (key, control, other) in [
+            ("overlay-settings", "overlay/view/Layer", "appearance"),
+            ("app-settings", "appearance", "overlay/view/Layer"),
+        ] {
+            if rt.find(key).is_none() {
+                click(&mut rt, "keyboard-select");
             }
-            for (key, control, other) in [
-                ("overlay-settings", "overlay/view/Layer", "appearance"),
-                ("app-settings", "appearance", "overlay/view/Layer"),
-            ] {
-                if screen == Page::Layout && rt.find(key).is_none() {
-                    click(&mut rt, "keyboard-select");
-                }
-                click(&mut rt, key);
-                assert_eq!(rt.state.page, screen);
-                assert!(rt.find(control).is_some(), "{width} {screen:?} {key}");
-                assert!(rt.find(other).is_none());
-                let [x, y, w, h] = rt.presented("workspace-dialog").unwrap().0;
-                assert!(
-                    x >= 0. && y >= 0. && x + w <= width && y + h <= height,
-                    "{width} {screen:?} {key} {x} {y} {w} {h}"
-                );
-                if key == "overlay-settings" {
-                    assert!(rt.find("overlay/master").is_none());
-                    click(&mut rt, "overlay/view/Speed");
-                    assert_eq!(rt.state.manager.desktop.selected, View::Speed);
-                    rt.key(rune::KeyEvent {
-                        key: rune::Key::Escape,
-                        mods: Default::default(),
-                    });
-                    settle(&mut rt);
-                } else {
-                    click(&mut rt, "settings-close");
-                }
-                assert!(rt.state.ui.desktop_panel.is_none());
-                assert!(rt.find("workspace-dialog").is_none());
-                assert_eq!(rt.state.page, screen);
-                let session = rt.state.sessions().find(|s| s.id == id).unwrap();
-                assert_eq!(session.record().unwrap(), saved);
-                assert_eq!(session.ui.selected, Some(17));
-                assert!(session.ready().unwrap().dirty);
+            click(&mut rt, key);
+            assert_eq!(rt.state.page, screen);
+            assert!(rt.find(control).is_some(), "{width} {screen:?} {key}");
+            assert!(rt.find(other).is_none());
+            let [x, y, w, h] = rt.presented("workspace-dialog").unwrap().0;
+            assert!(
+                x >= 0. && y >= 0. && x + w <= width && y + h <= height,
+                "{width} {screen:?} {key} {x} {y} {w} {h}"
+            );
+            if key == "overlay-settings" {
+                assert!(rt.find("overlay/master").is_none());
+                click(&mut rt, "overlay/view/Speed");
+                assert_eq!(rt.state.manager.desktop.selected, View::Speed);
+                rt.key(rune::KeyEvent {
+                    key: rune::Key::Escape,
+                    mods: Default::default(),
+                });
+                settle(&mut rt);
+            } else {
+                click(&mut rt, "settings-close");
             }
+            assert!(rt.state.ui.panel.is_none());
+            assert!(rt.find("workspace-dialog").is_none());
+            assert_eq!(rt.state.page, screen);
+            let session = rt.state.sessions().find(|s| s.id == id).unwrap();
+            assert_eq!(session.record().unwrap(), saved);
+            assert_eq!(session.ui.selected, Some(17));
+            assert!(session.ready().unwrap().dirty);
         }
     }
 }
@@ -111,7 +107,7 @@ fn opening_overlay_stops_recording_without_closing_the_macro_editor() {
     rt.pointer_down(4., y);
     rt.pointer_up(4., y);
     settle(&mut rt);
-    assert!(rt.state.ui.desktop_panel.is_none());
+    assert!(rt.state.ui.panel.is_none());
     assert!(rt.state.ui.macro_open);
     assert_eq!(rt.state.ui.macro_index, index);
 }
@@ -122,25 +118,24 @@ fn configure_overlay_on_every_virtual_keyboard_without_writing_settings() {
         let mut state = State::new();
         state.connect_virtual(board);
         let id = state.id;
-        state.go_home();
         let mut rt = sized(state, (1360., 2000.));
         click(&mut rt, "overlay-settings");
-        click_visible(&mut rt, "overlay/Always");
+        click(&mut rt, "overlay/Always");
         assert_eq!(rt.state.manager.desktop.options.mode, Mode::Always);
         assert!(rt.find("overlay/include-persistent").is_none());
-        click_visible(&mut rt, "overlay/canvas");
+        click(&mut rt, "overlay/canvas");
         assert_eq!(rt.state.manager.desktop.options.layer.y, 5000);
-        click_visible(&mut rt, "overlay/reset");
+        click(&mut rt, "overlay/reset");
         assert_eq!(rt.state.manager.desktop.options.layer.y, 10000);
-        click_visible(&mut rt, "overlay/Layers");
+        click(&mut rt, "overlay/Layers");
         assert!(!rt.state.manager.desktop.options.include_persistent);
-        click_visible(&mut rt, "overlay/include-persistent");
+        click(&mut rt, "overlay/include-persistent");
         assert!(rt.state.manager.desktop.options.include_persistent);
-        click_visible(&mut rt, &format!("overlay/layer/{id}/1"));
+        click(&mut rt, &format!("overlay/layer/{id}/1"));
         let kb = rt.state.sessions().next().unwrap().ready().unwrap();
         assert_eq!(kb.active_layer, Some(1));
         assert!(!kb.dirty);
-        click_visible(&mut rt, "overlay/Off");
+        click(&mut rt, "overlay/Off");
         assert_eq!(rt.state.manager.desktop.options.mode, Mode::Off);
         assert!(rt.find("overlay/include-persistent").is_none());
     }
@@ -148,8 +143,7 @@ fn configure_overlay_on_every_virtual_keyboard_without_writing_settings() {
 
 #[test]
 fn the_overlay_key_and_resume_button_restore_the_last_configuration() {
-    let mut state = connected();
-    state.go_home();
+    let state = connected();
     let mut rt = sized(state, (1080., 2000.));
     click(&mut rt, "overlay-settings");
     click(&mut rt, "overlay/Layers");

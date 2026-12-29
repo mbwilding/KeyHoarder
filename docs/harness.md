@@ -38,13 +38,13 @@ The USB typing replay and [settings tests](settings-store.md#save-tests) use gen
 
 ## Defy scanner
 
-Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget` for the simulated halves, Neuron and USB host. No archived images are needed. The [RF loss tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/loss.rs) check the lights and USB key reports when only one radio sees an outage. The [battery tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/backlog.rs) drop a percentage change and check that the scanner repeats it once without further requests from the Neuron.
+Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget` for the simulated halves, Neuron and USB host. No archived images are needed. The [RF loss tests](../firmware/boards/defy-half/tests/usb/loss.rs) check the lights and USB key reports when only one radio sees an outage. The [battery tests](../firmware/boards/defy-half/tests/usb/backlog.rs) drop a percentage change and check that the scanner repeats it once without further requests from the Neuron.
 
-Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib rf_idle_` for the [RF wake tests](../firmware/dygma/defy/rp2040/src/board/tests/usb/sleep.rs). These cover the default timers and a 60 ms interruption on one or both links that the Neuron misses. The first tap on either side must restore both sets of lights and reach USB exactly once, including the release.
+Run `cargo test --locked -p defy-half --features dock-budget,mixed-budget --lib rf_idle_` for the [RF wake tests](../firmware/boards/defy-half/tests/usb/sleep.rs). These cover the default timers and a 60 ms interruption on one or both links that the Neuron misses. The first tap on either side must restore both sets of lights and reach USB exactly once, including the release.
 
-The RF and [docked Bluetooth](../firmware/dygma/defy/neuron-wireless/tests/passkey/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test passkey docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
+The RF and [docked Bluetooth](../firmware/targets/defy-wireless/tests/passkey/dock.rs) tests also set each timer to one minute, check the Neuron light during both idle stages and press a key after 130 seconds. Run the Bluetooth case with `cargo test --locked -p dygma-neuron-wireless --features radio-trial --test passkey docked_bluetooth_wakes`. These simulations check the LED levels and reports. Physical brightness and battery drain still need hardware checks.
 
-The scanner tests change the input from 3,984 mV to 3,972 mV and back with the battery discharging. The voltage follows each sample, the percentage falls gradually and the estimate can rise again after charging starts. The Configurator tests check the voltage hints on Home, in the editor header and under **Settings → Battery**.
+The scanner tests change the input from 3,984 mV to 3,972 mV and back with the battery discharging. The voltage follows each sample, the percentage falls gradually and the estimate can rise again after charging starts. The Configurator tests check the voltage hints in **Details**, in the editor header and under **Settings → Battery**.
 
 The RF battery tests also drop both copies of a percentage change before starting a Configurator subscription. The Neuron must obtain the new level without polling continuously.
 
@@ -63,7 +63,7 @@ The [emulator](../tools/dygma/defy/src/bin/defy-replay) uses Unicorn and needs C
 
 ### Recovery tests
 
-The [capture tests](../firmware/dygma/defy/neuron-wireless/tests/capture/recovery.rs) exercise updates, interruptions and rollback. The full suite needs `keyscanner.bin`, the local web catalogue and two sets of archived KeyHoarder scanners. In `DEFY_TEST_DATA`, use `defy-<variant>-old.bin` for revision `fc409f0` and `defy-<variant>-lab.bin` for `4e7f411`. The four variants are `keys`, `wired`, `strip` and `bright`. Keep these test images off physical keyboards.
+The [capture tests](../firmware/targets/defy-wireless/tests/capture/recovery.rs) exercise updates, interruptions and rollback. The full suite needs `keyscanner.bin`, the local web catalogue and two sets of archived KeyHoarder scanners. In `DEFY_TEST_DATA`, use `defy-<variant>-old.bin` for revision `fc409f0` and `defy-<variant>-lab.bin` for `4e7f411`. The four variants are `keys`, `wired`, `strip` and `bright`. Keep these test images off physical keyboards.
 
 ```sh
 cargo xtask web-firmware

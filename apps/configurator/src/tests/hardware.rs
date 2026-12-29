@@ -102,11 +102,15 @@ fn two_attached_keyboards_load_concurrently() {
     }
     let count = s.manager.others.len();
     assert!(count >= 2);
-    while s.manager.others.iter().any(|k| k.loading || k.pending > 0) {
+    while std::iter::once(&s)
+        .chain(&s.manager.others)
+        .any(|k| k.loading || k.pending > 0)
+    {
         let (id, change) = queue.recv_timeout(Duration::from_secs(5)).unwrap();
         s.route(id, change);
     }
-    for session in &s.manager.others {
+    assert!(s.ready().is_some());
+    for session in std::iter::once(&s).chain(&s.manager.others) {
         assert!(
             session.ready().is_some(),
             "{:?}: {:?}",

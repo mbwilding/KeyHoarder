@@ -133,7 +133,7 @@ fn protects_both_layouts_and_checks_the_entire_flash() {
             "@Internal Flash   /0x08000000/128*0002Kg",
         ),
         (
-            "voyager",
+            "voyager-classic",
             (0x3297, 0x0791),
             "@Internal Flash   /0x08002000/124*0002Kg",
         ),

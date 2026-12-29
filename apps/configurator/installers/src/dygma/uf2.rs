@@ -1,5 +1,4 @@
-const BASE: u32 = 0x1000_0000;
-const FAMILY: u32 = 0xe48b_ff56;
+use keyboards::neuron_wired::{FLASH as BASE, SETTINGS_OFFSET, UF2_FAMILY as FAMILY};
 const PAYLOAD: usize = 256;
 const BLOCK: usize = 512;
 
@@ -23,7 +22,9 @@ fn boot_crc(bytes: &[u8]) -> u32 {
 }
 
 pub fn rp2040(image: &[u8]) -> Result<Vec<u8>, String> {
-    if !(264..=0x1e0000).contains(&image.len()) || boot_crc(&image[..252]) != word(image, 252) {
+    if !(264..=SETTINGS_OFFSET as usize).contains(&image.len())
+        || boot_crc(&image[..252]) != word(image, 252)
+    {
         return Err("Invalid RP2040 image size or boot checksum".into());
     }
     let stack = word(image, 256);
@@ -35,31 +36,7 @@ pub fn rp2040(image: &[u8]) -> Result<Vec<u8>, String> {
     {
         return Err("Invalid RP2040 application vectors".into());
     }
-    let count = image.len().div_ceil(PAYLOAD);
-    let mut output = vec![0; count * BLOCK];
-    for (i, (src, dst)) in image
-        .chunks(PAYLOAD)
-        .zip(output.as_chunks_mut::<BLOCK>().0.iter_mut())
-        .enumerate()
-    {
-        let header = [
-            0x0a32_4655,
-            0x9e5d_5157,
-            0x2000,
-            BASE + (i * PAYLOAD) as u32,
-            PAYLOAD as u32,
-            i as u32,
-            count as u32,
-            FAMILY,
-        ];
-        for (bytes, value) in dst.as_chunks_mut::<4>().0.iter_mut().zip(header) {
-            bytes.copy_from_slice(&value.to_le_bytes());
-        }
-        dst[32..32 + PAYLOAD].fill(0xff);
-        dst[32..32 + src.len()].copy_from_slice(src);
-        dst[508..].copy_from_slice(&0x0ab1_6f30u32.to_le_bytes());
-    }
-    Ok(output)
+    Ok(crate::uf2::encode(image, BASE, FAMILY))
 }
 
 pub fn validate(target: crate::Target, bytes: &[u8]) -> Result<(), String> {

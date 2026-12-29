@@ -1,0 +1,40 @@
+[package]
+name = "stm32f303"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "stm32f303"
+test = false
+bench = false
+required-features = ["device"]
+
+[features]
+device = []
+ignition = []
+rom-dfu = []
+expander-a7-high = []
+
+[build-dependencies]
+keyboards.workspace = true
+
+[target.thumbv7em-none-eabihf.dependencies]
+mcu-stm32f303 = { path = "../../mcu/stm32f303" }
+embassy-time = { workspace = true, features = ["tick-hz-32_768"] }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread"] }
+embassy-stm32 = { workspace = true, features = ["stm32f303cc", "time", "time-driver-any"] }
+
+[dependencies]
+keyboard-drivers = { path = "../../drivers" }
+split-matrix.workspace = true
+keyboards.workspace = true
+usb-composite = { workspace = true, features = ["first-save", "loader-key"] }
+settings-store.workspace = true
+embedded-storage.workspace = true
+embedded-storage-async.workspace = true
+embassy-futures.workspace = true
+keyboard-settings.workspace = true
+keyboard-engine.workspace = true

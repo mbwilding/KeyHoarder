@@ -1,14 +1,14 @@
 //! Keyboard selection and editor commands.
 
 use super::Icon;
-use crate::app::{Link, Page, State};
-use crate::ui::components::controls::Scroll;
+use crate::app::{AppPanel, Link, Page, State};
+use crate::ui::pages::devices;
 use crate::ui::theme::{self, Palette};
 use rune::{Color, El, Shape, col, el, row, text};
 
 pub fn page_icon(page: Page) -> Icon {
     match page {
-        Page::Layout | Page::Devices => Icon::Keyboard,
+        Page::Layout => Icon::Keyboard,
         Page::Firmware => Icon::Firmware,
         Page::Preferences => Icon::Settings,
     }
@@ -30,7 +30,10 @@ fn command(
         36.
     };
     el().size(size, size)
-        .hover_fill(p.surface_hover())
+        .hover_fill(p.tool_hover)
+        .hover_brightness(if p.dark { 1.2 } else { 0.9 })
+        .press_brightness(0.8)
+        .press_scale(0.90)
         .key(key)
         .role("button")
         .label(title)
@@ -48,6 +51,8 @@ fn item(p: &Palette, page: Page) -> El {
         format!("nav/{page:?}"),
         if page == Page::Preferences {
             tr!("preferences.keyboard_settings")
+        } else if page == Page::Firmware {
+            tr!("devices.firmware")
         } else {
             page.title()
         },
@@ -56,7 +61,7 @@ fn item(p: &Palette, page: Page) -> El {
     )
 }
 
-fn selector(s: &State, p: &Palette, height: f32, width: f32, _compact: bool) -> El {
+fn selector(s: &State, p: &Palette, height: f32, width: f32, compact: bool) -> El {
     use super::select;
     let room = crate::ui::room();
     let touch = room < crate::ui::COMPACT_HEADER;
@@ -148,68 +153,13 @@ fn selector(s: &State, p: &Palette, height: f32, width: f32, _compact: bool) -> 
         })
         .hover_fill(if p.dark { p.raised } else { p.tool_hover })
         .hover_border(p.accent)
+        .press_brightness(0.88)
+        .press_scale(0.97)
         .child(label)
         .children((!tight || experimental).then(arrow))
-        .on_press(|s: &mut State| s.manager.menu = !s.manager.menu);
-    let menu = s.manager.menu.then(|| {
-        let mut list = col()
-            .key("keyboard-list")
-            .w(246.)
-            .max_h((height - 72.).clamp(80., 330.))
-            .padding(5.)
-            .gap(3.)
-            .fill(p.raised)
-            .radius(8.)
-            .border(1., p.line)
-            .anchored(
-                "keyboard-select",
-                rune::Side::Bottom,
-                rune::Align::Start,
-                6.,
-            );
-        for session in s.sessions() {
-            let id = session.id;
-            let name = session.session_name();
-            let sub = session.device.as_ref().map_or_else(
-                || tr!("nav.virtual_keyboard").to_string(),
-                crate::device::Found::description,
-            );
-            list = list.child(
-                col()
-                    .key(format!("switch/{id}"))
-                    .role("option")
-                    .label(name.clone())
-                    .focusable(true)
-                    .px(12.)
-                    .py(8.)
-                    .gap(3.)
-                    .radius(theme::RADIUS)
-                    .fill(if s.id == id { p.selected } else { p.raised })
-                    .hover_fill(p.option_hover(s.id == id))
-                    .child(text(name).font(theme::STRONG).color(p.text))
-                    .children(
-                        session
-                            .ready()
-                            .and_then(|kb| kb.layout)
-                            .filter(|b| b.experimental)
-                            .map(|_| super::controls::experimental(p)),
-                    )
-                    .child(text(sub).font(theme::SMALL).color(if s.id == id {
-                        p.on_selected
-                    } else {
-                        p.muted
-                    }))
-                    .on_press(move |s: &mut State| s.edit_session(id)),
-            );
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if _compact {
-            list = list.children(
-                crate::app::DesktopPanel::ALL.map(|panel| panel.button(p, false).w_full()),
-            );
-        }
-        list.vertical(p)
-    });
+        .expanded(s.manager.menu)
+        .on_press(State::toggle_keyboards);
+    let menu = s.manager.menu.then(|| devices::menu(s, p, height, compact));
     let dropdown = select::dropdown(trigger, menu, |s| s.manager.menu = false);
     if touch {
         dropdown.flex_basis(0.).grow(1.).min_w(0.)
@@ -274,12 +224,11 @@ pub fn status(s: &State, p: &Palette) -> El {
     group
 }
 
-pub fn logo(p: &Palette, size: f32, home: bool) -> El {
+pub fn logo(p: &Palette, size: f32) -> El {
     let g = p.gradient;
     let u = size / 52.0;
     let stroke = size / LOGO;
-    let mark = el()
-        .size(size, size)
+    el().size(size, size)
         .radius(13.0 * u)
         .gradient(g.start, g.end)
         .child(
@@ -304,32 +253,10 @@ pub fn logo(p: &Palette, size: f32, home: bool) -> El {
                     )
                     .view_box(52.0, 52.0),
             ),
-        );
-    if !home {
-        return mark;
-    }
-    mark.key("nav/Home")
-        .role("button")
-        .label(tr!("app.home"))
-        .help(tr!("nav.app_home"))
-        .focusable(true)
-        .on_press(State::go_home)
+        )
 }
 
 pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
-    let home = logo(p, LOGO, true);
-    #[cfg(not(target_arch = "wasm32"))]
-    let home = if let Some(version) = s.manager.updates.available() {
-        let title = tr!("nav.update_available", version = version);
-        home.label(title.clone()).help(title).child(
-            super::controls::update_badge(p, 18.)
-                .key("desktop-badge")
-                .absolute(21., -2.)
-                .inert(),
-        )
-    } else {
-        home
-    };
     let mut firmware = item(p, Page::Firmware);
     if let Some((title, badge)) = super::controls::firmware_badge(s, p, 18.) {
         firmware = firmware
@@ -347,16 +274,23 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
         6.
     };
     let compact = width < 340.;
-    let extra = if cfg!(not(target_arch = "wasm32")) && !compact {
-        2. * (TOUCH_ICON + gap) + 1. + gap
+    let show_logo = !cfg!(target_arch = "wasm32") || !compact;
+    let logo_space = if show_logo { LOGO + gap } else { 0. };
+    let download_space = if cfg!(target_arch = "wasm32") {
+        36. + gap
     } else {
         0.
     };
-    let selector_width = width - LOGO - 3. * TOUCH_ICON - 4. * gap - extra;
-    let bar = row()
+    let extra = if !compact {
+        AppPanel::ALL.len() as f32 * (TOUCH_ICON + gap) + 1. + gap
+    } else {
+        0.
+    };
+    let selector_width = width - logo_space - download_space - 3. * (TOUCH_ICON + gap) - extra;
+    let mut bar = row()
         .items_center()
         .gap(gap)
-        .child(home)
+        .children(show_logo.then(|| logo(p, LOGO).key("app-logo").inert()))
         .child(selector(s, p, height, selector_width, compact))
         .child(item(p, Page::Preferences))
         .child(firmware)
@@ -367,19 +301,25 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32) -> El {
             Icon::Expand.badge(p, 32.),
             State::toggle_expanded,
         ));
-    #[cfg(not(target_arch = "wasm32"))]
     if !compact {
-        return bar.child(el().size(1., 24.).fill(p.line)).children(
-            crate::app::DesktopPanel::ALL.map(|panel| {
-                command(
+        bar = bar
+            .child(el().size(1., 24.).fill(p.line))
+            .children(AppPanel::ALL.map(|panel| {
+                let button = command(
                     p,
                     panel.key().into(),
                     panel.title(),
                     panel.icon().badge(p, 32.),
                     move |s| s.open_panel(panel),
-                )
-            }),
-        );
+                );
+                panel.update_badge(s, p, button)
+            }));
     }
+    #[cfg(target_arch = "wasm32")]
+    let bar = bar.child(super::controls::desktop_download(
+        s,
+        p,
+        crate::ui::room() < crate::ui::COMPACT_HEADER,
+    ));
     bar
 }

@@ -4,6 +4,7 @@
 //! identity, matrix, physical key layout, lighting and factory layers once, for the firmware
 //! and the Configurator.
 
+pub use hardware_profiles::{Controller, Loader, Shield};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -158,6 +159,7 @@ pub struct Features {
     pub animations: bool,
     pub audio: bool,
     pub battery: bool,
+    pub battery_settings: Option<bool>,
     pub bluetooth: bool,
     pub caps_word: bool,
     pub chords: bool,
@@ -191,18 +193,17 @@ pub struct FirstInstall {
 pub struct Firmware {
     /// The board name the firmware reports.
     pub board: String,
-    /// Cargo package of the controller under `firmware/`.
-    pub package: String,
+    pub controller: Controller,
+    pub shield: Option<Shield>,
     pub artifact: Option<String>,
     pub first_install: Option<FirstInstall>,
-    pub target: String,
-    #[serde(default)]
-    pub features: Vec<String>,
 }
 
 impl Firmware {
     pub fn artifact(&self) -> &str {
-        self.artifact.as_deref().unwrap_or(&self.package)
+        self.artifact
+            .as_deref()
+            .unwrap_or(self.controller.package())
     }
 
     pub fn scanner_artifact(&self) -> Option<String> {
@@ -300,6 +301,7 @@ pub enum Error {
     Duplicate([u8; 2]),
     Wiring([u8; 2]),
     Artifact(String),
+    Hardware(String),
     Installer(String),
     Mirror,
     Shape([u8; 2]),
@@ -333,6 +335,9 @@ impl fmt::Display for Error {
                 f,
                 "key {at:?} needs a unique switch and, for RGB wiring, unique channels and a consecutive LED index"
             ),
+            Self::Hardware(board) => {
+                write!(f, "incompatible controller, shield or matrix for {board}")
+            }
             Self::Installer(board) => write!(f, "invalid first install profile for {board}"),
             Self::Artifact(name) => write!(f, "invalid firmware artifact {name:?}"),
             Self::Duplicate(at) => write!(f, "key {at:?} appears twice"),
@@ -561,6 +566,36 @@ impl Manifest {
         }
         let model = format!("{}-{}", self.keyboard.vendor, self.device_model());
         for firmware in &self.firmware {
+            if !firmware.controller.supports(
+                &firmware.board,
+                firmware.shield,
+                [self.matrix.rows, self.matrix.columns],
+            ) || self
+                .firmware
+                .iter()
+                .filter(|f| f.board == firmware.board)
+                .count()
+                != 1
+                || self
+                    .firmware
+                    .iter()
+                    .any(|f| f.shield != firmware.shield || f.controller != firmware.controller)
+            {
+                return Err(Error::Hardware(firmware.board.clone()));
+            }
+            if let Some(shield) = firmware.shield {
+                if self.firmware.len() != 2
+                    || !self.features.split
+                    || !self.features.bluetooth
+                    || !self.features.battery
+                    || !shield.fits(self.layout.keys.iter().map(|key| key.at))
+                {
+                    return Err(Error::Hardware(firmware.board.clone()));
+                }
+                if firmware.artifact() != format!("{model}-{}", firmware.board) {
+                    return Err(Error::Artifact(firmware.artifact().into()));
+                }
+            }
             let name = firmware.artifact();
             if name.is_empty()
                 || !name
@@ -578,23 +613,17 @@ impl Manifest {
                 {
                     return Err(Error::Artifact(name.into()));
                 }
-                let compatible = match install.driver {
-                    InstallDriver::FocusN2 => self.features.split && self.features.rf,
-                    InstallDriver::FocusUf2 => {
+                let compatible = match (install.driver, firmware.controller.loader()) {
+                    (InstallDriver::FocusN2, Loader::FocusN2) => {
+                        self.features.split && self.features.rf
+                    }
+                    (InstallDriver::FocusUf2, Loader::FocusUf2) => {
                         self.features.split
                             && !self.features.rf
-                            && firmware.target == "thumbv6m-none-eabi"
                             && firmware.scanner_artifact().is_some()
                     }
-                    InstallDriver::Stm32Dfu => {
-                        firmware.board == "stm32f303"
-                            && firmware
-                                .features
-                                .iter()
-                                .filter(|f| matches!(f.as_str(), "ignition" | "rom-dfu"))
-                                .count()
-                                == 1
-                    }
+                    (InstallDriver::Stm32Dfu, Loader::RomDfu | Loader::Ignition) => true,
+                    _ => false,
                 };
                 if !compatible
                     || install.hardware.trim().is_empty()
@@ -1028,9 +1057,9 @@ mod tests {
 
     const DEFY: &str = include_str!("../../../keyboards/dygma/defy-wireless/keyboard.toml");
     const DEFY_WIRED: &str = include_str!("../../../keyboards/dygma/defy-wired/keyboard.toml");
-    const CORNE_MINI: &str = include_str!("../../../keyboards/foostan/corne-mini/keyboard.toml");
+    const CORNE_MINI: &str = include_str!("../../../keyboards/foostan/corne-mini-36/keyboard.toml");
     const MOONLANDER: &str = include_str!("../../../keyboards/zsa/moonlander/keyboard.toml");
-    const VOYAGER: &str = include_str!("../../../keyboards/zsa/voyager/keyboard.toml");
+    const VOYAGER: &str = include_str!("../../../keyboards/zsa/voyager-classic/keyboard.toml");
 
     #[test]
     fn shared_layouts_filter_wireless_keys_by_capability_and_accept_named_exclusions() {
@@ -1281,13 +1310,54 @@ mod tests {
         m.keyboard.model = "corne-mini".into();
         m.usb.manufacturer = "ZMK Project".into();
         assert_eq!(m.name(), "Foostan Corne Mini");
-        m.keyboard.vendor = "zsa".into();
-        m.keyboard.model = "moonlander".into();
-        m.usb.manufacturer = "ZSA Technology Labs".into();
-        assert_eq!(m.name(), "ZSA Moonlander");
+        for (source, product, name) in [
+            (MOONLANDER, 0x1969, "ZSA Moonlander"),
+            (VOYAGER, 0x1977, "ZSA Voyager Classic"),
+        ] {
+            let board = Manifest::parse(source).unwrap();
+            assert_eq!(board.usb.manufacturer, "ZSA Technology Labs");
+            assert_eq!(
+                (board.usb.vendor_id, board.usb.product_id),
+                (0x3297, product)
+            );
+            assert_eq!(board.name(), name);
+        }
         let mini = Manifest::parse(CORNE_MINI).unwrap();
         assert_eq!(mini.brand(), "Foostan");
-        assert_eq!(mini.name(), "Corne Mini Choc");
+        assert_eq!(mini.name(), "Corne Mini");
+        assert_eq!(
+            mini.keyboard.display_name.as_deref(),
+            Some("Corne Mini (36 keys)")
+        );
+    }
+
+    #[test]
+    fn corne_profiles_require_matching_halves_and_wiring() {
+        let full = include_str!("../../../fixtures/keyboards/example/corne-42/keyboard.toml");
+        for (source, width) in [(full, 6), (CORNE_MINI, 5)] {
+            let board = Manifest::parse(source).unwrap();
+            for half in &board.firmware {
+                assert_eq!(half.shield.unwrap().columns(), width);
+                assert_eq!(half.controller.package(), "nice-nano-split");
+                assert_eq!(half.controller.mcu(), hardware_profiles::Mcu::Nrf52840);
+                assert_eq!(
+                    half.controller.features(&half.board).contains(&"left"),
+                    half.board == "left"
+                );
+            }
+        }
+        for bad in [
+            CORNE_MINI.replace("corne-5col", "corne-6col"),
+            CORNE_MINI.replacen("corne-5col", "corne-6col", 1),
+            CORNE_MINI.replace("nice-nano-v2", "neuron-wired"),
+            CORNE_MINI.replace("board = \"right\"", "board = \"left\""),
+            CORNE_MINI.replace("columns = 12", "columns = 10"),
+            CORNE_MINI.replace("at = [0, 1]", "at = [0, 0]"),
+            CORNE_MINI.replace("foostan-corne-mini-36-left", "foostan-corne-mini-36-right"),
+            VOYAGER.replace("voyager-classic", "moonlander"),
+        ] {
+            assert!(Manifest::parse(&bad).is_err());
+        }
     }
 
     #[test]
@@ -1314,7 +1384,7 @@ mod tests {
                 && m.features.split
                 && m.features.macros
         );
-        assert_eq!(m.firmware[0].package, "dygma-neuron-wireless");
+        assert_eq!(m.firmware[0].controller.package(), "dygma-neuron-wireless");
         let (w, h) = m.extent();
         assert!(w > 15.0 && w < 18.0 && h > 6.0 && h < 8.5, "{w} {h}");
     }

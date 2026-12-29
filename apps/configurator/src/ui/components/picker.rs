@@ -245,6 +245,8 @@ fn key_button(p: &Palette, usage: u8, current: Option<u8>, enabled: bool, w: f32
     let b = p.frame(b, if selected { p.accent } else { p.chip });
     if enabled {
         b.hover_fill(if selected { p.selected } else { p.chip_hover })
+            .press_scale(0.94)
+            .press_brightness(0.83)
             .on_press(move |s: &mut State| {
                 s.ui.fn_menu = false;
                 let mods = s.ui.chord_result.map_or(0, |d| d.mods);
@@ -387,6 +389,8 @@ fn more(p: &Palette, open: bool, current: Option<u8>, enabled: bool) -> El {
         );
     let toggle = if enabled {
         toggle
+            .press_scale(0.94)
+            .press_brightness(0.83)
             .hover_fill(if held.is_some() {
                 p.selected
             } else {
@@ -440,6 +444,8 @@ fn layout_selector(s: &State, p: &Palette) -> El {
         .radius(5.)
         .fill(p.chip)
         .hover_fill(p.chip_hover)
+        .press_scale(0.96)
+        .press_brightness(0.83)
         .child(text(current.name).font(theme::TOOL).color(p.text))
         .child(
             el().size(14., 14.).shape(
@@ -819,6 +825,8 @@ fn keys_tab(s: &State, p: &Palette, code: Option<u16>) -> El {
             .radius(theme::RADIUS)
             .fill(if open { p.selected } else { p.chip })
             .hover_brightness(if p.dark { 1.15 } else { 0.9 })
+            .press_scale(0.94)
+            .press_brightness(0.83)
             .on_press(|s: &mut State| s.ui.custom_open = !s.ui.custom_open)
             .child(
                 el().size(20.0, 20.0).shape(
@@ -1444,9 +1452,10 @@ fn tabbed(s: &State, p: &Palette, code: Option<u16>, scope: Scope, extras: Optio
                 p,
                 tr!("picker.assign_bluetooth_to_a_key_press_it"),
             ))
-            .children(kb.has_battery().then(|| {
-                super::surface::note(p, tr!("picker.check_battery_levels_on_home_or_in"))
-            })),
+            .children(
+                kb.has_battery()
+                    .then(|| super::surface::note(p, tr!("picker.check_battery_levels"))),
+            ),
         PickerTab::Colors => col().children(colors),
         PickerTab::Chords => col().children(chords),
     };

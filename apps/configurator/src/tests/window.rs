@@ -24,7 +24,7 @@ fn title_bar_drags_and_controls_stay_active_over_settings() {
         click(&mut rt, "window-tray");
         assert!(rt.take_titlebar_action().is_none());
         assert!(rt.take_shell_request().is_none());
-        assert!(rt.state.ui.desktop_panel.is_some());
+        assert!(rt.state.ui.panel.is_some());
 
         rt.state.manager.startup.close_to_tray = true;
         click(&mut rt, "window-close");
@@ -38,12 +38,12 @@ fn title_bar_drags_and_controls_stay_active_over_settings() {
 #[test]
 fn full_screen_uses_the_whole_window() {
     let mut rt = sized(connected(), (960., 720.));
-    let y = rt.find("nav/Home").unwrap().1;
+    let y = rt.find("app-logo").unwrap().1;
     rt.set_full_screen(true);
     settle(&mut rt);
     assert!(rt.find("window-bar").is_none());
     assert_eq!(
-        y - rt.find("nav/Home").unwrap().1,
+        y - rt.find("app-logo").unwrap().1,
         crate::ui::window::TITLEBAR.height()
     );
 }

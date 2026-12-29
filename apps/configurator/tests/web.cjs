@@ -98,6 +98,89 @@ async function catalogue(browser, name, images, corrupt) {
   await page.close();
 }
 
+async function corne(browser, mode) {
+  const page = await browser.newPage({ locale: 'en-AU', viewport: { width: 1360, height: 980 } });
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const file = path.join(root, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (file.endsWith('.uf2')) {
+      requests.push(path.basename(file));
+      if (mode === 'corrupt' && file.endsWith('right.uf2')) {
+        const body = fs.readFileSync(file);
+        body[400] ^= 1;
+        return route.fulfill({ body });
+      }
+    }
+    return route.fulfill({ path: file });
+  });
+  await page.goto(origin);
+  const button = name => page.getByRole('button', { name, exact: true });
+  const click = locator => locator.click({ force: true });
+  for (const name of ['Install firmware', '1 model Foostan', 'Select Corne Mini (36 keys)',
+    mode === 'update' ? 'Keep pairing' : 'Pair both halves', 'Get latest firmware']) {
+    await click(button(name));
+  }
+  const files = ['left', 'right'].map(side => 'foostan-corne-mini-36-' + side + '.uf2');
+  const copy = side => button('Copy UF2 · ' + side + ' half');
+  if (mode === 'corrupt') {
+    await page.getByText(/failed verification/).first().waitFor();
+    assert.equal(await copy('Left').count(), 0);
+    assert.deepEqual(requests, files);
+    return page.close();
+  }
+  await copy('Right').waitFor();
+  assert.deepEqual(requests, files);
+  assert.ok(await copy('Right').isDisabled());
+  await click(page.getByRole('checkbox', { name: 'I accept the risks of flashing firmware' }));
+  await page.evaluate(() => { window.showDirectoryPicker = () => navigator.storage.getDirectory(); });
+  await click(copy('Right'));
+  await page.getByText('Choose the NICENANO drive with S140 6.1.1.').first().waitFor();
+  await page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    const file = await dir.getFileHandle('INFO_UF2.TXT', { create: true });
+    const stream = await file.createWritable();
+    await stream.write('UF2 Bootloader 0.9.2\nBoard-ID: nRF52840-nicenano\nSoftDevice: S140 6.1.1\n');
+    await stream.close();
+  });
+  let key;
+  for (const [side, name] of [['Right', files[1]], ['Left', files[0]]]) {
+    await click(copy(side));
+    await page.getByText('✓ Copy UF2 · ' + side + ' half', { exact: true }).first().waitFor();
+    const written = Buffer.from(await page.evaluate(async () => {
+      const dir = await navigator.storage.getDirectory();
+      const file = await (await dir.getFileHandle('KEYBOARD.UF2')).getFile();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await dir.removeEntry('KEYBOARD.UF2');
+      return Array.from(bytes);
+    }));
+    const image = fs.readFileSync(path.join(root, 'firmware', name));
+    if (mode === 'update') {
+      assert.ok(written.equals(image));
+      continue;
+    }
+    assert.equal(written.length, image.length + 512);
+    const record = written.subarray(image.length);
+    assert.equal(record.readUInt32LE(12), 0x97000);
+    assert.equal(record.toString('ascii', 32, 40), 'KHSPLIT1');
+    const secret = record.subarray(40, 72);
+    assert.ok(!image.includes(secret));
+    if (key) assert.ok(secret.equals(key));
+    key = secret;
+    for (let offset = 0; offset < image.length; offset += 512) {
+      image.writeUInt32LE(written.length / 512, offset + 24);
+    }
+    assert.ok(written.subarray(0, image.length).equals(image));
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+  return key;
+}
+
 async function test(browser, hid) {
   const page = await browser.newPage({
     locale: 'en-AU',
@@ -147,7 +230,7 @@ async function test(browser, hid) {
     });
   }, hid);
   const button = name => page.getByRole('button', { name, exact: true });
-  const home = page.getByRole('button', { name: 'Home', description: 'KeyHoarder home', exact: true });
+  const keyboards = button('Choose keyboard');
   // Rune mirrors controls for accessibility. The canvas handles pointer events.
   const click = locator => locator.click({ force: true });
   await page.goto(origin);
@@ -176,9 +259,19 @@ async function test(browser, hid) {
     ? `Download the KeyHoarder desktop app for Linux (${desktop}, .AppImage)`
     : 'Choose a desktop version of KeyHoarder on GitHub.';
   const desktopLink = page.getByRole('link', { name: 'Desktop', exact: true });
-  assert.equal(await desktopLink.getAttribute('href'), href);
-  assert.equal(await desktopLink.getAttribute('aria-description'), details);
+  const checkDesktopLink = async neighbour => {
+    await neighbour.waitFor();
+    assert.equal(await desktopLink.getAttribute('href'), href);
+    assert.equal(await desktopLink.getAttribute('aria-description'), details);
+    const link = await desktopLink.boundingBox();
+    const anchor = await neighbour.boundingBox();
+    assert.ok(Math.abs(link.y + link.height / 2 - anchor.y - anchor.height / 2) < 2);
+    assert.ok(link.x >= 0 && link.x + link.width <= page.viewportSize().width);
+    return link;
+  };
+  await checkDesktopLink(button('Language'));
   await click(button('Try a virtual Defy Wireless'));
+  await checkDesktopLink(keyboards);
   await click(button('Key 17'));
   await click(page.getByRole('tab', { name: 'Media & LED' }));
   await button('Overlay').waitFor();
@@ -192,16 +285,27 @@ async function test(browser, hid) {
   await click(page.getByRole('tab', { name: 'Keys & Shortcuts' }));
   await click(button('A'));
   await page.getByRole('button', { name: 'Save changes', disabled: false }).waitFor();
-  await click(home);
+  await click(button('Firmware'));
+  await click(button('Install on another keyboard'));
+  await button('2 models ZSA').waitFor();
+  await click(button('Close'));
+  await click(keyboards);
   await page.getByText('Unsaved changes').waitFor();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.getByText('Unsaved changes').waitFor();
+  await button('Install firmware').waitFor();
+  await click(button('Details'));
   await page.getByText('86%', { exact: true }).waitFor();
-  await click(button('Edit'));
+  await click(button('Close'));
   assert.ok(await button('Discard changes').isEnabled());
   await click(button('Discard changes'));
   await page.getByRole('button', { name: 'Save changes', disabled: true }).waitFor();
-  await click(home);
-  await button('Edit').waitFor();
+  await click(keyboards);
+  await button('Details').waitFor();
   assert.equal(await page.getByText('Unsaved changes').count(), 0);
+  await click(button('Details'));
+  await button('Close').scrollIntoViewIfNeeded();
   if (hid) {
     await click(button('Remove'));
     await button('Try a virtual Defy Wireless').waitFor();
@@ -216,7 +320,14 @@ async function test(browser, hid) {
     assert.equal(await page.evaluate(() => !!window.unknown.wasOpened), false);
     assert.deepEqual(await page.evaluate(() => window.reports.sort()),
       [[0, 64], [0, 64], [0, 64], [0, 64], [5, 20], [5, 20]]);
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.reload();
+    const link = await checkDesktopLink(button('Language'));
+    const connect = await button('Connect USB').boundingBox();
+    assert.ok(link.x + link.width <= connect.x + connect.width + 1);
   } else {
+    await click(button('Close'));
+    await click(button('App settings'));
     const option = name => page.getByRole('option', { name, exact: true });
     await click(button('Language'));
     await click(option('Deutsch (DE)'));
@@ -247,11 +358,16 @@ async function test(browser, hid) {
       console.log('Virtual Defy passed', hid ? 'with WebHID' : 'without WebHID');
     }
     if (process.env.KEYHOARDER_WEB_FIRMWARE) {
+      const key = await corne(browser, 'pair');
+      assert.ok(!(await corne(browser, 'pair')).equals(key));
+      await corne(browser, 'update');
+      await corne(browser, 'corrupt');
+      console.log('Checked Corne Mini pairing, updates and damaged firmware in browser storage');
       const boards = {
         'Dygma Defy Wired': ['dygma-defy-wired-neuron.uf2', 'dygma-defy-wired-halves.bin'],
         'Dygma Defy Wireless': ['dygma-defy-neuron-wireless.bin', 'dygma-defy-neuron-wireless-keyscanner.bin'],
         'ZSA Moonlander': ['zsa-moonlander.bin'],
-        'ZSA Voyager': ['zsa-voyager.bin'],
+        'ZSA Voyager Classic': ['zsa-voyager-classic.bin'],
       };
       for (const [name, images] of Object.entries(boards)) {
         await catalogue(browser, name, images);

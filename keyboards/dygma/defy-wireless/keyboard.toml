@@ -38,10 +38,8 @@ split = true
 # One entry per controller. `cargo xtask firmware dygma/defy-wireless` builds them.
 [[firmware]]
 board = "neuron-wireless"
-package = "dygma-neuron-wireless"
+controller = "neuron-wireless"
 artifact = "dygma-defy-neuron-wireless"
-target = "thumbv7em-none-eabihf"
-features = ["device"]
 
 [firmware.first_install]
 driver = "focus-n2"

@@ -39,9 +39,9 @@ The store commits a save in four steps.
 
 The previous record stays valid until the new header is complete. A host test simulates power loss during each page erase and word write. After each interruption the store must load either the old or the new record and accept another save.
 
-The [Wired Neuron](../firmware/dygma/defy/neuron-wired/src/lib.rs) uses two 16 KiB slots at flash offsets `0x1e0000` and `0x1e4000`. They sit above the application and below [Dygma’s EEPROM](https://github.com/Dygmalab/NeuronWired/blob/cb04c887d66ea3e283810bab6b6cee013143b323/memmap_mainProgram.ld).
+The [Wired Neuron](../firmware/targets/defy-wired/src/lib.rs) uses two 16 KiB slots at flash offsets `0x1e0000` and `0x1e4000`. They sit above the application and below [Dygma’s EEPROM](https://github.com/Dygmalab/NeuronWired/blob/cb04c887d66ea3e283810bab6b6cee013143b323/memmap_mainProgram.ld).
 
-See the [Wireless Defy flash map](devices/dygma/defy/memory.md#saving-settings) for page locations, power checks and erase timing. The [STM32F303 store](../firmware/stm32f303/src/store.rs) handles the Voyager and Moonlander.
+See the [Wireless Defy flash map](devices/dygma/defy/memory.md#saving-settings) for page locations, power checks and erase timing. The [STM32F303 store](../firmware/boards/zsa-stm32f303/store.rs) handles the Voyager Classic and Moonlander.
 
 ## Boot and save
 

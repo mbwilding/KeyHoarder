@@ -64,7 +64,7 @@ pub(super) fn bar(s: &State, p: &Palette, maximised: bool) -> El {
                 .min_w(0.)
                 .items_center()
                 .gap(8.)
-                .child(nav::logo(p, 18., false))
+                .child(nav::logo(p, 18.))
                 .child(
                     text(crate::brand::NAME)
                         .font(theme::SMALL)

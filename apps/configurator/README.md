@@ -5,17 +5,21 @@
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](../../DISCLAIMER.md) before installing or updating.
 
-## Home
+## Keyboard menu
 
-The logo takes you Home. The keyboard menu switches between open layouts. Each keyboard keeps its own pending edits. Use **Details** to check its identity and connection before editing or updating it. The screenshots show a virtual Dygma Defy. The controls you see depend on your keyboard.
+The editor opens the first keyboard that finishes connecting. Select the keyboard name to see each live layout, active layer and connection. Pressed keys light up in the previews. Select a keyboard to switch to it. Each keyboard keeps its pending edits.
 
-![Home showing a virtual Defy with a battery reading for each half](../../docs/images/home.png)
+Use the information icon beside a keyboard to open **Details**. Check its identity, firmware, connection and battery readings, read its settings again, disconnect it or remove a virtual keyboard.
+
+With no keyboard open, choose **Install firmware** or **Add virtual** to get started. While editing, choose **Install firmware** in the keyboard menu or **Firmware → Install on another keyboard** in the toolbar. Both open the same installer over your layout. Use the update controls in **Firmware** to update the selected keyboard.
+
+![Keyboard menu showing a virtual Defy and both battery readings](../../docs/images/keyboard-menu.png)
 
 **Host** shows how the Configurator reaches the keyboard over USB or Bluetooth. On a Defy with a Wireless Neuron, both halves can show **RF** while the Neuron shows **Host · USB**. A cabled half shows **Cable**. With the Neuron docked, connected halves report **Bluetooth**.
 
 Choose **Dygma Defy Wired** to preview the USB model without battery or wireless controls. A wired Neuron running KeyHoarder supports live editing over USB. Use the [experimental wired installation and recovery guide](../../docs/devices/dygma/defy.md#wired-neuron-installation-and-updates) for this model.
 
-Hover over a battery on Home, in the editor header or under **Settings → Battery** to see the latest voltage when the keyboard reports it. For example, **3.972 V** is the last measurement for that half. The percentage is a smoothed estimate.
+Hover over a battery in **Details**, in the editor header or under **Settings → Battery** to see the latest voltage when the keyboard reports it. For example, **3.972 V** is the last measurement for that half. The percentage is a smoothed estimate.
 
 **Connected** means the half is online but its link type is unknown. **No battery reading** means there is no current percentage.
 
@@ -27,7 +31,7 @@ Hover over a circled **i** for a description. Tap it or activate it with the key
 
 ## Language
 
-On Home, select the globe beside **KeyHoarder** and choose a language. The change takes effect immediately. The desktop app and each browser remember their choices separately.
+Select the globe to choose a language. When editing, open **App settings** with the cog or the keyboard menu to find the globe. The change takes effect immediately. The desktop app and each browser remember their choices separately.
 
 Choose **Automatic** to use the first [supported language](locales/locales.json) in your system or browser preferences. English is the fallback for unsupported languages and missing translations.
 
@@ -37,13 +41,13 @@ Hold **Shift** while dragging a slider or colour picker to move at 1/50 of the n
 
 ## Desktop settings
 
-Open **App settings** from Home or select the cog in the keyboard editor. These preferences apply to every keyboard. **Overlay** has its own button beside the cog. In narrow editor windows, open the keyboard selector to find both commands. Press **Escape** or choose **Close** to return to your edit.
+Select **App settings** before connecting, or use the cog in the keyboard editor. These preferences apply to every keyboard. **Overlay** has its own button beside the cog. In narrow editor windows, open the keyboard selector to find both commands. Press **Escape** or choose **Close** to return to your edit.
 
-![App settings showing theme, automatic editor opening, updates and tray options](../../docs/images/app-settings.png)
+![App settings showing theme, language, updates and tray options](../../docs/images/app-settings.png)
 
-In the browser, Theme and desktop downloads are available directly on Home. **Open editor for one keyboard** is on by default. Turn it off to stay on Home while the keyboard connects in the background. KeyHoarder detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder.
+The desktop app detects keyboards automatically. In the browser, choose **Connect USB** and approve the keyboard. If a keyboard is missing, reconnect it or reopen KeyHoarder.
 
-On a fresh desktop setup the theme follows the system, **Open editor for one keyboard** is on and **Start at login**, **Start in tray**, **Close to tray** and **Overlay** are off. Official desktop releases check for app updates by default. Local development builds leave those checks off.
+On a fresh desktop setup the theme follows the system and **Start at login**, **Start in tray**, **Close to tray** and **Overlay** are off. Official desktop releases check for app updates by default. Local development builds leave those checks off.
 
 Enable **Start at login** to open KeyHoarder when you sign in. Enable **Start in tray** to keep the window hidden at login. Open it from the tray icon. If no tray is available, KeyHoarder opens a window. Launching the app normally still opens a window.
 
@@ -93,15 +97,15 @@ Select a key on the top keyboard and pick an action below. The lower keyboard ca
 
 ## Desktop downloads and updates
 
-On the web, select **Desktop** beside the download arrow on **Home** to get the app for your operating system. Hover over it to see the platform, version and file type. If KeyHoarder can’t find a matching build, the link opens GitHub Releases so you can choose one.
+On the web, select **Desktop** on the setup screen or in **App settings** to get the app for your operating system. Hover over it to see the platform, version and file type. If KeyHoarder can’t find a matching build, the link opens GitHub Releases so you can choose one.
 
-The official desktop app checks for a newer app when it starts and once a day while running. An arrow on the Home logo means a download is available. Open Home to see the version and download it. KeyHoarder never installs an app update automatically.
+The official desktop app checks for a newer app when it starts and once a day while running. An arrow on the **App settings** button means a download is available. Select the button to see the version and download it. KeyHoarder never installs an app update automatically.
 
 In **App settings**, choose a **Theme** and turn off **Check for app updates** if you use a package manager. Both preferences apply to all keyboards on this computer. Firmware checks are separate.
 
 ## Overlay
 
-In the desktop app, open **Overlay** from Home or the keyboard editor. Select **Layer view**, **Typing speed** or **Keystrokes** and choose when each should appear. All three start off. Drag a view to move it or drag a corner to resize it. Select **Preview for 3s** to see the result on your desktop.
+In the desktop app, open **Overlay** from the setup screen or editor. Select **Layer view**, **Typing speed** or **Keystrokes** and choose when each should appear. All three start off. Drag a view to move it or drag a corner to resize it. Select **Preview for 3s** to see the result on your desktop.
 
 With **Follow Cursor**, use **Layout for** to set a different position and width on each screen. Use **Monitor** to pin a view to one screen. **Reset position** affects the current screen. **Restore defaults** resets the selected view across all screens.
 
@@ -141,6 +145,6 @@ Keep the backup you made before installing KeyHoarder in case you want to restor
 
 ## Virtual keyboards
 
-Choose **Add virtual** on Home, then search or choose a brand. A virtual keyboard uses the same manifest and editor as the physical layout. No hardware is contacted when editing the preview.
+Choose **Add virtual** on the setup screen or in the keyboard menu, then search or choose a brand. A virtual keyboard uses the same manifest and editor as the physical layout. No hardware is contacted when editing the preview.
 
 Some layouts are available only as previews. Check the [device list](../../docs/devices/README.md) before buying or flashing a keyboard.

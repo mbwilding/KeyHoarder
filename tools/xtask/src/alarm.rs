@@ -76,7 +76,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         }
         Ok(t)
     })?;
-    let src = out.join("firmware/dygma/defy/neuron-wireless");
+    let src = out.join("firmware/targets/defy-wireless");
     let guests = out.join("qemu/replay-guests");
     edit(&guests.join("examples/rearm.rs"), |t| {
         let t = crate::harness::append_after(t, "#![no_main]", "mod alarm;")?;
@@ -112,7 +112,7 @@ pub fn run(root: &Path, first_save: bool, entry: Option<Entry>) -> Result<()> {
         .split_once("bridge\n                .run_with_housekeeping(")
         .ok_or("housekeeping call not found")?;
     // The guest has no status LED.
-    let closure = closure.replace("led::show(true, events.battery_low());", "");
+    let closure = closure.replace("led::show(light.levels(now, true, &events));", "");
     if closure.contains("led::") {
         return Err("review the status LED code in the housekeeping task".into());
     }

@@ -173,7 +173,10 @@ mod tests {
 
     #[test]
     fn physical_switches_only_with_sixteen_bit_wire_rows() {
-        for (board, count) in [(keyboards::DYGMA_DEFY, 70), (keyboards::ZSA_VOYAGER, 52)] {
+        for (board, count) in [
+            (keyboards::DYGMA_DEFY, 70),
+            (keyboards::ZSA_VOYAGER_CLASSIC, 52),
+        ] {
             let mask = positions(&board).unwrap();
             assert_eq!(mask.count_ones(), count);
             let mut check = Coverage::default();

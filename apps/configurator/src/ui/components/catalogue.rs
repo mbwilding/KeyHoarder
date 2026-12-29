@@ -17,8 +17,13 @@ pub fn back(s: &mut State) -> bool {
 pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
     let models: Vec<_> = match mode {
         Mode::Virtual => keyboards::ALL.iter().map(|board| (board, None)).collect(),
-        Mode::Install => firmware_installer::targets()
-            .map(|target| (target.keyboard, Some(target)))
+        Mode::Install => keyboards::ALL
+            .iter()
+            .filter_map(|board| {
+                let target = firmware_installer::targets().find(|t| t.keyboard == board);
+                (target.is_some() || firmware_installer::uf2::halves(board).is_some())
+                    .then_some((board, target))
+            })
             .collect(),
     };
     let vendor = s.ui.model_brand;
@@ -110,6 +115,16 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
                 target.profile.description,
                 tr!("catalogue.select"),
                 move |s| s.select_install(target, false),
+            )
+        } else if matches!(mode, Mode::Install) {
+            surface::keyboard_entry(
+                p,
+                &format!("stock-{}-{}", board.vendor, board.model),
+                Some(board),
+                board.display_name,
+                "nice!nano v2 · S140 6.1.1 · UF2",
+                tr!("catalogue.select"),
+                move |s| s.open_nano(board),
             )
         } else {
             surface::keyboard_entry(

@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn saved_focus_preferences_no_longer_hide_any_view() {
         let mut s = State::new();
-        s.connect_virtual(&keyboards::ZSA_VOYAGER);
+        s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
         let options = Options::from_saved(
             r#"{
                 "enabled": true, "mode": "Always",
@@ -489,7 +489,7 @@ mod tests {
     #[test]
     fn background_typing_selects_the_right_source_and_the_last_timer_expires() {
         let mut s = State::new();
-        s.connect_virtual(&keyboards::ZSA_VOYAGER);
+        s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
         let first = s.id;
         s.add_virtual(&keyboards::ZSA_MOONLANDER);
         let second = s.id;
@@ -510,7 +510,7 @@ mod tests {
         assert_eq!(s.picture(View::Speed, now).unwrap().source, first);
         assert_eq!(
             s.sample_keyboard().unwrap().layout,
-            Some(&keyboards::ZSA_VOYAGER)
+            Some(&keyboards::ZSA_VOYAGER_CLASSIC)
         );
         let d = &s.manager.desktop;
         assert!(d.next_wake(&s, now).unwrap() <= Duration::from_millis(250));
@@ -538,7 +538,7 @@ mod tests {
             s.picture(View::Keys, now).unwrap().data,
             Data::Keys(_)
         ));
-        s.ui.desktop_panel = Some(crate::app::DesktopPanel::Overlay);
+        s.ui.panel = Some(crate::app::AppPanel::Overlay);
         s.manager.desktop.selected = View::Speed;
         let mut tx = rune::Tx::default();
         s.preview_overlay(&mut tx);

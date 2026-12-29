@@ -34,6 +34,8 @@ fn trigger(p: &Palette, key: &str, number: usize, kind: &str, name: &str) -> El 
         .items_center()
         .radius(theme::RADIUS)
         .hover_fill(p.surface_hover())
+        .press_brightness(0.86)
+        .press_scale(0.97)
         .on_press(|s: &mut State| {
             if s.ui.menu {
                 s.close_selector();
@@ -129,6 +131,7 @@ pub fn option(
             p.accent.alpha(0.0)
         })
         .hover_fill(p.option_hover(current))
+        .press_brightness(0.86)
         .on_press(move |s: &mut State| {
             s.close_selector();
             choose(s);

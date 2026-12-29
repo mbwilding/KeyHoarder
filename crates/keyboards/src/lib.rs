@@ -65,6 +65,7 @@ pub struct Features {
     pub animations: bool,
     pub audio: bool,
     pub battery: bool,
+    pub battery_settings: bool,
     pub bluetooth: bool,
     pub caps_word: bool,
     pub chords: bool,
@@ -106,15 +107,33 @@ pub struct FirstInstall {
     pub hardware: &'static str,
 }
 
+pub use hardware_profiles::{
+    Controller, Loader, Mcu, Shield, neuron_wired, nice_nano, zsa_stm32f303,
+};
+
 /// A firmware binary built for one controller of a keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Firmware {
     pub board: &'static str,
-    pub package: &'static str,
+    pub controller: Controller,
+    pub shield: Option<Shield>,
     pub artifact: &'static str,
     pub first_install: Option<FirstInstall>,
-    pub target: &'static str,
-    pub features: &'static [&'static str],
+}
+
+impl Firmware {
+    pub const fn target(&self) -> &'static str {
+        self.controller.mcu().target()
+    }
+    pub const fn package(&self) -> &'static str {
+        self.controller.package()
+    }
+    pub fn features(&self) -> &'static [&'static str] {
+        self.controller.features(self.board)
+    }
+    pub const fn nice_nano(&self) -> bool {
+        matches!(self.controller.loader(), Loader::NiceNanoUf2)
+    }
 }
 
 /// A run of LEDs under no key, such as underglow.
@@ -259,7 +278,8 @@ include!(concat!(env!("OUT_DIR"), "/keyboards.rs"));
 pub fn install_artifacts() -> impl Iterator<Item = &'static str> {
     ALL.iter()
         .flat_map(|k| k.firmware)
-        .filter_map(|f| Some((f.artifact, f.first_install?.scanner_artifact)))
+        .filter(|f| f.first_install.is_some() || f.nice_nano())
+        .map(|f| (f.artifact, f.first_install.and_then(|i| i.scanner_artifact)))
         .flat_map(|(controller, scanner)| core::iter::once(controller).chain(scanner))
 }
 
@@ -270,6 +290,10 @@ pub fn find_usb(id: (u16, u16)) -> Option<&'static Keyboard> {
 }
 
 pub fn find(vendor: &str, model: &str) -> Option<&'static Keyboard> {
+    let model = match (vendor, model) {
+        ("foostan", "corne-mini" | "corne-mini-usb") => "corne-mini-36",
+        _ => model,
+    };
     ALL.iter().find(|k| k.vendor == vendor && k.model == model)
 }
 
@@ -308,7 +332,7 @@ mod tests {
         assert!(!wired.features.wireless && !wired.features.battery);
         assert_eq!(wired.firmware.len(), 1);
         let firmware = &wired.firmware[0];
-        assert_eq!(firmware.target, "thumbv6m-none-eabi");
+        assert_eq!(firmware.target(), "thumbv6m-none-eabi");
         assert!(wired.experimental && !wireless.experimental);
         let install = firmware.first_install.unwrap();
         assert_eq!(install.driver, InstallDriver::FocusUf2);
@@ -329,8 +353,20 @@ mod tests {
         if BOARD.vendor == "example" {
             assert_eq!(ALL, &[BOARD]);
             assert_eq!(BOARD.positions(), 48);
-            assert!(!ALL[0].features.split && !ALL[0].features.lighting);
-            assert_eq!(install_artifacts().count(), 0);
+            if BOARD.model == "corne-42" {
+                assert_eq!(BOARD.keys.len(), 42);
+                assert_eq!(install_artifacts().count(), 2);
+                assert!(
+                    BOARD
+                        .firmware
+                        .iter()
+                        .all(|f| f.shield == Some(Shield::Corne6))
+                );
+            } else {
+                let features = BOARD.features;
+                assert!(!features.split && !features.lighting);
+                assert_eq!(install_artifacts().count(), 0);
+            }
         }
         for board in ALL {
             let features = board.features;

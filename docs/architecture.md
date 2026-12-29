@@ -1,6 +1,19 @@
 # Architecture
 
-A keyboard is a manifest plus its hardware adapters. The firmware, Configurator and install catalogue use the same identifiers. Shared crates have no dependency on the Defy, its radio firmware or its bootloader. [Dependency checks](../tools/xtask/src/release.rs) follow normal and build dependencies across the workspace.
+A keyboard manifest selects hardware for each image. The [profile registry](../crates/hardware-profiles) resolves the controller into an MCU, Rust target, firmware package, build features and loader. The firmware builder, installer and Configurator use this same selection.
+
+## Hardware boundaries
+
+| Component | Responsibility | Example |
+| --- | --- | --- |
+| [MCU](../firmware/mcu) | Peripheral access, clocks, interrupts and DMA | nRF52833 and nRF52840 share nRF52 startup and critical sections |
+| [Board](../firmware/boards) | Physical pins, power, flash partitions and bootloader entry | nice!nano v2 maps the Pro Micro connector to the nRF52840 |
+| [Shield](../firmware/shields) | Switch wiring and key positions used by physical controls | The Corne uses five or six columns per side |
+| [Driver](../firmware/drivers) | External device and bus operations | MCP23018 input and IS31FL3731 lighting |
+| [Target](../firmware/targets) | Entry point, peripheral ownership and tasks for one executable | The nice!nano split target runs either half |
+| [Keyboard](../keyboards) | Identity, layout, keymap, capabilities and image selection | Corne Mini selects two nice!nano halves |
+
+Keep portable logic in [shared crates](../crates). The [dependency check](../tools/xtask/src/release.rs) follows normal and build dependencies, including transitive ones. Shared crates cannot depend on vendor adapters or firmware. Boards can use MCU support and drivers. Targets compose the layers and can use proprietary adapters such as the [Dygma protocols](../crates/dygma). An integrated board can own its switch wiring directly.
 
 ## From switch to host
 
@@ -28,15 +41,25 @@ The host receives normal typing reports whether or not the Configurator is open.
 | Input | [split-matrix](../crates/split-matrix) and [keyboard-links](../crates/keyboard-links) | Scan samples, connection transitions, radio or cable delivery |
 | Behaviour | [keyboard-engine](../crates/keyboard-engine), [hid-reports](../crates/hid-reports) and [keyboard-lighting](../crates/keyboard-lighting) | Time, switches and LED outputs |
 | Power | [Battery policy and filter](../crates/keyboard-links/src/battery.rs) | Sensor readings, status conversion, sample limits and refresh policy |
-| Bluetooth | [keyboard-bluetooth](../crates/keyboard-bluetooth) | Slot key mapping, host stack, peer data and storage |
+| Bluetooth | [keyboard-bluetooth](../crates/keyboard-bluetooth) and [keyboard-s140](../crates/keyboard-s140) | Slot selection and storage, S140 pairing, reconnects, HID and live configuration |
 | Configuration | [config-protocol](../crates/config-protocol), [config-client](../crates/config-client) and [usb-composite](../crates/usb-composite) | HID reports and authenticated Bluetooth transport where available |
 | Persistence | [keyboard-settings](../crates/keyboard-settings) and [settings-store](../crates/settings-store) | Flash layout, erase and write operations |
 
-The [wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) exercises a single matrix without radio, LEDs or battery. The [Corne Mini](../keyboards/foostan/corne-mini/keyboard.toml) exercises a split Bluetooth layout without the Defy RF path. Actual Corne firmware would still require its own scanner, controller and Bluetooth adapter.
+The [wired fixture](../fixtures/keyboards/example/wired/keyboard.toml) exercises a single matrix without radio, LEDs or battery. The [Corne Mini (36 keys)](../keyboards/foostan/corne-mini-36/keyboard.toml) uses one profile for virtual, USB and Bluetooth sessions.
 
-## Wired example · ZSA Voyager
+## Corne and optional displays
 
-One STM32F303 in the left half runs the engine for both sides. The right half has an I²C expander. The [scanner](../firmware/stm32f303/src/scan.rs) maps both sets of switches into one logical matrix and debounces it for 5 ms.
+The [Corne shield](../firmware/shields/corne) maps the matrix and Bluetooth controls. The [nice!nano board](../firmware/boards/nice-nano-v2) supplies typed pins and battery sampling. The [split target](../firmware/targets/nice-nano-split) runs the scan loop and the [split radio](../crates/split-radio) carries four rows and battery readings. In USB mode the left nice!nano owns the radio. In Bluetooth mode S140 grants short radio timeslots to poll the right half between host events. After 60 ms without a valid reply the engine releases the right keys. The left stores layouts and Bluetooth peers in separate flash pages. Both controllers sample VDDH for battery telemetry. The [installer](../apps/configurator/installers/src/uf2.rs) adds the same local pairing record to each half on first installation. Hosted updates leave that page alone.
+
+A display is an optional peripheral on each half. The [nice!nano connector](../firmware/boards/nice-nano-v2/src/device.rs) keeps TWISPI1 and the [standard nice!view pins](https://nicekeyboards.com/docs/nice-view/pinout-schematic/) separate from the matrix. D1 is chip select, D2 is MOSI and D3 is the serial clock. Rust ownership prevents a pin being assigned twice.
+
+A future display task can call `Events::status(Host::Usb)` or pass `Host::Bluetooth { slot }` to read the selected host, connection, active layer, lock bits and telemetry. This reads current state without consuming Configurator events or borrowing lighting. The right half only knows its local readings and radio traffic. The split protocol carries no host status towards it.
+
+No screen driver or framebuffer is enabled. The first planned driver is the [160 × 68 nice!view](https://github.com/zmkfirmware/zmk/blob/main/app/boards/shields/nice_view/nice_view.overlay). Keep rendering separate from SPI transfers and service serial VCOM inversion even when the image is unchanged.
+
+## Wired example · ZSA Voyager Classic
+
+One STM32F303 in the left half runs the engine for both sides. The right half has an I²C expander. The [scanner](../firmware/boards/zsa-stm32f303/scan.rs) maps both sets of switches into one logical matrix and debounces it for 5 ms.
 
 ```mermaid
 flowchart TD
@@ -54,13 +77,13 @@ flowchart TD
     Renderer -->|I²C| LEDs["Left and right RGB drivers"]
 ```
 
-The [controller](../firmware/stm32f303/src/main.rs) runs the USB task, a 1 ms timer and the scan loop concurrently. The loop yields between scan steps and waits 500 µs after each pass. Each I²C transfer can block for up to 5 ms. If the right half stops responding, its keys are released through debounce and the firmware retries the expander every 100 ms.
+The [controller](../firmware/targets/zsa-wired/src/main.rs) runs the USB task, a 1 ms timer and the scan loop concurrently. The loop yields between scan steps and waits 500 µs after each pass. Each I²C transfer can block for up to 5 ms. If the right half stops responding, its keys are released through debounce and the firmware retries the expander every 100 ms.
 
 ## Dygma Defy
 
 ### Wired Neuron
 
-The [Wired Neuron](../firmware/dygma/defy/neuron-wired) and both halves use RP2040s. The halves share one scanner image. Each initiates SPI transfers over its own cable. The Neuron uses DMA to exchange packets and routes each side by its reported identity, so either socket works. It runs the same key engine, USB HID interfaces and settings format as the Voyager.
+The [Wired Neuron](../firmware/targets/defy-wired) and both halves use RP2040s. The halves share one scanner image. Each initiates SPI transfers over its own cable. The Neuron uses DMA to exchange packets and routes each side by its reported identity, so either socket works. It runs the same key engine, USB HID interfaces and settings format as the Voyager Classic.
 
 ```mermaid
 flowchart LR
@@ -71,7 +94,7 @@ flowchart LR
 
 ### Wireless Neuron
 
-Each half has an [RP2040 scanner](../firmware/dygma/defy/rp2040) and a radio coprocessor. The scanner reads switches, drives the LEDs and requests battery readings from the coprocessor. The nRF52833 in the [Wireless Neuron](../firmware/dygma/defy/neuron-wireless) runs the keyboard engine and maintains the host connection.
+Each half has an [RP2040 scanner](../firmware/targets/defy-scanner) and a radio coprocessor. The scanner reads switches, drives the LEDs and requests battery readings from the coprocessor. The nRF52833 in the [Wireless Neuron](../firmware/targets/defy-wireless) runs the keyboard engine and maintains the host connection.
 
 The [Dygma adapters](../crates/dygma) use the `dygma-` package prefix. The [half loader](../crates/dygma/half-loader) updates the scanners and the [Neuron loader](../crates/dygma/neuron-loader) updates the controller. Both currently use Defy flash layouts. Check the loader protocol, memory map and image validation for each new model before enabling installation.
 
@@ -95,7 +118,7 @@ flowchart TD
     Engine <-->|USB HID| Host["Computer"]
 ```
 
-The [bridge](../firmware/dygma/defy/neuron-wireless/src/bridge.rs) handles socket transfers alongside USB. A 1 ms timer services deadlines and connection state. The [RF task](../firmware/dygma/defy/neuron-wireless/src/rf_session.rs) exchanges packets with the gateway on a timer. On each half the [scanner loop](../firmware/dygma/defy/rp2040/src/board/idle.rs) polls active transfers and can sleep until a timer, switch or radio signal wakes it.
+The [bridge](../firmware/targets/defy-wireless/src/bridge.rs) handles socket transfers alongside USB. A 1 ms timer services deadlines and connection state. The [RF task](../firmware/targets/defy-wireless/src/rf_session.rs) exchanges packets with the gateway on a timer. On each half the [scanner loop](../firmware/boards/defy-half/idle.rs) polls active transfers and can sleep until a timer, switch or radio signal wakes it.
 
 ### Bluetooth host with cables or the dock
 
@@ -116,7 +139,7 @@ flowchart TD
     DN <-->|Bluetooth HID| Host
 ```
 
-These are alternative connections. In the [dock path](../firmware/dygma/defy/rp2040/src/board/dock.rs), the wireless link between halves uses their coprocessors, leaving the Neuron’s radio available for Bluetooth. See [Defy Bluetooth controls](devices/dygma/defy.md#bluetooth) for pairing and switching back to USB.
+These are alternative connections. In the [dock path](../firmware/boards/defy-half/dock.rs), the wireless link between halves uses their coprocessors, leaving the Neuron’s radio available for Bluetooth. See [Defy Bluetooth controls](devices/dygma/defy.md#bluetooth) for pairing and switching back to USB.
 
 ## Live changes
 

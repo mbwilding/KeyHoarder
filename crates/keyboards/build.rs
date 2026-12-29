@@ -1,7 +1,7 @@
 //! Turns each `<vendor>/<model>/keyboard.toml` into a constant, so no_std crates and the
 //! Configurator share one validated description.
 
-use keyboard_manifest::Manifest;
+use keyboard_manifest::{Loader, Manifest};
 use std::{env, fmt::Write, fs, path::PathBuf};
 
 fn directories(path: &PathBuf) -> Vec<PathBuf> {
@@ -93,11 +93,11 @@ fn main() {
             for f in &m.firmware {
                 let artifact = f.artifact();
                 assert!(
-                    artifacts.insert((f.target.clone(), artifact.to_owned())),
+                    artifacts.insert((f.controller.mcu().target(), artifact.to_owned())),
                     "duplicate firmware output {artifact} for {}",
-                    f.target
+                    f.controller.mcu().target()
                 );
-                if f.first_install.is_some() {
+                if f.first_install.is_some() || f.controller.loader() == Loader::NiceNanoUf2 {
                     for name in std::iter::once(artifact).chain(f.scanner_artifact().as_deref()) {
                         assert!(
                             published.insert(name.to_ascii_lowercase()),
@@ -123,7 +123,7 @@ fn main() {
                 .replace('-', "_");
             writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, #[cfg(not(target_os = \"none\"))] directory: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
+                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, #[cfg(not(target_os = \"none\"))] directory: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, battery_settings: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
                 m.keyboard.vendor,
                 m.brand(),
                 m.device_model(),
@@ -143,6 +143,7 @@ fn main() {
                 m.features.lighting && m.features.animations,
                 m.features.audio,
                 m.features.battery,
+                m.features.battery && m.features.battery_settings.unwrap_or(true),
                 m.features.bluetooth,
                 m.features.caps_word,
                 m.features.chords,
@@ -156,8 +157,8 @@ fn main() {
                 m.firmware
                     .iter()
                     .map(|f| format!(
-                        "Firmware {{ board: {:?}, package: {:?}, artifact: {:?}, target: {:?}, features: &{:?}, first_install: {} }}",
-                        f.board, f.package, f.artifact(), f.target, f.features,
+                        "Firmware {{ board: {:?}, controller: Controller::{:?}, shield: {}, artifact: {:?}, first_install: {} }}",
+                        f.board, f.controller, f.shield.map_or_else(|| "None".to_owned(), |s| format!("Some(Shield::{s:?})")), f.artifact(),
                         f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
                             "Some(FirstInstall {{ driver: InstallDriver::{:?}, scanner_artifact: {:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
                             i.driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description

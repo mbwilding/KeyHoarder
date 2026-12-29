@@ -5,53 +5,137 @@ use crate::ui::theme::{self, Palette};
 use firmware_installer::{Driver, Package, Target, dfu, dygma};
 use rune::{El, col, el, row, text};
 
+fn needs_cancel(s: &State) -> bool {
+    s.install.resume || matches!(s.install.stage, Install::Loader(_) | Install::Reconnect(_))
+}
+
+pub fn dismiss_install(s: &mut State) {
+    if !s.flash.busy() && !needs_cancel(s) {
+        s.go(Page::Layout);
+    }
+}
+
+pub fn install_navigation(s: &State, p: &Palette) -> El {
+    let label = if needs_cancel(s) {
+        tr!("install.cancel_and_clear")
+    } else if s.install.selected() || s.ui.model_brand.is_some() {
+        tr!("devices.back")
+    } else {
+        tr!("ui.close")
+    };
+    controls::outline(p, "stock-back", label, !s.flash.busy(), |s| {
+        if s.install.selected() {
+            s.cancel_install();
+        } else if !catalogue::back(s) {
+            s.go(Page::Layout);
+        }
+    })
+}
+
 pub fn first_install(s: &State, p: &Palette) -> El {
-    let cancel =
-        s.install.resume || matches!(s.install.stage, Install::Loader(_) | Install::Reconnect(_));
-    let narrow = crate::ui::narrow();
-    let heading = row()
-        .items_center()
-        .gap(12.)
-        .children((!narrow || !cancel).then(|| {
-            crate::ui::components::nav::logo(
-                p,
-                if narrow { 28. } else { 36. },
-                !cancel && !s.flash.busy(),
+    let mut content = col().w_full().gap(16.);
+    if let Some(nano) = &s.install.nano {
+        let idle = !s.flash.busy();
+        let pair = nano.pairing.is_some();
+        let mut body = panel().child(surface::note(p, tr!("nano.guide")));
+        let modes = super::actions()
+            .child(
+                controls::button(
+                    p,
+                    "nano-pair",
+                    tr!("nano.pair"),
+                    idle && !nano.started(),
+                    pair,
+                )
+                .on_press(|s: &mut State, _: &mut rune::Tx| s.nano_mode(false)),
             )
-        }))
-        .child(
-            text(tr!("devices.install_firmware"))
-                .font(if narrow { theme::HEADING } else { theme::BIG })
-                .color(p.text)
-                .grow(1.)
-                .shrink()
-                .wrap(),
-        )
-        .child(controls::outline(
-            p,
-            "stock-back",
-            if cancel {
-                tr!("install.cancel_and_clear")
+            .child(
+                controls::button(
+                    p,
+                    "nano-keep",
+                    tr!("nano.keep"),
+                    idle && !nano.started(),
+                    nano.keep,
+                )
+                .on_press(|s: &mut State, _: &mut rune::Tx| s.nano_mode(true)),
+            );
+        body = body.child(modes);
+        if pair {
+            body = body.child(surface::note(p, tr!("nano.private")));
+        }
+        if Package::hosted() && !nano.started() && nano.images.iter().any(Option::is_none) {
+            body = body.child(super::actions().child(controls::primary(
+                p,
+                "hosted-firmware",
+                tr!("firmware.get_latest_firmware"),
+                idle,
+                State::download_nano,
+            )));
+        }
+        if nano.fetching {
+            body = body.child(surface::note(
+                p,
+                tr!("firmware.downloading_and_checking_firmware"),
+            ));
+        }
+        if nano.images.iter().any(Option::is_some) {
+            body = body
+                .child(surface::note(p, nano.board.flash_instructions).key("flash-instructions"))
+                .child(super::risk_notice(s, p));
+        }
+        for i in [1, 0] {
+            let side = super::half_name(i == 0);
+            let mut actions = super::actions();
+            if nano.images[i].is_none() {
+                let label = format!("{} · {}", side, tr!("firmware.choose_a_file"));
+                actions = actions.child(
+                    controls::button(p, format!("nano-choose-{i}"), &label, idle, false)
+                        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.choose_nano(i, tx)),
+                );
             } else {
-                tr!("devices.back")
-            },
-            !s.flash.busy(),
-            |s| {
-                if s.install.target.is_some() {
-                    s.cancel_install();
-                } else if !catalogue::back(s) {
-                    s.go(Page::Devices);
+                let enabled = idle && s.risk_cleared() && (pair || nano.keep);
+                let copy = format!("{} · {}", tr!("install.copy_uf2"), side);
+                let save = format!("{} · {}", tr!("install.save_uf2"), side);
+                actions = actions
+                    .child(
+                        controls::button(
+                            p,
+                            format!("nano-install-{i}"),
+                            &copy,
+                            enabled,
+                            !nano.copied[i],
+                        )
+                        .on_press(
+                            move |s: &mut State, tx: &mut rune::Tx| s.install_nano(i, false, tx),
+                        ),
+                    )
+                    .child(
+                        controls::button(p, format!("nano-save-{i}"), &save, enabled, false)
+                            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                s.install_nano(i, true, tx)
+                            }),
+                    );
+                if nano.copied[i] || nano.saved[i] {
+                    actions = actions.child(surface::note(
+                        p,
+                        format!("✓ {}", if nano.copied[i] { copy } else { save }),
+                    ));
                 }
-            },
-        ));
-    let mut content = col()
-        .w_full()
-        .max_w(720.)
-        .self_center()
-        .gap(16.)
-        .py(12.)
-        .child(heading);
-    if let Some(target) = s.install.target {
+            }
+            body = body.child(actions);
+        }
+        if !idle && !nano.fetching {
+            body = body.child(surface::note(
+                p,
+                tr!("install.keep_usb_connected_until_the_keyboard_restarts"),
+            ));
+        }
+        if let Some(reason) = &nano.error {
+            body = body.child(surface::alert(p, tr!("firmware.update_failed"), reason));
+        }
+        body = body.child(surface::note(p, tr!("nano.manual")));
+        content = content.child(surface::card(p, nano.board.display_name, body));
+    } else if let Some(target) = s.install.target {
         let body = match &s.install.stage {
             Install::Fetching => surface::note(p, tr!("install.loading_and_verifying_firmware")),
             Install::Source(error) => source(s, p, target, error.as_deref()),
@@ -88,7 +172,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
         ));
         content = catalogue::choices(s, p, content, catalogue::Mode::Install);
     }
-    super::super::body(p, content)
+    super::super::scrolling(p, "install-body", content)
 }
 
 fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
@@ -633,9 +717,9 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
                 .child(buttons.child(controls::outline(
                     p,
                     "dfu-done",
-                    tr!("app.home"),
+                    tr!("ui.close"),
                     !s.flash.busy(),
-                    |s| s.go(Page::Devices),
+                    |s| s.go(Page::Layout),
                 )))
         }
         _ => content,

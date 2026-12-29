@@ -23,8 +23,8 @@ Use a desktop with graphics support for the GUI. For live Linux access, see [ude
 | [crates](crates) | Shared keyboard, configuration and firmware libraries |
 | [crates/dygma](crates/dygma) | Dygma device definitions, protocols, connections and firmware loaders |
 | [keyboards](keyboards) | Keyboard manifests, layouts and hardware profiles |
-| [firmware](firmware) | Firmware for each controller and scanner |
-| [fixtures](fixtures) | USB descriptors and command names used by the Defy adapter, plus a minimal keyboard for tests |
+| [firmware](firmware) | [MCU support, boards, shields, peripheral drivers and build targets](docs/architecture.md#hardware-boundaries) |
+| [fixtures](fixtures) | USB descriptors and command names used by the Defy adapter, plus keyboards for tests |
 | [qemu](qemu) | Guest programs for controller tests in the emulator |
 | [tools](tools) | Cargo tasks, packaging, release selection and hardware utilities |
 
@@ -41,7 +41,7 @@ Keep device tools in `tools/<brand>/<model>/`, alongside the matching paths unde
 | `cargo web build` | Generate the site in `target/web` |
 | `cargo web preview DIR [port]` | Serve a previously built site on localhost |
 | `cargo xtask keyboards` | List registered keyboards and controllers |
-| `cargo xtask firmware zsa/voyager` | Build the selected controller without flashing it |
+| `cargo xtask firmware zsa/voyager-classic` | Build the selected controller without flashing it |
 | `cargo neuron` | Build the Wireless Defy controller target. Use `web-firmware` for the full distribution |
 | `cargo xtask udev-rules` | Print the Linux device rules generated from the keyboard catalogue |
 | `cargo xtask web-firmware` | Build the complete install catalogue under `target/web-firmware` |
@@ -70,11 +70,16 @@ cargo test --locked -p xtask
 cargo xtask links
 ```
 
-Check shared code against different layouts. The standalone fixture lives outside the public catalogue.
+Check shared code against different layouts. The wired and six column Corne fixtures live outside the public catalogue.
 
 ```sh
 KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
-for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander dygma/defy-wireless; do
+KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140
+KEYBOARD=example/corne-42 cargo test --locked -p keyboards -p nice-nano-split
+for features in device device,left; do
+  KEYBOARD=example/corne-42 cargo build --locked --release --target thumbv7em-none-eabihf -p nice-nano-split --features "$features"
+done
+for board in example/wired foostan/corne-mini-36 zsa/voyager-classic zsa/moonlander dygma/defy-wireless; do
   KEYBOARD="$board" cargo test --locked --lib -p keyboards -p keyboard-engine -p keyboard-settings -p keyboard-lighting -p usb-composite -p split-matrix -p hid-reports
 done
 ```
@@ -82,7 +87,7 @@ done
 For an attached keyboard running KeyHoarder, the following tests read settings without saving or flashing. The second needs two or more devices. Close other clients first.
 
 ```sh
-ATTACHED="ZSA Voyager" cargo test --locked -p configurator an_attached -- --ignored
+ATTACHED="ZSA Voyager Classic" cargo test --locked -p configurator an_attached -- --ignored
 cargo test --locked -p configurator two_attached -- --ignored
 ```
 
@@ -127,13 +132,13 @@ The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and
 
 Cargo supplies the major and minor version. The workflow run number supplies the patch version. Each annotated tag stores the complete deployed manifest. The builder first compiles each image with its previous version. If both the size and SHA256 match the previous manifest, that image keeps its version. Otherwise the builder compiles it with the new version.
 
-For example, changing one Voyager key assignment can update only the Voyager firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
+For example, changing one Voyager Classic key assignment can update only the Voyager Classic firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
 
 The website’s `firmware/manifest.json` records the desktop configurator version in `desktop`. The release task carries it forward from the last published release when the desktop build is skipped. The website and the desktop app use that version and the same filenames as the packaging task.
 
 ### Desktop packages
 
-Official desktop builds set `KEYHOARDER_DESKTOP_RELEASE=1` when compiling to enable app update notices by default. Source and package manager builds default to off. The user’s choice on Home takes precedence. Set `GITHUB_RUN_NUMBER` when compiling a numbered release so the app version matches the download.
+Official desktop builds set `KEYHOARDER_DESKTOP_RELEASE=1` when compiling to enable app update notices by default. Source and package manager builds default to off. The user’s choice in **App settings** takes precedence. Set `GITHUB_RUN_NUMBER` when compiling a numbered release so the app version matches the download.
 
 Run `cargo build-desktop` on Linux or Windows x86_64. On macOS use `cargo build-desktop --target aarch64-apple-darwin --target x86_64-apple-darwin`. Then run `cargo xtask package-desktop 0.1.0` with the desired version. The [packaging task](tools/xtask/src/desktop.rs) writes one download for the current platform to `target/desktop`. All three packages include the same [icon](apps/configurator/assets/icon.svg) and licences. They have no publisher signature or notarisation.
 

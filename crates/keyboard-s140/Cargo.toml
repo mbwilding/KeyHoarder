@@ -1,0 +1,19 @@
+[package]
+name = "keyboard-s140"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Nordic S140 keyboard sessions, passkey pairing and bond handling."
+
+[features]
+ble-config = ["usb-composite/ble-config", "dep:keyboard-settings", "dep:embassy-futures", "dep:embassy-sync"]
+
+[dependencies]
+keyboard-settings = { workspace = true, optional = true }
+embassy-futures = { workspace = true, optional = true }
+embassy-sync = { workspace = true, optional = true }
+usb-composite = { workspace = true, features = ["ble-replay"] }
+keyboard-bluetooth.workspace = true
+embedded-storage-async.workspace = true
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh"] }
+zeroize = { version = "1.9", default-features = false }

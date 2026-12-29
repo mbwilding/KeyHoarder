@@ -179,7 +179,7 @@ pub const BATTERY: &[Special] = &[special(
     hid_reports::names::BATTERY_LEVEL,
     "Batt",
     "Level",
-    "Battery shortcut inactive. Check the level on Home.",
+    "Battery shortcut inactive.",
 )];
 
 pub const WIRELESS: &[Special] = &[special(
@@ -253,8 +253,8 @@ pub fn special_name(s: &Special) -> &'static str {
         "Scroll down" => tr!("special.scroll_down"),
         "Scroll left" => tr!("special.scroll_left"),
         "Scroll right" => tr!("special.scroll_right"),
-        "Battery shortcut inactive. Check the level on Home." => {
-            tr!("special.battery_shortcut_inactive_check_the_level_on_home")
+        "Battery shortcut inactive." => {
+            tr!("special.battery_shortcut_inactive")
         }
         "Bluetooth" => tr!("special.bluetooth"),
         "Caps Word" => tr!("special.caps_word"),

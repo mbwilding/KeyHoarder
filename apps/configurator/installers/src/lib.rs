@@ -3,6 +3,7 @@
 pub mod dfu;
 pub mod dygma;
 pub mod restore;
+pub mod uf2;
 
 mod package;
 #[cfg(target_arch = "wasm32")]

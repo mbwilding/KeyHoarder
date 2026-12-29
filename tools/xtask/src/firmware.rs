@@ -18,7 +18,9 @@ pub fn list() -> Result<()> {
         for firmware in keyboard.firmware {
             println!(
                 "  {}  {} for {}",
-                firmware.board, firmware.package, firmware.target
+                firmware.board,
+                firmware.package(),
+                firmware.target()
             );
         }
     }
@@ -37,14 +39,14 @@ pub fn controller_command(root: &Path) -> Command {
 }
 
 fn arguments(firmware: &Firmware) -> Vec<String> {
-    let mut arguments: Vec<String> = ["--target", firmware.target, "-p", firmware.package]
+    let mut arguments: Vec<String> = ["--target", firmware.target(), "-p", firmware.package()]
         .map(String::from)
         .to_vec();
-    if !firmware.features.is_empty() {
+    if !firmware.features().is_empty() {
         let features: Vec<String> = firmware
-            .features
+            .features()
             .iter()
-            .map(|feature| format!("{}/{feature}", firmware.package))
+            .map(|feature| format!("{}/{feature}", firmware.package()))
             .collect();
         arguments.push("--features".into());
         arguments.push(features.join(","));
@@ -84,10 +86,11 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
                 root,
                 &target.join("controllers").join(firmware.artifact),
                 &format!("{}/{}", keyboard.vendor, keyboard.directory),
+                firmware.controller,
                 None,
             )?;
             let halves = target
-                .join(firmware.target)
+                .join(firmware.target())
                 .join("release")
                 .join(firmware_manifest::filename(name));
             fs::write(&halves, scanner)?;
@@ -110,7 +113,7 @@ fn build_version(
         );
         let target = std::env::var_os("CARGO_TARGET_DIR")
             .map_or_else(|| root.join("target"), |dir| root.join(dir));
-        let release = target.join(firmware.target).join("release");
+        let release = target.join(firmware.target()).join("release");
         let mut cargo = controller_command(root);
         cargo.envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())));
         cargo
@@ -120,10 +123,11 @@ fn build_version(
             )
             .args(arguments(firmware))
             .args(extra);
-        if matches!(firmware.package, "stm32f303" | "dygma-neuron-wired") {
+        if firmware.controller.check_stack() {
             cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
         }
-        let shared = firmware.artifact != firmware.package;
+        let nice_nano = firmware.nice_nano();
+        let shared = firmware.artifact != firmware.package();
         let build_dir = if shared {
             let dir = target.join("controllers").join(firmware.artifact);
             cargo.arg("--target-dir").arg(&dir);
@@ -132,16 +136,16 @@ fn build_version(
             target
         };
         if !cargo.status()?.success() {
-            return Err(format!("{} failed to build", firmware.package).into());
+            return Err(format!("{} failed to build", firmware.package()).into());
         }
         let image = release.join(firmware.artifact);
         if shared {
             fs::create_dir_all(&release)?;
             let binary = build_dir
-                .join(firmware.target)
+                .join(firmware.target())
                 .join("release")
-                .join(firmware.package);
-            if matches!(firmware.package, "stm32f303" | "dygma-neuron-wired") {
+                .join(firmware.package());
+            if firmware.controller.check_stack() {
                 check_stack(&binary)?;
             }
             let staged = image.with_extension("tmp");
@@ -149,10 +153,15 @@ fn build_version(
             fs::rename(staged, &image)?;
         }
         println!("Built {}", image.display());
-        if firmware.package == "dygma-neuron-wired" {
+        if firmware.controller.loader() == keyboards::Loader::FocusUf2 || nice_nano {
             let uf2 = image.with_extension("uf2");
             let bytes = crate::image::flash_image(&fs::read(&image)?)?;
-            fs::write(&uf2, firmware_installer::dygma::uf2::rp2040(&bytes)?)?;
+            let encoded = if nice_nano {
+                firmware_installer::uf2::nice_nano(&bytes, firmware.artifact)?
+            } else {
+                firmware_installer::dygma::uf2::rp2040(&bytes)?
+            };
+            fs::write(&uf2, encoded)?;
             println!("Built {}", uf2.display());
         }
     }
@@ -216,29 +225,49 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
             Ok(())
         };
     for (keyboard, firmware) in selected(None)? {
+        let id = format!("{}/{}", keyboard.vendor, keyboard.directory);
+        let artifact = firmware.artifact;
+        if firmware.nice_nano() {
+            publish(artifact, &mut |run| {
+                build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
+                let bytes = fs::read(
+                    target
+                        .join(firmware.target())
+                        .join("release")
+                        .join(firmware_manifest::filename(artifact)),
+                )?;
+                let image = firmware_installer::uf2::Image::check(bytes, artifact)
+                    .ok_or("Invalid nice!nano release image")?;
+                Ok(image.bytes().to_vec())
+            })?;
+            continue;
+        }
         let Some(install) = firmware.first_install else {
             continue;
         };
-        let id = format!("{}/{}", keyboard.vendor, keyboard.directory);
-        let artifact = firmware.artifact;
         match install.driver {
             keyboards::InstallDriver::Stm32Dfu => {
                 publish(artifact, &mut |run| {
                     build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
                     application_image(&fs::read(
-                        target.join(firmware.target).join("release").join(artifact),
+                        target
+                            .join(firmware.target())
+                            .join("release")
+                            .join(artifact),
                     )?)
                 })?;
             }
             keyboards::InstallDriver::FocusUf2 => {
                 let dir = target.join("controllers").join(artifact);
                 let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
-                publish(scanner, &mut |run| build_scanner(root, &dir, &id, run))?;
+                publish(scanner, &mut |run| {
+                    build_scanner(root, &dir, &id, firmware.controller, run)
+                })?;
                 publish(artifact, &mut |run| {
                     build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
                     Ok(fs::read(
                         target
-                            .join(firmware.target)
+                            .join(firmware.target())
                             .join("release")
                             .join(firmware_manifest::filename(artifact)),
                     )?)
@@ -249,7 +278,9 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
                     return Err(format!("Unsupported N2 installation target {id}").into());
                 }
                 let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
-                publish(scanner, &mut |run| build_scanner(root, &target, &id, run))?;
+                publish(scanner, &mut |run| {
+                    build_scanner(root, &target, &id, firmware.controller, run)
+                })?;
                 publish(artifact, &mut |run| web_controller(root, &id, run))?;
             }
         }
@@ -265,7 +296,13 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
     Ok(())
 }
 
-fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Result<Vec<u8>> {
+fn build_scanner(
+    root: &Path,
+    target: &Path,
+    id: &str,
+    controller: keyboards::Controller,
+    run: Option<u64>,
+) -> Result<Vec<u8>> {
     let status = controller_command(root)
         .arg("--target-dir")
         .arg(target)
@@ -277,7 +314,7 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
             "-p",
             "defy-half",
             "--features",
-            if id == "dygma/defy-wired" {
+            if controller == keyboards::Controller::NeuronWired {
                 "layout"
             } else {
                 "layout,dock-budget,mixed-budget"
@@ -285,7 +322,7 @@ fn build_scanner(root: &Path, target: &Path, id: &str, run: Option<u64>) -> Resu
             "--bin",
             "half-layout",
             "--target",
-            "thumbv6m-none-eabi",
+            keyboards::Mcu::Rp2040.target(),
         ])
         .status()?;
     if !status.success() {
@@ -344,10 +381,10 @@ mod tests {
     #[test]
     fn shared_controller_builds_keep_separate_images_and_loaders() {
         let moonlander = selected(Some("zsa/moonlander")).unwrap()[0].1;
-        let voyager = selected(Some("zsa/voyager/stm32f303")).unwrap()[0].1;
-        assert_eq!(moonlander.package, voyager.package);
+        let voyager = selected(Some("zsa/voyager-classic/stm32f303")).unwrap()[0].1;
+        assert_eq!(moonlander.package(), voyager.package());
         assert_eq!(moonlander.artifact, "zsa-moonlander");
-        assert_eq!(voyager.artifact, "zsa-voyager");
+        assert_eq!(voyager.artifact, "zsa-voyager-classic");
         assert!(
             arguments(moonlander)
                 .join(" ")

@@ -1,0 +1,13 @@
+[package]
+name = "mcu-nrf52"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+softdevice = []
+
+[target.thumbv7em-none-eabihf.dependencies]
+cortex-m = "0.7"
+critical-section = { version = "1.2", features = ["restore-state-u32"] }
+embassy-nrf = { workspace = true, features = ["unstable-pac"] }

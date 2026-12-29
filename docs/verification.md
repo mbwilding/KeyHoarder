@@ -8,7 +8,7 @@ The physical browser and Linux checks below used [build 0.1.41](https://github.c
 
 | Platform | Verified | Still to check on hardware |
 | --- | --- | --- |
-| Desktop Chrome on Linux | WebHID selection, opening one keyboard directly, and reloading three connected keyboards on Home with both Defy battery readings | Live edits, discard, save and reconnect after a power cycle |
+| Desktop Chrome on Linux | WebHID selection, opening one keyboard directly, and reloading three connected keyboards in the previous Home view with both Defy battery readings | Live edits, discard, save and reconnect after a power cycle |
 | Linux x86_64 | Packaged app discovered all three keyboards. The Defy reconnected in the app with both ZSA keyboards still available | Edits, discard, save, restart and physical unplug and reconnect |
 | Windows x64 | Automated HID and installer tests. The executable includes the Visual C++ runtime | Launch, permissions, discovery, editing, reconnect and installation |
 | macOS on Intel and Apple silicon | Automated HID and installer tests on Intel. Universal bundle and ad hoc signature verified | Launch, permissions, discovery, editing, reconnect and installation on both architectures |
@@ -23,18 +23,18 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 | --- | --- | --- |
 | [Defy with Wireless Neuron](devices/dygma/defy.md) | Typing over cable, RF and Bluetooth. A website update preserved settings. RF brightness, lighting during reload and stock recovery have worked | First installation from a custom stock layout, update of both scanners, two stage Bazecor recovery and restoration of the layout |
 | [Defy with Wired Neuron](devices/dygma/defy.md#wired-neuron-installation-and-updates) | Experimental release with simulated USB and scanner tests only | Stock 2.6.0 installation, skipping matching halves, automatic restart into RPI-RP2, both socket orders, typing and lighting, save across power cycles, restoration of the Neuron and both scanners in [the wired recovery procedure](devices/dygma/defy.md#wired-neuron) |
-| [Voyager](devices/zsa/voyager.md) with STM32 and Ignition | KeyHoarder operation and stock recovery through Oryx | Guided installation, Flash key, update and rollback |
+| [Voyager Classic](devices/zsa/voyager-classic.md) with STM32 and Ignition | KeyHoarder operation and stock recovery through Oryx | Guided installation, Flash key, update and rollback |
 | [Moonlander Mark I](devices/zsa/moonlander.md) revision A | KeyHoarder operation and stock recovery through Oryx | Guided installation, speaker and lighting controls, update and rollback |
-| [Corne Mini Choc](devices/foostan/corne-mini.md) | Virtual layout only | No firmware installer or live device support |
+| [Corne Mini (36 keys)](devices/foostan/corne-mini-36.md) | Both nice!nano controllers with S140 6.1.1 flashed over UF2. On Linux, the HID client read all layers, reverted a temporary name change, saved a custom layout to flash and verified the settings after reopening the connection. The left controller reported the outer top keys on both halves, the right key over radio while the left thumb held NavNum, and the return to Base | Bluetooth pairing, live edits, switching hosts, simultaneous split radio traffic, battery calibration, pairing and updating with the new UF2 installer, all switches, sustained typing, link loss, settings after reset and ZMK recovery |
 
 ### Wireless Defy limitations
 
 * A half can occasionally stay dark after docking. The cause is unresolved.
 * One or both halves have stopped responding on RF, including after an idle period. In [simulation](harness.md#defy-scanner), a brief outage missed by the Neuron prevented wake on scanner 0.1.43. Scanner 0.1.49 recovered on the first key. The cause on hardware is unconfirmed. With the computer awake, test the first press and release on each side after six and eleven idle minutes at the default settings. Check both sets of lights and battery updates during extended RF use.
-* After a minute on battery, hover over each half’s gauge on Home, in the header and under **Settings → Battery**. Check that the measured voltage can change when the lights go out without the percentage jumping up. Check that reconnecting a charger permits the estimate to rise and that a disconnected half has no voltage tooltip.
+* After a minute on battery, hover over each half’s gauge in **Details**, in the header and under **Settings → Battery**. Check that the measured voltage can change when the lights go out without the percentage jumping up. Check that reconnecting a charger permits the estimate to rise and that a disconnected half has no voltage tooltip.
 * The Neuron light and battery drain still need a hardware check. Set each wireless timer to one minute. Check that the Neuron stays steady after one minute, fades after two and returns to steady on the first key. Repeat on RF and docked Bluetooth. Check that low battery changes green to red in both states and that the Bluetooth prompt stays orange.
 * The top right confirmation key and recovery after an interrupted scanner update still need physical verification.
-* The factory layout retains the stock battery display key for compatibility. It has no effect. Read battery levels on Home.
+* The factory layout retains the stock battery display key for compatibility. It has no effect. Read battery levels in **Details**.
 
 ## Test a candidate before publishing
 

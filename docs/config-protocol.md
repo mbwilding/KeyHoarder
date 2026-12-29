@@ -4,7 +4,7 @@ The desktop and web apps use the same framed HID requests for editing. The brows
 
 ## Interface
 
-The device has two USB interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/dygma/defy/neuron-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
+The device has two USB interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/targets/defy-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
 Use one configuration client per keyboard at a time. Authenticated Bluetooth connections that expose the configuration service carry the same protocol. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
 
@@ -50,7 +50,7 @@ The `Overlay { toggle, held }` event reports a resolved action to a `WatchKeys` 
 
 The desktop app derives typing speed and keystroke labels from `Keys` changes, the current layer and the connected keyboard’s layout. The event reports physical positions. It does not contain the text an application receives.
 
-While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager and Defy, even though their keymap indices are 12 and 16 respectively.
+While subscribed with `WatchKeys`, a client receives `Keys` as 16 bytes. Each matrix row occupies a little endian `u16`. Column zero is the low bit. Ignore unused columns and rows. Use [key_bit](../crates/config-protocol/src/lib.rs) to map a keymap position to its byte and mask. The first switch in the second row uses bit zero of byte 2 on both the Voyager Classic and Defy, even though their keymap indices are 12 and 16 respectively.
 
 A change marks the bitmap pending and the next send carries the state at that moment, so a slow reader sees the latest state and never fills the queue. KeyHoarder subscribes after loading settings and keeps the subscription across page changes. It starts the editor on the layer returned by `Layers`. A new `Layer` event updates the editor without sending a command back. Repeated reports of the same layer leave a manual selection alone.
 
@@ -58,7 +58,7 @@ A change marks the bitmap pending and the next send carries the state at that mo
 
 After `Describe`, the Configurator requests a snapshot of live settings, including unsaved edits. One `ReadRecord` request returns consecutive messages with the same request ID. Each message starts its own frame sequence. The client checks offsets, a constant total and the 8192 byte protocol limit. It checks the length and CRC32 against the snapshot before decoding. A partial or changed record cannot populate the cache.
 
-The Neuron encodes and checksums the record in 64 byte pieces, servicing other tasks between pieces. A Defy scanner abandons its cable after 16 blank retries. Keep uninterrupted Neuron work well under 2 ms. The [scanner simulation](../firmware/dygma/defy/rp2040/src/board/tests.rs) checks that short repeated delays preserve typing and lighting. A 2.7 ms stall can interrupt the simulated link. Actual timing depends on hardware and load.
+The Neuron encodes and checksums the record in 64 byte pieces, servicing other tasks between pieces. A Defy scanner abandons its cable after 16 blank retries. Keep uninterrupted Neuron work well under 2 ms. The [scanner simulation](../firmware/boards/defy-half/tests.rs) checks that short repeated delays preserve typing and lighting. A 2.7 ms stall can interrupt the simulated link. Actual timing depends on hardware and load.
 
 The Configurator keeps up to four records in memory. A matching device description, chip ID, length and checksum skip the stream on reload. Layer state, save status, battery telemetry and event subscriptions still refresh. USB HID and authenticated Bluetooth use the same requests.
 
@@ -72,7 +72,7 @@ The Defy scanner reports the percentage and two bytes of voltage in little endia
 
 On the Defy, starting either battery subscription schedules a level request for each active RF half using the KeyHoarder session protocol. An incoming level cancels the request. A missing reply allows one retry after a second. The initial snapshot can still contain the cached level. A corrected percentage arrives as an event. `RefreshBattery` requests charging status separately.
 
-Older firmware can reject `WatchTelemetry`. The Configurator then uses `WatchBattery`, which omits the link type. It requests a fresh `Telemetry` snapshot after a battery event, on opening Home or the Battery tab, or when the user chooses **Refresh status**. If another event arrives during a read, the Configurator drops the outdated reply and requests one more snapshot. A link change alone can go unnoticed until the next read.
+Older firmware can reject `WatchTelemetry`. The Configurator then uses `WatchBattery`, which omits the link type. It requests a fresh `Telemetry` snapshot after a battery event, on opening the keyboard menu or the Battery tab, or when the user chooses **Refresh status**. If another event arrives during a read, the Configurator drops the outdated reply and requests one more snapshot. A link change alone can go unnoticed until the next read.
 
 A split board reports left and right independently. A single battery uses the first slot. The client treats missing percentages as unknown. Boards without battery support omit the battery controls.
 

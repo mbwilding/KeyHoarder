@@ -83,7 +83,7 @@ fn connect(found: &Found) -> Result<hid::Connection, String> {
         if error.kind() == std::io::ErrorKind::PermissionDenied {
             return tr!(
                 "native.no_permission_to_open_found_path_display",
-                path = found.path.display()
+                path = found.name
             );
         }
         let advice = if cfg!(target_os = "macos") {
@@ -265,7 +265,7 @@ pub(crate) fn restore_settings(
             match result {
                 Ok(found) => {
                     s.cancel_install();
-                    s.go(Page::Devices);
+                    s.page = Page::Layout;
                     s.connect_to(&found);
                     s.notify(
                         Tone::Good,
@@ -314,7 +314,8 @@ fn discovery_filters_unregistered_usb_collections_and_restores_over_usb_only() {
     };
     assert!(identify(endpoint((0xffff, 0xffff))).is_none());
     let wired = identify(endpoint(usb)).unwrap();
-    assert_eq!(wired.name, keyboards::ZSA_VOYAGER.name);
+    assert_eq!(wired.name, keyboards::ZSA_VOYAGER_CLASSIC.name);
+    assert_eq!(wired.description(), "USB");
     let wireless = identify(hid::Endpoint {
         path: "bt".into(),
         usb: None,
@@ -323,6 +324,7 @@ fn discovery_filters_unregistered_usb_collections_and_restores_over_usb_only() {
     })
     .unwrap();
     assert_eq!(wireless.connection_label(), "Bluetooth");
+    assert_eq!(wireless.description(), "Bluetooth");
     assert_eq!(installed(vec![wireless.clone()], usb), Ok(None));
     assert_eq!(
         installed(vec![wireless, wired.clone()], usb),
@@ -339,7 +341,7 @@ fn failed_save_preserves_live_edits_for_backup_and_retry() {
     use config_protocol::{MAX_MESSAGE, Request, Response, SaveState, decode, encode};
 
     let mut state = State::new();
-    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    state.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let baseline = state.baseline.clone();
     state.set_key(0, 17, 4);
     let edited = state.record().unwrap();
@@ -384,7 +386,7 @@ fn colour_drags_keep_only_the_latest_preview_while_waiting_for_a_reply() {
     use config_protocol::{Request, Table, decode};
 
     let mut state = State::new();
-    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    state.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     state.open_colors();
     state.choose_color(1);
     let (worker, queue) = Worker::queued();

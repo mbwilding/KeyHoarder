@@ -2,7 +2,7 @@
 //! protocol, and results are read back from the simulated settings.
 
 mod hardware;
-mod home;
+mod keyboard_menu;
 mod macro_drag;
 mod overlay;
 mod session;
@@ -22,6 +22,7 @@ fn sized(state: State, size: (f32, f32)) -> Runtime<State> {
     };
     let mut rt = Runtime::new(state, crate::ui::view, size, env);
     rt.poll = Some(crate::poll);
+    rt.hooks.on_key_capture = Some(crate::capture_tab);
     rt.on_key = Some(|s, event, _| s.record_key(event));
     settle(&mut rt);
     rt
@@ -67,13 +68,24 @@ fn choose_virtual(rt: &mut Runtime<State>, board: &keyboards::Keyboard) {
     click_visible(rt, &format!("virtual/{}/{}", board.vendor, board.model));
 }
 
-fn open_home(rt: &mut Runtime<State>) {
-    click(rt, "nav/Home");
-    assert_eq!(rt.state.page, Page::Devices);
+fn open_keyboards(rt: &mut Runtime<State>) {
+    click(rt, "keyboard-select");
+    assert!(rt.find("keyboard-list").is_some());
+    assert!(rt.find("keyboard").is_some());
+}
+
+fn open_details(rt: &mut Runtime<State>, id: usize) {
+    open_keyboards(rt);
+    click(rt, &format!("details/{id}"));
+    assert!(rt.find("dialog").is_some());
+    assert!(rt.find("keyboard-menu").is_none());
 }
 
 fn click_visible(rt: &mut Runtime<State>, id: &str) {
-    let ([x, y, w, h], _) = rt.presented("page-body").unwrap();
+    let ([x, y, w, h], _) = rt
+        .presented("install-body")
+        .or_else(|| rt.presented("page-body"))
+        .unwrap();
     let (_, centre) = rt.find(id).unwrap();
     if centre >= y + h {
         rt.wheel(x + w / 2., y + h / 2., y + h / 2. - centre);
@@ -289,7 +301,7 @@ fn verified_dfu_offers_connection_to_the_running_keyboard_even_after_cancellatio
             assert!(!rt.state.flash.busy());
         }
         click_visible(&mut rt, "dfu-done");
-        assert_eq!(rt.state.page, Page::Devices);
+        assert_eq!(rt.state.page, Page::Layout);
         assert!(rt.state.install.target.is_none());
     }
 }
@@ -297,14 +309,13 @@ fn verified_dfu_offers_connection_to_the_running_keyboard_even_after_cancellatio
 #[test]
 fn editor_pages_need_a_keyboard() {
     let mut rt = runtime(State::new());
-    assert_eq!(rt.state.page, Page::Devices);
-    assert!(rt.find("nav/Layout").is_none());
-    assert_eq!(rt.state.page, Page::Devices);
+    assert_eq!(rt.state.page, Page::Layout);
+    assert!(rt.find("keyboard-empty").is_some());
     click(&mut rt, "nav/Firmware");
     assert_eq!(rt.state.page, Page::Firmware);
     for target in firmware_installer::targets() {
         let key = format!("stock-{}", target.firmware.artifact);
-        assert!(rt.find("brand/foostan").is_none());
+        assert!(rt.find("brand/foostan").is_some());
         assert!(rt.find(&key).is_none());
         click_visible(&mut rt, &format!("brand/{}", target.keyboard.vendor));
         assert_eq!(
@@ -326,13 +337,13 @@ fn editor_pages_need_a_keyboard() {
         click(&mut rt, "stock-back");
     }
     click(&mut rt, "stock-back");
-    assert_eq!(rt.state.page, Page::Devices);
+    assert_eq!(rt.state.page, Page::Layout);
     assert!(rt.find("virtual/dygma/defy").is_none());
     click(&mut rt, "add-virtual");
-    assert!(rt.find("virtual/zsa/voyager").is_none());
+    assert!(rt.find("virtual/zsa/voyager-classic").is_none());
     click_visible(&mut rt, "brand/zsa");
     assert!(rt.find("virtual/dygma/defy").is_none());
-    assert!(rt.find("virtual/zsa/voyager").is_some());
+    assert!(rt.find("virtual/zsa/voyager-classic").is_some());
     assert!(rt.find("virtual/zsa/moonlander").is_some());
     click(&mut rt, "virtual-back");
     assert!(rt.find("brand/zsa").is_some());
@@ -588,7 +599,7 @@ fn live_keys_match_each_physical_switch_in_the_firmware_row_bitmap() {
 #[test]
 fn voyager_live_thumb_keys_and_both_halves_ignore_unused_bits() {
     let mut state = State::new();
-    state.connect_virtual(&keyboards::ZSA_VOYAGER);
+    state.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let mut rows = [0u8; protocol::KEY_BYTES];
     rows[1] = 0xf8;
     rows[2] = 1;
@@ -663,12 +674,12 @@ fn layer_selection_and_events_stay_in_sync_through_reload_and_dialogs() {
     change(&mut rt, State::reload);
     assert_eq!(rt.state.ui.layer, 2);
     let id = rt.state.id;
-    open_home(&mut rt);
-    assert!(rt.find(&format!("home-preview/{id}")).is_some());
+    open_keyboards(&mut rt);
+    assert!(rt.find(&format!("keyboard-preview/{id}")).is_some());
     change(&mut rt, |s| {
         s.route(id, |s| s.device_event(protocol::Event::Layer(1)))
     });
-    click(&mut rt, &format!("edit-device/{id}"));
+    click(&mut rt, &format!("switch/{id}"));
     assert_eq!(rt.state.ui.layer, 1);
     assert_eq!(rt.state.ready().unwrap().active_layer, Some(1));
     click(&mut rt, "layer-select");
@@ -1897,7 +1908,7 @@ fn rgbw_fields_preview_then_commit_on_blur_or_enter() {
 
 #[test]
 fn rgb_keyboards_exclude_white_and_reject_rgbw_codes() {
-    for board in [&keyboards::ZSA_VOYAGER, &keyboards::ZSA_MOONLANDER] {
+    for board in [&keyboards::ZSA_VOYAGER_CLASSIC, &keyboards::ZSA_MOONLANDER] {
         let mut s = State::new();
         s.connect_virtual(board);
         let mut rt = runtime(s);
@@ -2513,7 +2524,7 @@ fn flash_is_a_key_assignment_on_each_keyboard() {
         assert_eq!(rt.state.flash, crate::app::Flash::Idle);
         rt.state.reload();
         assert_eq!(rt.state.ready().unwrap().key(0, pos), BOOTLOADER);
-        if board.vendor == "zsa" && matches!(board.model, "voyager" | "moonlander") {
+        if board.vendor == "zsa" && matches!(board.model, "voyager-classic" | "moonlander") {
             assert_eq!(
                 board.layers[2].keys[usize::from(board.columns) - 1],
                 BOOTLOADER
@@ -2525,7 +2536,7 @@ fn flash_is_a_key_assignment_on_each_keyboard() {
 #[test]
 fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
     let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let mut rt = runtime(s);
     click(&mut rt, "nav/Firmware");
     assert!(rt.find("flash-instructions").is_some());
@@ -2535,10 +2546,10 @@ fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
 }
 
 #[test]
-fn corne_mini_previews_the_keyboard_hoarders_zmk_layout() {
+fn corne_mini_uses_the_live_bluetooth_action() {
     let mut rt = runtime(State::new());
     click(&mut rt, "add-virtual");
-    choose_virtual(&mut rt, &keyboards::FOOSTAN_CORNE_MINI);
+    choose_virtual(&mut rt, &keyboards::FOOSTAN_CORNE_MINI_36);
     let kb = rt.state.ready().unwrap();
     let board = kb.layout.unwrap();
     assert_eq!((board.keys.len(), board.leds), (36, 0));
@@ -2568,12 +2579,15 @@ fn corne_mini_previews_the_keyboard_hoarders_zmk_layout() {
         (1, 19, "4/RCtrl"),
         (2, 1, "Shift+1"),
         (2, 34, "Shift+Backslash"),
-        (3, 34, "Bootloader"),
+        (3, 25, "Bluetooth"),
         (4, 19, "LeftClick"),
     ] {
         assert_eq!(kb.key(layer, pos), hid_reports::names::code(name).unwrap());
     }
-    assert_eq!(kb.key(3, 17), 0xf014);
+    assert!(board.features.bluetooth);
+    for model in ["corne-mini", "corne-mini-usb", "corne-mini-36"] {
+        assert_eq!(keyboards::find("foostan", model), Some(board));
+    }
     for pos in 0..48 {
         let visible = if pos < 36 {
             (1..=10).contains(&(pos % 12))
@@ -2591,7 +2605,7 @@ fn corne_mini_previews_the_keyboard_hoarders_zmk_layout() {
 #[test]
 fn corne_middle_thumbs_reach_system_in_either_order() {
     let mut state = State::new();
-    state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI);
+    state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
     for (key, layer) in [
         (40, 1),
         (43, 3),
@@ -2662,7 +2676,7 @@ fn moonlander_preserves_oryx_keys_and_switches_layers() {
 #[test]
 fn restoring_voyager_preserves_another_keys_custom_multi_action() {
     let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     s.set_key(1, 1, kc::MULTI_ACTION);
     s.ui.selected = Some(0);
     s.select_slot(1);
@@ -2680,10 +2694,12 @@ fn restoring_voyager_preserves_another_keys_custom_multi_action() {
 #[test]
 fn a_virtual_voyager_loads_its_factory_layers() {
     let mut s = State::new();
-    s.connect_virtual(&keyboards::ZSA_VOYAGER);
+    s.connect_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let mut rt = runtime(s);
     let kb = rt.state.ready().unwrap();
-    assert_eq!(kb.layout.unwrap().name, "ZSA Voyager");
+    assert_eq!(kb.layout.unwrap().name, "ZSA Voyager Classic");
+    assert_eq!(kb.layout.unwrap().display_name, "ZSA Voyager Classic");
+    assert_eq!(kb.device.model, "voyager-classic");
     let moonlander = keyboards::ZSA_MOONLANDER;
     for (layer, position, entry) in [
         (0, 1, 9),
@@ -2702,7 +2718,10 @@ fn a_virtual_voyager_loads_its_factory_layers() {
     }
     assert_eq!(kb.led_color(2, 6), None);
     assert_eq!(kb.positions(), 60);
-    assert_eq!(kb.keys[..60], *keyboards::ZSA_VOYAGER.layers[0].keys);
+    assert_eq!(
+        kb.keys[..60],
+        *keyboards::ZSA_VOYAGER_CLASSIC.layers[0].keys
+    );
     assert_eq!(kb.key(0, 0), kc::MULTI_ACTION);
     assert_eq!(kb.multi_actions, [[0x2e, 0x29, 1, 1, 1]]);
     assert_eq!(
@@ -2710,7 +2729,10 @@ fn a_virtual_voyager_loads_its_factory_layers() {
         [0x4302, 0xf005, 0x4300, 0xf006, 0xf003, 0xf004]
     );
     assert_eq!(kb.keys[159..162], [0xf000, 0xf001, 0xf002]);
-    assert_eq!(kb.keys[60..120], *keyboards::ZSA_VOYAGER.layers[1].keys);
+    assert_eq!(
+        kb.keys[60..120],
+        *keyboards::ZSA_VOYAGER_CLASSIC.layers[1].keys
+    );
     assert_eq!(kb.keys[52], 51218 + 0x100 + 0x28);
     rt.state.go(Page::Layout);
     settle(&mut rt);
@@ -2719,7 +2741,7 @@ fn a_virtual_voyager_loads_its_factory_layers() {
 #[test]
 fn virtual_zsa_backups_restore_keys_and_colours() {
     for (board, sizes) in [
-        (&keyboards::ZSA_VOYAGER, (1200, 520)),
+        (&keyboards::ZSA_VOYAGER_CLASSIC, (1200, 520)),
         (&keyboards::ZSA_MOONLANDER, (1600, 720)),
     ] {
         let mut s = State::new();
@@ -3021,21 +3043,42 @@ fn dropdowns_dismiss_without_consuming_an_outside_click() {
 }
 
 #[test]
-fn the_macro_dropdown_closes_when_focus_tabs_away() {
-    let mut s = State::new();
-    crate::demo_macros(&mut s);
-    let mut rt = runtime(s);
+fn tab_does_not_walk_the_layout_or_move_focus_out_of_the_menu() {
+    let focused = |rt: &Runtime<State>| {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.focused)
+            .and_then(|e| e.key)
+    };
+    let mut rt = runtime(connected());
+    for shift in [false, true] {
+        press(
+            &mut rt,
+            rune::Key::Tab,
+            rune::Mods {
+                shift,
+                ..Default::default()
+            },
+        );
+        assert_eq!(focused(&rt), None);
+    }
+    click(&mut rt, "key/17");
+    let before = focused(&rt);
+    press(&mut rt, rune::Key::Tab, Default::default());
+    assert_eq!(focused(&rt), before);
+    change(&mut rt, crate::demo_macros);
     click(&mut rt, "macro-select");
-    assert!(rt.find("menu").is_some());
-    rt.key(rune::KeyEvent {
-        key: rune::Key::Tab,
-        mods: rune::Mods {
+    let before = focused(&rt);
+    press(
+        &mut rt,
+        rune::Key::Tab,
+        rune::Mods {
             shift: true,
             ..Default::default()
         },
-    });
-    settle(&mut rt);
-    assert!(rt.find("menu").is_none());
+    );
+    assert_eq!(focused(&rt), before);
+    assert!(rt.find("menu").is_some());
 }
 
 #[test]
@@ -3332,16 +3375,14 @@ fn desktop_updates_follow_the_global_preference_across_keyboards() {
     assert!(rt.find("desktop-updates").is_none());
     assert!(rt.find("appearance").is_none());
     click(&mut rt, "nav/Layout");
-    click(&mut rt, "nav/Home");
-    assert!(rt.find("desktop-download").is_some());
     click(&mut rt, "app-settings");
     assert!(rt.find("settings-download").is_some());
     click(&mut rt, "desktop-updates");
     assert!(!rt.state.manager.updates.enabled);
-    assert!(rt.find("desktop-download").is_none());
-    change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER));
+    assert!(rt.find("settings-download").is_none());
+    click(&mut rt, "settings-close");
+    change(&mut rt, |s| s.add_virtual(&keyboards::ZSA_VOYAGER_CLASSIC));
     assert!(rt.find("desktop-badge").is_none());
-    click(&mut rt, "nav/Home");
     click(&mut rt, "app-settings");
     click(&mut rt, "desktop-updates");
     assert!(rt.state.manager.updates.enabled);
@@ -3676,8 +3717,6 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
     use crate::ui::theme::Theme;
     let mut rt = runtime(connected());
     let original = rt.state.record().unwrap();
-    let edit = format!("edit-device/{}", rt.state.id);
-    click(&mut rt, "nav/Home");
     assert_eq!(rt.state.manager.appearance, Theme::System);
     rt.set_system_dark(false);
     settle(&mut rt);
@@ -3704,7 +3743,6 @@ fn theme_picker_defaults_to_system_and_respects_manual_overrides() {
         }
     }
     click(&mut rt, "settings-close");
-    click(&mut rt, &edit);
     assert_eq!(rt.state.record().unwrap(), original);
     assert!(!rt.state.ready().unwrap().dirty);
 }
@@ -3729,9 +3767,7 @@ fn login_preferences_are_available_without_a_keyboard() {
     state.manager.startup.status = Some(rune::LoginItemStatus::Disabled);
     let mut rt = runtime(state);
     click(&mut rt, "app-settings");
-    assert!(rt.state.manager.startup.open_editor);
-    click(&mut rt, "open-single-keyboard");
-    assert!(!rt.state.manager.startup.open_editor);
+    assert!(rt.find("open-single-keyboard").is_none());
     assert!(rt.find("start-at-login").is_some());
     assert!(!rt.state.manager.startup.close_to_tray);
     click(&mut rt, "close-to-tray");
@@ -3745,7 +3781,7 @@ fn login_preferences_are_available_without_a_keyboard() {
 }
 
 #[test]
-fn home_preferences_and_theme_menu_stay_on_screen() {
+fn app_preferences_and_theme_menu_stay_on_screen() {
     for size in [
         (1888., 654.),
         (1024., 700.),

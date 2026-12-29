@@ -32,9 +32,7 @@ impl Found {
     }
 
     pub fn description(&self) -> String {
-        #[cfg(target_os = "linux")]
-        return self.path.display().to_string();
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(not(target_arch = "wasm32"))]
         return self.connection_label().to_owned();
         #[cfg(target_arch = "wasm32")]
         tr!(

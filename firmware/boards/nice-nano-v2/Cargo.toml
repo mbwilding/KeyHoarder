@@ -1,0 +1,15 @@
+[package]
+name = "nice-nano-v2"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hardware-profiles.workspace = true
+
+[target.thumbv7em-none-eabihf.dependencies]
+cortex-m = "0.7"
+keyboard-links.workspace = true
+embassy-nrf = { workspace = true, features = ["nrf52840", "unstable-pac"] }
+embassy-time.workspace = true
+mcu-nrf52 = { path = "../../mcu/nrf52" }

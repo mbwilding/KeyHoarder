@@ -1,0 +1,62 @@
+[package]
+name = "nice-nano-split"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nice-nano-split"
+test = false
+bench = false
+required-features = ["device"]
+
+[features]
+device = []
+left = ["mcu-nrf52/softdevice",
+    "dep:usb-composite", "dep:settings-store", "dep:embassy-embedded-hal",
+    "dep:keyboard-settings", "dep:keyboard-s140",
+    "dep:keyboard-engine", "dep:embedded-storage-async", "dep:embassy-sync",
+]
+
+[build-dependencies]
+keyboards.workspace = true
+
+[dependencies]
+corne = { path = "../../shields/corne" }
+split-radio = { path = "../../../crates/split-radio" }
+zeroize = { version = "1.9", default-features = false }
+keyboard-bluetooth.workspace = true
+split-matrix.workspace = true
+keyboard-links = { workspace = true, features = ["voltage"] }
+
+[dev-dependencies]
+keyboards.workspace = true
+
+[target.thumbv7em-none-eabihf.dependencies]
+nice-nano-v2 = { path = "../../boards/nice-nano-v2" }
+cortex-m = "0.7"
+cortex-m-rt = { version = "0.7", features = ["set-sp", "set-vtor"] }
+embassy-executor = { workspace = true, features = ["platform-cortex-m", "executor-thread"] }
+embassy-nrf = { workspace = true, features = ["nrf52840", "time-driver-rtc1", "unstable-pac"] }
+
+mcu-nrf52 = { path = "../../mcu/nrf52" }
+keyboard-s140 = { workspace = true, features = ["ble-config"], optional = true }
+embassy-sync = { workspace = true, optional = true }
+keyboard-engine = { workspace = true, features = ["pairing-key"], optional = true }
+embedded-storage-async = { workspace = true, optional = true }
+embassy-time.workspace = true
+keyboards.workspace = true
+usb-composite = { optional = true, workspace = true, features = ["first-save", "loader-key", "ble-config", "voltage"] }
+settings-store = { workspace = true, optional = true }
+embassy-embedded-hal = { version = "0.6", optional = true }
+embassy-futures.workspace = true
+keyboard-settings = { workspace = true, optional = true }
+
+[target.'cfg(not(target_os = "none"))'.dev-dependencies]
+embassy-usb.workspace = true
+config-protocol.workspace = true
+embassy-futures.workspace = true
+keyboard-settings.workspace = true
+usb-composite = { workspace = true, features = ["ble-replay", "first-save", "voltage"] }
+keyboard-engine = { workspace = true, features = ["pairing-key"] }
+usb-sim.workspace = true

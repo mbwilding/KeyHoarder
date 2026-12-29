@@ -26,7 +26,7 @@ impl ColorMap {
     }
 
     pub fn load_packed(&mut self, bytes: &[u8]) {
-        let n = bytes.len().min(Self::BYTES);
+        let n = bytes.len().min(self.0.len());
         self.0[..n].copy_from_slice(&bytes[..n]);
         self.0[n..].fill(0);
     }

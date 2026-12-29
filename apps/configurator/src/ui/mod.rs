@@ -3,9 +3,8 @@
 
 pub mod components;
 #[cfg(not(target_arch = "wasm32"))]
-mod desktop;
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod overlay;
+mod settings;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod window;
 #[cfg(not(target_arch = "wasm32"))]
@@ -195,12 +194,17 @@ fn header(s: &State, p: &Palette, tools: Option<El>, available: f32) -> (El, f32
 fn installing(s: &State) -> bool {
     s.page == Page::Firmware
         && s.ready().is_none()
-        && (s.install.target.is_some() || s.flash == crate::app::Flash::Idle)
+        && (s.install.selected() || s.flash == crate::app::Flash::Idle)
 }
 
 fn page(s: &State, p: &Palette, space: &Space) -> El {
     if installing(s) {
-        return pages::firmware::first_install(s, p);
+        return if let Some(session) = s.sessions().next() {
+            pages::layout::view(session, p, space)
+        } else {
+            pages::devices::view(s, p, space.height)
+        }
+        .inert();
     }
     if s.is_reading() {
         return col()
@@ -209,7 +213,7 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
             .center()
             .child(el().w_full().max_w(480.).child(surface::reading(p, s)));
     }
-    if s.ready().is_some() {
+    if s.ready().is_some() && !s.ui.choosing_virtual {
         pages::layout::view(s, p, space)
     } else {
         pages::devices::view(s, p, space.height)
@@ -218,11 +222,7 @@ fn page(s: &State, p: &Palette, space: &Space) -> El {
 
 fn dismiss(s: &mut State) {
     if !s.flash.busy() {
-        s.go(if s.ready().is_some() {
-            Page::Layout
-        } else {
-            Page::Devices
-        });
+        s.go(Page::Layout);
     }
 }
 
@@ -232,14 +232,11 @@ struct Workspace {
     icon: components::Icon,
     title: String,
     body: El,
-    close: &'static str,
+    action: El,
     dismiss: fn(&mut State),
 }
 
 fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
-    if installing(s) {
-        return None;
-    }
     let padding = if narrow() {
         10.
     } else if space.height < 700. {
@@ -248,9 +245,11 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
         20.
     };
     let old = room();
+    let close = |key: &'static str, action: fn(&mut State)| {
+        controls::outline(p, key, tr!("ui.close"), !s.flash.busy(), action)
+    };
     let panel = match s.page {
-        #[cfg(not(target_arch = "wasm32"))]
-        _ if let Some(panel) = s.ui.desktop_panel => {
+        _ if let Some(panel) = s.ui.panel => {
             let width = space.width.min(panel.width());
             ROOM.set((width - 2. * padding).max(1.));
             Workspace {
@@ -259,13 +258,25 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                 icon: panel.icon(),
                 title: panel.title().into(),
                 body: panel.body(s, p, space.height - 2. * padding - p.button_height() - 14.),
-                close: "settings-close",
+                action: close("settings-close", State::close_panel),
                 dismiss: State::close_panel,
             }
         }
-        Page::Devices => return pages::devices::details(s, p, space.height),
-        Page::Layout => return None,
+        Page::Layout => return pages::devices::details(s, p, space.height),
         Page::Preferences if s.ready().is_none() => return None,
+        Page::Firmware if installing(s) => {
+            let width = space.width.min(780.);
+            ROOM.set((width - 2. * padding).max(1.));
+            Workspace {
+                width,
+                frame: col().max_h(space.height.min(800.)),
+                icon: nav::page_icon(Page::Firmware),
+                title: tr!("devices.install_firmware").into(),
+                body: pages::firmware::first_install(s, p),
+                action: pages::firmware::install_navigation(s, p),
+                dismiss: pages::firmware::dismiss_install,
+            }
+        }
         Page::Preferences | Page::Firmware => {
             let preferences = s.page == Page::Preferences;
             let width = space.width.min(if preferences { 1030. } else { 800. });
@@ -287,11 +298,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                 body,
                 title,
                 icon: nav::page_icon(s.page),
-                close: if s.ready().is_some() {
-                    "nav/Layout"
-                } else {
-                    "nav/Devices"
-                },
+                action: close("nav/Layout", dismiss),
                 dismiss,
             }
         }
@@ -331,13 +338,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
                     .radius(14.)
                     .modal(true, panel.dismiss)
                     .on_press(|_: &mut State| {})
-                    .child(header.child(controls::outline(
-                        p,
-                        panel.close,
-                        tr!("ui.close"),
-                        !s.flash.busy(),
-                        panel.dismiss,
-                    )))
+                    .child(header.child(panel.action))
                     .child(panel.body),
             ),
     )

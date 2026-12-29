@@ -202,6 +202,16 @@ impl Events {
         self.configured.get() && !self.suspended.get()
     }
 
+    pub fn status(&self, host: keyboard_links::Host) -> keyboard_links::Status {
+        keyboard_links::Status {
+            host,
+            online: self.online(),
+            layer: self.keyboard.borrow().top_layer(),
+            locks: self.leds(),
+            halves: self.telemetry.get(),
+        }
+    }
+
     pub fn leds(&self) -> u8 {
         self.leds.get()
     }
@@ -911,4 +921,30 @@ impl Events {
     pub fn registration_telemetry(&self) -> keyboard_links::Telemetry {
         self.telemetry.get()
     }
+}
+
+#[test]
+fn peripheral_status_does_not_consume_configuration_events_or_lighting() {
+    use keyboard_links::{Host, Link, Telemetry};
+    let events = Events::new();
+    let mut halves = Telemetry::default();
+    halves.right.connected = true;
+    halves.right.level = Some(65);
+    halves.right.link = Link::Radio;
+    events.set_telemetry(halves);
+    assert!(!events.status(Host::Usb).online);
+    events.set_configured(true);
+    events.leds.set(2);
+    let _lighting = events.display.borrow_mut();
+    let host = Host::Bluetooth { slot: 2 };
+    let status = events.status(host);
+    assert!(status.online);
+    assert_eq!(status.host, host);
+    assert_eq!(status.layer, events.keyboard.borrow().top_layer());
+    assert_eq!(status.locks, 2);
+    assert_eq!(status.halves, halves);
+    assert_eq!(
+        events.take_config_event(),
+        Some(config_protocol::Event::Layer(status.layer))
+    );
 }

@@ -1,15 +1,18 @@
-//! Home and the virtual keyboard picker.
+//! Keyboard selection, connection and setup.
 
 use crate::app::{Link, State};
 use crate::device;
 use crate::i18n::{LANGUAGE, language_name};
-use crate::ui::components::{battery, catalogue, controls, keyboard, nav, select, surface};
+use crate::ui::components::{
+    Icon, battery, catalogue,
+    controls::{self, Scroll},
+    keyboard, nav, select, surface,
+};
 use crate::ui::pages::body;
 use crate::ui::theme::{self, Palette};
 use rune::{El, col, el, row, text};
 
 const SPACING: f32 = 12.;
-const PREVIEW_INSET: f32 = 10.;
 
 fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
     let narrow = crate::ui::room() < 440.;
@@ -28,238 +31,219 @@ fn fact(p: &Palette, label: &str, value: impl Into<String>) -> El {
         )
 }
 
-#[derive(Clone, Copy)]
-struct CardSize {
-    width: f32,
-    preview: f32,
-    padding: f32,
-    gap: f32,
-}
-
-fn device_grid(s: &State, p: &Palette, width: f32, height: f32, count: usize) -> El {
-    const GAP: f32 = 16.;
-    const MIN_CARD_WIDTH: f32 = 307.;
-    let capacity = (((width + GAP) / (MIN_CARD_WIDTH + GAP)) as usize).clamp(1, count);
-    let mut details = 0_f32;
-    let mut aspect = f32::INFINITY;
-    for session in s.sessions() {
-        let kb = session.ready().unwrap();
-        let mut extra = 0.;
-        if kb.battery_sides().is_some() {
-            extra += 72.;
-            if session.needs_link_refresh() {
-                extra += p.button_height() + 6.;
-            }
-        }
-        if let Some(layout) = kb.layout {
-            aspect = aspect.min(layout.width / layout.height);
-            if layout.experimental {
-                extra += 30.;
-            }
-        }
-        details = details.max(extra);
-    }
-    let fit = |columns: usize| {
-        let rows = count.div_ceil(columns);
-        let columns = count.div_ceil(rows);
-        let available = (width + GAP) / columns as f32 - GAP;
-        let height = (height + GAP) / rows as f32 - GAP;
-        let (padding, gap) = if height < 640. { (12., 8.) } else { (16., 12.) };
-        let controls = 48. + p.button_height() + padding * 2. + gap * 3.;
-        let inset = 2. * (padding + PREVIEW_INSET);
-        let board_height = (height - controls - details - 2. * PREVIEW_INSET).max(70.);
-        let width = (board_height * aspect + inset)
-            .max(MIN_CARD_WIDTH)
-            .min(available);
-        let preview = board_height.min((width - inset) / aspect) + 2. * PREVIEW_INSET;
-        (
-            columns,
-            CardSize {
-                width,
-                preview,
-                padding,
-                gap,
-            },
-        )
-    };
-    let (columns, size) = (1..=capacity)
-        .map(fit)
-        .max_by(|(_, a), (_, b)| a.preview.total_cmp(&b.preview))
-        .unwrap();
-    el().key("device-grid")
-        .w((size.width + GAP) * columns as f32 - GAP)
-        .self_center()
-        .equal_columns(columns)
-        .gap(GAP)
-        .children(s.sessions().map(|session| connected(p, session, size)))
-}
-
-fn connected(p: &Palette, session: &State, size: CardSize) -> El {
-    let CardSize {
-        width,
-        preview,
-        padding,
-        gap,
-    } = size;
+fn option(p: &Palette, session: &State, current: bool, width: f32) -> El {
     let kb = session.ready().unwrap();
     let id = session.id;
-    let virtual_board = session.simulated();
     let key = |name: &str| format!("{name}/{id}");
-    let label = kb
+    let name = kb
         .layout
         .map_or(tr!("manager.keyboard"), |l| l.display_name);
     let layer = kb.active_layer.map_or_else(
         || tr!("devices.unknown_layer").into(),
         |l| format!("#{}  {}", l + 1, kb.layer_title(l)),
     );
-    let mut card = col()
-        .key(key("session"))
-        .w_full()
-        .padding(padding)
-        .gap(gap)
-        .radius(12.)
-        .fill(p.card)
-        .border(1., p.line)
+    let host = if session.simulated() {
+        session.connection_label().to_owned()
+    } else {
+        tr!(
+            "devices.host_connection",
+            connection = session.connection_label()
+        )
+    };
+    let ink = if current { p.on_selected } else { p.text };
+    let muted = if current { ink } else { p.soft };
+    let preview = (width - 280.).clamp(62., 112.);
+    let mut info = col()
+        .grow(1.)
+        .shrink()
+        .min_w(0.)
+        .gap(4.)
+        .child(text(name).font(theme::STRONG).color(ink).wrap())
         .child(
-            row()
-                .items_center()
-                .gap(8.)
-                .child(
-                    text(label)
-                        .font(if width < 360. {
-                            theme::HEADING
-                        } else {
-                            theme::TITLE
-                        })
-                        .color(p.text)
-                        .grow(1.)
-                        .shrink()
-                        .truncate(),
-                )
-                .children(
-                    controls::firmware_badge(session, p, 24.).map(|(update, badge)| {
-                        let title = format!("{label} · {update}");
-                        el().key(key("session-update"))
-                            .size(30., 30.)
-                            .center()
-                            .role("button")
-                            .label(title.clone())
-                            .help(title)
-                            .focusable(true)
-                            .hover_brightness(1.15)
-                            .child(badge)
-                            .on_press(move |s: &mut State| {
-                                s.edit_session(id);
-                                if s.id == id {
-                                    s.go(crate::app::Page::Firmware);
-                                }
-                            })
-                    }),
-                )
-                .child(
-                    text(if virtual_board {
-                        session.connection_label().to_owned()
-                    } else {
-                        tr!(
-                            "devices.host_connection",
-                            connection = session.connection_label()
-                        )
-                    })
-                    .font(theme::SMALL)
-                    .color(if virtual_board { p.accent_soft } else { p.good }),
-                ),
+            text(format!("{host} · {layer}"))
+                .key(key("preview-layer"))
+                .font(theme::SMALL)
+                .color(muted)
+                .truncate(),
         );
-    if let Some(layout) = kb.layout {
-        if layout.experimental {
-            card = card.child(controls::experimental(p).key(key("experimental")));
-        }
-        card = card.child(
-            el().key(key("home-preview"))
-                .w_full()
-                .h(preview)
-                .center()
-                .fill(p.well)
-                .radius(theme::RADIUS)
-                .child(
-                    keyboard::thumbnail(
-                        p,
-                        layout,
-                        [
-                            width - 2. * (padding + PREVIEW_INSET),
-                            preview - 2. * PREVIEW_INSET,
-                        ],
-                        Some(kb),
-                    )
-                    .key(key("home-keyboard")),
-                ),
+    if kb.dirty {
+        info = info.child(
+            text(tr!("devices.unsaved_changes"))
+                .font(theme::SMALL)
+                .color(if current { ink } else { p.warn })
+                .truncate(),
         );
     }
-    let sub = if kb.dirty {
-        tr!("devices.unsaved_changes").into()
-    } else if virtual_board {
-        tr!(
-            "catalogue.count_keys",
-            count = kb.layout.map_or(0, |l| l.keys.len())
-        )
-    } else if session.focus_target().is_some() {
-        tr!("devices.neuron_version", version = kb.device.version)
-    } else {
-        kb.device.version.clone()
-    };
-    card.child(
-        row()
-            .items_center()
-            .gap(6.)
-            .child(
-                text(layer)
-                    .key(key("preview-layer"))
-                    .font(theme::STRONG)
-                    .color(p.soft)
-                    .grow(1.)
+    if let Some(sides) = kb.battery_sides() {
+        let mut readings = row().gap(6.).items_center();
+        for (index, side) in sides.iter().enumerate() {
+            let gauge = battery::Gauge::new(p, side);
+            let label = gauge.label();
+            let hint = gauge.hint(
+                session,
+                index,
+                format!("{} · {label}", battery::status(side, session.simulated())),
+            );
+            readings = readings.child(
+                row()
+                    .gap(4.)
+                    .items_center()
                     .shrink()
-                    .truncate(),
+                    .help(hint)
+                    .child(gauge.icon())
+                    .child(
+                        text(label)
+                            .font(theme::SMALL)
+                            .color(muted)
+                            .shrink()
+                            .truncate(),
+                    ),
+            );
+        }
+        info = info.child(readings);
+    }
+    if kb.layout.is_some_and(|b| b.experimental) {
+        info = info.child(controls::experimental(p).key(key("experimental")));
+    } else if !session.simulated() && kb.battery_sides().is_none() && !kb.dirty {
+        info = info.child(
+            text(kb.device.version.clone())
+                .font(theme::SMALL)
+                .color(muted)
+                .truncate(),
+        );
+    }
+    let option = row()
+        .key(key("switch"))
+        .role("option")
+        .label(session.session_name())
+        .help(session.device.as_ref().map_or_else(
+            || tr!("nav.virtual_keyboard").to_owned(),
+            device::Found::description,
+        ))
+        .focusable(true)
+        .w_full()
+        .padding(8.)
+        .pr(50.)
+        .gap(if width < 360. { 7. } else { 10. })
+        .items_center()
+        .radius(theme::RADIUS)
+        .fill(if current { p.selected } else { p.raised })
+        .hover_fill(p.option_hover(current))
+        .press_brightness(0.87)
+        .press_scale(0.985)
+        .children(kb.layout.map(|layout| {
+            el().size(preview, 54.)
+                .center()
+                .radius(6.)
+                .fill(p.well)
+                .child(
+                    keyboard::thumbnail(p, layout, [preview - 8., 46.], Some(kb))
+                        .key(key("keyboard-preview")),
+                )
+        }))
+        .child(info)
+        .children((current && width >= 360.).then(|| Icon::Check.draw(ink, 16.)))
+        .on_press(move |s: &mut State| s.edit_session(id));
+    let action = |name: &str, title: &str, image: El| {
+        el().key(key(name))
+            .role("button")
+            .label(title)
+            .help(title)
+            .focusable(true)
+            .size(40., 40.)
+            .center()
+            .radius(theme::RADIUS)
+            .hover_fill(ink.alpha(0.14))
+            .press_fill(ink.alpha(0.24))
+            .press_scale(0.92)
+            .child(image)
+    };
+    let details = action(
+        "details",
+        tr!("devices.details"),
+        Icon::Info.draw(muted, 20.),
+    )
+    .on_press(move |s: &mut State| {
+        s.close_menus();
+        s.ui.details = Some(id);
+    });
+    let update = controls::firmware_badge(session, p, 20.).map(|(title, badge)| {
+        action("session-update", &title, badge).on_press(move |s: &mut State| {
+            s.edit_session(id);
+            if s.id == id {
+                s.go(crate::app::Page::Firmware);
+            }
+        })
+    });
+    let has_update = update.is_some();
+    let actions = col().justify_center().children(update).child(details);
+    el().w_full()
+        .child(option.min_h(if has_update { 84. } else { 72. }))
+        .child(actions.pin(None, Some(0.), Some(5.), Some(0.)))
+}
+
+pub fn menu(s: &State, p: &Palette, height: f32, compact: bool) -> El {
+    let width = crate::ui::room().min(420.);
+    let mut list = col().key("keyboard-list").gap(4.).children(
+        s.sessions()
+            .map(|session| option(p, session, session.id == s.id, width)),
+    );
+    list = connections(s, p, list, true).0;
+    let mut tools = col().gap(6.);
+    #[cfg(target_arch = "wasm32")]
+    if device::supported() {
+        tools = tools.child(controls::primary(
+            p,
+            "connect-keyboard",
+            tr!("devices.connect_usb"),
+            true,
+            |s| {
+                s.close_menus();
+                s.connect();
+            },
+        ));
+    }
+    let pair = || el().w_full().equal_columns(2).gap(6.);
+    tools = tools.child(
+        pair()
+            .child(
+                controls::outline(
+                    p,
+                    "add-virtual",
+                    tr!("devices.add_virtual"),
+                    true,
+                    State::choose_virtual,
+                )
+                .px(4.),
             )
             .child(
-                text(sub)
-                    .key(key("link-line"))
-                    .font(theme::SMALL)
-                    .color(if kb.dirty { p.warn } else { p.muted }),
-            ),
-    )
-    .children(
-        kb.battery_sides()
-            .map(|sides| battery::cards(p, session, sides)),
-    )
-    .child(
-        col().grow(1.).justify_end().child(
-            row()
-                .gap(6.)
-                .items_center()
-                .flex_wrap()
-                .child(controls::danger(
+                controls::outline(
                     p,
-                    key("disconnect"),
-                    if virtual_board {
-                        tr!("devices.remove")
-                    } else {
-                        tr!("devices.disconnect")
-                    },
-                    !session.saving,
-                    move |s| s.remove_session(id),
-                ))
-                .child(el().grow(1.))
-                .child(controls::outline(
-                    p,
-                    key("details"),
-                    tr!("devices.details"),
+                    "install-firmware",
+                    tr!("devices.install_firmware"),
                     true,
-                    move |s| s.ui.details = Some(id),
-                ))
-                .child(controls::edit(p, key("edit-device"), move |s| {
-                    s.edit_session(id)
-                })),
-        ),
-    )
+                    State::show_installer,
+                )
+                .px(4.),
+            ),
+    );
+    if compact {
+        let panels = crate::app::AppPanel::ALL
+            .map(|panel| panel.update_badge(s, p, panel.button(p, false).px(4.)));
+        tools = tools.child(
+            el().w_full()
+                .equal_columns(panels.len())
+                .gap(6.)
+                .children(panels),
+        );
+    }
+    select::menu(p, "keyboard-select", width)
+        .key("keyboard-menu")
+        .max_h((height - 74.).clamp(132., 540.))
+        .gap(8.)
+        .child(list.shrink().min_h(0.).vertical(p))
+        .child(el().w_full().h(1.).fill(p.line))
+        .child(tools)
 }
 
 fn tools(s: &State, p: &Palette) -> El {
@@ -267,82 +251,43 @@ fn tools(s: &State, p: &Palette) -> El {
         return controls::outline(p, "virtual-back", tr!("devices.back"), true, |s| {
             if !catalogue::back(s) {
                 s.ui.choosing_virtual = false;
+                s.select_ready();
             }
         });
     }
-    let install: fn(&mut State) = |s| s.go(crate::app::Page::Firmware);
-    let add = |s: &mut State| s.ui.choosing_virtual = true;
     #[cfg(target_arch = "wasm32")]
     {
-        let usb = device::supported();
-        let connect = usb.then(|| {
-            controls::primary(
-                p,
-                "connect-keyboard",
-                tr!("devices.connect_usb"),
-                true,
-                State::connect,
-            )
-        });
-        let install = controls::outline(
-            p,
-            "nav/Firmware",
-            tr!("devices.install_firmware"),
-            true,
-            install,
-        );
-        let add = controls::button(p, "add-virtual", tr!("devices.add_virtual"), true, !usb)
-            .on_press(add);
-        if crate::ui::narrow() {
-            return col().w_full().gap(8.).children(connect).child(
-                el().w_full()
-                    .equal_columns(2)
-                    .gap(8.)
-                    .child(install.px(4.))
-                    .child(add.px(4.)),
-            );
+        if !device::supported() {
+            return el();
         }
-        row()
-            .items_center()
-            .gap(10.)
-            .children(connect)
-            .child(install)
-            .child(add)
+        let connect = controls::primary(
+            p,
+            "connect-keyboard",
+            tr!("devices.connect_usb"),
+            true,
+            State::connect,
+        );
+        if crate::ui::narrow() {
+            connect.w_full()
+        } else {
+            connect
+        }
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        use crate::app::DesktopPanel;
+        use crate::app::AppPanel;
         let compact = crate::ui::room() < 860.;
-        let action = if compact {
-            controls::tool
-        } else {
-            controls::outline
-        };
         row()
             .items_center()
             .flex_wrap()
             .gap(6.)
-            .child(action(
-                p,
-                "nav/Firmware",
-                tr!("devices.install_firmware"),
-                true,
-                install,
-            ))
-            .child(action(
-                p,
-                "add-virtual",
-                tr!("devices.add_virtual"),
-                true,
-                add,
-            ))
-            .children(DesktopPanel::ALL.map(|panel| panel.button(p, compact)))
+            .children(AppPanel::ALL.map(|panel| panel.button(p, compact)))
             .child(el().size(1., 24.).fill(p.line))
             .child(project_links(p))
     }
 }
 
-fn language(s: &State, p: &Palette, height: f32) -> El {
+pub(crate) fn language(s: &State, p: &Palette, height: f32) -> El {
     let locale = LANGUAGE.info();
     let current =
         language_name(locale).map_or_else(|| locale.tag().to_ascii_uppercase(), str::to_owned);
@@ -363,13 +308,15 @@ fn language(s: &State, p: &Palette, height: f32) -> El {
         .fill(p.well)
         .border(1., if open { p.accent } else { p.line })
         .hover_fill(p.tool_hover)
+        .press_scale(0.96)
+        .press_brightness(0.88)
         .child(controls::line_icon(
             p,
             "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2Q3 12 12 22Q21 12 12 2",
             false,
         ))
         .on_press(|s: &mut State| s.ui.language_menu = !s.ui.language_menu);
-    if crate::ui::room() >= 940. {
+    if crate::ui::room() >= 940. || (s.ui.panel.is_some() && crate::ui::room() >= 520.) {
         trigger = trigger
             .child(text(current).font(theme::SMALL).color(p.text))
             .child(select::chevrons(p));
@@ -397,7 +344,12 @@ fn language(s: &State, p: &Palette, height: f32) -> El {
             };
             rows.push(option(locale.id(), &label, Some(index)));
         }
-        let height = (height - 112.).clamp(84., 348.);
+        let height = if s.ui.panel.is_some() {
+            height * 0.5 - 60.
+        } else {
+            height - 112.
+        }
+        .clamp(84., 348.);
         let list = select::list(p, "language-list", height, rows)
             .role("listbox")
             .label(tr!("language.label"))
@@ -426,12 +378,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         .gap(10.)
         .grow(1.);
     if !choosing || crate::ui::room() >= 350. {
-        let logo = nav::logo(p, nav::LOGO, choosing);
-        brand = brand.child(if choosing {
-            logo
-        } else {
-            logo.key("home-logo")
-        });
+        brand = brand.child(nav::logo(p, nav::LOGO));
     }
     if choosing || stacked || crate::ui::room() >= 510. {
         let title = if choosing {
@@ -441,6 +388,8 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         };
         let font = if choosing && narrow {
             theme::HEADING
+        } else if cfg!(target_arch = "wasm32") && crate::ui::room() < 320. {
+            theme::TITLE
         } else {
             theme::BIG
         };
@@ -450,7 +399,15 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         if stacked {
             brand = brand.child(el().grow(1.));
         }
-        brand = brand.child(language(s, p, height));
+        if s.ui.panel.is_none() {
+            brand = brand.child(language(s, p, height));
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            brand = brand
+                .children((!stacked).then(|| el().grow(1.)))
+                .child(controls::desktop_download(s, p, crate::ui::room() < 440.));
+        }
     }
     list = list.child(
         heading
@@ -466,38 +423,40 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
                 .flex_wrap()
                 .gap(10.)
                 .items_center()
-                .child(home_preferences(s, p))
+                .child(web_preferences(s, p))
                 .child(el().grow(1.))
-                .children(controls::desktop_release(s, p, "desktop-download"))
                 .child(project_links(p)),
         );
     }
     if choosing {
         return catalogue::choices(s, p, list, catalogue::Mode::Virtual);
     }
-    let toolbar = p.button_height() + SPACING;
-    let mut grid_height =
-        height - crate::ui::header_padding() - crate::ui::HEADER_ROW - 2. * SPACING;
-    if cfg!(target_arch = "wasm32") || stacked {
-        grid_height -= toolbar;
-    }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(update) = controls::desktop_release(s, p, "desktop-download") {
         list = list.child(update);
-        grid_height -= toolbar;
     }
-    if let Link::Failed(why) = &s.link {
+    let (list, busy) = connections(s, p, list, false);
+    if busy {
+        list.child(setup_actions(p))
+    } else {
+        list.child(welcome(
+            p,
+            crate::ui::room() - 2. * controls::GUTTER,
+            height,
+        ))
+    }
+}
+
+fn connections(s: &State, p: &Palette, mut list: El, menu: bool) -> (El, bool) {
+    if let Link::Failed(why) = &s.link
+        && s.device.is_none()
+    {
         list = list.child(surface::note(p, why.clone()).color(p.bad));
     }
-    let width = crate::ui::room() - 2. * controls::GUTTER;
     let mut extra = false;
     for session in s.manager.others.iter().filter(|other| other.is_reading()) {
         extra = true;
         list = list.child(surface::reading(p, session));
-    }
-    let total = s.sessions().count();
-    if total > 0 {
-        list = list.child(device_grid(s, p, width, grid_height, total));
     }
     for (i, found) in s.manager.found.iter().enumerate() {
         let session = std::iter::once(s)
@@ -514,6 +473,22 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         let found = found.clone();
         let board = found.id.and_then(keyboards::find_usb);
         let title = found.name.clone();
+        if menu {
+            if matches!(session.map(|other| &other.link), Some(Link::Failed(_))) {
+                list = list.child(surface::note(p, hint.clone()).color(p.bad));
+            }
+            list = list.child(
+                controls::outline(
+                    p,
+                    format!("connect-found/{i}"),
+                    &format!("{} {title}", tr!("devices.connect")),
+                    true,
+                    move |s| s.open_found(&found, true),
+                )
+                .help(hint),
+            );
+            continue;
+        }
         list = list.child(surface::keyboard_entry(
             p,
             &format!("connect-found/{i}"),
@@ -524,14 +499,11 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             move |s| s.open_found(&found, true),
         ));
     }
-    if total == 0 && !extra {
-        list = list.child(welcome(p, width, height));
-    }
-    list
+    (list, extra)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn home_preferences(s: &State, p: &Palette) -> El {
+fn web_preferences(s: &State, p: &Palette) -> El {
     row()
         .gap(10.)
         .items_center()
@@ -543,7 +515,7 @@ fn home_preferences(s: &State, p: &Palette) -> El {
         ))
 }
 
-fn project_links(p: &Palette) -> El {
+pub(crate) fn project_links(p: &Palette) -> El {
     let link = |key: &'static str, label: &'static str, url: &str, icon: El| {
         controls::project_link(p, key, label, url)
             .help(label)
@@ -582,6 +554,28 @@ fn project_links(p: &Palette) -> El {
                 p.text,
             ),
         ))
+}
+
+fn setup_actions(p: &Palette) -> El {
+    let install = controls::primary(
+        p,
+        "nav/Firmware",
+        tr!("devices.install_firmware"),
+        true,
+        State::show_installer,
+    );
+    let add = controls::outline(
+        p,
+        "add-virtual",
+        tr!("devices.add_virtual"),
+        true,
+        State::choose_virtual,
+    );
+    if crate::ui::room() < 410. {
+        col().w_full().gap(8.).child(install).child(add)
+    } else {
+        row().gap(8.).flex_wrap().child(install).child(add)
+    }
 }
 
 fn welcome(p: &Palette, width: f32, height: f32) -> El {
@@ -627,18 +621,19 @@ fn welcome(p: &Palette, width: f32, height: f32) -> El {
             tr!("devices.remap_keys_build_layers_record_macros_and"),
         ))
         .child(surface::note(p, hint))
-        .child(
-            controls::primary(
-                p,
-                "try-defy",
-                tr!("devices.try_a_virtual_defy_wireless"),
-                true,
-                |s| s.add_virtual(&keyboards::DYGMA_DEFY),
-            )
-            .self_start(),
-        );
+        .child(setup_actions(p));
+    let preview = col().items_center().gap(12.).child(preview).child(
+        controls::outline(
+            p,
+            "try-defy",
+            tr!("devices.try_a_virtual_defy_wireless"),
+            true,
+            |s| s.add_virtual(&keyboards::DYGMA_DEFY),
+        )
+        .px(10.),
+    );
     let card = if stacked {
-        col().child(preview.self_center()).child(message)
+        col().child(message).child(preview)
     } else {
         row()
             .items_center()
@@ -658,9 +653,11 @@ fn close_details(s: &mut State) {
     s.ui.details = None;
 }
 
-pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
-    let id = home.ui.details?;
-    let s = home.manager.others.iter().find(|s| s.id == id)?;
+pub fn details(editor: &State, p: &Palette, height: f32) -> Option<El> {
+    let id = editor.ui.details?;
+    let s = std::iter::once(editor)
+        .chain(&editor.manager.others)
+        .find(|s| s.id == id)?;
     if s.is_reading() {
         return Some(surface::dialog(
             p,
@@ -726,10 +723,24 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
     if kb.layout.is_none() {
         facts = facts.child(surface::note(p, tr!("devices.missing_manifest")));
     }
+    if let Some(sides) = kb.battery_sides() {
+        facts = facts.child(battery::cards(p, s, sides));
+    }
     let actions = row()
         .gap(8.)
         .flex_wrap()
         .justify_end()
+        .child(controls::danger(
+            p,
+            format!("disconnect/{id}"),
+            if s.simulated() {
+                tr!("devices.remove")
+            } else {
+                tr!("devices.disconnect")
+            },
+            !s.saving && !s.discarding,
+            move |s| s.remove_session(id),
+        ))
         .child(controls::outline(
             p,
             format!("reload/{id}"),
@@ -755,7 +766,7 @@ pub fn details(home: &State, p: &Palette, height: f32) -> Option<El> {
 
 pub fn view(s: &State, p: &Palette, height: f32) -> El {
     let page = col()
-        .key("home")
+        .key("keyboard-setup")
         .w_full()
         .pt(crate::ui::header_padding())
         .pb(SPACING)

@@ -1,3 +1,4 @@
+mod nice_nano;
 use super::{Flash, Page, State};
 use firmware_installer::{
     Driver, Package, Target, dfu,
@@ -89,6 +90,7 @@ fn checkpoint(pending: &Pending) -> Result<(), String> {
 #[derive(Default)]
 pub(crate) struct Install {
     pub target: Option<Target>,
+    pub nano: Option<nice_nano::Update>,
     pub stage: Stage,
     package: Option<Arc<Package>>,
     pub source: Option<String>,
@@ -164,7 +166,8 @@ impl State {
     }
 
     pub fn needs_acknowledgement(&self) -> bool {
-        self.experimental_firmware()
+        self.install.nano.is_some()
+            || self.experimental_firmware()
             || match &self.install.stage {
                 Stage::Confirm(data) => !data.is_update(),
                 Stage::Start | Stage::Stopped(_) => self
@@ -441,7 +444,7 @@ impl State {
                         if !s.manager.found.contains(&found) {
                             s.manager.found.push(found.clone());
                         }
-                        s.go(Page::Devices);
+                        s.go(Page::Layout);
                         s.open_found(&found, true);
                     }
                     Err(why) => s.install.stage = Stage::Done(Some(why)),

@@ -153,7 +153,7 @@ fn hidraw_discovery_matches_the_vendor_collection_only() {
 #[test]
 #[cfg(target_os = "linux")]
 fn usb_ids_come_from_the_kernel_event() {
-    let event = "DRIVER=hid-generic\nHID_ID=0003:00003297:00001977\nHID_NAME=ZSA Voyager\n";
+    let event = "DRIVER=hid-generic\nHID_ID=0003:00003297:00001977\nHID_NAME=ZSA Voyager Classic\n";
     assert_eq!(hidraw::parse_usb_id(event), Some((0x3297, 0x1977)));
     assert_eq!(hidraw::parse_usb_id("HID_ID=0003:00003297"), None);
     assert_eq!(hidraw::parse_usb_id("DRIVER=hid-generic"), None);

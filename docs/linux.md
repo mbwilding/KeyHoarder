@@ -51,7 +51,7 @@ The AppImage and website use the same rules generated from the [keyboard definit
 * USB and HID access matches the vendor and product IDs of keyboards with KeyHoarder firmware. Virtual layouts do not add permissions.
 * The Defy installer also needs serial access. The Wireless Neuron uses its N2 loader. The Wired Neuron uses the normal mounted UF2 drive.
 * ZSA installation uses the USB ID of each board’s DFU loader. Other devices can share the STM32 ROM DFU ID.
-* Defy Bluetooth uses the advertised name of each saved slot. Pair and connect before opening KeyHoarder. Firmware installation still requires USB.
+* Defy and Corne Bluetooth use the advertised name of each saved slot. For a local build, generate the rules from the same checkout with `cargo xtask udev-rules`. Pair and connect before opening KeyHoarder. Firmware installation still requires USB.
 
 Raw HID access can expose keystrokes to applications running under your desktop account. Remove unused device rules if you want narrower access.
 

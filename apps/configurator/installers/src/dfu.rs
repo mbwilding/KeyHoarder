@@ -1,6 +1,7 @@
 //! DfuSe page programming for STM32F303 keyboards.
 
 use crate::{Driver, Target};
+use keyboards::zsa_stm32f303::{self as flash, END, SETTINGS};
 use sha2::{Digest, Sha256};
 
 mod descriptors;
@@ -9,9 +10,7 @@ pub mod native;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-const PAGE: usize = 2048;
-const SETTINGS: u32 = 0x0801c000;
-const END: u32 = 0x08040000;
+const PAGE: usize = flash::PAGE as usize;
 const DOWNLOAD: u8 = 1;
 const UPLOAD: u8 = 2;
 const STATUS: u8 = 3;
@@ -29,18 +28,11 @@ pub struct Layout {
 
 impl Layout {
     pub fn for_target(target: Target) -> Result<Self, String> {
-        let features = target.firmware.features;
-        if target.profile.driver != Driver::Stm32Dfu || target.firmware.board != "stm32f303" {
+        if target.profile.driver != Driver::Stm32Dfu {
             return Err("This controller does not use STM32F303 DFU.".into());
         }
-        let start = match (
-            features.contains(&"ignition"),
-            features.contains(&"rom-dfu"),
-        ) {
-            (true, false) => 0x08002000,
-            (false, true) => 0x08000000,
-            _ => return Err("Unknown DFU layout.".into()),
-        };
+        let start =
+            flash::application(target.firmware.controller.loader()).ok_or("Unknown DFU layout.")?;
         Ok(Self {
             loader: target.loader(),
             start,

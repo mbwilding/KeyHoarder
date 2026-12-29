@@ -6,8 +6,8 @@ Keep your active layer, typing speed or recent shortcuts in sight while using Ke
 
 ## Try it
 
-1. Open the [desktop app](https://github.com/mbwilding/KeyHoarder/releases). Connect a keyboard running KeyHoarder or choose **Add virtual** on Home.
-2. Select **Overlay** on Home or the stacked layers icon beside the cog in the keyboard editor. In narrow editor windows, choose **Overlay** from the keyboard selector. Select **Layer view** and choose **Always**. All views start off. Choosing a mode enables overlays.
+1. Open the [desktop app](https://github.com/mbwilding/KeyHoarder/releases). Connect a keyboard running KeyHoarder or choose **Add virtual**.
+2. Select **Overlay** before connecting or the stacked layers icon beside the cog in the keyboard editor. In narrow editor windows, choose **Overlay** from the keyboard selector. Select **Layer view** and choose **Always**. All views start off. Choosing a mode enables overlays.
 3. If you have several monitors, choose the one to edit under **Layout for**. Drag a view to move it, drag a corner to resize it or use the arrow keys for fine adjustments.
 4. Select **Preview for 3s** to see the selected view alongside your enabled views. The preview uses sample input and bypasses the delay. When it ends, your enabled views resume showing live activity.
 

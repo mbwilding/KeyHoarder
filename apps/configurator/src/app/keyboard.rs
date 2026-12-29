@@ -74,9 +74,15 @@ impl Keyboard {
     }
 
     pub fn features(&self) -> keyboards::Features {
-        self.layout
+        let mut features = self
+            .layout
             .map(|layout| layout.features)
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if self.device.vendor == "foostan" && self.device.model == "corne-mini-usb" {
+            features.battery = false;
+            features.bluetooth = false;
+        }
+        features
     }
 
     pub fn supports_setting(&self, field: Field) -> bool {
@@ -94,7 +100,7 @@ impl Keyboard {
     }
 
     pub fn battery_sides(&self) -> Option<&[Side]> {
-        let features = self.layout?.features;
+        let features = self.features();
         if !features.battery {
             return None;
         }

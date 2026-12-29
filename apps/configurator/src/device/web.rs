@@ -336,7 +336,7 @@ pub(crate) fn restore_settings(
             match result {
                 Ok(Some((name, found))) => {
                     s.cancel_install();
-                    s.page = crate::app::Page::Devices;
+                    s.page = crate::app::Page::Layout;
                     if !s.manager.found.contains(&found) {
                         s.manager.found.push(found.clone());
                     }

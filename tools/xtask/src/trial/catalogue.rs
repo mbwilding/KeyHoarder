@@ -355,7 +355,7 @@ pub(super) fn prepare(root: &Path, work: &Path, source: Source<'_>) -> Result<()
     let dock = source.is_dock()?;
     let mut table = source.catalogue(root, &work, dock)?;
     let loader = work.join("crates/dygma/half-loader/src/paged.rs");
-    let neuron = work.join("firmware/dygma/defy/neuron-wireless/src");
+    let neuron = work.join("firmware/targets/defy-wireless/src");
     if dock {
         table.insert_str(0, "#[cfg(target_os = \"none\")]");
         replace(
@@ -370,7 +370,7 @@ pub(super) fn prepare(root: &Path, work: &Path, source: Source<'_>) -> Result<()
     let branch = if matches!(source, Source::Rehearsal(_)) {
         "    if target == Recovery::Update { return; }\n    if let Recovery::Half(side) = target {"
     } else {
-        let anchor = "    let mut config = Config::default();";
+        let anchor = "    let config = mcu_nrf52::config();";
         replace(
             &neuron.join("main.rs"),
             anchor,

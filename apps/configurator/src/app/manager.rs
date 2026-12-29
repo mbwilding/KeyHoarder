@@ -64,6 +64,7 @@ impl State {
                 s.port.is_open() || matches!(s.link, Link::Connecting | Link::Failed(_))
             });
         }
+        self.select_ready();
         #[cfg(not(target_arch = "wasm32"))]
         self.sync_overlay();
     }
@@ -75,19 +76,54 @@ impl State {
         }
     }
 
-    pub fn go_home(&mut self) {
+    pub fn toggle_keyboards(&mut self) {
+        let open = !self.manager.menu;
+        self.close_menus();
+        if open {
+            self.stop_capture();
+            self.ui.macro_recording = false;
+            self.refresh_links();
+            for session in &mut self.manager.others {
+                session.refresh_links();
+            }
+        }
+        self.manager.menu = open;
+    }
+
+    pub fn choose_virtual(&mut self) {
+        self.close_menus();
+        self.ui.choosing_virtual = true;
+    }
+
+    pub fn show_installer(&mut self) {
         if self.flash.busy() {
             return;
         }
-        self.navigate(Page::Devices);
         if self.ready().is_some() {
-            let mut home = self.new_session();
-            home.manager = std::mem::take(&mut self.manager);
-            let current = std::mem::replace(self, home);
+            if self.page == Page::Firmware {
+                self.go(Page::Layout);
+            }
+            self.close_menus();
+            let mut installer = self.new_session();
+            installer.manager = std::mem::take(&mut self.manager);
+            self.manager.picker_layout = installer.manager.picker_layout;
+            let current = std::mem::replace(self, installer);
             self.manager.others.insert(0, current);
         }
-        for session in &mut self.manager.others {
-            session.refresh_links();
+        self.go(Page::Firmware);
+    }
+
+    pub(crate) fn select_ready(&mut self) {
+        if self.page != Page::Layout
+            || self.port.is_open()
+            || self.is_reading()
+            || self.ui.choosing_virtual
+            || self.ui.panel.is_some()
+        {
+            return;
+        }
+        if let Some(session) = self.manager.others.iter().find(|s| s.ready().is_some()) {
+            self.edit_session(session.id);
         }
     }
 
@@ -100,25 +136,34 @@ impl State {
                 return;
             };
             self.stop_capture();
+            self.ui.macro_recording = false;
+            self.close_menus();
+            self.ui.choosing_virtual = false;
+            self.ui.model_brand = None;
+            self.ui.model_search = rune::TextEdit::new("");
             let mut manager = std::mem::take(&mut self.manager);
             std::mem::swap(self, &mut manager.others[i]);
             if !manager.others[i].port.is_open()
-                && !matches!(manager.others[i].link, Link::Connecting)
+                && !matches!(manager.others[i].link, Link::Connecting | Link::Failed(_))
             {
                 manager.others.remove(i);
             }
             self.manager = manager;
         }
-        self.go(if matches!(self.link, Link::Failed(_)) {
-            Page::Devices
+        if self.page != Page::Layout {
+            self.go(Page::Layout);
         } else {
-            Page::Layout
-        });
+            self.close_menus();
+            self.ui.details = None;
+        }
     }
 
     pub fn remove_session(&mut self, id: usize) {
+        self.ui.details = None;
+        self.close_menus();
         if self.id == id {
             self.disconnect();
+            self.select_ready();
         } else if let Some(i) = self.manager.others.iter().position(|s| s.id == id) {
             self.manager.others.remove(i).close();
         }
@@ -140,6 +185,10 @@ impl State {
         {
             session
         } else {
+            if self.device.as_ref() == Some(found) {
+                self.device = None;
+                self.link = Link::Idle;
+            }
             self.manager
                 .others
                 .retain(|s| s.device.as_ref() != Some(found));
@@ -151,6 +200,7 @@ impl State {
         };
         if edit {
             self.edit_session(id);
+            self.select_ready();
         }
     }
 
@@ -179,27 +229,14 @@ impl State {
             true
         });
         self.manager.found = found;
+        self.select_ready();
         #[cfg(not(target_arch = "wasm32"))]
         self.sync_overlay();
-        if self.handle.is_none() {
-            return;
+        if auto_connect && self.handle.is_some() {
+            for device in new {
+                self.open_found(&device, false);
+            }
         }
-        let edit = auto_connect && self.should_open_editor();
-        for device in new {
-            self.open_found(&device, edit);
-        }
-    }
-
-    pub(crate) fn should_open_editor(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
-        if !self.manager.startup.open_editor || self.ui.desktop_panel.is_some() {
-            return false;
-        }
-        self.manager.found.len() == 1
-            && self.manager.others.is_empty()
-            && !self.port.is_open()
-            && self.page == Page::Devices
-            && !self.ui.choosing_virtual
     }
 
     pub fn scanned(&mut self, found: Vec<Found>) {
@@ -207,13 +244,5 @@ impl State {
             self.link = Link::Idle;
         }
         self.manager.found = found;
-    }
-
-    pub fn connect_single(&mut self) {
-        if !self.port.is_open()
-            && let [only] = self.manager.found.as_slice()
-        {
-            self.open_found(&only.clone(), self.should_open_editor());
-        }
     }
 }

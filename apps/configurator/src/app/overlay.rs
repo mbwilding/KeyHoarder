@@ -420,7 +420,7 @@ impl State {
 
     pub(crate) fn poll_overlay(&mut self, now: f64, tx: &mut rune::Tx) {
         if let Some(end) = self.manager.desktop.preview_until {
-            if now >= end || self.ui.desktop_panel != Some(super::DesktopPanel::Overlay) {
+            if now >= end || self.ui.panel != Some(super::AppPanel::Overlay) {
                 self.manager.desktop.preview_until = None;
             } else {
                 tx.wake_at(end);

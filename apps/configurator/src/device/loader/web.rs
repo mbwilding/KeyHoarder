@@ -55,7 +55,7 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: Target, automat
             if s.flash == Flash::Restarting {
                 s.flash = Flash::Idle;
                 s.flash_before = None;
-                s.go(crate::app::Page::Devices);
+                s.go(crate::app::Page::Layout);
                 s.notify(
                     crate::app::Tone::Info,
                     tr!("web.firmware_installed_select_connect_usb_to_reconnect"),

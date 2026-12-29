@@ -2,11 +2,11 @@
 
 ## Try it without a keyboard
 
-1. Open [keyhoarder.com](https://keyhoarder.com/). Choose **Add virtual** on Home and pick a keyboard. If the editor opens straight away, select the logo to return to Home.
+1. Open [keyhoarder.com](https://keyhoarder.com/). Choose **Add virtual** and pick a keyboard. If a keyboard is already open, select its name to find **Add virtual**.
 2. Select a key, pick a different action, then drag it onto another key. The two keys trade actions and colours.
 3. If your keyboard has lighting, select **Colors** and paint a key. Use **Discard changes** to undo the session's edits.
 
-![Home with the virtual Defy shortcut](images/welcome.png)
+![Keyboard setup with Install firmware and the virtual Defy shortcut](images/welcome.png)
 
 The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy Wireless** to follow along. Controls vary by model. Virtual keyboards are temporary, so use **Settings → Backups** to keep a copy before closing the app.
 
@@ -36,14 +36,14 @@ If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) 
 1. Find your exact model and hardware revision in the [device guides](devices/README.md). Read the recovery steps and keep another keyboard handy.
 2. **Back up your current layout.** Installing firmware can erase settings. Use your keyboard's existing software to export a backup or save a copy you can restore.
 3. Follow the preparation steps in your guide. Close other keyboard tools and connect only the keyboard you want to install, directly over USB with a data cable.
-4. On Home, choose **Install firmware**. Select your brand and model, or search for the model directly. Choose **Get latest firmware**. Follow the guide for your keyboard's buttons and permission prompts.
+4. Choose **Install firmware** on the setup screen or in the keyboard menu. You can also select **Firmware → Install on another keyboard** in the editor. Select your brand and model, or search for the model directly. Choose **Get latest firmware**. Follow the guide for your keyboard's buttons and permission prompts.
 5. Keep the app open and USB connected until verification finishes. Reconnect when prompted and test typing and layer changes.
 
 ![Choosing the first installation package for the Defy](images/install-source.png)
 
 ### Connect and edit
 
-With KeyHoarder firmware installed, select **Connect USB** in the browser and approve the keyboard. The desktop app detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder. With one available keyboard the editor opens directly by default. With several, select **Edit** on the keyboard you want. Use the keyboard name to switch or the logo to go Home.
+With KeyHoarder firmware installed, select **Connect USB** in the browser and approve the keyboard. The desktop app detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder. The editor opens the first keyboard that finishes connecting. Select its name to switch keyboards, view details or add another keyboard.
 
 Try a change and test it by typing. **Save changes** writes it to the keyboard. **Discard changes** restores the previous values. Closing the tab can leave unsaved edits active until the keyboard restarts. [Learn the editor controls](../apps/configurator/README.md).
 

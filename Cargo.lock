@@ -9,6 +9,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d122413f284cf2d62fb1b7db97e02edb8cda96d769b16e443a4f6195e35662b0"
+dependencies = [
+ "crypto-common 0.1.6",
+ "generic-array",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -354,6 +364,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
+name = "chacha20"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818"
+dependencies = [
+ "cfg-if",
+ "cipher",
+ "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "chacha20poly1305"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10cd79432192d1c0f4e1a0fef9527696cc039165d729fb41b3f4f4f354c2dc35"
+dependencies = [
+ "aead",
+ "chacha20",
+ "cipher",
+ "poly1305",
+ "zeroize",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -364,6 +398,17 @@ dependencies = [
  "num-traits",
  "wasm-bindgen",
  "windows-link 0.2.1",
+]
+
+[[package]]
+name = "cipher"
+version = "0.4.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
+dependencies = [
+ "crypto-common 0.1.6",
+ "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -561,6 +606,16 @@ name = "core-foundation-sys"
 version = "0.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b"
+
+[[package]]
+name = "corne"
+version = "0.1.0"
+dependencies = [
+ "hardware-profiles",
+ "keyboard-bluetooth",
+ "split-matrix",
+ "zeroize",
+]
 
 [[package]]
 name = "cortex-m"
@@ -780,6 +835,7 @@ dependencies = [
  "keyboard-lighting",
  "keyboard-settings",
  "keyboards",
+ "mcu-rp2040",
  "split-matrix",
  "usb-composite",
  "usb-sim",
@@ -908,6 +964,7 @@ dependencies = [
  "embedded-storage-async",
  "keyboard-settings",
  "keyboards",
+ "mcu-rp2040",
  "settings-store",
  "usb-composite",
 ]
@@ -941,9 +998,10 @@ dependencies = [
  "hid-reports",
  "keyboard-bluetooth",
  "keyboard-engine",
+ "keyboard-s140",
  "keyboard-settings",
  "keyboards",
- "p256",
+ "mcu-nrf52",
  "settings-store",
  "sha2",
  "usb-composite",
@@ -1496,7 +1554,9 @@ dependencies = [
  "dygma-neuron-loader",
  "embassy-futures",
  "firmware-bundle",
+ "getrandom 0.4.4",
  "js-sys",
+ "keyboard-links",
  "keyboard-settings",
  "keyboards",
  "nusb",
@@ -1507,6 +1567,7 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
+ "zeroize",
 ]
 
 [[package]]
@@ -1657,8 +1718,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1698,6 +1761,13 @@ dependencies = [
  "cfg-if",
  "crunchy",
  "zerocopy",
+]
+
+[[package]]
+name = "hardware-profiles"
+version = "0.1.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
@@ -1860,6 +1930,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inout"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "879f10e63c20629ecabbb64a8010319738c66a5cd0c29b02d63d272b03751d01"
+dependencies = [
+ "generic-array",
+]
+
+[[package]]
 name = "io-kit-sys"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1949,6 +2028,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "keyboard-drivers"
+version = "0.1.0"
+
+[[package]]
 name = "keyboard-engine"
 version = "0.1.0"
 dependencies = [
@@ -1972,10 +2055,25 @@ version = "0.1.0"
 name = "keyboard-manifest"
 version = "0.1.0"
 dependencies = [
+ "hardware-profiles",
  "hid-reports",
  "keycap-geometry",
  "serde",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "keyboard-s140"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "embedded-storage-async",
+ "keyboard-bluetooth",
+ "keyboard-settings",
+ "p256",
+ "usb-composite",
+ "zeroize",
 ]
 
 [[package]]
@@ -1992,6 +2090,7 @@ dependencies = [
 name = "keyboards"
 version = "0.1.0"
 dependencies = [
+ "hardware-profiles",
  "keyboard-manifest",
 ]
 
@@ -2133,6 +2232,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcu-nrf52"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "critical-section",
+ "embassy-nrf",
+]
+
+[[package]]
+name = "mcu-rp2040"
+version = "0.1.0"
+dependencies = [
+ "embassy-rp",
+]
+
+[[package]]
+name = "mcu-stm32f303"
+version = "0.1.0"
+dependencies = [
+ "embassy-stm32",
+ "keyboard-drivers",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2241,6 +2364,50 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nice-nano-split"
+version = "0.1.0"
+dependencies = [
+ "config-protocol",
+ "corne",
+ "cortex-m",
+ "cortex-m-rt",
+ "embassy-embedded-hal",
+ "embassy-executor",
+ "embassy-futures",
+ "embassy-nrf",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "embedded-storage-async",
+ "keyboard-bluetooth",
+ "keyboard-engine",
+ "keyboard-links",
+ "keyboard-s140",
+ "keyboard-settings",
+ "keyboards",
+ "mcu-nrf52",
+ "nice-nano-v2",
+ "settings-store",
+ "split-matrix",
+ "split-radio",
+ "usb-composite",
+ "usb-sim",
+ "zeroize",
+]
+
+[[package]]
+name = "nice-nano-v2"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "embassy-nrf",
+ "embassy-time",
+ "hardware-profiles",
+ "keyboard-links",
+ "mcu-nrf52",
+]
 
 [[package]]
 name = "nix"
@@ -2411,6 +2578,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "opaque-debug"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
+
+[[package]]
 name = "p256"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2564,6 +2737,17 @@ name = "pollster"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+
+[[package]]
+name = "poly1305"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8159bd90725d2df49889a078b54f4f79e87f1f8a8444194cdca81d38f5393abf"
+dependencies = [
+ "cpufeatures 0.2.17",
+ "opaque-debug",
+ "universal-hash",
+]
 
 [[package]]
 name = "portable-atomic"
@@ -3945,6 +4129,15 @@ name = "split-matrix"
 version = "0.1.0"
 
 [[package]]
+name = "split-radio"
+version = "0.1.0"
+dependencies = [
+ "chacha20poly1305",
+ "keyboard-links",
+ "split-matrix",
+]
+
+[[package]]
 name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3987,9 +4180,11 @@ dependencies = [
  "embassy-time",
  "embedded-storage",
  "embedded-storage-async",
+ "keyboard-drivers",
  "keyboard-engine",
  "keyboard-settings",
  "keyboards",
+ "mcu-stm32f303",
  "settings-store",
  "split-matrix",
  "usb-composite",
@@ -4334,6 +4529,16 @@ dependencies = [
  "cmake",
  "heck",
  "pkg-config",
+]
+
+[[package]]
+name = "universal-hash"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc1de2c688dc15305988b563c3854064043356019f97a4b46276fe734c4f07ea"
+dependencies = [
+ "crypto-common 0.1.6",
+ "subtle",
 ]
 
 [[package]]

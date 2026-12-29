@@ -25,7 +25,6 @@ pub(crate) struct Args {
 
 const TRAY: &str = "login-tray";
 const CLOSE_TO_TRAY: &str = "close-to-tray";
-const OPEN_EDITOR: &str = "open-single-keyboard";
 
 impl Args {
     pub fn should_run(&self) -> bool {
@@ -54,24 +53,12 @@ fn tray_preference() -> bool {
     panel::load(TRAY).as_deref() == Some("true")
 }
 
+#[derive(Default)]
 pub(crate) struct Startup {
-    pub open_editor: bool,
     pub status: Option<Status>,
     pub tray: bool,
     pub close_to_tray: bool,
     pub busy: bool,
-}
-
-impl Default for Startup {
-    fn default() -> Self {
-        Self {
-            open_editor: true,
-            status: None,
-            tray: false,
-            close_to_tray: false,
-            busy: false,
-        }
-    }
 }
 
 fn options() -> LoginItemOptions {
@@ -132,7 +119,6 @@ impl State {
         if self.handle.is_none() {
             return;
         }
-        self.manager.startup.open_editor = panel::load(OPEN_EDITOR).as_deref() != Some("false");
         self.manager.startup.tray = tray_preference();
         self.manager.startup.close_to_tray = panel::load(CLOSE_TO_TRAY).as_deref() == Some("true");
         self.update_startup(None, manual);
@@ -175,10 +161,6 @@ impl State {
                 tr!("startup.this_preference_will_only_apply_to_the"),
             );
         }
-    }
-
-    pub(crate) fn toggle_open_editor(&mut self) {
-        self.toggle_preference(OPEN_EDITOR, |s| &mut s.open_editor);
     }
 
     pub(crate) fn toggle_login_tray(&mut self) {

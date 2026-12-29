@@ -91,9 +91,8 @@ fn background_sessions_follow_activity_and_remove_stale_images() {
     s.connect_demo();
     let defy = s.id;
     s.change_overlay(|o| o.mode = Mode::Always);
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    s.add_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     let voyager = s.id;
-    s.go_home();
     assert_eq!(s.overlay_source().unwrap().0.id, voyager);
     s.route(defy, |s| s.simulate_key(17));
     assert_eq!(s.overlay_source().unwrap().0.id, defy);
@@ -168,7 +167,7 @@ fn a_background_keyboard_toggles_every_view_without_losing_preferences_or_replay
     let mut s = State::new();
     s.connect_demo();
     let first = s.id;
-    s.add_virtual(&keyboards::ZSA_VOYAGER);
+    s.add_virtual(&keyboards::ZSA_VOYAGER_CLASSIC);
     s.change_overlay(|o| {
         o.mode = Mode::Layers;
         o.speed.mode = SpeedMode::Typing;

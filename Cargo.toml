@@ -9,23 +9,33 @@ members = [
     "crates/dygma/*",
     "crates/firmware-bundle",
     "crates/firmware-manifest",
+    "crates/hardware-profiles",
     "crates/hid-reports",
     "crates/keyboard-bluetooth",
     "crates/keyboard-engine",
     "crates/keyboard-lighting",
     "crates/keyboard-links",
     "crates/keyboard-manifest",
+    "crates/keyboard-s140",
     "crates/keyboard-settings",
     "crates/keyboards",
     "crates/keycap-geometry",
     "crates/settings-store",
     "crates/split-matrix",
+    "crates/split-radio",
     "crates/usb-composite",
     "crates/usb-sim",
-    "firmware/dygma/defy/neuron-wireless",
-    "firmware/dygma/defy/neuron-wired",
-    "firmware/dygma/defy/rp2040",
-    "firmware/stm32f303",
+    "firmware/boards/nice-nano-v2",
+    "firmware/drivers",
+    "firmware/mcu/nrf52",
+    "firmware/mcu/rp2040",
+    "firmware/mcu/stm32f303",
+    "firmware/shields/corne",
+    "firmware/targets/defy-scanner",
+    "firmware/targets/defy-wired",
+    "firmware/targets/defy-wireless",
+    "firmware/targets/nice-nano-split",
+    "firmware/targets/zsa-wired",
     "qemu/connection-guest",
     "qemu/replay-guests",
     "qemu/trial-guest",
@@ -44,23 +54,33 @@ default-members = [
     "crates/dygma/*",
     "crates/firmware-bundle",
     "crates/firmware-manifest",
+    "crates/hardware-profiles",
     "crates/hid-reports",
     "crates/keyboard-bluetooth",
     "crates/keyboard-engine",
     "crates/keyboard-lighting",
     "crates/keyboard-links",
     "crates/keyboard-manifest",
+    "crates/keyboard-s140",
     "crates/keyboard-settings",
     "crates/keyboards",
     "crates/keycap-geometry",
     "crates/settings-store",
     "crates/split-matrix",
+    "crates/split-radio",
     "crates/usb-composite",
     "crates/usb-sim",
-    "firmware/dygma/defy/neuron-wireless",
-    "firmware/dygma/defy/neuron-wired",
-    "firmware/dygma/defy/rp2040",
-    "firmware/stm32f303",
+    "firmware/boards/nice-nano-v2",
+    "firmware/drivers",
+    "firmware/mcu/nrf52",
+    "firmware/mcu/rp2040",
+    "firmware/mcu/stm32f303",
+    "firmware/shields/corne",
+    "firmware/targets/defy-scanner",
+    "firmware/targets/defy-wired",
+    "firmware/targets/defy-wireless",
+    "firmware/targets/nice-nano-split",
+    "firmware/targets/zsa-wired",
     "tools/dygma/defy",
     "tools/dygma/defy/neuron-inspect",
     "tools/firmware",
@@ -75,6 +95,7 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+hardware-profiles = { path = "crates/hardware-profiles" }
 config-client = { path = "crates/config-client" }
 config-protocol = { path = "crates/config-protocol" }
 dygma-connection = { path = "crates/dygma/connection" }
@@ -86,6 +107,7 @@ dygma-rf-gateway = { path = "crates/dygma/rf-gateway" }
 dygma-split-link = { path = "crates/dygma/split-link" }
 firmware-manifest = { path = "crates/firmware-manifest" }
 hid-reports = { path = "crates/hid-reports" }
+keyboard-s140 = { path = "crates/keyboard-s140" }
 keyboard-bluetooth = { path = "crates/keyboard-bluetooth" }
 keyboard-engine = { path = "crates/keyboard-engine" }
 keyboard-lighting = { path = "crates/keyboard-lighting" }
@@ -99,7 +121,7 @@ split-matrix = { path = "crates/split-matrix" }
 usb-composite = { path = "crates/usb-composite" }
 usb-sim = { path = "crates/usb-sim" }
 
-dygma-neuron-wireless = { path = "firmware/dygma/defy/neuron-wireless" }
+dygma-neuron-wireless = { path = "firmware/targets/defy-wireless" }
 
 defy-tools = { path = "tools/dygma/defy" }
 firmware-tools = { path = "tools/firmware" }

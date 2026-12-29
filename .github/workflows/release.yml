@@ -54,10 +54,18 @@ jobs:
       - run: cargo test --locked -p dygma-neuron-wireless --features radio-trial
       - run: cargo test --locked -p defy-half --features dock-budget,mixed-budget
       - run: KEYBOARD=dygma/defy-wired cargo test --locked -p dygma-neuron-wired -p defy-half --test wired --lib
+      - run: KEYBOARD=example/corne-42 cargo test --locked -p keyboards -p nice-nano-split
+      - name: Build both halves of the six column fixture
+        run: |
+          for features in device device,left; do
+            KEYBOARD=example/corne-42 cargo build --locked --release --target thumbv7em-none-eabihf -p nice-nano-split --features "$features"
+          done
+      - run: KEYBOARD=foostan/corne-mini-36 cargo check --locked --target thumbv7em-none-eabihf -p nice-nano-split --features device,left
+      - run: KEYBOARD=foostan/corne-mini-36 cargo test --locked -p corne -p nice-nano-split -p split-radio -p keyboard-s140
       - run: cargo test --locked -p configurator --all-targets
       - name: Check the shared crates without a Defy
         run: |
-          for board in example/wired foostan/corne-mini zsa/voyager zsa/moonlander; do
+          for board in example/wired foostan/corne-mini-36 zsa/voyager-classic zsa/moonlander; do
             KEYBOARD="$board" cargo check --locked --target thumbv7em-none-eabihf -p keyboard-engine -p usb-composite -p keyboard-bluetooth
             KEYBOARD="$board" cargo test --locked --lib -p keyboards -p keyboard-engine -p keyboard-settings -p usb-composite -p keyboard-lighting -p hid-reports -p split-matrix
           done

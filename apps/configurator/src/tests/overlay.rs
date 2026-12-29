@@ -48,7 +48,7 @@ fn overlay_width_reaches_the_full_screen() {
     click(&mut rt, "app-settings");
     click(&mut rt, "overlay/Always");
     let initial = rt.state.manager.desktop.options;
-    assert_eq!((initial.width_percent, initial.opacity), (20, 85));
+    assert_eq!((initial.width_percent, initial.opacity), (40, 85));
     let [x, y, w, h] = rt.presented("overlay/Width").unwrap().0;
     rt.pointer_down(x + w / 2., y + h / 2.);
     rt.pointer_up(x + w, y + h / 2.);

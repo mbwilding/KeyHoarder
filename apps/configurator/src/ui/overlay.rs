@@ -659,7 +659,7 @@ fn overlay_uses_logical_display_width_and_fits_both_orientations() {
     ] {
         let logical = (width / scale, height / scale);
         for align in [Alignment::Left, Alignment::Centre, Alignment::Right] {
-            for width_percent in [10, 20, 60, 99, 100] {
+            for width_percent in [10, 20, 40, 60, 99, 100] {
                 let options = Options {
                     width_percent,
                     align,

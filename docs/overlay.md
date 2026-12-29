@@ -74,7 +74,7 @@ All keyboards share these settings on this computer. The screenshot shows **Othe
 | **Display** | Follow Cursor | Follow the cursor between screens where supported. **Primary** uses the system’s main display. If none is reported, it uses the screen with the most pixels. |
 | **Show when KeyHoarder has focus** | Off | Enable this to keep the overlay visible even when the configurator is the active window on another display. |
 | **Position** | Bottom centre | Choose top or bottom, then left, centre or right. |
-| **Width** | 20% | Choose 10% to 100% of the screen width. At 100%, the overlay spans the screen edge to edge. The keyboard keeps its proportions and fits within the screen height. |
+| **Width** | 40% | Choose 10% to 100% of the screen width. At 100%, the overlay spans the screen edge to edge. The keyboard keeps its proportions and fits within the screen height. |
 | **Opacity** | 85% | Adjust the whole overlay from 10% to 100%. |
 | **Background** | None | **None** shows just the keyboard. **Theme** and **Custom** add a panel with the layer number, layer name and keyboard name. **Theme** follows the app colours. **Custom** lets you pick a background colour. |
 

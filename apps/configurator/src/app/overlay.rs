@@ -82,7 +82,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             mode: Mode::default(),
-            width_percent: 20,
+            width_percent: 40,
             opacity: 85,
             background: Background::None,
             show_delay_ms: 0,

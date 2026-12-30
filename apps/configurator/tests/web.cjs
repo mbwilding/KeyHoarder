@@ -130,7 +130,8 @@ async function corne(browser, mode) {
     await click(button(name));
   }
   const files = ['left', 'right'].map(side => 'foostan-corne-mini-36-' + side + '.uf2');
-  const copy = side => button('Copy UF2 · ' + side + ' half');
+  const copyLabel = side => 'Copy UF2 · ' + side + ' half';
+  const copy = side => button(copyLabel(side));
   if (mode === 'corrupt') {
     await page.getByText(/failed verification/).first().waitFor();
     assert.equal(await copy('Left').count(), 0);
@@ -154,7 +155,7 @@ async function corne(browser, mode) {
   let key;
   for (const [side, name] of [['Right', files[1]], ['Left', files[0]]]) {
     await click(copy(side));
-    await page.getByText('✓ Copy UF2 · ' + side + ' half', { exact: true }).first().waitFor();
+    await page.getByRole('paragraph').filter({ hasText: copyLabel(side) }).waitFor();
     const written = Buffer.from(await page.evaluate(async () => {
       const dir = await navigator.storage.getDirectory();
       const file = await (await dir.getFileHandle('KEYBOARD.UF2')).getFile();

@@ -45,6 +45,8 @@ use keyboard_settings::Configuration;
 use keyboards::BOARD;
 use reports::{Report, Reports};
 
+pub const BLE_CONFIG: bool = cfg!(feature = "ble-config");
+
 pub trait SessionPower {
     fn begin_session(&self) -> bool;
     fn take_removal(&self) -> bool;
@@ -867,7 +869,7 @@ impl<'a, P: Platform> Usb<'a, P> {
         config.bcd_usb = UsbVersion::Two;
         config.device_release = P::USB_RELEASE;
         config.manufacturer = Some(BOARD.usb_manufacturer);
-        config.product = Some(if cfg!(feature = "ble-config") {
+        config.product = Some(if BLE_CONFIG {
             BOARD.usb_product_name()
         } else {
             BOARD.name

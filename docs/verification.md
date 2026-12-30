@@ -15,7 +15,7 @@ The physical browser and Linux checks below used [build 0.1.41](https://github.c
 
 The signed Android APK installed and opened on Android 8.0 (x86) and Android 15 (x86_64) emulators. The APK also contains both ARM builds.
 
-The Android debug build loaded a simulated Corne Mini over an encrypted connection in the Android 15 emulator. A temporary key edit and discard both reached the simulated keyboard. A physical Android phone selected a paired keyboard and reported the missing configuration service on earlier firmware. USB and the new Bluetooth service still need a physical keyboard check.
+The Android debug build loaded a simulated Corne Mini over an encrypted connection in the Android 15 emulator. A temporary key edit and discard both reached the simulated keyboard. A physical Android phone connected to a Corne Mini over Bluetooth using local builds of the app and firmware at 0.1.74. After the firmware update, [pairing the Bluetooth slot again](devices/foostan/corne-mini-36.md#bluetooth) resolved a missing configuration service. USB configuration on Android still needs a physical keyboard check.
 
 The browser smoke test covers Web Bluetooth selection and frame exchange with a simulated service. Android Chrome does not support live USB configuration in KeyHoarder.
 

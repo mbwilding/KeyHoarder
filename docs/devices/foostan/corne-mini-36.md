@@ -74,6 +74,8 @@ Save edits before switching connections. Switching restarts the left controller.
 3. Tap a different slot to switch hosts. Tap the current slot again to cancel or disconnect. With the left half plugged in, this returns to USB. On battery it waits for another selection. You can still use the layer keys while offline.
 4. To forget a host, hold its slot key on System. The factory layout uses **Clear BT1** through **Clear BT5** on hold with the normal hold timing. Remove that pairing on the host before pairing again.
 
+If Android reports **Bluetooth configuration is unavailable** after a firmware update, it may still have the old list of Bluetooth services. Pair the affected slot again. For **Corne Mini 2**, unpair it in Android settings, hold both middle thumb keys and **hold X** to clear BT2. Release all keys, then hold both middle thumbs and **tap X** to advertise. Pair in Android settings and choose **Connect → Bluetooth → Corne Mini 2** in KeyHoarder. This keeps the other slots and the pairing between the halves.
+
 Assign the ten actions independently in **Wireless** in the Configurator. The old Bluetooth binding selects BT1. The Corne Mini has no key LEDs or underglow. The optional nice!view shows connection status and the active layer.
 
 For recovery with a layout lacking Bluetooth actions, hold all three left thumbs while resetting the left half, then release them. Tap one of the five top left keys within 30 seconds to select its slot. Hold the key below it for one second to forget that slot. A left thumb tap exits recovery when cabled.

@@ -131,7 +131,7 @@ fn descriptors_keep_stock_identity_with_keyboard_and_configuration_interfaces() 
             descriptor(0x81, 0x22, 0, 1),
             config_protocol::REPORT_DESCRIPTOR
         );
-        let product = if cfg!(feature = "ble-config") {
+        let product = if usb_composite::BLE_CONFIG {
             "Defy"
         } else {
             "Dygma Defy"

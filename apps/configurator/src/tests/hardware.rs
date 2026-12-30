@@ -35,9 +35,9 @@ fn an_attached_keyboard_loads() {
     let layout = kb.layout.expect("a known keyboard");
     if let Some(sides) = kb.sides {
         println!(
-            "Links {:?}, scanner versions {:?}, battery % {:?}, wireless idle {}s, sleep enabled {}, sleep delay {}s",
+            "Links {:?}, components {:?}, battery % {:?}, wireless idle {}s, sleep enabled {}, sleep delay {}s",
             sides.map(|side| side.link()),
-            kb.scanner_versions(),
+            kb.components(),
             sides.map(|side| side.level),
             kb.settings.lighting.wireless.idle_timeout_s,
             kb.settings.power.sleep_enabled,

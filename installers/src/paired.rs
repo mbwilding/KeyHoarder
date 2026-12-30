@@ -146,7 +146,7 @@ impl Update {
     }
 
     pub async fn download(artifacts: [&str; 2]) -> Result<[Arc<Image>; 2], String> {
-        crate::Hosted::halves(artifacts)
+        crate::Hosted::images(artifacts)
             .await
             .and_then(|[left, right]| {
                 let validate = |bytes, artifact| {

@@ -19,13 +19,19 @@ The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyage
 
 ## Keyboards
 
-| Model | Verified on earlier firmware | Still to check on current firmware |
+| Model | Verified | Still to check on current firmware |
 | --- | --- | --- |
-| [Defy with Wireless Neuron](devices/dygma/defy.md) | Typing over cable, RF and Bluetooth. A website update preserved settings. RF brightness, lighting during reload and stock recovery have worked | Pairing without a PIN and reconnecting to a host previously paired with a PIN, first installation from a custom stock layout, update of both scanners, two stage Bazecor recovery and restoration of the layout |
+| [Defy with Wireless Neuron](devices/dygma/defy.md) | The [USB update test](#wireless-defy-usb-update) verified the Neuron and both scanners. Earlier builds passed typing over cable, RF and Bluetooth, website updates, RF brightness, lighting during reload and stock recovery | Pairing without a PIN and reconnecting to a host previously paired with a PIN, first installation from a custom stock layout, two stage Bazecor recovery and restoration of the layout |
 | [Defy with Wired Neuron](devices/dygma/defy.md#wired-neuron-installation-and-updates) | Experimental release with simulated USB and scanner tests only | Stock 2.6.0 installation, skipping matching halves, automatic restart into RPI-RP2, both socket orders, typing and lighting, save across power cycles, restoration of the Neuron and both scanners in [the wired recovery procedure](devices/dygma/defy.md#wired-neuron) |
 | [Voyager Classic](devices/zsa/voyager-classic.md) with STM32 and Ignition | KeyHoarder operation and stock recovery through Oryx | Guided installation, Flash key, update and rollback |
 | [Moonlander Mark I](devices/zsa/moonlander.md) revision A | KeyHoarder operation and stock recovery through Oryx | Guided installation, speaker and lighting controls, update and rollback |
 | [Corne Mini (36 keys)](devices/foostan/corne-mini-36.md) | Both nice!nano controllers with S140 6.1.1 flashed over UF2. On Linux, the HID client read all layers, reverted a temporary name change, saved a custom layout to flash and verified the settings after reopening the connection. The left controller reported the outer top keys on both halves, the right key over radio while the left thumb held NavNum, and the return to Base | Bluetooth pairing, live edits, switching hosts, simultaneous split radio traffic, battery calibration, pairing and updating with the new UF2 installer, all switches, sustained typing, link loss, settings after reset and ZMK recovery |
+
+### Wireless Defy USB update
+
+On 30 December 2026, the native Linux installer updated a Defy with a Wireless Neuron and both halves cabled. The Configurator, Neuron and both scanners used local builds labelled `0.1.0`. The firmware SHA256 prefixes were `6eca24d708db` for the Neuron and `550b5687f801` for both scanners.
+
+The top left key confirmed each stage. The installer wrote and verified the Neuron, then the right and left scanners. The settings record matched the backup after each restart and across 12 further reads. The Configurator loaded all 10 layers over USB. Both halves reported full charge without a percentage. This run covered neither RF nor Bluetooth.
 
 ### Wireless Defy limitations
 

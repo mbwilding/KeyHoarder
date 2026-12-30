@@ -10,7 +10,7 @@ Use QEMU for the Defy controller and [Unicorn](#defy-scanner) for the scanner an
 
 ## Optional inputs
 
-Keep reference images and personal backups outside the repository. Set `DEFY_TEST_DATA` to an absolute directory path and put the files directly in that directory. A selected check stops if a required file is missing or fails verification. The [harness](../tools/xtask/src/harness.rs) and [startup checks](../tools/xtask/src/trial.rs) pin the expected versions.
+Keep reference images and personal backups outside the repository. Set `DEFY_TEST_DATA` to an absolute directory path and put the files directly in that directory. A selected check stops if a required file is missing or fails verification. The [harness](../tools/xtask/src/harness.rs) and [startup checks](../tools/xtask/src/dygma/trial.rs) pin the expected versions.
 
 | Check | Files |
 | --- | --- |

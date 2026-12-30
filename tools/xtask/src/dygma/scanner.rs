@@ -1,8 +1,5 @@
-use crate::{
-    Result,
-    firmware::controller_command,
-    harness::{cargo, scratch},
-};
+use super::cargo;
+use crate::{Result, dygma::controller_command, harness::scratch};
 use std::{
     env, fs,
     path::{Path, PathBuf},

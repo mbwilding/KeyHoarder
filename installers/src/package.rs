@@ -10,27 +10,14 @@ pub enum Payload {
 }
 
 impl firmware_bundle::Validate for Payload {
-    fn validate(target: Target, bytes: Vec<u8>, scanner: Option<Vec<u8>>) -> Result<Self, String> {
+    fn validate(target: Target, files: Vec<Vec<u8>>) -> Result<Self, String> {
+        if files.len() != target.firmware.artifacts().count() {
+            return Err("Unexpected number of firmware files.".into());
+        }
         match target.profile.driver {
-            Driver::FocusN2 => {
-                let controller = dygma::check_neuron(target, &bytes)?;
-                let scanner = scanner.ok_or("Choose the matching file for both halves.")?;
-                dygma::focus::validate(&scanner)?;
-                Ok(Self::Focus {
-                    controller,
-                    scanner,
-                })
-            }
-            Driver::FocusUf2 => {
-                dygma::uf2::validate(target, &bytes)?;
-                let scanner = scanner.ok_or("Choose the file for both halves.")?;
-                dygma::focus::validate_scanner(&scanner, true)?;
-                Ok(Self::Wired {
-                    uf2: bytes,
-                    scanner,
-                })
-            }
+            Driver::FocusN2 | Driver::FocusUf2 => dygma::validate_files(target, files),
             Driver::Stm32Dfu => {
+                let [bytes] = files.try_into().map_err(|_| "Expected one DFU image.")?;
                 dfu::validate(target, &bytes)?;
                 Ok(Self::Dfu(bytes))
             }
@@ -42,6 +29,14 @@ impl firmware_bundle::Validate for Payload {
 mod tests {
     use super::*;
 
+    fn from_files(
+        target: Target,
+        bytes: Vec<u8>,
+        second: Option<Vec<u8>>,
+    ) -> Result<Package, String> {
+        Package::from_files(target, std::iter::once(bytes).chain(second).collect())
+    }
+
     #[test]
     fn local_files_require_the_right_controller_and_scanner() {
         let Some(dir) = option_env!("KEYHOARDER_WEB_FIRMWARE") else {
@@ -52,32 +47,32 @@ mod tests {
         };
         for t in crate::targets() {
             let bytes = read(t.firmware.artifact);
-            let scanner = t.profile.scanner_artifact.map(read);
-            let package = Package::from_files(t, bytes.clone(), scanner.clone()).unwrap();
+            let scanner = t.firmware.artifacts().nth(1).map(read);
+            let package = from_files(t, bytes.clone(), scanner.clone()).unwrap();
             assert!(package.local());
             for other in crate::targets().filter(|o| o.keyboard.model != t.keyboard.model) {
                 assert!(
-                    Package::from_files(
+                    from_files(
                         other,
                         bytes.clone(),
-                        other.profile.scanner_artifact.map(read)
+                        other.firmware.artifacts().nth(1).map(read)
                     )
                     .is_err()
                 );
             }
             if let Some(mut scanner) = scanner {
-                assert!(Package::from_files(t, bytes.clone(), None).is_err());
+                assert!(from_files(t, bytes.clone(), None).is_err());
                 for other in crate::targets().filter(|other| other != &t) {
-                    if let Some(file) = other.profile.scanner_artifact {
-                        assert!(Package::from_files(t, bytes.clone(), Some(read(file))).is_err());
+                    if let Some(file) = other.firmware.artifacts().nth(1) {
+                        assert!(from_files(t, bytes.clone(), Some(read(file))).is_err());
                     }
                 }
                 if t.profile.driver == Driver::FocusUf2 {
                     let mut broken = bytes.clone();
                     broken[12] ^= 1;
-                    assert!(Package::from_files(t, broken, Some(scanner.clone())).is_err());
+                    assert!(from_files(t, broken, Some(scanner.clone())).is_err());
                     scanner[4500] ^= 1;
-                    assert!(Package::from_files(t, bytes, Some(scanner)).is_err());
+                    assert!(from_files(t, bytes, Some(scanner)).is_err());
                     continue;
                 }
                 let mut pending =
@@ -92,12 +87,9 @@ mod tests {
                 assert!(pending.matches(&hosted) && pending.matches(&package));
                 let mut changed = bytes.clone();
                 changed[1200] ^= 1;
-                assert!(
-                    !pending
-                        .matches(&Package::from_files(t, changed, Some(scanner.clone())).unwrap())
-                );
+                assert!(!pending.matches(&from_files(t, changed, Some(scanner.clone())).unwrap()));
                 scanner[4500] ^= 1;
-                assert!(Package::from_files(t, bytes, Some(scanner)).is_err());
+                assert!(from_files(t, bytes, Some(scanner)).is_err());
             }
         }
     }
@@ -136,8 +128,8 @@ fn published_packages_match_their_targets() {
         let hosted = embassy_futures::block_on(crate::Hosted::load(target)).unwrap();
         let versions = hosted.versions().unwrap().unwrap();
         assert_eq!(
-            versions.scanner.is_some(),
-            target.profile.scanner_artifact.is_some()
+            versions.0.len() > 1,
+            target.firmware.artifacts().nth(1).is_some()
         );
         let pkg = embassy_futures::block_on(hosted.download()).unwrap();
         match target.profile.driver {
@@ -148,7 +140,10 @@ fn published_packages_match_their_targets() {
                 assert!(matches!(pkg.payload(target), Ok(Payload::Wired { .. })));
             }
             Driver::FocusN2 => {
-                let bytes = embassy_futures::block_on(hosted.scanner_bytes()).unwrap();
+                let bytes = embassy_futures::block_on(
+                    hosted.image(target.firmware.artifacts().nth(1).unwrap()),
+                )
+                .unwrap();
                 assert!(bytes == dygma::images(&pkg, target).unwrap().1);
             }
         }

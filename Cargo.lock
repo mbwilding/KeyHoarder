@@ -940,7 +940,6 @@ dependencies = [
 name = "dygma-device"
 version = "0.1.0"
 dependencies = [
- "keyboard-links",
  "keyboards",
 ]
 

@@ -260,7 +260,7 @@ impl Monitor {
         h.queue(0x22, &[2], "");
         send(&mut h, 41, &[2], false, false);
         h.queue(0x21, &[0x3b, 0x10], "");
-        send(&mut h, 40, &[100], false, false);
+        send(&mut h, 40, &[100, 0x3b, 0x10], false, false);
         for key in [1, 0, 0] {
             send(&mut h, 10, &[key, 0, 0, 0, 0], false, key == 1);
         }
@@ -293,7 +293,13 @@ impl Hooks for Monitor {
             });
         }
         if addr == SPI + 8 && b.selected == Some(18) {
-            let byte = self.transfers[0].1[b.received];
+            let transfer = &self.transfers[0];
+            let byte = *transfer.1.get(b.received).unwrap_or_else(|| {
+                panic!(
+                    "Unexpected radio read after {} bytes. Expected {:?}, sent {:?}",
+                    b.received, transfer.0, b.tx
+                )
+            });
             b.received += 1;
             return Some(byte.into());
         }
@@ -408,9 +414,20 @@ impl Hooks for Monitor {
             }
             Some(21) if b.tx.starts_with(&[0x22, 3]) && matches!(b.tx[2], 40 | 41) => {
                 let (cmd, value) = (b.tx[2], b.tx[6]);
+                let voltage: u16 = match (cmd, value) {
+                    (40, 51) => 3850,
+                    (40, 64) => 3900,
+                    (40, 100) => 4050,
+                    (40, 254) => 0,
+                    (41, _) => 0,
+                    _ => panic!("unexpected battery reading {value}"),
+                };
+                let [lo, hi] = voltage.to_le_bytes();
+                let report = [value, lo, hi];
+                let payload = if cmd == 40 { &report[..] } else { &report[..1] };
                 assert_eq!(
                     b.tx,
-                    slot(cmd, 1 + u8::from(b.right), &[value]),
+                    slot(cmd, 1 + u8::from(b.right), payload),
                     "telemetry packet"
                 );
                 self.events.push((cmd, value));

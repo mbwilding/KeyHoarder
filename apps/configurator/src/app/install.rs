@@ -3,7 +3,7 @@ use super::{Flash, Page, State};
 pub(crate) use firmware_installer::workflow::Stage;
 use firmware_installer::{
     Package, Target,
-    restore::{Pending, Phase},
+    restore::Pending,
     workflow::{self, Method, Progress, Task},
 };
 use rune::{FileDialogOptions, Tx};
@@ -95,7 +95,7 @@ pub(crate) struct Install {
     pub resume: bool,
     pub uf2_saved: bool,
     pub risk_accepted: bool,
-    controller: Option<Vec<u8>>,
+    files: workflow::Files,
     request: usize,
 }
 
@@ -169,12 +169,13 @@ impl State {
             self.install.stage = Stage::Source(Some(
                 tr!("install.choose_the_same_firmware_files_used_for").into(),
             ));
-            self.install.controller = None;
+            self.install.files.clear();
             self.install.source = None;
             return;
         }
         self.install.risk_accepted = false;
-        self.install.uf2_saved = package.local() && workflow::plan(package.target()).manual_copy;
+        self.install.uf2_saved =
+            package.local() && workflow::plan(package.target()).manual.is_some();
         self.install.package = Some(Arc::new(package));
         self.install.source = Some(source);
         self.install.stage = if self.install.resume {
@@ -190,7 +191,7 @@ impl State {
         };
         let id = self.install.request;
         self.install.stage = Stage::Fetching;
-        self.install.controller = None;
+        self.install.files.clear();
         self.install.source = None;
         run(move || async move {
             let result = Package::download(target).await;
@@ -213,17 +214,16 @@ impl State {
         self.install.resume && read().is_some_and(|p| !p.needs_files())
     }
 
-    pub fn picking_scanner(&self) -> bool {
-        self.install.controller.is_some()
+    pub fn file_prompt(&self, target: Target) -> Option<workflow::FilePrompt> {
+        self.install.files.prompt(target)
+    }
+
+    pub fn selecting_more_files(&self) -> bool {
+        self.install.files.index() != 0
     }
 
     fn accept_part(&mut self, target: Target, name: String, bytes: Vec<u8>) -> Result<(), String> {
-        let Some(package) = workflow::part(target, &mut self.install.controller, bytes)? else {
-            self.install.source = Some(name);
-            self.install.stage = Stage::Source(None);
-            return Ok(());
-        };
-        let source = if self.install.controller.is_some() {
+        let source = if self.install.files.index() != 0 {
             format!(
                 "{} + {name}",
                 self.install.source.as_deref().unwrap_or_default()
@@ -231,7 +231,11 @@ impl State {
         } else {
             name
         };
-        self.install.controller = None;
+        let Some(package) = self.install.files.accept(target, bytes)? else {
+            self.install.source = Some(source);
+            self.install.stage = Stage::Source(None);
+            return Ok(());
+        };
         self.accept_package(package, source);
         Ok(())
     }
@@ -244,7 +248,7 @@ impl State {
         ) else {
             return;
         };
-        if self.flash.busy() || !workflow::plan(target).manual_copy || !self.risk_cleared() {
+        if self.flash.busy() || workflow::plan(target).manual.is_none() || !self.risk_cleared() {
             return;
         }
         let id = self.install.request;
@@ -288,7 +292,10 @@ impl State {
             return;
         };
         let id = self.install.request;
-        let ext = workflow::plan(target).extension(self.picking_scanner());
+        let Some(prompt) = self.file_prompt(target) else {
+            return;
+        };
+        let ext = prompt.extension();
         let options = FileDialogOptions::new().filter(tr!("install.firmware_file"), &[ext]);
         tx.pick_file(options, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.request == id => {
@@ -327,12 +334,13 @@ impl State {
         };
         self.page = Page::Firmware;
         self.install.target = pending.target();
-        self.install.stage = match pending.phase {
-            Phase::Scanners => {
+        use firmware_installer::restore::Resume;
+        self.install.stage = match pending.resume() {
+            Resume::InterruptedComponents => {
                 clear();
                 Stage::Recovery(tr!("install.the_scanner_update_was_interrupted_check_both").into())
             }
-            Phase::Loader => {
+            Resume::SelectFiles => {
                 if let Some(target) = self.install.target {
                     self.select_install(target, true);
                     if Package::hosted() && !pending.needs_files() {
@@ -341,13 +349,13 @@ impl State {
                 }
                 return;
             }
-            Phase::Programming => {
+            Resume::InterruptedProgramming => {
                 clear();
                 Stage::Recovery(
                     tr!("install.controller_installation_was_interrupted_check_the_loader").into(),
                 )
             }
-            Phase::Restore => Stage::Reconnect(None),
+            Resume::Reconnect => Stage::Reconnect(None),
         };
     }
 
@@ -416,9 +424,7 @@ impl State {
             return;
         };
         if matches!(self.install.stage, Stage::Reconnect(_)) {
-            let Some(pending) =
-                read().filter(|p| p.target() == Some(target) && p.phase == Phase::Restore)
-            else {
+            let Some(pending) = read().filter(|p| p.can_restore(target)) else {
                 return self.install_result(Stage::Recovery(storage_error().into()));
             };
             self.flash = Flash::Entering;

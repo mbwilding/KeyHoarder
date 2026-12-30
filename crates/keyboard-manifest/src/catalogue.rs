@@ -260,7 +260,11 @@ pub fn validate(boards: &[Manifest]) -> Result<(), String> {
                 return Err(fail(format!("Duplicate firmware output {artifact}")));
             }
             if f.first_install.is_some() || f.controller.paired_uf2() {
-                for name in std::iter::once(artifact).chain(f.scanner_artifact().as_deref()) {
+                let mut images = BTreeSet::new();
+                for (_, name) in f.components() {
+                    if !images.insert(name.clone()) {
+                        continue;
+                    }
                     if !published.insert(name.to_ascii_lowercase()) {
                         return Err(fail(format!("Duplicate web firmware output {name}")));
                     }

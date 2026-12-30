@@ -40,11 +40,7 @@ impl Target {
 }
 
 pub trait Validate: Sized {
-    fn validate(
-        target: Target,
-        controller: Vec<u8>,
-        scanner: Option<Vec<u8>>,
-    ) -> Result<Self, String>;
+    fn validate(target: Target, files: Vec<Vec<u8>>) -> Result<Self, String>;
 }
 
 pub struct Bundle<P> {
@@ -72,34 +68,19 @@ impl<P: Validate> Bundle<P> {
         Ok(&self.payload)
     }
 
-    pub fn from_files(
-        target: Target,
-        controller: Vec<u8>,
-        scanner: Option<Vec<u8>>,
-    ) -> Result<Self, String> {
-        Self::assemble(target, controller, scanner, true)
+    pub fn from_files(target: Target, files: Vec<Vec<u8>>) -> Result<Self, String> {
+        Self::assemble(target, files, true)
     }
 
-    fn assemble(
-        target: Target,
-        controller: Vec<u8>,
-        scanner: Option<Vec<u8>>,
-        local: bool,
-    ) -> Result<Self, String> {
-        if scanner.is_some() != target.profile.scanner_artifact.is_some() {
-            return Err(if scanner.is_some() {
-                "Choose just one firmware file for this keyboard."
-            } else {
-                "Choose the matching file for both halves."
-            }
-            .into());
+    fn assemble(target: Target, files: Vec<Vec<u8>>, local: bool) -> Result<Self, String> {
+        if files.len() != target.firmware.artifacts().count() || files.is_empty() {
+            return Err("Choose one file for each required firmware image.".into());
         }
         let mut hash = Sha256::new();
-        hash.update(Sha256::digest(&controller));
-        if let Some(part) = &scanner {
-            hash.update(Sha256::digest(part));
+        for file in &files {
+            hash.update(Sha256::digest(file));
         }
-        let payload = P::validate(target, controller, scanner)?;
+        let payload = P::validate(target, files)?;
         Ok(Self {
             target,
             payload,
@@ -120,8 +101,11 @@ impl<P: Validate> Bundle<P> {
             image.verify(&bytes)?;
             Ok::<_, String>(bytes)
         };
-        let controller = read(target.firmware.artifact)?;
-        let scanner = target.profile.scanner_artifact.map(read).transpose()?;
-        Self::assemble(target, controller, scanner, false)
+        let images = target
+            .firmware
+            .artifacts()
+            .map(read)
+            .collect::<Result<_, _>>()?;
+        Self::assemble(target, images, false)
     }
 }

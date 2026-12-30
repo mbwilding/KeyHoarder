@@ -99,15 +99,21 @@ impl Features {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FirstInstall {
     pub driver: InstallDriver,
-    pub scanner_artifact: Option<&'static str>,
     pub loader_usb: [u16; 2],
     pub description: &'static str,
     pub hardware: &'static str,
 }
 
 pub use hardware_profiles::{
-    Controller, Display, DisplayMode, InstallDriver, Loader, Mcu, Shield, nice_nano, zsa_stm32f303,
+    BatteryReading, Build, Controller, Display, DisplayMode, InstallDriver, Loader, Mcu, Part,
+    Permission, Report, Shield, nice_nano, zsa_stm32f303,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Component {
+    pub part: &'static Part,
+    pub artifact: &'static str,
+}
 
 /// A firmware binary built for one controller of a keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,9 +125,25 @@ pub struct Firmware {
     pub display_mode: DisplayMode,
     pub artifact: &'static str,
     pub first_install: Option<FirstInstall>,
+    pub components: &'static [Component],
 }
 
 impl Firmware {
+    pub fn images(&self) -> impl Iterator<Item = &'static Component> {
+        self.components
+            .iter()
+            .enumerate()
+            .filter_map(|(index, component)| {
+                (!self.components[..index]
+                    .iter()
+                    .any(|prior| prior.artifact == component.artifact))
+                .then_some(component)
+            })
+    }
+    pub fn artifacts(&self) -> impl Iterator<Item = &'static str> {
+        self.images().map(|c| c.artifact)
+    }
+
     pub const fn target(&self) -> &'static str {
         self.controller.mcu().target()
     }
@@ -201,6 +223,13 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    pub fn battery_reading(&self) -> BatteryReading {
+        self.firmware
+            .first()
+            .map(|f| f.controller.battery_reading())
+            .unwrap_or_default()
+    }
+
     pub fn screen_mode(&self) -> Option<DisplayMode> {
         self.firmware
             .iter()
@@ -298,8 +327,7 @@ pub fn install_artifacts() -> impl Iterator<Item = &'static str> {
     ALL.iter()
         .flat_map(|k| k.firmware)
         .filter(|f| f.first_install.is_some() || f.paired_uf2())
-        .map(|f| (f.artifact, f.first_install.and_then(|i| i.scanner_artifact)))
-        .flat_map(|(controller, scanner)| core::iter::once(controller).chain(scanner))
+        .flat_map(Firmware::artifacts)
 }
 
 pub fn demo() -> &'static Keyboard {
@@ -362,7 +390,7 @@ mod tests {
         assert!(wired.experimental && !wireless.experimental);
         let install = firmware.first_install.unwrap();
         assert_eq!(install.driver, InstallDriver::FocusUf2);
-        assert_eq!(install.scanner_artifact, Some("dygma-defy-wired-halves"));
+        assert_eq!(firmware.artifacts().nth(1), Some("dygma-defy-wired-halves"));
         assert!(install_artifacts().any(|name| name == firmware.artifact));
         assert_eq!(wired.layers.len(), wireless.layers.len());
         for (index, slots) in [(0, 72..74), (1, 1..6)] {

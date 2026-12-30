@@ -5,8 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
-settings-diagnostics = ["dep:keyboard-links"]
+settings-diagnostics = []
 
 [dependencies]
-keyboard-links = { workspace = true, optional = true }
 keyboards.workspace = true

@@ -821,6 +821,25 @@ fn catalogue_extension() {
     settle(&mut editor);
     click(&mut editor, &format!("virtual/{id}"));
     assert_eq!(editor.state.ready().unwrap().layout, Some(board));
+    let index = board.index(&board.keys[0]);
+    let saved = editor.state.record().unwrap();
+    let original = editor.state.ready().unwrap().keys[index];
+    change(&mut editor, |s| {
+        s.set_key(0, index, if original == 4 { 5 } else { 4 })
+    });
+    assert_ne!(editor.state.record().unwrap(), saved);
+    change(&mut editor, |s| s.restore(&saved));
+    settle(&mut editor);
+    assert_eq!(editor.state.record().unwrap(), saved);
+    assert!(!editor.state.supports_flash());
+    assert_eq!(editor.state.ready().unwrap().components().len(), 2);
+    let mut device = editor.state.ready().unwrap().device.clone();
+    device.board = board.firmware[0].board.into();
+    let (method, artifact) = firmware_installer::workflow::release(&device).unwrap();
+    assert_eq!(method.artifacts().len(), 2);
+    assert_eq!(artifact, board.firmware[0].artifact);
+    device.board = "unknown".into();
+    assert!(firmware_installer::workflow::release(&device).is_none());
     let mut installer = runtime(State::new());
     click(&mut installer, "nav/Firmware");
     click(&mut installer, "model-search");
@@ -828,7 +847,7 @@ fn catalogue_extension() {
     settle(&mut installer);
     let method = firmware_installer::workflow::methods(board).next().unwrap();
     assert_eq!(
-        method.components(),
+        method.artifacts(),
         board
             .firmware
             .iter()

@@ -189,19 +189,18 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     if let Some(why) = error {
         content = content.child(surface::alert(p, tr!("install.firmware_unavailable"), why));
     }
-    let wired = workflow::plan(target).manual_copy;
-    if wired {
+    use workflow::FilePrompt::*;
+    if let Some(manual) = workflow::plan(target).manual {
         content = content
-            .child(caution(
-                p,
-                tr!("install.only_for_the_y_shaped_wired_neuron"),
-            ))
-            .child(super::wired_guide(p));
+            .child(caution(p, prompt(manual.warning)))
+            .child(super::manual_guide(p, manual));
     }
-    let scanner = s.picking_scanner();
-    let paired = target.profile.scanner_artifact.is_some();
+    let Some(prompt) = s.file_prompt(target) else {
+        return content;
+    };
+    let subsequent = s.selecting_more_files();
     let mut actions = super::actions();
-    let hosted = Package::hosted() && !scanner && (!s.install.resume || s.resuming_hosted());
+    let hosted = Package::hosted() && !subsequent && (!s.install.resume || s.resuming_hosted());
     if hosted {
         actions = actions.child(controls::primary(
             p,
@@ -215,31 +214,36 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
             State::download_package,
         ));
     }
-    let label = if scanner {
+    if subsequent {
         content = content.child(surface::note(
             p,
             s.install.source.clone().unwrap_or_default(),
         ));
-        tr!("install.choose_file_for_both_halves")
-    } else if wired {
-        tr!("install.choose_neuron_uf2")
-    } else if paired {
-        tr!("install.choose_neuron_file")
-    } else {
-        tr!("firmware.choose_a_file")
+    }
+    let (label, description) = match prompt {
+        Shared => (
+            tr!("install.choose_file_for_both_halves"),
+            tr!("install.choose_the_matching_firmware_file_for_both"),
+        ),
+        ControllerUf2 => (
+            tr!("install.choose_neuron_uf2"),
+            tr!("install.install_both_halves_here_then_copy_the"),
+        ),
+        Controller => (
+            tr!("install.choose_neuron_file"),
+            tr!("install.first_installation_only_we_ll_update_both"),
+        ),
+        Standard => (
+            tr!("firmware.choose_a_file"),
+            tr!("install.install_or_update"),
+        ),
     };
     content = content.child(title(
         p,
-        if scanner {
-            tr!("install.choose_the_matching_firmware_file_for_both")
-        } else if s.install.resume {
+        if s.install.resume && !subsequent {
             tr!("install.use_the_same_firmware_as_before_to")
-        } else if wired {
-            tr!("install.install_both_halves_here_then_copy_the")
-        } else if paired {
-            tr!("install.first_installation_only_we_ll_update_both")
         } else {
-            tr!("install.install_or_update")
+            description
         },
     ));
     if hosted && !s.install.resume {
@@ -251,7 +255,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     actions = actions.child(
         controls::button(p, "local-firmware", label, true, !hosted).on_press(State::choose_part),
     );
-    if scanner {
+    if subsequent {
         let resume = s.install.resume;
         actions = actions.child(controls::outline(
             p,
@@ -386,8 +390,11 @@ fn save_uf2(p: &Palette, s: &State) -> El {
     }
 }
 
-fn prompt(key: Prompt) -> &'static str {
+pub(super) fn prompt(key: Prompt) -> &'static str {
     match key {
+        Prompt::WiredGuide => tr!("firmware.wired_installation_and_recovery_guide"),
+        Prompt::WiredUpdate => tr!("firmware.update_the_wired_neuron_by_copying_its"),
+        Prompt::WiredWarning => tr!("install.only_for_the_y_shaped_wired_neuron"),
         Prompt::ReadFailed => tr!("install.could_not_read_the_keyboard"),
         Prompt::RetryConnection => tr!("install.retry_connection"),
         Prompt::Stopped => tr!("install.installation_stopped"),
@@ -464,7 +471,7 @@ fn guide(s: &State, p: &Palette, target: Target) -> El {
             Item::Note(id) => surface::note(p, prompt(id)),
             Item::Caution(id) => caution(p, prompt(id)),
             Item::Alert(id, why) => surface::alert(p, prompt(id), why),
-            Item::Link => super::wired_guide(p),
+            Item::Link(manual) => super::manual_guide(p, manual),
             Item::Risk => super::risk_notice(s, p),
             Item::Continue(id) => row().child(action(s, p, prompt(id))),
             Item::Save => row().child(save_uf2(p, s)),

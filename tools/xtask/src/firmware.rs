@@ -1,7 +1,7 @@
 //! Builds the firmware each keyboard manifest declares.
 
 use crate::Result;
-use firmware_installer::workflow::{self, Output};
+use firmware_installer::workflow;
 use keyboards::{ALL, Firmware, Keyboard};
 use std::{fs, path::Path, process::Command};
 
@@ -76,87 +76,71 @@ fn selected(filter: Option<&str>) -> Result<Vec<(&'static Keyboard, &'static Fir
 }
 
 pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
-    build_version(root, filter, extra, None)?;
-    let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
     for (keyboard, firmware) in selected(filter)? {
-        if let Some(Output::Manual { scanner: name }) = workflow::output(keyboard, firmware)? {
-            let scanner = build_scanner(
-                root,
-                &target.join("controllers").join(firmware.artifact),
-                &format!("{}/{}", keyboard.vendor, keyboard.directory),
-                firmware.controller,
-                None,
-            )?;
-            let halves = target
-                .join(firmware.target())
-                .join("release")
-                .join(firmware_manifest::filename(name));
-            fs::write(&halves, scanner)?;
-            println!("Built {}", halves.display());
-        }
+        let build = crate::build::Job::new(root, keyboard, firmware);
+        build.local(extra)?;
     }
     Ok(())
 }
 
-fn build_version(
+pub(crate) fn controller(
     root: &Path,
-    filter: Option<&str>,
+    keyboard: &Keyboard,
+    firmware: &Firmware,
     extra: &[&str],
     run: Option<u64>,
 ) -> Result<()> {
-    for (keyboard, firmware) in selected(filter)? {
-        println!(
-            "Building {}/{}/{}",
-            keyboard.vendor, keyboard.directory, firmware.board
-        );
-        let target = std::env::var_os("CARGO_TARGET_DIR")
-            .map_or_else(|| root.join("target"), |dir| root.join(dir));
-        let release = target.join(firmware.target()).join("release");
-        let mut cargo = controller_command(root);
-        cargo.envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())));
-        cargo
-            .env(
-                "KEYBOARD",
-                format!("{}/{}", keyboard.vendor, keyboard.directory),
-            )
-            .args(arguments(firmware))
-            .args(extra);
+    println!(
+        "Building {}/{}/{}",
+        keyboard.vendor, keyboard.directory, firmware.board
+    );
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map_or_else(|| root.join("target"), |dir| root.join(dir));
+    let release = target.join(firmware.target()).join("release");
+    let mut cargo = controller_command(root);
+    cargo.envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())));
+    cargo
+        .env(
+            "KEYBOARD",
+            format!("{}/{}", keyboard.vendor, keyboard.directory),
+        )
+        .args(arguments(firmware))
+        .args(extra);
+    if firmware.controller.check_stack() {
+        cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
+    }
+    let shared = firmware.artifact != firmware.package();
+    let build_dir = if shared {
+        let dir = target.join("controllers").join(firmware.artifact);
+        cargo.arg("--target-dir").arg(&dir);
+        dir
+    } else {
+        target
+    };
+    if !cargo.status()?.success() {
+        return Err(format!("{} failed to build", firmware.package()).into());
+    }
+    let image = release.join(firmware.artifact);
+    if shared {
+        fs::create_dir_all(&release)?;
+        let binary = build_dir
+            .join(firmware.target())
+            .join("release")
+            .join(firmware.package());
         if firmware.controller.check_stack() {
-            cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
+            check_stack(&binary)?;
         }
-        let shared = firmware.artifact != firmware.package();
-        let build_dir = if shared {
-            let dir = target.join("controllers").join(firmware.artifact);
-            cargo.arg("--target-dir").arg(&dir);
-            dir
-        } else {
-            target
-        };
-        if !cargo.status()?.success() {
-            return Err(format!("{} failed to build", firmware.package()).into());
-        }
-        let image = release.join(firmware.artifact);
-        if shared {
-            fs::create_dir_all(&release)?;
-            let binary = build_dir
-                .join(firmware.target())
-                .join("release")
-                .join(firmware.package());
-            if firmware.controller.check_stack() {
-                check_stack(&binary)?;
-            }
-            let staged = image.with_extension("tmp");
-            fs::copy(binary, &staged)?;
-            fs::rename(staged, &image)?;
-        }
-        println!("Built {}", image.display());
-        if firmware.controller.uf2() {
-            let uf2 = image.with_extension("uf2");
-            let bytes = crate::image::flash_image(&fs::read(&image)?)?;
-            let encoded = workflow::encode_uf2(firmware, &bytes)?;
-            fs::write(&uf2, encoded)?;
-            println!("Built {}", uf2.display());
-        }
+        let staged = image.with_extension("tmp");
+        fs::copy(binary, &staged)?;
+        fs::rename(staged, &image)?;
+    }
+    println!("Built {}", image.display());
+    if firmware.controller.uf2() {
+        let uf2 = image.with_extension("uf2");
+        let bytes = crate::image::flash_image(&fs::read(&image)?)?;
+        let encoded = workflow::encode_uf2(firmware, &bytes)?;
+        fs::write(&uf2, encoded)?;
+        println!("Built {}", uf2.display());
     }
     Ok(())
 }
@@ -198,7 +182,6 @@ fn check_frames([second, first]: [u64; 2], available: u64) -> Result<()> {
 }
 
 pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
-    use crate::{image::application_image, trial::web_controller};
     use firmware_manifest::Manifest;
     let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
     let out = target.join("web-firmware");
@@ -218,39 +201,10 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
             Ok(())
         };
     for (keyboard, firmware) in selected(None)? {
-        let id = format!("{}/{}", keyboard.vendor, keyboard.directory);
-        let artifact = firmware.artifact;
-        let Some(output) = workflow::output(keyboard, firmware)? else {
-            continue;
-        };
-        match output {
-            Output::Manual { scanner } | Output::Sealed { scanner } => {
-                let dir = if matches!(output, Output::Manual { .. }) {
-                    target.join("controllers").join(artifact)
-                } else {
-                    target.clone()
-                };
-                publish(scanner, &mut |run| {
-                    build_scanner(root, &dir, &id, firmware.controller, run)
-                })?;
-            }
-            _ => {}
+        let build = crate::build::Job::new(root, keyboard, firmware);
+        for image in workflow::outputs(keyboard, firmware)? {
+            publish(image.artifact, &mut |run| build.release(image, run))?;
         }
-        publish(artifact, &mut |run| {
-            if matches!(output, Output::Sealed { .. }) {
-                return web_controller(root, &id, run);
-            }
-            build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
-            let release = target.join(firmware.target()).join("release");
-            if matches!(output, Output::Application) {
-                return application_image(&fs::read(release.join(artifact))?);
-            }
-            let bytes = fs::read(release.join(firmware_manifest::filename(artifact)))?;
-            if matches!(output, Output::Paired) {
-                return Ok(workflow::verify_paired(bytes, artifact)?);
-            }
-            Ok(bytes)
-        })?;
     }
     if let Some(previous) = previous {
         release.desktop = previous.desktop.clone();
@@ -261,45 +215,6 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
         fs::write(out.join(name), contents)?;
     }
     Ok(())
-}
-
-fn build_scanner(
-    root: &Path,
-    target: &Path,
-    id: &str,
-    controller: keyboards::Controller,
-    run: Option<u64>,
-) -> Result<Vec<u8>> {
-    let status = controller_command(root)
-        .arg("--target-dir")
-        .arg(target)
-        .envs(run.map(|n| ("GITHUB_RUN_NUMBER", n.to_string())))
-        .env("KEYBOARD", id)
-        .env("RUSTFLAGS", "-Zemit-stack-sizes")
-        .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z")
-        .args([
-            "-p",
-            "defy-half",
-            "--features",
-            if controller == keyboards::Controller::NeuronWired {
-                "layout"
-            } else {
-                "layout,dock-budget,mixed-budget"
-            },
-            "--bin",
-            "half-layout",
-            "--target",
-            keyboards::Mcu::Rp2040.target(),
-        ])
-        .status()?;
-    if !status.success() {
-        return Err("Scanner build failed".into());
-    }
-    let elf = target.join("thumbv6m-none-eabi/release/half-layout");
-    let image = defy_tools::scanner::inspect(&fs::read(&elf)?)?.build(255, 255)?;
-    dygma_half_loader::Image::parse(&image).map_err(|e| format!("Invalid scanner image: {e:?}"))?;
-    fs::write(elf.with_extension("bin"), &image)?;
-    Ok(image)
 }
 
 #[cfg(test)]

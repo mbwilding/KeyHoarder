@@ -79,7 +79,7 @@ pub async fn wired(
         migration: None,
         writing: None,
     };
-    let result = focus::wired(&mut focus, scanner).await.map_err(|reason| match focus.writing {
+    let result = focus::wired(target, &mut focus, scanner).await.map_err(|reason| match focus.writing {
         Some(side) => Failure::Recovery(format!(
             "Stopped during the {side} scanner update. {reason} Keep the Neuron on stock firmware and recover the halves with Bazecor."
         )),

@@ -361,7 +361,14 @@ fn battery_summary(side: config_protocol::Side) -> String {
         9 | 10 => "relay",
         _ => "unknown link",
     };
-    if side.battery_switch_off() {
+    if keyboards::Controller::NeuronWireless
+        .battery_reading()
+        .switch_off(
+            side.link() == Some(config_protocol::Link::Cable),
+            side.status,
+            side.level,
+        )
+    {
         return format!(
             "{link} ({}), battery level unknown, check the battery switch (reports full and 1%)",
             side.device

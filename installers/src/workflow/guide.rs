@@ -1,7 +1,10 @@
-use super::{Stage, Step, Target, dfu, plan};
+use super::{Driver, Stage, Target, dfu, dygma};
 
 #[derive(Clone, Copy)]
 pub enum Prompt {
+    WiredGuide,
+    WiredUpdate,
+    WiredWarning,
     ReadFailed,
     RetryConnection,
     Stopped,
@@ -65,7 +68,7 @@ pub enum Item<'a> {
     Note(Prompt),
     Caution(Prompt),
     Alert(Prompt, &'a str),
-    Link,
+    Link(super::Manual),
     Risk,
     Continue(Prompt),
     Save,
@@ -77,123 +80,8 @@ pub enum Item<'a> {
 }
 
 pub fn guide(target: Target, state: &Stage, saved: bool) -> Vec<Item<'_>> {
-    use Item::*;
-    use Prompt::*;
-    let method = plan(target);
-    let web = cfg!(target_arch = "wasm32");
-    let mut body = Vec::new();
-    if let Stage::Stopped(why) = state {
-        if method.inspect {
-            return vec![Alert(ReadFailed, why), Continue(RetryConnection)];
-        }
-        body.push(Alert(Stopped, why));
+    match target.profile.driver {
+        Driver::FocusN2 | Driver::FocusUf2 => dygma::install::guide(target, state, saved),
+        Driver::Stm32Dfu => dfu::install::guide(state),
     }
-    match state {
-        Stage::Start | Stage::Stopped(_) if method.manual_copy => {
-            body.extend([Title(CableBoth), Note(KeepBackup), Link]);
-            if saved {
-                body.extend([Caution(PrepareScanners), Risk, Continue(InstallScanners)])
-            } else {
-                body.extend([Note(SaveFirst), Risk, Save])
-            }
-        }
-        Stage::Start if method.inspect => {
-            body.extend([Instructions, Note(KeepLayout), Continue(Check)])
-        }
-        Stage::Start | Stage::Stopped(_) => body.extend([
-            Title(CableAndPower),
-            Note(AutomaticBackup),
-            Note(if web { StayInTab } else { StayInApp }),
-            Risk,
-            Continue(if matches!(state, Stage::Stopped(_)) {
-                Retry
-            } else {
-                Start
-            }),
-        ]),
-        Stage::Progress(step) => match step {
-            Step::Checking => body.extend([
-                Title(if web { ChooseDevice } else { Checking }),
-                Note(ReleaseKeys),
-            ]),
-            Step::Reading => body.extend([Title(Reading), Note(ReleaseKeys)]),
-            Step::Key => body.extend([Instructions, Caution(ConfirmKey)]),
-            Step::CheckingHalves => body.push(Title(CheckingScanners)),
-            Step::Writing(side, done, total) => body.push(Scanner(side, *done, *total)),
-            Step::Restart => body.push(Title(if method.manual_copy {
-                ScannersVerified
-            } else {
-                RestartingController
-            })),
-        },
-        Stage::Loader(error) => body.extend([
-            match error {
-                Some(why) => Alert(ControllerFailed, why),
-                None => Title(ScannersVerified),
-            },
-            Note(if web {
-                SelectController
-            } else {
-                DisconnectOthers
-            }),
-            Risk,
-            Continue(if web { ConnectController } else { Proceed }),
-        ]),
-        Stage::Programming => body.push(Programming),
-        Stage::Reconnecting => body.push(Title(Reconnecting)),
-        Stage::Restoring => body.push(Title(Restoring)),
-        Stage::Reconnect(error) => {
-            if let Some(why) = error {
-                body.push(Alert(RestoreFailed, why))
-            }
-            body.extend([
-                Title(ReconnectSame),
-                Note(CancelClears),
-                Continue(ConnectRestore),
-            ]);
-        }
-        Stage::Dfu(step, done, total) => {
-            let label = match step {
-                dfu::Step::Identify => Identify,
-                dfu::Step::Compare => Compare,
-                dfu::Step::Erase => Erase,
-                dfu::Step::Write => Write,
-                dfu::Step::Verify => Verify,
-                dfu::Step::Restart => Restart,
-            };
-            body.push(Progress(label, *done, *total));
-        }
-        Stage::Confirm(data) => body.extend([
-            Title(if data.is_update() { Preserve } else { Defaults }),
-            Caution(KeepConnected),
-            Risk,
-            Continue(if data.is_update() { Update } else { Install }),
-        ]),
-        Stage::Recovery(why) if method.manual_copy => body.extend([Alert(StopCopy, why), Link]),
-        Stage::Recovery(why) if method.inspect => {
-            body.extend([Alert(Stopped, why), Note(RecoverLoader)])
-        }
-        Stage::Recovery(why) => body.extend([Alert(CheckConnection, why), Note(RecoverController)]),
-        Stage::Done(error) if method.manual_copy => {
-            if let Some(why) = error {
-                body.push(Alert(CheckController, why))
-            }
-            body.extend([
-                Title(InstallController),
-                Note(WaitDrive),
-                Note(CopyImage),
-                Link,
-                Copy,
-            ]);
-        }
-        Stage::Done(error) if method.inspect => {
-            body.push(Title(Verified));
-            if let Some(why) = error {
-                body.push(Alert(NotConnected, why))
-            }
-            body.push(Finish);
-        }
-        Stage::Done(_) | Stage::Source(_) | Stage::Fetching => {}
-    }
-    body
 }

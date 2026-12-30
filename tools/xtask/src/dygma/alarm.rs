@@ -1,11 +1,12 @@
 //! Replays RTC1 alarms, software loader entry and the first settings save.
 //! A temporary build of the rearm guest models the peripherals in RAM.
 
+use super::cargo;
 use crate::{
     Result,
     harness::{
-        Guest, Load, TARGET, cargo, copy_tree, copy_workspace, edit, pinned, registry_crate,
-        scratch, sed, sed_lines,
+        Guest, Load, TARGET, copy_tree, copy_workspace, edit, pinned, registry_crate, scratch, sed,
+        sed_lines,
     },
     trial,
 };

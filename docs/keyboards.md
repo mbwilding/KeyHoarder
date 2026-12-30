@@ -276,6 +276,10 @@ cargo xtask firmware dygma/defy-wired
 
 A supported keyboard needs one new file, `keyboards/<vendor>/<model>/keyboard.toml`. Rebuild the Configurator to include it.
 
+Choose a compatible controller profile for each board. The profile supplies its components, image names, installation method and USB permissions. A new layout can share the same profile without adding a Configurator branch. Devices with the same USB identifiers remain separate catalogue entries. The Configurator resolves the model from `Describe` before loading its settings.
+
+Use [the framework checks](../tools/check-keyboard.sh) to exercise a fictional manufacturer with two controllers. The script creates temporary manifests, edits and restores settings, checks the installer and device rules, then builds both images.
+
 ```sh
 cargo keyboard new example/my-keyboard --rows 5 --columns 14
 cargo keyboard check example/my-keyboard
@@ -297,7 +301,9 @@ For a new switch PCB, implement a [shield](../firmware/shields). New controllers
 
 ## Building for a board
 
-Shared crates read `keyboards::BOARD`, which the registry sets from the `KEYBOARD` environment variable as `<vendor>/<model>`. The build fails without it. [`.cargo/config.toml`](../.cargo/config.toml) names the Defy for host checks and the aliases, `cargo xtask firmware` sets it for each board it builds, and a value in the environment overrides both. The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. The live key bitmap supports up to 8 rows and 16 columns. The [large matrix fixture](../fixtures/keyboards/example/large-matrix/keyboard.toml) exercises the last position in that range.
+The catalogue sets `keyboards::BOARD` from `KEYBOARD=<vendor>/<model>`. On the host the default is the manifest marked `demo = true`, or the first keyboard in catalogue order if none is marked. A fixture selection such as `KEYBOARD=example/corne-42` builds an isolated catalogue. Embedded builds require an explicit selection. `cargo xtask firmware` sets it for each target. An unknown selection fails the build.
+
+The engine takes its rows, columns, factory key codes, palette and color maps from it, so a keymap index is `layer * rows * columns + row * columns + column` for whichever board is built. The live key bitmap supports up to 8 rows and 16 columns. The [large matrix fixture](../fixtures/keyboards/example/large-matrix/keyboard.toml) exercises the last position in that range.
 
 Firmware sizes its tables for one board. Host tools use the largest capacity required by the catalogue for each table. Use `Model::for_board` and `Model::decode_record_for` with the connected keyboard to select its factory data, table lengths and settings. The [HID client](../crates/config-client/src/model.rs) checks these lengths and the settings schema before writing.
 

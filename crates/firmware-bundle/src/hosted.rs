@@ -7,10 +7,31 @@ pub struct Hosted {
     catalogue: Catalogue,
 }
 
-#[derive(Clone)]
-pub struct Versions {
-    pub controller: Version,
-    pub scanner: Option<Version>,
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Versions(pub std::collections::BTreeMap<&'static str, Version>);
+
+impl Versions {
+    pub async fn load(artifacts: Vec<&'static str>) -> Result<Option<Self>, String> {
+        Self::from_catalogue(&Catalogue::load().await?, artifacts)
+    }
+
+    fn from_catalogue(
+        catalogue: &Catalogue,
+        artifacts: impl IntoIterator<Item = &'static str>,
+    ) -> Result<Option<Self>, String> {
+        let Catalogue::Release(release) = catalogue else {
+            return Ok(None);
+        };
+        let mut versions = Self::default();
+        for id in artifacts {
+            versions.0.insert(id, release.image(id)?.version.clone());
+        }
+        Ok(Some(versions))
+    }
+
+    pub fn get(&self, artifact: &str) -> Option<&Version> {
+        self.0.get(artifact)
+    }
 }
 
 enum Catalogue {
@@ -50,12 +71,13 @@ impl Catalogue {
 }
 
 impl Hosted {
-    pub async fn halves(artifacts: [&str; 2]) -> Result<[Vec<u8>; 2], String> {
+    pub async fn images<const N: usize>(artifacts: [&str; N]) -> Result<[Vec<u8>; N], String> {
         let catalogue = Catalogue::load().await?;
-        Ok([
-            catalogue.read(artifacts[0]).await?,
-            catalogue.read(artifacts[1]).await?,
-        ])
+        let mut files = Vec::with_capacity(N);
+        for id in artifacts {
+            files.push(catalogue.read(id).await?);
+        }
+        Ok(files.try_into().expect("one image per artifact"))
     }
 
     pub async fn desktop_version() -> Option<Version> {
@@ -73,42 +95,22 @@ impl Hosted {
     }
 
     pub fn versions(&self) -> Result<Option<Versions>, String> {
-        let Catalogue::Release(release) = &self.catalogue else {
-            return Ok(None);
-        };
-        let version = |id| release.image(id).map(|image| image.version.clone());
-        Ok(Some(Versions {
-            controller: version(self.target.firmware.artifact)?,
-            scanner: self
-                .target
-                .profile
-                .scanner_artifact
-                .map(version)
-                .transpose()?,
-        }))
+        Versions::from_catalogue(&self.catalogue, self.target.firmware.artifacts())
     }
 
-    pub async fn controller_bytes(&self) -> Result<Vec<u8>, String> {
-        self.catalogue.read(self.target.firmware.artifact).await
-    }
-
-    /// The firmware for both halves.
-    pub async fn scanner_bytes(&self) -> Result<Vec<u8>, String> {
-        let id = self
-            .target
-            .profile
-            .scanner_artifact
-            .ok_or("This keyboard has no separate firmware for its halves.")?;
+    pub async fn image(&self, id: &str) -> Result<Vec<u8>, String> {
+        if !self.target.firmware.artifacts().any(|name| name == id) {
+            return Err("Unexpected firmware component".into());
+        }
         self.catalogue.read(id).await
     }
 
     pub async fn download<P: Validate>(&self) -> Result<Bundle<P>, String> {
-        let controller = self.controller_bytes().await?;
-        let scanner = match self.target.profile.scanner_artifact {
-            Some(id) => Some(self.catalogue.read(id).await?),
-            None => None,
-        };
-        Bundle::assemble(self.target, controller, scanner, false)
+        let mut files = Vec::new();
+        for id in self.target.firmware.artifacts() {
+            files.push(self.image(id).await?);
+        }
+        Bundle::assemble(self.target, files, false)
     }
 }
 
@@ -206,7 +208,7 @@ async fn get(path: &str) -> Result<Option<Vec<u8>>, String> {
 #[test]
 fn controller_and_scanner_have_independent_release_versions() {
     let target = crate::targets()
-        .find(|t| t.profile.scanner_artifact.is_some())
+        .find(|t| t.firmware.artifacts().nth(1).is_some())
         .unwrap();
     let mut manifest = Manifest::current();
     manifest.version = Version::new(0, 1, 50);
@@ -218,15 +220,21 @@ fn controller_and_scanner_have_independent_release_versions() {
     };
     manifest
         .images
-        .push(image(target.profile.scanner_artifact.unwrap(), 49));
+        .push(image(target.firmware.artifacts().nth(1).unwrap(), 49));
     manifest.images.push(image(target.firmware.artifact, 43));
     let hosted = Hosted {
         target,
         catalogue: Catalogue::Release(manifest),
     };
     let versions = hosted.versions().unwrap().unwrap();
-    assert_eq!(versions.controller, Version::new(0, 1, 43));
-    assert_eq!(versions.scanner, Some(Version::new(0, 1, 49)));
+    assert_eq!(
+        versions.get(target.firmware.artifact),
+        Some(&Version::new(0, 1, 43))
+    );
+    assert_eq!(
+        versions.get(target.firmware.artifacts().nth(1).unwrap()),
+        Some(&Version::new(0, 1, 49))
+    );
     let legacy = Hosted {
         target,
         catalogue: Catalogue::Checksums(String::new()),

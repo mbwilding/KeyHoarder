@@ -5,11 +5,6 @@ use dygma_neuron_loader::{Image, Op, Stage, reply, script};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-fn wired_usb() -> (u16, u16) {
-    let board = &keyboards::DYGMA_DEFY_WIRED;
-    (board.usb_vendor, board.usb_product)
-}
-
 fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
     let candidates = serialport::available_ports().map_err(|_| "Cannot list serial ports.")?;
     let ports = candidates
@@ -19,12 +14,13 @@ fn port(usb: (u16, u16)) -> Result<Option<String>, String> {
                 return None;
             };
             let id = (info.vid, info.pid);
-            (id == wired_usb()
-                || crate::targets().any(|t| {
-                    t.profile.driver == crate::Driver::FocusN2
-                        && [t.usb(), t.loader()].contains(&id)
-                }))
-            .then_some((id, p.port_name))
+            crate::targets()
+                .any(|t| match t.profile.driver {
+                    crate::Driver::FocusN2 => [t.usb(), t.loader()].contains(&id),
+                    crate::Driver::FocusUf2 => t.usb() == id,
+                    _ => false,
+                })
+                .then_some((id, p.port_name))
         })
         .collect::<Vec<_>>();
     select_port(usb, &ports)
@@ -241,7 +237,10 @@ fn transfer(
 
 #[test]
 fn wired_scanners_require_one_wired_neuron() {
-    let wired = wired_usb();
+    let wired = crate::targets()
+        .find(|t| super::uf2::compatible(*t))
+        .unwrap()
+        .usb();
     assert_eq!(wired, (0x35ef, 0x0010));
     let port = (wired, "wired".into());
     assert_eq!(

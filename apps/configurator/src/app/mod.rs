@@ -233,9 +233,8 @@ pub struct State {
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
     pub flash_target: Option<firmware_installer::Target>,
-    /// Firmware for both halves, offered once the controller is updated.
-    pub next_halves: Option<Firmware>,
-    pub half_steps: [Option<firmware_installer::update::halves::Step>; 2],
+    pub updates: std::collections::VecDeque<Firmware>,
+    pub progress: firmware_installer::update::Progress,
     pub manager: manager::Manager,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) overlay: overlay::Session,
@@ -274,8 +273,8 @@ impl State {
             install: install::Install::default(),
             flash_before: None,
             flash_target: None,
-            next_halves: None,
-            half_steps: [None; 2],
+            updates: Default::default(),
+            progress: Default::default(),
             manager: manager::Manager::default(),
             #[cfg(not(target_arch = "wasm32"))]
             overlay: Default::default(),

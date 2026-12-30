@@ -95,10 +95,6 @@ pub struct Configuration {
     caps_state: [u16; 4],
     trigger: Option<u8>,
     layer_edit: Option<LayerEdit>,
-    #[cfg(feature = "settings-diagnostics")]
-    pub settings_pages: keyboard_links::SettingsPages,
-    #[cfg(feature = "spi-diagnostics")]
-    spi_sampler: Option<fn(&mut [u8]) -> usize>,
     telemetry: keyboard_links::Telemetry,
     id: Option<[u32; 2]>,
     pub chip_info: Option<[u32; 5]>,
@@ -129,10 +125,6 @@ impl Configuration {
             caps_state: Settings::DEFAULT.caps_word.state(false),
             trigger: None,
             layer_edit: None,
-            #[cfg(feature = "spi-diagnostics")]
-            spi_sampler: None,
-            #[cfg(feature = "settings-diagnostics")]
-            settings_pages: keyboard_links::SettingsPages::Unknown,
             telemetry: keyboard_links::Telemetry::new(),
             id: None,
             chip_info: None,
@@ -174,11 +166,6 @@ impl Configuration {
         } else if layer >= NO_LAYER {
             self.model.default_layer = NO_LAYER.into();
         }
-    }
-
-    #[cfg(feature = "spi-diagnostics")]
-    pub fn spi_words(&self, out: &mut [u8]) -> usize {
-        self.spi_sampler.map_or(0, |read| read(out))
     }
 
     pub fn chip_id(&self) -> Option<[u32; 2]> {
@@ -325,11 +312,6 @@ impl Configuration {
     #[cfg(any(feature = "host-model", feature = "rf-replay"))]
     pub fn brightness(&self) -> [[u8; 2]; 2] {
         self.model.settings.brightness()
-    }
-
-    #[cfg(feature = "spi-diagnostics")]
-    pub fn set_spi_sampler(&mut self, sampler: fn(&mut [u8]) -> usize) {
-        self.spi_sampler = Some(sampler);
     }
 
     pub fn set_telemetry(&mut self, telemetry: keyboard_links::Telemetry) {

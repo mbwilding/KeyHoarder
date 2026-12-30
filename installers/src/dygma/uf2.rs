@@ -40,7 +40,17 @@ pub fn rp2040(image: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 pub fn compatible(target: crate::Target) -> bool {
-    target.keyboard == &keyboards::DYGMA_DEFY_WIRED
+    target.keyboard.vendor == "dygma"
+        && target.keyboard.model == "defy-wired"
+        && target.usb() == (0x35ef, 0x0010)
+        && target.loader() == (0x2e8a, 0x0003)
+        && target.firmware.controller == keyboards::Controller::NeuronWired
+        && target.firmware.board == "neuron-wired"
+        && target.firmware.artifact == "dygma-defy-wired-neuron"
+        && target.profile.driver == crate::Driver::FocusUf2
+        && target.profile.hardware == "Dygma Wired"
+        && target.firmware.artifacts().nth(1) == Some("dygma-defy-wired-halves")
+        && keyboards::find("dygma", "defy-wired") == Some(target.keyboard)
         && target.keyboard.firmware.first() == Some(target.firmware)
         && target.firmware.first_install == Some(target.profile)
 }

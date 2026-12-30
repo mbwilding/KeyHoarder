@@ -2135,12 +2135,12 @@ fn a_neuron_update_offers_both_halves_and_a_halves_file_updates_them_alone() {
         s.take_firmware("halves.bin".into(), Ok(scanner_image()));
         let halves = s.firmware.take();
         s.take_firmware("defy.bin".into(), Ok(firmware_image(9000)));
-        s.next_halves = halves;
+        s.updates.extend(halves);
     });
-    assert!(!rt.state.updating_halves());
+    assert!(!rt.state.requires_recheck());
     click(&mut rt, "firmware-confirm");
     assert_eq!(rt.state.flash, Flash::Confirm);
-    assert!(rt.state.updating_halves() && rt.state.next_halves.is_none());
+    assert!(rt.state.requires_recheck() && rt.state.updates.is_empty());
     assert!(!rt.state.can_flash());
     change(&mut rt, |s| {
         s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::Current
@@ -2154,31 +2154,35 @@ fn a_neuron_update_offers_both_halves_and_a_halves_file_updates_them_alone() {
         s.kb.as_mut().unwrap().firmware_status = crate::app::FirmwareStatus::Current;
         s.take_firmware("halves.bin".into(), Ok(scanner_image()));
     });
-    assert!(rt.state.updating_halves());
+    assert!(rt.state.requires_recheck());
     click(&mut rt, "firmware-confirm");
     assert_eq!(rt.state.flash, Flash::Done);
 }
 
 #[test]
 fn cabled_scanner_versions_drive_the_badge_and_only_offer_needed_components() {
-    use crate::app::{FirmwareStatus, flash::HalvesStatus};
+    use crate::app::FirmwareStatus;
     let mut s = connected();
     let kb = s.kb.as_mut().unwrap();
     kb.firmware_status = FirmwareStatus::Current;
-    kb.scanner_release = Some(semver::Version::new(0, 1, 49));
+    kb.releases.0.insert(
+        "dygma-defy-neuron-wireless-keyscanner",
+        semver::Version::new(0, 1, 49),
+    );
     let mut sides = kb.sides.unwrap();
     sides[0].version = Some(0x0206_0000);
     sides[1].version = Some(keyboards::component_version([0, 1, 48]));
     sides[1].device = 4;
     s.device_event(protocol::Event::Telemetry(sides));
+    assert!(s.update_review().unwrap().badge.is_none());
     assert_eq!(
-        s.ready().unwrap().halves_status(),
-        Some(HalvesStatus::Unknown)
+        s.update_review().unwrap().offer.advice,
+        firmware_installer::update::Advice::CheckRemaining
     );
     let mut rt = runtime(s);
     click(&mut rt, "nav/Firmware");
     assert!(rt.find("firmware-badge").is_none());
-    assert!(rt.find("scanner-status").is_some());
+    assert!(rt.find("component-status").is_some());
     assert!(rt.find("firmware-hosted").is_none());
     assert_eq!(
         rt.find("firmware-halves").is_some(),
@@ -2225,10 +2229,16 @@ fn newly_reported_scanner_versions_can_stop_a_pending_hosted_update() {
     s.take_firmware("scanner.bin".into(), Ok(scanner_image()));
     let kb = s.kb.as_mut().unwrap();
     kb.firmware_status = crate::app::FirmwareStatus::Current;
-    kb.scanner_release = Some(semver::Version::new(0, 1, 49));
-    s.firmware.as_mut().unwrap().release = Some(firmware_installer::Versions {
+    kb.releases.0.insert(
+        "dygma-defy-neuron-wireless-keyscanner",
+        semver::Version::new(0, 1, 49),
+    );
+    s.firmware.as_mut().unwrap().release = Some(firmware_installer::dygma::update::Versions {
         controller: kb.device.version.parse().unwrap(),
-        scanner: kb.scanner_release.clone(),
+        scanner: kb
+            .releases
+            .get("dygma-defy-neuron-wireless-keyscanner")
+            .cloned(),
     });
     assert!(s.can_flash());
     let mut sides = s.ready().unwrap().sides.unwrap();
@@ -2281,7 +2291,7 @@ fn halves_require_the_verified_neuron_even_with_a_local_scanner_file() {
 fn a_neuron_that_restarts_on_the_old_version_never_offers_the_queued_halves() {
     use crate::app::Flash;
     let mut s = connected();
-    let release = firmware_installer::Versions {
+    let release = firmware_installer::dygma::update::Versions {
         controller: semver::Version::new(1, 0, 0),
         scanner: Some(semver::Version::new(1, 0, 1)),
     };
@@ -2290,17 +2300,17 @@ fn a_neuron_that_restarts_on_the_old_version_never_offers_the_queued_halves() {
     let halves = s.firmware.take();
     s.take_firmware("neuron.bin".into(), Ok(firmware_image(9000)));
     s.firmware.as_mut().unwrap().release = Some(release);
-    s.next_halves = halves;
+    s.updates.extend(halves);
     s.start_flash();
     assert!(matches!(&s.flash, Flash::Failed(why) if why.contains("Expected Neuron 1.0.0")));
-    assert!(s.next_halves.is_none() && !s.updating_halves());
+    assert!(s.updates.is_empty() && !s.requires_recheck());
 }
 
 #[test]
 fn queued_halves_require_the_same_release_after_a_successful_neuron_restart() {
     use crate::app::{FirmwareStatus, Flash};
     let mut s = connected();
-    let release = firmware_installer::Versions {
+    let release = firmware_installer::dygma::update::Versions {
         controller: s.ready().unwrap().device.version.parse().unwrap(),
         scanner: Some(semver::Version::new(0, 1, 49)),
     };
@@ -2310,18 +2320,24 @@ fn queued_halves_require_the_same_release_after_a_successful_neuron_restart() {
     let halves = s.firmware.take();
     s.take_firmware("neuron.bin".into(), Ok(firmware_image(9000)));
     s.firmware.as_mut().unwrap().release = Some(release.clone());
-    s.next_halves = halves;
+    s.updates.extend(halves);
     s.start_flash();
     assert_eq!(s.flash, Flash::Confirm);
-    assert!(s.updating_halves() && !s.can_flash());
+    assert!(s.requires_recheck() && !s.can_flash());
 
     let kb = s.kb.as_mut().unwrap();
     kb.firmware_status = FirmwareStatus::Current;
-    kb.scanner_release = Some(semver::Version::new(0, 1, 50));
+    kb.releases.0.insert(
+        "dygma-defy-neuron-wireless-keyscanner",
+        semver::Version::new(0, 1, 50),
+    );
     s.start_flash();
     assert_eq!(s.flash, Flash::Confirm);
     assert!(!s.can_flash());
-    s.kb.as_mut().unwrap().scanner_release = release.scanner;
+    s.kb.as_mut().unwrap().releases.0.insert(
+        "dygma-defy-neuron-wireless-keyscanner",
+        release.scanner.unwrap(),
+    );
     assert!(s.can_flash());
     s.start_flash();
     assert_eq!(s.flash, Flash::Done);
@@ -2332,7 +2348,10 @@ fn a_halves_update_cannot_bypass_an_outdated_or_unverified_neuron() {
     use crate::app::FirmwareStatus as Status;
     let mut s = connected();
     let v = semver::Version::new(0, 1, 43);
-    s.kb.as_mut().unwrap().scanner_release = Some(semver::Version::new(0, 1, 49));
+    s.kb.as_mut().unwrap().releases.0.insert(
+        "dygma-defy-neuron-wireless-keyscanner",
+        semver::Version::new(0, 1, 49),
+    );
     let mut rt = runtime(s);
     click(&mut rt, "nav/Firmware");
     for status in [
@@ -2355,10 +2374,8 @@ fn a_halves_update_cannot_bypass_an_outdated_or_unverified_neuron() {
 
 #[test]
 fn the_completion_message_reports_which_halves_were_written() {
-    use firmware_installer::dygma::halves::{
-        Side,
-        Step::{Current, Updated},
-    };
+    use firmware_installer::update::Step::{Current, Updated};
+    let parts = keyboards::DYGMA_DEFY.firmware[0].components;
     let mut s = connected();
     for (right, left, message) in [
         (Current, Current, "Both halves already matched"),
@@ -2367,8 +2384,14 @@ fn the_completion_message_reports_which_halves_were_written() {
         (Updated, Updated, "Both halves updated"),
     ] {
         s.flash_before = s.baseline.clone();
-        s.halves_progress(Side::Right, right);
-        s.halves_progress(Side::Left, left);
+        s.update_progress(crate::app::Flash::Component {
+            part: parts[2].part,
+            step: right,
+        });
+        s.update_progress(crate::app::Flash::Component {
+            part: parts[1].part,
+            step: left,
+        });
         s.flashed(Ok(()), true);
         assert!(s.notice.as_ref().unwrap().1.contains(message));
         assert_eq!(s.flash, crate::app::Flash::Done);
@@ -2570,6 +2593,16 @@ fn voyager_shows_its_flash_instructions_without_the_defy_installer() {
     assert!(rt.find("firmware-choose").is_none());
     assert!(rt.find("firmware-install").is_none());
     assert!(!rt.state.supports_flash());
+    assert!(rt.state.ready().unwrap().battery_sides().is_none());
+    assert!(rt.find("battery-status").is_none());
+    assert!(rt.find("firmware-halves").is_none());
+    assert!(rt.find("component-status").is_none());
+    let kb = rt.state.ready().unwrap();
+    let target = firmware_installer::workflow::connected(&kb.device, true).unwrap();
+    assert_eq!(
+        firmware_installer::workflow::backup_extensions(Some(target)),
+        ["toml"]
+    );
 }
 
 #[test]

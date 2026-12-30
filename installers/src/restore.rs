@@ -1,5 +1,5 @@
 //! The serial installer and HID restore share a tab scoped snapshot.
-use crate::{Driver, Target};
+use crate::{Target, workflow};
 use config_client::model::{WRITE_ORDER as TABLES, record, table_data};
 use config_protocol::{self as protocol, MAX_CHUNK, MAX_MESSAGE, Request, Response, SaveState};
 use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, Model};
@@ -25,7 +25,28 @@ pub struct Pending {
     settings: Vec<u8>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum Resume {
+    InterruptedComponents,
+    SelectFiles,
+    InterruptedProgramming,
+    Reconnect,
+}
+
 impl Pending {
+    pub fn resume(&self) -> Resume {
+        match self.phase {
+            Phase::Scanners => Resume::InterruptedComponents,
+            Phase::Loader => Resume::SelectFiles,
+            Phase::Programming => Resume::InterruptedProgramming,
+            Phase::Restore => Resume::Reconnect,
+        }
+    }
+
+    pub fn can_restore(&self, target: Target) -> bool {
+        self.target() == Some(target) && self.phase == Phase::Restore
+    }
+
     pub fn new(target: Target, chip: [u32; 2], model: &Model) -> Result<Self, String> {
         Ok(Self {
             phase: Phase::Scanners,
@@ -48,8 +69,11 @@ impl Pending {
             && self.local.unwrap_or(self.bundle) == package.digest()
     }
     pub fn target(&self) -> Option<Target> {
-        crate::targets()
-            .find(|t| t.profile.driver == Driver::FocusN2 && t.firmware.artifact == self.artifact)
+        crate::targets().find(|t| {
+            workflow::plan(*t).restore
+                && workflow::compatible(*t)
+                && t.firmware.artifact == self.artifact
+        })
     }
 
     pub fn decode(json: &str) -> Option<Self> {

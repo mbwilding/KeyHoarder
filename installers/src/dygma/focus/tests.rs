@@ -3,6 +3,12 @@ use crate::dygma::backup::tests::fixture;
 use config_client::model::record;
 use std::{cell::Cell, collections::BTreeMap, sync::LazyLock};
 
+fn wired_target() -> Target {
+    crate::targets()
+        .find(|t| crate::dygma::uf2::compatible(*t))
+        .unwrap()
+}
+
 fn target() -> Target {
     crate::targets()
         .find(|t| t.keyboard.model == "defy")
@@ -174,7 +180,7 @@ impl Bridge for Mock {
 #[test]
 fn wired_restarts_only_after_a_fresh_press_and_two_verified_scanners() {
     let image = scanner_image(true);
-    let run = |link: &mut Mock| embassy_futures::block_on(wired(link, &image));
+    let run = |link: &mut Mock| embassy_futures::block_on(wired(wired_target(), link, &image));
     let mut success = Mock {
         wired: true,
         ..Default::default()
@@ -226,7 +232,7 @@ fn matching_wired_half_is_validated_but_never_rewritten() {
         };
         link.writes[side] = image.clone();
         assert_eq!(
-            embassy_futures::block_on(wired(&mut link, &image)).unwrap(),
+            embassy_futures::block_on(wired(wired_target(), &mut link, &image)).unwrap(),
             None
         );
         assert_eq!(link.writes, [image.clone(), image.clone()]);
@@ -244,8 +250,8 @@ fn wired_refuses_wrong_hardware_stale_confirmation_and_invalid_scanners() {
         wired: true,
         ..Default::default()
     };
-    assert!(embassy_futures::block_on(wired(&mut bad, &[0; 256])).is_err());
-    assert!(embassy_futures::block_on(wired(&mut bad, &scanner())).is_err());
+    assert!(embassy_futures::block_on(wired(wired_target(), &mut bad, &[0; 256])).is_err());
+    assert!(embassy_futures::block_on(wired(wired_target(), &mut bad, &scanner())).is_err());
     assert!(bad.calls.is_empty());
     for (name, reply) in [
         ("hardware.version", "Defy-wireless"),
@@ -262,7 +268,10 @@ fn wired_refuses_wrong_hardware_stale_confirmation_and_invalid_scanners() {
             ..Default::default()
         };
         link.replies.insert(name, [reply.into()].into());
-        assert!(embassy_futures::block_on(wired(&mut link, &scanner_image(true))).is_err());
+        assert!(
+            embassy_futures::block_on(wired(wired_target(), &mut link, &scanner_image(true)))
+                .is_err()
+        );
         assert!(link.writes.iter().all(Vec::is_empty));
     }
 }

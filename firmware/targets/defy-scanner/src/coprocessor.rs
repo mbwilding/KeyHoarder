@@ -186,6 +186,27 @@ impl Default for Decoder {
     }
 }
 
+// Linking memmove would exceed the scanner flash budget.
+pub(crate) fn consume(bytes: &mut [u8], len: &mut usize, consumed: usize) {
+    *len -= consumed;
+    for i in 0..*len {
+        bytes[i] = bytes[consumed + i];
+    }
+}
+
+#[test]
+fn consuming_a_frame_preserves_each_possible_suffix() {
+    for size in 0..=MAX_FRAME {
+        for count in 0..=size {
+            let mut frame: [u8; MAX_FRAME] = core::array::from_fn(|i| i as u8);
+            let original = frame;
+            let mut len = size;
+            consume(&mut frame, &mut len, count);
+            assert_eq!(&frame[..len], &original[count..size]);
+        }
+    }
+}
+
 impl Decoder {
     /// Accept a burst from the data ready signal. Dispatch only complete frames.
     pub fn receive(
@@ -206,8 +227,7 @@ impl Decoder {
                     Err(Error::Truncated) => break,
                     Err(e) => self.resync(e, &mut error),
                 };
-                self.bytes.copy_within(consumed..self.len, 0);
-                self.len -= consumed;
+                consume(&mut self.bytes, &mut self.len, consumed);
             }
         }
         error.map_or(Ok(()), Err)

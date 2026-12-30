@@ -58,7 +58,8 @@ pub fn filename(artifact: &str) -> String {
     let uf2 = keyboards::ALL
         .iter()
         .flat_map(|k| k.firmware)
-        .any(|f| f.artifact == artifact && f.controller.uf2());
+        .flat_map(|f| f.components)
+        .any(|c| c.artifact == artifact && c.part.build == keyboards::Build::Uf2);
     format!("{artifact}.{}", if uf2 { "uf2" } else { "bin" })
 }
 

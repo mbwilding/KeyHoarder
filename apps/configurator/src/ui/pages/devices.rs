@@ -77,7 +77,7 @@ fn option(p: &Palette, session: &State, current: bool, width: f32) -> El {
     if let Some(sides) = kb.battery_sides() {
         let mut readings = row().gap(6.).items_center();
         for (index, side) in sides.iter().enumerate() {
-            let gauge = battery::Gauge::new(p, side);
+            let gauge = battery::Gauge::new(p, kb.layout, side);
             let label = gauge.label();
             let hint = gauge.hint(
                 session,
@@ -692,15 +692,7 @@ pub fn details(editor: &State, p: &Palette, height: f32) -> Option<El> {
             format!("{} / {} / {}", d.vendor, d.model, d.board),
         ))
         .child(fact(p, tr!("devices.host_link"), s.connection_label()))
-        .child(fact(
-            p,
-            if s.live_target().is_some() {
-                tr!("devices.neuron_firmware")
-            } else {
-                tr!("devices.firmware")
-            },
-            d.version.clone(),
-        ))
+        .child(fact(p, tr!("devices.firmware"), d.version.clone()))
         .child(fact(p, tr!("devices.protocol"), d.protocol.to_string()))
         .child(fact(
             p,

@@ -1,4 +1,4 @@
-use crate::{Advertisement, InstallDriver};
+use crate::{Advertisement, Permission};
 use std::{borrow::ToOwned, boxed::Box, format, string::String};
 use std::{collections::BTreeSet, fmt::Write};
 
@@ -21,7 +21,9 @@ pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
             }
         }
         let usb = (board.usb_vendor, board.usb_product);
-        if usb == (0x1209, 0x0009) || crate::usb_candidates(usb).nth(1).is_some() {
+        if board.firmware.iter().any(|f| f.controller.shared_usb())
+            || crate::usb_candidates(usb).nth(1).is_some()
+        {
             let name = if board.features.bluetooth {
                 board.usb_product_name()
             } else {
@@ -32,20 +34,27 @@ pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
             devices.insert(usb);
             ports.insert(("hidraw", usb));
         }
-        for install in board.firmware.iter().filter_map(|f| f.first_install) {
+        for firmware in board.firmware {
+            let (Some(install), Some(driver)) =
+                (firmware.first_install, firmware.controller.installer())
+            else {
+                continue;
+            };
             let loader = install.loader_usb.into();
-            match install.driver {
-                InstallDriver::FocusN2 => {
-                    ports.insert(("tty", usb));
-                    ports.insert(("tty", loader));
-                    ports.insert(("hidraw", loader));
-                    devices.insert(loader);
-                }
-                InstallDriver::FocusUf2 => {
-                    ports.insert(("tty", usb));
-                }
-                InstallDriver::Stm32Dfu => {
-                    devices.insert(loader);
+            for permission in driver.permissions {
+                match permission {
+                    Permission::Serial => {
+                        ports.insert(("tty", usb));
+                    }
+                    Permission::LoaderSerial => {
+                        ports.insert(("tty", loader));
+                    }
+                    Permission::LoaderHid => {
+                        ports.insert(("hidraw", loader));
+                    }
+                    Permission::LoaderUsb => {
+                        devices.insert(loader);
+                    }
                 }
             }
         }

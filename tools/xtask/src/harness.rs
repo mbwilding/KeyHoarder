@@ -55,7 +55,7 @@ pub fn scratch(root: &Path, name: &str) -> PathBuf {
     }
 }
 
-pub fn cargo(root: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
+pub fn cargo(root: &Path, keyboard: &str, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     let split = args.iter().position(|a| *a == "--").unwrap_or(args.len());
     command
@@ -66,6 +66,9 @@ pub fn cargo(root: &Path, args: &[&str], env: &[(&str, &OsStr)]) -> Result<()> {
     let own_dir = args[..split]
         .iter()
         .any(|a| *a == "--target-dir" || *a == "--manifest-path");
+    if args[..split].contains(&"--target") {
+        command.env("KEYBOARD", keyboard);
+    }
     if job().is_some() && !own_dir && args[..split].contains(&"--target") {
         command.arg("--target-dir").arg(thumb_dir(root));
     }

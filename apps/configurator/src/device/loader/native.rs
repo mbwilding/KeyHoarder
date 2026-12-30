@@ -9,17 +9,10 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: firmware_instal
         let handle = handle.clone();
         move || {
             let report = handle.clone();
-            let second = handle.clone();
-            let result = pollster::block_on(image.install(
-                target,
-                true,
-                move |stage, done, total| {
-                    report.update(move |s, _| s.flash_progress(stage, done, total));
-                },
-                move |side, step| {
-                    second.update(move |s, _| s.halves_progress(side, step));
-                },
-            ))
+
+            let result = pollster::block_on(image.install(target, true, move |event| {
+                report.update(move |s, _| s.update_progress(event))
+            }))
             .map_err(|failure| match failure {
                 Failure::Permission => tr!("native.could_not_open_the_keyboard").into(),
                 Failure::Stopped(why) | Failure::RetryChooser(why) | Failure::Recovery(why) => why,

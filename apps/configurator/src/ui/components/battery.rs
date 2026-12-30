@@ -34,7 +34,7 @@ pub fn cards(p: &Palette, session: &crate::app::State, sides: &[Side]) -> El {
         .gap(10.)
         .w_full()
         .children(sides.map(|(index, ((id, name), side))| {
-            let battery = Gauge::new(p, side);
+            let battery = Gauge::new(p, session.ready().and_then(|kb| kb.layout), side);
             let link = status(side, session.simulated());
             let charging = battery.level.is_some() && side.status == Some(1);
             let label = if charging {
@@ -107,8 +107,14 @@ pub struct Gauge {
 }
 
 impl Gauge {
-    pub fn new(p: &Palette, side: &Side) -> Self {
-        let switch_off = side.battery_switch_off();
+    pub fn new(p: &Palette, board: Option<&keyboards::Keyboard>, side: &Side) -> Self {
+        let switch_off = board.is_some_and(|b| {
+            b.battery_reading().switch_off(
+                side.link() == Some(config_protocol::Link::Cable),
+                side.status,
+                side.level,
+            )
+        });
         let measured = side.level.filter(|&n| side.connected && n <= 100);
         let full = measured.is_some() && side.status == Some(2) && !switch_off;
         let level = if switch_off {
@@ -183,6 +189,7 @@ fn battery_gauge_distinguishes_unknown_empty_and_full() {
         let gauge = |connected, level| {
             Gauge::new(
                 &p,
+                None,
                 &Side {
                     connected,
                     level,
@@ -224,26 +231,38 @@ fn full_charge_takes_priority_over_a_stale_level() {
         status: Some(2),
         ..Side::default()
     };
-    let full = Gauge::new(&p, &side);
+    let full = Gauge::new(&p, None, &side);
     assert_eq!(full.label(), "Full");
     assert_eq!(full.level, Some(100));
     side.connected = false;
-    assert_eq!(Gauge::new(&p, &side).level, None);
+    assert_eq!(Gauge::new(&p, None, &side).level, None);
     side.connected = true;
     side.level = None;
-    assert_eq!(Gauge::new(&p, &side).label(), "No battery reading");
+    assert_eq!(Gauge::new(&p, None, &side).label(), "No battery reading");
     side.level = Some(20);
     side.status = Some(0);
-    assert_eq!(Gauge::new(&p, &side).label(), "20%");
+    assert_eq!(Gauge::new(&p, None, &side).label(), "20%");
 }
 
 #[test]
 fn full_with_one_percent_on_cable_asks_for_the_battery_switch() {
     use crate::ui::theme::Theme;
     let p = Theme::Dark.palette(false);
+    let ordinary = Side {
+        connected: true,
+        device: 1,
+        level: Some(1),
+        status: Some(2),
+        ..Side::default()
+    };
+    assert_eq!(
+        Gauge::new(&p, keyboards::find("example", "corne-42"), &ordinary).label(),
+        "Full"
+    );
     let label = |device, level, status| {
         Gauge::new(
             &p,
+            Some(&keyboards::DYGMA_DEFY),
             &Side {
                 connected: true,
                 device,

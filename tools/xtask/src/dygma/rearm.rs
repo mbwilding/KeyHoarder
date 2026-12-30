@@ -1,10 +1,10 @@
 //! Checks SPI rearming, half registration and HID report delivery in QEMU.
 
+use super::cargo;
 use crate::{
     Result,
     harness::{
-        Guest, Load, TARGET, cargo, copy_tree, edit, out_dir, registry_crate, section, sed_lines,
-        stock,
+        Guest, Load, TARGET, copy_tree, edit, out_dir, registry_crate, section, sed_lines, stock,
     },
 };
 use object::{Object, ObjectSymbol};

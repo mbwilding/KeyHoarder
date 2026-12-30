@@ -60,6 +60,10 @@ The `inspect-neuron`, `flash-neuron` and `check-recovery` aliases run the [Defy 
 
 ```sh
 cargo fmt --all --check
+for board in example/corne-42 example/wired; do
+  KEYBOARD="$board" cargo check --locked -p configurator
+  KEYBOARD="$board" cargo check --locked -p configurator --lib --target wasm32-unknown-unknown
+done
 cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
 cargo test --locked -p configurator --all-targets
 cargo test --locked -p dygma-neuron-wireless --features radio-trial

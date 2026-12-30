@@ -1,5 +1,6 @@
 [package]
 name = "neuron-inspect"
+default-run = "neuron-inspect"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

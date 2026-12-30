@@ -260,14 +260,17 @@ impl State {
         match result {
             Ok(bytes) => {
                 let Some(kb) = self.ready() else { return };
-                let decoded = if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
-                    let Some(target) = self.live_target() else {
+                use firmware_installer::workflow;
+                let decoded = if let Some(format) = workflow::Import::recognise(&bytes) {
+                    let Some(target) = workflow::connected(&kb.device, self.simulated())
+                        .filter(|&t| workflow::plan(t).imports.contains(&format))
+                    else {
                         return self.notify(
                             Tone::Bad,
                             tr!("backup.this_keyboard_does_not_support_bazecor_imports"),
                         );
                     };
-                    firmware_installer::workflow::import_backup(target, &bytes)
+                    format.decode(target, &bytes)
                 } else {
                     file::decode(kb, &bytes)
                 };
@@ -336,11 +339,9 @@ impl State {
         tx.pick_file(
             options(
                 tr!("backup.restore_a_settings_backup"),
-                if self.supports_flash() {
-                    &["toml", "json"]
-                } else {
-                    &["toml"]
-                },
+                &firmware_installer::workflow::backup_extensions(self.ready().and_then(|kb| {
+                    firmware_installer::workflow::connected(&kb.device, self.simulated())
+                })),
             ),
             move |s: &mut State, file, _| match file {
                 _ if s.id != id => (),

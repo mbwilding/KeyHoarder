@@ -1,9 +1,7 @@
 //! Clippy for the QEMU guests, which only build for the Thumb target.
 
-use crate::{
-    Result,
-    harness::{TARGET, cargo},
-};
+use super::cargo;
+use crate::{Result, harness::TARGET};
 use std::{ffi::OsStr, path::Path};
 
 pub fn check(root: &Path) -> Result<()> {

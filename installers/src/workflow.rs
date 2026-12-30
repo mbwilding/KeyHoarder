@@ -8,20 +8,8 @@ pub fn supported(target: Target, hid: bool) -> bool {
         hid && crate::update::supported()
     }
 }
-#[cfg(not(target_arch = "wasm32"))]
-use crate::dfu::native as usb;
-#[cfg(target_arch = "wasm32")]
-use crate::dfu::web as usb;
 pub use crate::dygma::Step;
-use crate::{
-    Driver, Package, Payload, Target, dfu,
-    dygma::{
-        self,
-        stock::{self, Failure},
-    },
-    restore::{Pending, Phase},
-    uf2,
-};
+use crate::{Driver, Package, Payload, Target, dfu, dygma, restore::Pending, uf2};
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -41,17 +29,6 @@ pub enum Stage {
     Dfu(dfu::Step, usize, usize),
     Confirm(Arc<dfu::Inspection>),
     Done(Option<String>),
-}
-
-impl From<Failure> for Stage {
-    fn from(error: Failure) -> Self {
-        match error {
-            Failure::Permission => Self::Loader(None),
-            Failure::Stopped(e) => Self::Stopped(e),
-            Failure::RetryChooser(e) => Self::Loader(Some(e)),
-            Failure::Recovery(e) => Self::Recovery(e),
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -76,7 +53,7 @@ pub fn methods(board: &'static keyboards::Keyboard) -> impl Iterator<Item = Meth
         .chain(uf2::halves(board).map(|_| Method::Paired(board)))
 }
 
-fn compatible(t: Target) -> bool {
+pub(crate) fn compatible(t: Target) -> bool {
     match t.profile.driver {
         Driver::FocusN2 => dygma_device::defy::supports_install(t.keyboard, t.firmware),
         Driver::FocusUf2 => dygma::uf2::compatible(t),
@@ -84,45 +61,24 @@ fn compatible(t: Target) -> bool {
     }
 }
 
-#[derive(Clone, Copy)]
-pub enum Output {
-    Application,
-    Paired,
-    Manual { scanner: &'static str },
-    Sealed { scanner: &'static str },
-}
-
-pub fn output(
+pub fn outputs(
     keyboard: &'static keyboards::Keyboard,
     firmware: &'static keyboards::Firmware,
-) -> Result<Option<Output>, String> {
-    if firmware.paired_uf2() {
-        return Ok(Some(Output::Paired));
-    }
-    let Some(profile) = firmware.first_install else {
-        return Ok(None);
-    };
-    let target = Target {
-        keyboard,
-        firmware,
-        profile,
-    };
-    if !compatible(target) {
+) -> Result<impl Iterator<Item = &'static keyboards::Component>, String> {
+    if let Some(profile) = firmware.first_install
+        && !compatible(Target {
+            keyboard,
+            firmware,
+            profile,
+        })
+    {
         return Err(format!(
             "Unsupported installation target {}/{}",
             keyboard.vendor, keyboard.model
         ));
     }
-    let scanner = || profile.scanner_artifact.ok_or("Missing scanner profile");
-    Ok(Some(match profile.driver {
-        Driver::Stm32Dfu => Output::Application,
-        Driver::FocusUf2 => Output::Manual {
-            scanner: scanner()?,
-        },
-        Driver::FocusN2 => Output::Sealed {
-            scanner: scanner()?,
-        },
-    }))
+    let publish = firmware.first_install.is_some() || firmware.paired_uf2();
+    Ok(firmware.images().filter(move |_| publish))
 }
 
 pub fn verify_paired(bytes: Vec<u8>, artifact: &str) -> Result<Vec<u8>, String> {
@@ -146,21 +102,56 @@ impl Method {
         }
     }
 
-    pub fn components(self) -> Vec<&'static str> {
+    fn firmware(self) -> &'static [keyboards::Firmware] {
         match self {
-            Self::Package(t) => std::iter::once(t.firmware.artifact)
-                .chain(t.profile.scanner_artifact)
-                .collect(),
-            Self::Paired(b) => b.firmware.iter().map(|f| f.artifact).collect(),
+            Self::Package(t) => std::slice::from_ref(t.firmware),
+            Self::Paired(b) => b.firmware,
         }
+    }
+    pub fn components(self) -> impl Iterator<Item = &'static keyboards::Component> {
+        self.firmware().iter().flat_map(|f| f.components)
+    }
+    pub fn artifacts(self) -> Vec<&'static str> {
+        self.firmware()
+            .iter()
+            .flat_map(keyboards::Firmware::artifacts)
+            .collect()
     }
 }
 
-pub fn import_backup(target: Target, bytes: &[u8]) -> Result<keyboard_settings::Model, String> {
-    if !plan(target).live_update {
-        return Err("Unsupported backup format".into());
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Import {
+    Bazecor,
+}
+impl Import {
+    pub fn recognise(bytes: &[u8]) -> Option<Self> {
+        (bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{')).then_some(Self::Bazecor)
     }
-    dygma::Backup::parse(target, bytes).map(|b| b.model)
+    pub fn decode(self, target: Target, bytes: &[u8]) -> Result<keyboard_settings::Model, String> {
+        if !compatible(target) || !plan(target).imports.contains(&self) {
+            return Err("Unsupported backup format".into());
+        }
+        match self {
+            Self::Bazecor => dygma::Backup::parse(target, bytes).map(|b| b.model),
+        }
+    }
+}
+pub fn backup_extensions(target: Option<Target>) -> Vec<&'static str> {
+    let mut extensions = vec!["toml"];
+    if let Some(t) = target.filter(|t| compatible(*t)) {
+        extensions.extend(plan(t).imports.iter().map(|format| match format {
+            Import::Bazecor => "json",
+        }));
+    }
+    extensions
+}
+
+pub fn release(device: &config_client::Device) -> Option<(Method, &'static str)> {
+    let board = keyboards::find(&device.vendor, &device.model)?;
+    methods(board).find_map(|method| {
+        let installed = method.firmware().iter().find(|f| f.board == device.board)?;
+        Some((method, installed.artifact))
+    })
 }
 
 pub fn connected(device: &config_client::Device, simulated: bool) -> Option<Target> {
@@ -183,39 +174,48 @@ pub enum Instruction {
     Connect,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FilePrompt {
+    Standard,
+    Controller,
+    ControllerUf2,
+    Shared,
+}
+
+#[derive(Clone, Copy)]
+pub struct Manual {
+    pub url: &'static str,
+    pub title: Prompt,
+    pub instructions: Prompt,
+    pub warning: Prompt,
+}
+
 pub struct Plan {
     pub steps: &'static [Instruction],
     pub inspect: bool,
-    pub manual_copy: bool,
-    pub live_update: bool,
+    pub manual: Option<Manual>,
+    pub live_update: Option<crate::update::Live>,
+    pub restore: bool,
+    pub imports: &'static [Import],
+    pub files: &'static [FilePrompt],
 }
 
-impl Plan {
-    pub fn extension(&self, scanner: bool) -> &'static str {
-        if self.manual_copy && !scanner {
-            "uf2"
-        } else {
-            "bin"
+impl FilePrompt {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::ControllerUf2 => "uf2",
+            _ => "bin",
         }
     }
 }
 
 pub fn plan(target: Target) -> Plan {
-    use Instruction::*;
-    let driver = target.profile.driver;
-    Plan {
-        steps: match driver {
-            Driver::FocusN2 => &[Read, Scanners, Controller, Restore],
-            Driver::FocusUf2 => &[Save, Scanners, Copy],
-            Driver::Stm32Dfu => &[Check, Install, Connect],
-        },
-        inspect: driver == Driver::Stm32Dfu,
-        manual_copy: driver == Driver::FocusUf2,
-        live_update: driver == Driver::FocusN2,
+    match target.profile.driver {
+        Driver::FocusN2 => dygma::wireless(),
+        Driver::FocusUf2 => dygma::wired(),
+        Driver::Stm32Dfu => dfu::plan(),
     }
 }
-
-pub const MANUAL_GUIDE: &str = "https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates";
 
 pub fn encode_uf2(firmware: &keyboards::Firmware, bytes: &[u8]) -> Result<Vec<u8>, String> {
     match firmware.controller.loader() {
@@ -232,26 +232,39 @@ pub fn manual_image(package: &Package, target: Target) -> Option<&Vec<u8>> {
     }
 }
 
-pub fn part(
-    target: Target,
-    controller: &mut Option<Vec<u8>>,
-    bytes: Vec<u8>,
-) -> Result<Option<Package>, String> {
-    if let Some(main) = controller {
-        return Package::from_files(target, main.clone(), Some(bytes)).map(Some);
+#[derive(Default)]
+pub struct Files(Vec<Vec<u8>>);
+
+impl Files {
+    pub fn clear(&mut self) {
+        self.0.clear();
     }
-    if target.profile.scanner_artifact.is_none() {
-        return Package::from_files(target, bytes, None).map(Some);
+    pub fn prompt(&self, target: Target) -> Option<FilePrompt> {
+        plan(target).files.get(self.index()).copied()
     }
-    match target.profile.driver {
-        Driver::FocusUf2 => dygma::uf2::validate(target, &bytes)?,
-        Driver::FocusN2 => {
-            dygma::check_neuron(target, &bytes)?;
+
+    pub fn index(&self) -> usize {
+        self.0.len()
+    }
+    pub fn accept(&mut self, target: Target, bytes: Vec<u8>) -> Result<Option<Package>, String> {
+        let n = target.firmware.artifacts().count();
+        if self.index() + 1 < n {
+            validate_part(target, self.index(), &bytes)?;
+            self.0.push(bytes);
+            return Ok(None);
         }
-        _ => return Err("Unsupported scanner".into()),
+        let files = self.0.iter().cloned().chain([bytes]).collect();
+        let package = Package::from_files(target, files)?;
+        self.clear();
+        Ok(Some(package))
     }
-    *controller = Some(bytes);
-    Ok(None)
+}
+fn validate_part(target: Target, index: usize, bytes: &[u8]) -> Result<(), String> {
+    match (target.profile.driver, index) {
+        (Driver::FocusUf2, 0) => dygma::uf2::validate(target, bytes),
+        (Driver::FocusN2, 0) => dygma::check_neuron(target, bytes).map(|_| ()),
+        _ => Err("Unexpected firmware file.".into()),
+    }
 }
 
 impl Stage {
@@ -285,7 +298,7 @@ impl Stage {
 
 pub enum Progress {
     Stage(Stage),
-    Write(dygma_neuron_loader::Stage, usize, usize),
+    Write(crate::update::Stage, usize, usize),
 }
 pub enum Outcome {
     Stage(Stage),
@@ -299,11 +312,8 @@ pub struct Task {
 }
 
 enum Action {
-    Scanners,
-    Manual,
-    Inspect,
-    Program(Arc<dfu::Inspection>),
-    Controller(Box<Pending>, bool),
+    Focus(dygma::install::Action),
+    Dfu(dfu::install::Action),
 }
 
 #[derive(Debug)]
@@ -318,28 +328,18 @@ impl Task {
         read: impl FnOnce() -> Option<Pending>,
         automatic: bool,
     ) -> Result<Option<Self>, MissingCheckpoint> {
-        if package.target() != target {
+        if package.target() != target || !compatible(target) {
             return Err(MissingCheckpoint);
         }
-        let action = match stage {
-            Stage::Start | Stage::Stopped(_) => match target.profile.driver {
-                Driver::FocusUf2 if !saved => return Ok(None),
-                Driver::FocusUf2 => Action::Manual,
-                Driver::Stm32Dfu => Action::Inspect,
-                Driver::FocusN2 => Action::Scanners,
-            },
-            Stage::Confirm(data) if plan(target).inspect => Action::Program(data.clone()),
-            Stage::Loader(_) if plan(target).live_update => {
-                let pending = read()
-                    .filter(|p| {
-                        p.target() == Some(target)
-                            && p.phase == Phase::Loader
-                            && p.matches(&package)
-                    })
-                    .ok_or(MissingCheckpoint)?;
-                Action::Controller(Box::new(pending), automatic)
+        let action = match target.profile.driver {
+            Driver::FocusN2 | Driver::FocusUf2 => {
+                dygma::install::Action::start(stage, &package, target, saved, read, automatic)?
+                    .map(Action::Focus)
             }
-            _ => return Ok(None),
+            Driver::Stm32Dfu => dfu::install::Action::start(stage).map(Action::Dfu),
+        };
+        let Some(action) = action else {
+            return Ok(None);
         };
         Ok(Some(Self {
             package,
@@ -349,68 +349,26 @@ impl Task {
     }
 
     pub fn initial(&self) -> Stage {
-        match self.action {
-            Action::Inspect => Stage::Dfu(dfu::Step::Identify, 0, 0),
-            Action::Program(_) => Stage::Dfu(dfu::Step::Compare, 0, 0),
-            Action::Scanners | Action::Manual => Stage::Progress(Step::Checking),
-            Action::Controller(..) => Stage::Programming,
+        match &self.action {
+            Action::Focus(action) => action.initial(),
+            Action::Dfu(action) => action.initial(),
         }
     }
 
     pub async fn execute(
         self,
         checkpoint: impl Fn(&Pending) -> Result<(), String>,
-        mut show: impl FnMut(Progress),
+        show: impl FnMut(Progress),
     ) -> Outcome {
         let Self {
             package,
             target,
             action,
         } = self;
-        let step = |s| show(Progress::Stage(Stage::Progress(s)));
-        Outcome::Stage(match action {
-            Action::Manual => match package.payload(target) {
-                Ok(Payload::Wired { scanner, .. }) => stock::wired(target, scanner, step)
-                    .await
-                    .map(Stage::Done)
-                    .unwrap_or_else(Stage::from),
-                _ => Stage::Stopped("Choose the matching controller and scanner files.".into()),
-            },
-            Action::Inspect => match usb::inspect(target, |s, n, total| {
-                show(Progress::Stage(Stage::Dfu(s, n, total)))
-            })
-            .await
-            {
-                Ok(data) => Stage::Confirm(Arc::new(data)),
-                Err(why) => Stage::Stopped(why),
-            },
-            Action::Program(data) => match usb::install(&package, &data, |s, n, total| {
-                show(Progress::Stage(Stage::Dfu(s, n, total)))
-            })
-            .await
-            {
-                Ok(()) => Stage::Done(None),
-                Err(why) => Stage::Recovery(why),
-            },
-            Action::Scanners => stock::scanners(&package, target, step, checkpoint)
-                .await
-                .map(Stage::Loader)
-                .unwrap_or_else(Stage::from),
-            Action::Controller(mut pending, automatic) => {
-                match stock::controller(
-                    automatic,
-                    &package,
-                    &mut pending,
-                    |s, n, total| show(Progress::Write(s, n, total)),
-                    checkpoint,
-                )
-                .await
-                {
-                    Ok(()) => return Outcome::Restore(pending),
-                    Err(why) => why.into(),
-                }
-            }
-        })
+        match action {
+            Action::Focus(action) => action.execute(&package, target, checkpoint, show).await,
+            Action::Dfu(action) => action.execute(&package, target, show).await,
+        }
     }
 }
 
@@ -419,12 +377,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn component_counts_and_imports_are_independent_of_file_count() {
+        assert_eq!(backup_extensions(None), ["toml"]);
+        for (board, parts, images, import) in [
+            (&keyboards::DYGMA_DEFY, 3, 2, true),
+            (&keyboards::DYGMA_DEFY_WIRED, 3, 2, false),
+            (&keyboards::FOOSTAN_CORNE_MINI_36, 2, 2, false),
+            (&keyboards::ZSA_VOYAGER_CLASSIC, 1, 1, false),
+            (&keyboards::ZSA_MOONLANDER, 1, 1, false),
+        ] {
+            let method = methods(board).next().unwrap();
+            let ids: std::collections::BTreeSet<_> =
+                method.components().map(|c| c.part.id).collect();
+            assert_eq!(ids.len(), parts);
+            assert_eq!(method.artifacts().len(), images);
+            if let Method::Package(t) = method {
+                assert_eq!(plan(t).files.len(), images);
+                assert_eq!(backup_extensions(Some(t)).contains(&"json"), import);
+                if !import {
+                    assert!(Import::Bazecor.decode(t, b"{}").is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn every_published_component_has_one_installation_method() {
         let mut expected: Vec<_> = keyboards::install_artifacts().collect();
         let mut actual: Vec<_> = keyboards::ALL
             .iter()
             .flat_map(methods)
-            .flat_map(Method::components)
+            .flat_map(Method::artifacts)
             .collect();
         expected.sort();
         actual.sort();

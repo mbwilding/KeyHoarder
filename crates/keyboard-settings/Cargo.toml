@@ -8,8 +8,6 @@ publish.workspace = true
 screens = ["dep:keyboard-screens"]
 host-model = ["keyboard-engine/host-model"]
 rf-replay = ["keyboard-engine/wireless"]
-spi-diagnostics = []
-settings-diagnostics = []
 key-confirm = []
 
 [dependencies]

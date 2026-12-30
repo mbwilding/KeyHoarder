@@ -19,6 +19,8 @@ The [lighting engine](../crates/keyboard-engine/src/delivery.rs) reports changes
 
 The USB runtime handles confirmation and reply delivery. A board can supply a [maintenance policy](../crates/usb-composite/src/service.rs) to select supported operations and confirmation keys. The [Defy policy](../crates/dygma/split-link/src/maintenance.rs) accepts confirmation from the working half during recovery.
 
+The platform handles [diagnostic requests](../crates/usb-composite/src/platform.rs). Unsupported requests return `Unsupported`. The [Neuron adapter](../firmware/targets/defy-wireless/src/neuron.rs) collects loader reports, SPI counters and settings page information. This keeps the existing HID identifiers and replies independent of the implementation. The hardware profile interprets exceptional battery readings before the Configurator displays them.
+
 ## From switch to host
 
 The [event handler](../crates/usb-composite/src/lib.rs) compares each matrix sample with the previous one. A change wakes key subscribers. While the host is online, a changed matrix or a pending rescan also runs the keyboard engine. A timer can request a rescan even when the keys stay still, for example when a hold action becomes due.
@@ -163,8 +165,19 @@ See the [wire protocol](config-protocol.md), [settings records](settings-store.m
 
 The [installer workflow](../installers/src/workflow.rs) lists methods, components and progress steps for each supported board. Its [guide](../installers/src/workflow/guide.rs) supplies the instructions and actions for each stage. The Configurator translates them, handles file and device selection, stores recovery checkpoints and displays progress. The installer validates files, pairs images, checks the device and executes each operation. [Live updates](../installers/src/update.rs) compare component versions and require physical confirmation before entering the loader.
 
-The [builder](../tools/xtask/src/firmware.rs) reads install profiles. [firmware-manifest](../crates/firmware-manifest) stores and verifies the version, length and SHA256 of each image. [firmware-bundle](../crates/firmware-bundle) loads hosted or local packages and delegates validation to the selected [install driver](../installers).
+A component represents one physical part and references an image by its artifact name. The [catalogue](../crates/keyboards/src/lib.rs) lists all components and yields each distinct image once. The [status model](../installers/src/components.rs) compares installed versions by component with available versions by image. Parts sharing an image can have different installed versions. The driver owns the installation order and decides when to recheck the device.
 
+| Hardware | Components | Release images |
+| --- | --- | --- |
+| STM32F303 | Controller | One application |
+| nice!nano pair | Left and right controllers | Two UF2 files |
+| Defy Wireless or Wired | Controller and two scanners | One controller image and one shared scanner image |
+
+[Controller profiles](../crates/hardware-profiles/src/catalogue.rs) select the build, installer and USB access required by the hardware. The [builder](../tools/xtask/src/firmware.rs) enumerates the images and [dispatches each build](../tools/xtask/src/build.rs). [Dygma tooling](../tools/xtask/src/dygma.rs) handles scanner compilation, specialised linking and sealing. [firmware-manifest](../crates/firmware-manifest) stores and verifies the version, length and SHA256 of each image. [firmware-bundle](../crates/firmware-bundle) loads hosted or local packages and delegates validation to the selected [install driver](../installers).
+
+Drivers declare backup import formats independently of update support. Every keyboard uses the native TOML backup format. The wireless Defy installer also recognises Bazecor JSON. Recovery checks the original firmware package, device identity and settings before restoring a checkpoint.
+
+* **Corne** uses the [paired UF2 workflow](../installers/src/paired.rs) to verify both files and prepare the pair.
 * **Defy Wired** uses the [stock serial bridge](../installers/src/dygma/focus.rs) to check both scanners, program the ones that differ and request the Neuron bootloader. The user copies the UF2 to the RP2040 boot drive. [Recovery](devices/dygma/defy.md#wired-neuron) reverses that order.
 * **Defy Wireless** uses the stock Focus serial protocol for migration, sealed half images and the N2 loader. Live editing has a separate HID protocol. A stock install updates the scanners first. An update from KeyHoarder updates the controller first.
 * **STM32** uses DFU, checks the flash map and installed model, preserves settings during an update and verifies pages before restart.

@@ -23,20 +23,25 @@ fn main() {
     };
     println!("cargo::rustc-env=KEYHOARDER_VERSION={version}");
     println!("cargo::rerun-if-env-changed=KEYBOARD");
-    let chosen = env::var("KEYBOARD")
-        .expect("set KEYBOARD=<vendor>/<model>; .cargo/config.toml names the one host checks use");
-    let examples = chosen.starts_with("example/")
-        && !PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../keyboards")
-            .join(&chosen)
-            .join("keyboard.toml")
-            .is_file();
+    let chosen = env::var("KEYBOARD").ok();
+    let embedded = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none");
+    if embedded && chosen.is_none() {
+        panic!("Set KEYBOARD=<vendor>/<model> for embedded builds");
+    }
+    let examples = chosen.as_ref().is_some_and(|id| {
+        id.starts_with("example/")
+            && !PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../keyboards")
+                .join(id)
+                .join("keyboard.toml")
+                .is_file()
+    });
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if examples {
         "../../fixtures/keyboards"
     } else {
         "../../keyboards"
     });
-    let single = examples || env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none");
+    let single = examples || embedded;
     println!("cargo::rerun-if-changed={}", root.display());
     let mut out = String::new();
     let parts: Vec<u64> = version.split('.').map(|n| n.parse().unwrap()).collect();
@@ -45,7 +50,9 @@ fn main() {
     let mut selected = None;
     let mut wired = Vec::new();
     let mut preview = std::collections::BTreeMap::new();
-    for m in catalogue(&root, single.then_some(chosen.as_str())).unwrap_or_else(|e| panic!("{e}")) {
+    for m in
+        catalogue(&root, chosen.as_deref().filter(|_| single)).unwrap_or_else(|e| panic!("{e}"))
+    {
         for action in m.preview.values() {
             preview.insert(action.code, action.clone());
         }
@@ -93,12 +100,13 @@ fn main() {
                 m.firmware
                     .iter()
                     .map(|f| format!(
-                        "Firmware {{ board: {:?}, controller: Controller::{:?}, shield: {}, display: {}, display_mode: DisplayMode::{:?}, artifact: {:?}, first_install: {} }}",
+                        "Firmware {{ board: {:?}, controller: Controller::{:?}, shield: {}, display: {}, display_mode: DisplayMode::{:?}, artifact: {:?}, components: &[{}], first_install: {} }}",
                         f.board, f.controller, f.shield.map_or_else(|| "None".to_owned(), |s| format!("Some(Shield::{s:?})")),
                         f.display.map_or_else(|| "None".to_owned(), |d| format!("Some(Display::{d:?})")), f.display_mode.unwrap_or_default(), f.artifact(),
+                        f.components().map(|(i,name)|format!("Component {{ part: &Controller::{:?}.parts()[{i}], artifact: {name:?} }}",f.controller)).collect::<Vec<_>>().join(","),
                         f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
-                            "Some(FirstInstall {{ driver: InstallDriver::{:?}, scanner_artifact: {:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
-                            f.controller.installer().unwrap().driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description
+                            "Some(FirstInstall {{ driver: InstallDriver::{:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
+                            f.controller.installer().unwrap().driver, i.hardware, i.loader_usb, i.description
                         ))
                     ))
                     .collect::<Vec<_>>()
@@ -161,14 +169,19 @@ fn main() {
                 )
                 .unwrap();
         }
-        if format!("{}/{}", m.keyboard.vendor, m.keyboard.model) == chosen {
+        if chosen.as_ref().map_or(m.keyboard.demo, |id| {
+            *id == format!("{}/{}", m.keyboard.vendor, m.keyboard.model)
+        }) {
             selected = Some(name.clone());
         }
         names.push(name);
     }
     names.sort();
     let board = selected.unwrap_or_else(|| {
-        panic!("KEYBOARD={chosen} names no keyboards/<vendor>/<model>/keyboard.toml")
+        if let Some(id) = chosen {
+            panic!("KEYBOARD={id} names no keyboards/<vendor>/<model>/keyboard.toml");
+        }
+        names.first().expect("Empty keyboard catalogue").clone()
     });
     writeln!(
         out,

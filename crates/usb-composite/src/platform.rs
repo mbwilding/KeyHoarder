@@ -19,14 +19,15 @@ pub trait Platform {
 
     fn identity(&self) -> Identity;
 
-    #[cfg(feature = "half-probe")]
-    fn half_loaders(&self) -> Option<&[u8]> {
-        None
+    fn diagnostic<'s>(
+        &self,
+        _kind: config_protocol::Diagnostic,
+        _out: &'s mut [u8; config_protocol::MAX_CHUNK],
+    ) -> config_protocol::Response<'s> {
+        config_protocol::Response::Rejected(config_protocol::Reason::Unsupported)
     }
 
     fn prepare(&mut self, _config: &mut Configuration) {}
-
-    fn session(&mut self, _config: &mut Configuration) {}
 
     fn loader_available(&self) -> bool {
         false

@@ -1,10 +1,9 @@
 //! Compares connection, input and lighting behaviour with the stock firmware in QEMU.
 
+use super::cargo;
 use crate::{
     Result,
-    harness::{
-        Expect, Guest, Load, TARGET, cargo, check, out_dir, section, stock, symbol, thumb_dir,
-    },
+    harness::{Expect, Guest, Load, TARGET, check, out_dir, section, stock, symbol, thumb_dir},
 };
 use std::{fs, path::Path, process::Command, time::Duration};
 

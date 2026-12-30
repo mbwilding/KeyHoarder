@@ -3,6 +3,7 @@ pub mod focus;
 pub mod halves;
 pub mod stock;
 pub mod uf2;
+pub mod update;
 pub use backup::Backup;
 pub use focus::Step;
 #[cfg(not(target_arch = "wasm32"))]
@@ -84,3 +85,67 @@ pub fn images(package: &Package, target: Target) -> Result<(&Image, &[u8]), Stri
         _ => Err("Wrong Focus firmware package.".into()),
     }
 }
+
+use crate::workflow::{FilePrompt, Import, Instruction, Plan};
+pub(crate) fn wireless() -> Plan {
+    use Instruction::*;
+    Plan {
+        steps: &[Read, Scanners, Controller, Restore],
+        inspect: false,
+        manual: None,
+        live_update: Some(crate::update::Live::Focus),
+        restore: true,
+        imports: &[Import::Bazecor],
+        files: &[FilePrompt::Controller, FilePrompt::Shared],
+    }
+}
+pub(crate) fn wired() -> Plan {
+    use Instruction::*;
+    Plan {
+        steps: &[Save, Scanners, Copy],
+        inspect: false,
+        manual: Some(MANUAL),
+        live_update: None,
+        restore: false,
+        imports: &[],
+        files: &[FilePrompt::ControllerUf2, FilePrompt::Shared],
+    }
+}
+
+pub(crate) fn validate_files(
+    target: crate::Target,
+    files: Vec<Vec<u8>>,
+) -> Result<crate::Payload, String> {
+    use crate::{Driver, Payload};
+    let [bytes, scanner] = files
+        .try_into()
+        .map_err(|_| "Choose the controller and matching file for both halves.")?;
+    match target.profile.driver {
+        Driver::FocusN2 => {
+            let controller = check_neuron(target, &bytes)?;
+            focus::validate(&scanner)?;
+            Ok(Payload::Focus {
+                controller,
+                scanner,
+            })
+        }
+        Driver::FocusUf2 => {
+            uf2::validate(target, &bytes)?;
+            focus::validate_scanner(&scanner, true)?;
+            Ok(Payload::Wired {
+                uf2: bytes,
+                scanner,
+            })
+        }
+        _ => Err("Unsupported installer.".into()),
+    }
+}
+
+pub(crate) mod install;
+
+const MANUAL: crate::workflow::Manual = crate::workflow::Manual {
+    title: crate::workflow::Prompt::WiredGuide,
+    instructions: crate::workflow::Prompt::WiredUpdate,
+    warning: crate::workflow::Prompt::WiredWarning,
+    url: "https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates",
+};

@@ -7,6 +7,11 @@ const { chromium } = require('playwright-core');
 const root = path.resolve(__dirname, '../../../target/web');
 const origin = 'http://localhost';
 
+async function click(locator) {
+  await locator.waitFor({ state: 'visible' });
+  await locator.click({ force: true });
+}
+
 async function catalogue(browser, name, images, corrupt) {
   const page = await browser.newPage({ locale: 'en-AU', viewport: { width: 1360, height: 900 } });
   page.setDefaultTimeout(20000);
@@ -33,17 +38,17 @@ async function catalogue(browser, name, images, corrupt) {
   });
   const button = label => page.getByRole('button', { name: label, exact: true });
   await page.goto(origin);
-  await button('Install firmware').click({ force: true });
+  await click(button('Install firmware'));
   const dygma = name.startsWith('Dygma ');
   const brand = button(dygma ? '2 models Dygma' : '2 models ZSA');
   await brand.waitFor();
   assert.equal(await button('Select ' + name).count(), 0);
-  await brand.click({ force: true });
+  await click(brand);
   await button('Select ' + name).waitFor();
   assert.equal(await button('Select Dygma Defy Wired').count(), Number(dygma));
   assert.equal(await button('Select Dygma Defy Wireless').count(), Number(dygma));
   for (const label of ['Select ' + name, 'Get latest firmware']) {
-    await button(label).click({ force: true });
+    await click(button(label));
   }
   const wired = name === 'Dygma Defy Wired';
   const start = button(wired ? 'Save Neuron UF2' : name === 'Dygma Defy Wireless' ? 'Start installation' : 'Check keyboard');
@@ -57,7 +62,7 @@ async function catalogue(browser, name, images, corrupt) {
       assert.ok(await start.isDisabled());
       assert.equal(await page.getByRole('link', { name: 'Read the disclaimer' }).getAttribute('href'),
         'https://github.com/mbwilding/KeyHoarder/blob/main/DISCLAIMER.md');
-      await risk.click({ force: true });
+      await click(risk);
       await start.and(page.getByRole('button', { disabled: false })).waitFor();
     } else {
       assert.equal(await risk.count(), 0);
@@ -81,11 +86,11 @@ async function catalogue(browser, name, images, corrupt) {
           },
         });
       });
-      await start.click({ force: true });
+      await click(start);
       const halves = button('Install both halves');
       await halves.waitFor();
       assert.ok(await halves.isEnabled());
-      await risk.click({ force: true });
+      await click(risk);
       await halves.and(page.getByRole('button', { disabled: true })).waitFor();
       assert.ok(await halves.isDisabled());
       const digest = require('node:crypto').createHash('sha256')
@@ -120,7 +125,6 @@ async function corne(browser, mode) {
   });
   await page.goto(origin);
   const button = name => page.getByRole('button', { name, exact: true });
-  const click = locator => locator.click({ force: true });
   for (const name of ['Install firmware', '1 model Foostan', 'Select Corne Mini (36 keys)',
     mode === 'update' ? 'Keep pairing' : 'Pair both halves', 'Get latest firmware']) {
     await click(button(name));
@@ -232,7 +236,6 @@ async function test(browser, hid) {
   const button = name => page.getByRole('button', { name, exact: true });
   const keyboards = button('Choose keyboard');
   // Rune mirrors controls for accessibility. The canvas handles pointer events.
-  const click = locator => locator.click({ force: true });
   await page.goto(origin);
   await button('Dygma Defy Wireless (virtual)').waitFor();
   await click(button('Linux setup (udev)'));

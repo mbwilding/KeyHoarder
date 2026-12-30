@@ -2,7 +2,7 @@ use crate::{Result, harness::symbol};
 use object::{Object, ObjectSection, ObjectSymbol};
 use std::{fs, path::Path};
 
-// Six or nine saved registers, SUB.W with rotated immediate, then SUB SP in this Thumb build.
+// Six or nine saved registers, SUB.W and an optional short SUB SP.
 fn frame(code: &[u8]) -> Option<u32> {
     let words = code
         .first_chunk::<14>()?
@@ -12,7 +12,12 @@ fn frame(code: &[u8]) -> Option<u32> {
     let [0xb5f0, 0xaf03, first, second, 0xf5ad, wide, small] = words.map(u16::from_le_bytes) else {
         return None;
     };
-    if wide & 0x8f00 != 0x0d00 || small & 0xff80 != 0xb080 {
+    let extra = match small {
+        0xb080..=0xb0ff => u32::from(small & 127) * 4,
+        0x4604 if (first, second, wide) == (0xf84d, 0xbd04, 0x5dee) => 0,
+        _ => return None,
+    };
+    if wide & 0x8f00 != 0x0d00 {
         return None;
     }
     let rotate = 16 | u32::from((wide >> 11) & 14 | (wide >> 7) & 1);
@@ -22,9 +27,7 @@ fn frame(code: &[u8]) -> Option<u32> {
         (0xf84d, 0xbd04) => 24u32,
         _ => return None,
     };
-    saved
-        .checked_add(bytes)?
-        .checked_add(u32::from(small & 127) * 4)
+    saved.checked_add(bytes)?.checked_add(extra)
 }
 
 // Settings load and the device menu run sequentially under the executor poll.
@@ -122,6 +125,11 @@ mod tests {
         let code = [0xb5f0, 0xaf03, 0xf84d, 0xbd04, 0xf5ad, 0x5dee, 0xb082].map(u16::to_le_bytes);
         let parent = frame(code.as_flattened()).unwrap();
         assert_eq!(parent, 7648);
+        let mut reduced = code;
+        reduced[6] = 0x4604u16.to_le_bytes();
+        assert_eq!(frame(reduced.as_flattened()), Some(7640));
+        reduced[6] = 0x4605u16.to_le_bytes();
+        assert_eq!(frame(reduced.as_flattened()), None);
         assert!(budget(10808, 7560 + parent, 14192, 39108).is_ok());
         assert!(budget(10808, 7560 + parent, 14192, 38000).is_err());
     }

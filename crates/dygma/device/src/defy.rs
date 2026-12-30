@@ -22,7 +22,7 @@ pub fn supports_install(board: &keyboards::Keyboard, firmware: &keyboards::Firmw
         && profile.driver == keyboards::InstallDriver::FocusN2
         && profile.loader_usb == [usb::VENDOR, usb::LOADER]
         && profile.hardware == "Defy-wireless"
-        && profile.scanner_artifact == Some("dygma-defy-neuron-wireless-keyscanner")
+        && firmware.artifacts().nth(1) == Some("dygma-defy-neuron-wireless-keyscanner")
 }
 
 #[test]

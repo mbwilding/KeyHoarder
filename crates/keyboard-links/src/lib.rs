@@ -106,14 +106,3 @@ pub enum Sample {
     Status(Option<u8>),
     Disconnect,
 }
-
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub enum SettingsPages {
-    #[default]
-    Unknown,
-    ReadFailed,
-    Scanned {
-        loader: u32,
-        blank: [bool; 2],
-    },
-}

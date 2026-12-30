@@ -427,18 +427,7 @@ pub fn handle<'s>(
             }
             Response::Table(&scratch[..2 * words.len()])
         }
-        #[cfg(feature = "half-probe")]
-        Request::Diagnostics(protocol::Diagnostic::HalfLoaders) => {
-            let Some(bytes) = platform
-                .half_loaders()
-                .filter(|data| data.len() <= MAX_CHUNK)
-            else {
-                return reject(Reason::Unsupported);
-            };
-            scratch[..bytes.len()].copy_from_slice(bytes);
-            Response::Table(&scratch[..bytes.len()])
-        }
-        Request::Diagnostics(kind) => return diagnostics(kind, config, scratch),
+        Request::Diagnostics(kind) => platform.diagnostic(kind, scratch),
         Request::Save => return save(config),
         Request::Loader(step) => {
             return loader(
@@ -486,37 +475,6 @@ pub fn handle<'s>(
     {
         events.maintenance.edited.set(true);
     }
-    (response, After::Nothing)
-}
-
-fn diagnostics<'s>(
-    kind: protocol::Diagnostic,
-    config: &mut Configuration,
-    scratch: &'s mut [u8; MAX_CHUNK],
-) -> (Response<'s>, After) {
-    let response = match kind {
-        #[cfg(all(feature = "settings-diagnostics", feature = "registration-replay"))]
-        protocol::Diagnostic::SettingsPages => {
-            use keyboard_links::SettingsPages;
-            Response::Pages(match config.settings_pages {
-                SettingsPages::Unknown => protocol::Pages::Unknown,
-                SettingsPages::ReadFailed => protocol::Pages::ReadFailed,
-                SettingsPages::Scanned { loader, blank } => {
-                    protocol::Pages::Scanned { loader, blank }
-                }
-            })
-        }
-        #[cfg(feature = "spi-diagnostics")]
-        protocol::Diagnostic::Spi => {
-            let len = config.spi_words(scratch);
-            Response::Table(&scratch[..len])
-        }
-        #[allow(unreachable_patterns)]
-        _ => {
-            let _ = (config, scratch);
-            Response::Rejected(Reason::Unsupported)
-        }
-    };
     (response, After::Nothing)
 }
 
@@ -716,7 +674,6 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         config.reset_session();
         self.assembler = Assembler::default();
         Self::reset_subscriptions(events);
-        platform.session(config);
         while config.remap_step() {
             yield_now().await;
         }

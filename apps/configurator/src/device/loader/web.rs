@@ -9,18 +9,11 @@ use wasm_bindgen_futures::{JsFuture, spawn_local};
 pub fn install(image: Payload, handle: AppHandle<State>, target: Target, automatic: bool) {
     spawn_local(async move {
         let report = handle.clone();
-        let second = handle.clone();
+
         let result = image
-            .install(
-                target,
-                automatic,
-                move |stage, done, total| {
-                    report.update(move |s, _| s.flash_progress(stage, done, total));
-                },
-                move |side, step| {
-                    second.update(move |s, _| s.halves_progress(side, step));
-                },
-            )
+            .install(target, automatic, move |event| {
+                report.update(move |s, _| s.update_progress(event))
+            })
             .await;
         let result = match result {
             Ok(()) => Ok(()),

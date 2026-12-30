@@ -259,3 +259,18 @@ pub fn image(package: &crate::Package, target: Target) -> Result<&[u8], String> 
         _ => Err("Wrong DFU firmware package.".into()),
     }
 }
+
+pub(crate) fn plan() -> crate::workflow::Plan {
+    use crate::workflow::{FilePrompt, Instruction::*, Plan};
+    Plan {
+        steps: &[Check, Install, Connect],
+        inspect: true,
+        manual: None,
+        live_update: None,
+        restore: false,
+        imports: &[],
+        files: &[FilePrompt::Standard],
+    }
+}
+
+pub(crate) mod install;

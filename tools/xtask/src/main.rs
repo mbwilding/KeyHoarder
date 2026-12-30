@@ -1,20 +1,17 @@
 #![forbid(unsafe_code)]
 
-mod alarm;
 mod all;
-mod connection;
+mod build;
 mod desktop;
+mod dygma;
 mod firmware;
 mod functions;
-mod guests;
 mod harness;
 mod image;
 mod links;
 mod lint;
-mod rearm;
 mod release;
-mod scanner;
-mod trial;
+use dygma::{alarm, connection, guests, rearm, scanner, trial};
 
 use std::{
     env,

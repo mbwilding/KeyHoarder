@@ -290,13 +290,14 @@ pub async fn prepare(link: &mut impl Bridge, target: Target, scanner: &[u8]) -> 
 }
 
 pub(super) async fn wired(
+    target: Target,
     link: &mut impl Bridge,
     scanner: &[u8],
 ) -> Result<Option<String>, String> {
     validate_scanner(scanner, true)?;
-    let target = crate::targets()
-        .find(|t| t.keyboard == &keyboards::DYGMA_DEFY_WIRED)
-        .ok_or("Missing Wired Neuron installation profile.")?;
+    if !super::uf2::compatible(target) {
+        return Err("Incompatible Wired Neuron installation profile.".into());
+    }
     link.progress(Step::Checking);
     let size_query =
         capabilities(link, target.profile.hardware, target.keyboard.display_name).await?;

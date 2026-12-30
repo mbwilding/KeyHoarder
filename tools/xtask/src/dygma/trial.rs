@@ -1,11 +1,12 @@
 //! Rehearses firmware installation, startup and recovery offline.
 //! Clock tests cover oscillator selection and startup timeouts.
 
+use super::cargo;
 use crate::{
     Result,
     harness::{
-        Expect, Guest, Load, RELEASE, TARGET, cargo, check, copy_tree, copy_workspace, edit,
-        pinned, registry_crate, scratch, sed_lines, sha256, stock, thumb_dir,
+        Expect, Guest, Load, RELEASE, TARGET, check, copy_tree, copy_workspace, edit, pinned,
+        registry_crate, scratch, sed_lines, sha256, stock, thumb_dir,
     },
     image::flash_image,
 };
@@ -578,7 +579,7 @@ impl Trial {
     }
 
     fn build_neuron_for(&self, target: &Path, args: &[&str], keyboard: &str) -> Result<()> {
-        let status = crate::firmware::controller_command(&self.root)
+        let status = crate::dygma::controller_command(&self.root)
             .envs(
                 self.o
                     .release_run
@@ -1395,7 +1396,7 @@ pub fn dock_scanner(root: &Path) -> Result<()> {
         ("dock-budget,mixed-budget", 13 * 4096),
     ] {
         println!("Measuring {features} for offline tests only");
-        let board = crate::firmware::controller_command(root)
+        let board = crate::dygma::controller_command(root)
             .env("RUSTFLAGS", "-Zemit-stack-sizes")
             .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "z")
             .args([
@@ -1421,7 +1422,7 @@ pub fn dock_scanner(root: &Path) -> Result<()> {
     println!(
         "Combined measurement exceeds the ten page recovery catalogue. No scanner installer generated."
     );
-    let status = crate::firmware::controller_command(root)
+    let status = crate::dygma::controller_command(root)
         .args([
             "--offline",
             "-p",

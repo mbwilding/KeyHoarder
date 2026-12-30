@@ -2,7 +2,7 @@
 
 use crate::{
     Result,
-    firmware::controller_command,
+    dygma::controller_command,
     harness::{edit, pinned, sha256},
 };
 use defy_tools::scanner::inspect;

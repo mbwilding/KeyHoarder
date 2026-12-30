@@ -334,14 +334,6 @@ impl Side {
             _ => None,
         }
     }
-
-    /// Full at 1% on cable is reserved for a disconnected battery switch.
-    pub fn battery_switch_off(&self) -> bool {
-        self.connected
-            && matches!(self.device, 1 | 2)
-            && self.status == Some(2)
-            && self.level == Some(1)
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

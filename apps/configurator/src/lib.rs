@@ -151,7 +151,15 @@ fn demo_firmware(s: &mut State) {
     {
         let [major, minor, patch] = keyboards::VERSION_PARTS;
         kb.firmware_status = app::FirmwareStatus::Current;
-        kb.scanner_release = Some(semver::Version::new(major, minor, patch + 1));
+        if let Some(artifact) = kb
+            .layout
+            .and_then(|b| b.firmware.first())
+            .and_then(|f| f.artifacts().nth(1))
+        {
+            kb.releases
+                .0
+                .insert(artifact, semver::Version::new(major, minor, patch + 1));
+        }
         sides[0].version = Some(keyboards::component_version([major, minor, patch + 1]));
         sides[1].version = Some(keyboards::component_version([major, minor, patch]));
     }
@@ -300,15 +308,16 @@ const SCENES: &[Scene] = scenes!(
         };
     }),
     ("firmware-halves", |s| {
-        use firmware_installer::update::halves::{Side, Step};
         demo_firmware(s);
-        s.flash = app::Flash::Halves {
-            side: Side::Right,
-            step: Step::Writing {
-                done: 72,
-                total: 100,
-            },
-        };
+        if let Some(component) = s.ready().and_then(|kb| kb.components().into_iter().nth(1)) {
+            s.flash = app::Flash::Component {
+                part: component.component.part,
+                step: firmware_installer::update::Step::Writing {
+                    done: 72,
+                    total: 100,
+                },
+            };
+        }
     }),
     ("firmware-done", |s| {
         demo_firmware(s);
@@ -363,7 +372,7 @@ const SCENES: &[Scene] = scenes!(
     ("virtual", |s| s.ui.choosing_virtual = true),
     ("virtual-dygma", |s| {
         s.ui.choosing_virtual = true;
-        s.ui.model_brand = Some(keyboards::DYGMA_DEFY.vendor);
+        s.ui.model_brand = keyboards::find("dygma", "defy").map(|board| board.vendor);
     }),
 );
 

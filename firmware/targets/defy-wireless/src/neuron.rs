@@ -56,9 +56,47 @@ impl<'d> Neuron<'d> {
 
 impl Platform for Neuron<'_> {
     const USB_RELEASE: u16 = dygma_device::defy::usb::RELEASE;
-    #[cfg(feature = "half-probe")]
-    fn half_loaders(&self) -> Option<&[u8]> {
-        self.half_report.as_ref().map(|v| v.as_slice())
+    fn diagnostic<'s>(
+        &self,
+        kind: config_protocol::Diagnostic,
+        _out: &'s mut [u8; config_protocol::MAX_CHUNK],
+    ) -> config_protocol::Response<'s> {
+        use config_protocol::{Reason, Response};
+        match kind {
+            #[cfg(feature = "half-probe")]
+            config_protocol::Diagnostic::HalfLoaders => {
+                let Some(bytes) = self
+                    .half_report
+                    .as_ref()
+                    .filter(|bytes| bytes.len() <= _out.len())
+                else {
+                    return Response::Rejected(Reason::Unsupported);
+                };
+                _out[..bytes.len()].copy_from_slice(bytes);
+                Response::Table(&_out[..bytes.len()])
+            }
+            #[cfg(all(feature = "settings-diagnostics", feature = "registration-replay"))]
+            config_protocol::Diagnostic::SettingsPages => {
+                use config_protocol::Pages;
+                use dygma_device::diagnostic_wire::SettingsPages;
+                Response::Pages(match self.settings_pages {
+                    SettingsPages::Unknown => Pages::Unknown,
+                    SettingsPages::ReadFailed => Pages::ReadFailed,
+                    SettingsPages::Scanned { loader, blank } => Pages::Scanned { loader, blank },
+                })
+            }
+            #[cfg(feature = "spi-diagnostics")]
+            config_protocol::Diagnostic::Spi => {
+                #[cfg(target_arch = "arm")]
+                let live = Some(crate::diagnostics::live());
+                #[cfg(not(target_arch = "arm"))]
+                let live = None;
+                let len = dygma_split_link::diagnostics::spi_words(live, _out);
+                Response::Table(&_out[..len])
+            }
+            #[allow(unreachable_patterns)]
+            _ => Response::Rejected(Reason::Unsupported),
+        }
     }
 
     fn identity(&self) -> usb_composite::Identity {
@@ -81,21 +119,6 @@ impl Platform for Neuron<'_> {
             self.settings_pages,
             &mut self.record,
         );
-        #[cfg(feature = "settings-diagnostics")]
-        {
-            _config.settings_pages = self.settings_pages;
-        }
-    }
-
-    fn session(&mut self, _config: &mut Configuration) {
-        #[cfg(feature = "spi-diagnostics")]
-        _config.set_spi_sampler(|out| {
-            #[cfg(target_arch = "arm")]
-            let live = Some(crate::diagnostics::live());
-            #[cfg(not(target_arch = "arm"))]
-            let live = None;
-            dygma_split_link::diagnostics::spi_words(live, out)
-        });
     }
 
     fn loader_available(&self) -> bool {

@@ -1422,8 +1422,7 @@ impl<'a> Radio<'a> {
                         1
                     }
                 };
-                self.input.copy_within(consumed..self.len, 0);
-                self.len -= consumed;
+                crate::coprocessor::consume(&mut self.input, &mut self.len, consumed);
             }
         }
         error.map_or(Ok(()), Err)

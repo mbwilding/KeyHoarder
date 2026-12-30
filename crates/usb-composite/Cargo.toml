@@ -21,8 +21,6 @@ rearm-recovery = []
 registration-replay = []
 key-confirm = ["keyboard-settings/key-confirm"]
 first-save = []
-settings-diagnostics = ["keyboard-settings/settings-diagnostics"]
-spi-diagnostics = ["keyboard-settings/spi-diagnostics"]
 
 [dependencies]
 keyboard-links.workspace = true

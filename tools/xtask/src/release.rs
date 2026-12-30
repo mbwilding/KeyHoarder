@@ -89,6 +89,28 @@ fn check_shared(metadata: &Value, workspace: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_application(package: &Value, workspace: &Path) -> Result<()> {
+    for dependency in package["dependencies"]
+        .as_array()
+        .ok_or("missing dependencies")?
+    {
+        if dependency["kind"] != "dev"
+            && let Some(path) = dependency["path"].as_str()
+        {
+            let relative = Path::new(path).strip_prefix(workspace)?;
+            if relative != Path::new("installers") && relative.parent() != Some(Path::new("crates"))
+            {
+                return Err(format!(
+                    "Configurator depends on {}. Use the catalogue or installer interface",
+                    relative.display()
+                )
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
     let metadata: Value = serde_json::from_str(&command(
         root,
@@ -111,23 +133,7 @@ fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
         .ok_or("invalid manifest path")?
         .strip_prefix(workspace)?;
         if package["name"] == "configurator" {
-            for dep in package["dependencies"]
-                .as_array()
-                .ok_or("missing dependencies")?
-            {
-                if dep["kind"] == "dev" {
-                    continue;
-                }
-                if let Some(local) = dep["path"].as_str() {
-                    let relative = Path::new(local).strip_prefix(workspace)?;
-                    if relative.starts_with("firmware")
-                        || relative.starts_with("crates")
-                            && relative.parent() != Some(Path::new("crates"))
-                    {
-                        return Err(format!("Configurator depends on hardware adapter {}. Use the catalogue or installer interface",relative.display()).into());
-                    }
-                }
-            }
+            check_application(package, Path::new(workspace))?;
         }
         if shared(path) {
             check_shared(
@@ -313,6 +319,21 @@ mod tests {
             BTreeMap::from(["app", "client", "protocol"].map(|name| (Path::new(name), name)))
         );
         assert!(dependencies(&metadata, "missing").is_err());
+    }
+
+    #[test]
+    fn application_only_uses_shared_crates_and_the_installer() {
+        for path in [
+            "crates/vendor/transport",
+            "firmware/boards/new",
+            "tools/vendor/flash",
+            "installers/vendor",
+        ] {
+            let app = serde_json::json!({"dependencies":[{"kind":"build","path":path}]});
+            assert!(check_application(&app, Path::new("")).is_err())
+        }
+        let app = serde_json::json!({"dependencies":[{"path":"crates/keyboards"},{"path":"installers"},{"kind":"dev","path":"tools/vendor/test"}]});
+        check_application(&app, Path::new("")).unwrap();
     }
 
     #[test]

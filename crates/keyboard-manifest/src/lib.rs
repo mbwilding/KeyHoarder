@@ -202,11 +202,23 @@ impl Firmware {
             .unwrap_or(self.controller.package())
     }
 
-    pub fn scanner_artifact(&self) -> Option<String> {
-        self.first_install.as_ref()?;
-        let scanner = self.controller.installer()?.scanner?;
-        let base = self.artifact().strip_suffix(scanner.replace)?;
-        Some(format!("{base}{}", scanner.suffix))
+    pub fn components(&self) -> impl Iterator<Item = (usize, String)> + '_ {
+        self.controller
+            .parts()
+            .iter()
+            .enumerate()
+            .filter_map(|(index, part)| {
+                if part.report == hardware_profiles::Report::Board && part.id != self.board {
+                    return None;
+                }
+                let name = match part.rename {
+                    Some((replace, suffix)) => {
+                        format!("{}{suffix}", self.artifact().strip_suffix(replace)?)
+                    }
+                    None => self.artifact().to_owned(),
+                };
+                Some((index, name))
+            })
     }
 }
 
@@ -646,12 +658,14 @@ impl Manifest {
                 {
                     return Err(Error::Artifact(name.into()));
                 }
-                let compatible = install.driver.is_none_or(|driver| driver == profile.driver)
-                    && profile.scanner.is_none_or(|scanner| {
-                        self.features.split
-                            && self.features.rf == scanner.rf
-                            && firmware.scanner_artifact().is_some()
-                    });
+                let compatible =
+                    install.driver.is_none_or(|driver| driver == profile.driver)
+                        && profile
+                            .split_rf
+                            .is_none_or(|rf| self.features.split && self.features.rf == rf)
+                        && firmware.controller.parts().iter().all(|part| {
+                            part.rename.is_none_or(|(suffix, _)| name.ends_with(suffix))
+                        });
                 if !compatible
                     || install.hardware.trim().is_empty()
                     || install.description.trim().is_empty()
@@ -1498,7 +1512,7 @@ mod tests {
         let f = &manifest.firmware[0];
         assert_eq!(f.artifact(), "dygma-defy-neuron-wireless");
         assert_eq!(
-            f.scanner_artifact().as_deref(),
+            f.components().nth(1).map(|(_, name)| name).as_deref(),
             Some("dygma-defy-neuron-wireless-keyscanner")
         );
         for bad in [

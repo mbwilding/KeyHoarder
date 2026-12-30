@@ -46,11 +46,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, rust-src
-          targets: thumbv7em-none-eabihf
+          targets: thumbv7em-none-eabihf, wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
       - run: cargo fmt --all --check
       - run: cargo xtask links
+      - name: Check isolated and production Configurator catalogues
+        run: |
+          for board in example/corne-42 example/wired; do
+            KEYBOARD="$board" cargo check --locked -p configurator
+            KEYBOARD="$board" cargo check --locked -p configurator --lib --target wasm32-unknown-unknown
+          done
+          cargo check --locked -p configurator
+          cargo check --locked -p configurator --lib --target wasm32-unknown-unknown
+      - name: Reject missing and invalid firmware selections
+        run: |
+          if KEYBOARD=missing/unknown cargo check --locked -p keyboards > invalid.log 2>&1; then exit 1; fi
+          grep -F "KEYBOARD=missing/unknown names no" invalid.log
+          if env -u KEYBOARD cargo check --locked -p keyboards --target thumbv7em-none-eabihf > unset.log 2>&1; then exit 1; fi
+          grep -F "Set KEYBOARD=" unset.log
       - run: tools/check-keyboard.sh
       - run: cargo test --locked --features neuron-inspect/flash,neuron-inspect/recovery
       - run: cargo test --locked -p dygma-neuron-wireless --features radio-trial

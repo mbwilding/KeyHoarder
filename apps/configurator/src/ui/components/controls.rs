@@ -133,17 +133,9 @@ pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)>
     if let Some(title) = s.available_update() {
         return Some((title, update_badge(p, size)));
     }
-    let kb = s.ready()?;
-    let release = kb.scanner_release.as_ref()?;
-    if kb.firmware_status != crate::app::FirmwareStatus::Current
-        || kb.halves_status() != Some(crate::app::flash::HalvesStatus::Unknown)
-        || !kb
-            .sides?
-            .iter()
-            .all(|side| side.link() == Some(config_protocol::Link::Cable))
-    {
+    let firmware_installer::update::Badge::Check(release) = s.update_review()?.badge? else {
         return None;
-    }
+    };
     let check = row()
         .size(size, size)
         .center()

@@ -45,7 +45,7 @@ The Neuron erases each page in 100 intervals of 1 ms, keeping the cumulative 100
 
 ## Distribution limits
 
-The layout above describes address ownership. The [dock recovery rehearsal](../../../../tools/xtask/src/trial.rs) uses a stricter rollback range ending at `0x5A000`. From `0x2E000` this allows 180,224 bytes. Check the sealed application, stack, and scanner package independently with `cargo xtask web-firmware`. Run `cargo xtask trial --dock-recovery-check` with the pinned local inputs when changing the controller or its update path.
+The layout above describes address ownership. The [dock recovery rehearsal](../../../../tools/xtask/src/dygma/trial.rs) uses a stricter rollback range ending at `0x5A000`. From `0x2E000` this allows 180,224 bytes. Check the sealed application, stack, and scanner package independently with `cargo xtask web-firmware`. Run `cargo xtask trial --dock-recovery-check` with the pinned local inputs when changing the controller or its update path.
 
 The [stock map](compatibility.md#memory-and-startup) is version dependent. Check the loader layout before erasing any pages. Pair Bluetooth devices again after returning to stock.
 

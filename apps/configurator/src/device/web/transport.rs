@@ -5,7 +5,19 @@ use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{HidDevice, HidDeviceFilter, HidDeviceRequestOptions, HidInputReportEvent};
 
-pub(super) type Reports = Closure<dyn FnMut(HidInputReportEvent)>;
+use config_client::gatt_uuid;
+use config_protocol::{BLE_REPORT, gatt};
+use web_sys::{
+    BluetoothDevice, BluetoothLeScanFilterInit, BluetoothRemoteGattCharacteristic,
+    RequestDeviceOptions,
+};
+
+pub(super) struct Reports {
+    _listener: DeviceChange,
+    _disconnect: Option<DeviceChange>,
+    channel: Option<BluetoothRemoteGattCharacteristic>,
+}
+
 type DeviceChange = Closure<dyn FnMut(JsValue)>;
 
 thread_local! {
@@ -14,9 +26,30 @@ thread_local! {
 }
 
 #[derive(Clone, PartialEq)]
-pub(super) struct Device {
-    hid: HidDevice,
-    bluetooth: bool,
+pub(super) enum Device {
+    Hid { hid: HidDevice, bluetooth: bool },
+    Gatt(BluetoothDevice),
+}
+
+pub fn bluetooth_supported() -> bool {
+    navigator()
+        .and_then(|n| n.bluetooth())
+        .is_some_and(|bt| Reflect::get(&bt, &"requestDevice".into()).is_ok_and(|f| f.is_function()))
+}
+
+pub(super) async fn choose_bluetooth() -> Result<Device, String> {
+    let bt = navigator()
+        .and_then(|n| n.bluetooth())
+        .ok_or(tr!("web.no_bluetooth"))?;
+    let options = RequestDeviceOptions::new();
+    let service = gatt_uuid(gatt::SERVICE);
+    let filter = BluetoothLeScanFilterInit::new();
+    filter.set_services(&[service.into()]);
+    options.set_filters(&[filter]);
+    let device = JsFuture::from(bt.request_device(&options))
+        .await
+        .map_err(message)?;
+    Ok(Device::Gatt(device))
 }
 
 pub fn supported() -> bool {
@@ -57,71 +90,167 @@ impl Device {
         {
             return None;
         }
-        Some(Self { hid, bluetooth })
+        Some(Self::Hid { hid, bluetooth })
     }
 
     pub fn bluetooth(&self) -> bool {
-        self.bluetooth
+        !matches!(
+            self,
+            Self::Hid {
+                bluetooth: false,
+                ..
+            }
+        )
     }
 
     pub fn usb(&self) -> Option<(u16, u16)> {
-        (!self.bluetooth).then(|| (self.hid.vendor_id(), self.hid.product_id()))
+        match self {
+            Self::Hid {
+                hid,
+                bluetooth: false,
+            } => Some((hid.vendor_id(), hid.product_id())),
+            _ => None,
+        }
     }
 
     pub fn product_name(&self) -> String {
-        self.hid.product_name()
+        match self {
+            Self::Hid { hid, .. } => hid.product_name(),
+            Self::Gatt(d) => d.name().unwrap_or_else(|| tr!("manager.keyboard").into()),
+        }
     }
 
     pub fn matches(&self, gone: &JsValue) -> bool {
-        JsValue::from(self.hid.clone()) == *gone
+        matches!(self, Self::Hid {hid, ..} if JsValue::from(hid.clone()) == *gone)
     }
 
-    pub async fn listen(&self, receive: impl Fn(&[u8]) + 'static) -> Result<Reports, String> {
-        if !self.opened() {
-            JsFuture::from(self.hid.open()).await.map_err(message)?;
+    pub async fn listen(
+        &self,
+        receive: impl Fn(&[u8]) + 'static,
+        lost: impl Fn() + 'static,
+    ) -> Result<Reports, String> {
+        let (hid, bluetooth) = match self {
+            Self::Hid { hid, bluetooth } => (hid, *bluetooth),
+            Self::Gatt(device) => {
+                let gatt = device.gatt().ok_or(tr!("web.no_bluetooth"))?;
+                JsFuture::from(gatt.connect()).await.map_err(message)?;
+                let setup = async {
+                    let service = JsFuture::from(
+                        gatt.get_primary_service_with_str(&gatt_uuid(gatt::SERVICE)),
+                    )
+                    .await
+                    .map_err(|_| tr!("devices.bluetooth_firmware").to_owned())?;
+                    let channel = JsFuture::from(
+                        service.get_characteristic_with_str(&gatt_uuid(gatt::CHANNEL)),
+                    )
+                    .await
+                    .map_err(message)?;
+                    let input = channel.clone();
+                    let listener = DeviceChange::new(move |_| {
+                        if let Some(data) = input.value().filter(|d| d.byte_length() == BLE_REPORT)
+                        {
+                            let frame: [u8; BLE_REPORT] =
+                                std::array::from_fn(|i| data.get_uint8(i));
+                            receive(&frame);
+                        }
+                    });
+                    let disconnect = DeviceChange::new(move |_| lost());
+                    channel
+                        .set_oncharacteristicvaluechanged(Some(listener.as_ref().unchecked_ref()));
+                    device.set_ongattserverdisconnected(Some(disconnect.as_ref().unchecked_ref()));
+                    if let Err(error) = JsFuture::from(channel.start_notifications()).await {
+                        channel.set_oncharacteristicvaluechanged(None);
+                        device.set_ongattserverdisconnected(None);
+                        return Err(message(error));
+                    }
+                    Ok(Reports {
+                        _listener: listener,
+                        _disconnect: Some(disconnect),
+                        channel: Some(channel),
+                    })
+                }
+                .await;
+                if setup.is_err() {
+                    gatt.disconnect();
+                }
+                return setup;
+            }
+        };
+        if !hid.opened() {
+            JsFuture::from(hid.open()).await.map_err(message)?;
         }
-        let bluetooth = self.bluetooth();
         let id = if bluetooth {
             config_protocol::BLE_ID
         } else {
             0
         };
-        let listener = Reports::new(move |event: HidInputReportEvent| {
+        let listener = DeviceChange::new(move |event: JsValue| {
+            let event: HidInputReportEvent = event.unchecked_into();
             if event.report_id() != id {
                 return;
             }
             let data = event.data();
-            if bluetooth && data.byte_length() != config_protocol::BLE_REPORT {
+            if id != 0 && data.byte_length() != BLE_REPORT {
                 return;
             }
             let bytes: Vec<u8> = (0..data.byte_length()).map(|i| data.get_uint8(i)).collect();
             receive(&bytes);
         });
-        self.hid
-            .set_oninputreport(Some(listener.as_ref().unchecked_ref()));
-        Ok(listener)
+        hid.set_oninputreport(Some(listener.as_ref().unchecked_ref()));
+        Ok(Reports {
+            _listener: listener,
+            _disconnect: None,
+            channel: None,
+        })
     }
 
-    pub fn close(&self) {
-        self.hid.set_oninputreport(None);
-        let _ = self.hid.close();
+    pub fn close(&self, reports: &Reports) {
+        match self {
+            Self::Hid { hid, .. } => {
+                hid.set_oninputreport(None);
+                let _ = hid.close();
+            }
+            Self::Gatt(device) => {
+                device.set_ongattserverdisconnected(None);
+                if let Some(channel) = &reports.channel {
+                    channel.set_oncharacteristicvaluechanged(None);
+                }
+                if let Some(gatt) = device.gatt() {
+                    gatt.disconnect();
+                }
+            }
+        }
     }
 
     pub fn opened(&self) -> bool {
-        self.hid.opened()
+        match self {
+            Self::Hid { hid, .. } => hid.opened(),
+            Self::Gatt(device) => device.gatt().is_some_and(|g| g.connected()),
+        }
     }
 
-    pub async fn write(&self, frame: &mut [u8]) -> Result<(), String> {
-        let id = if frame.len() == config_protocol::BLE_REPORT {
-            config_protocol::BLE_ID
-        } else {
-            0
-        };
-        let sent = self
-            .hid
-            .send_report_with_u8_slice(id, frame)
-            .map_err(message)?;
-        JsFuture::from(sent).await.map_err(message)?;
+    pub async fn write(&self, reports: &Reports, frame: &mut [u8]) -> Result<(), String> {
+        match self {
+            Self::Hid { hid, bluetooth } => {
+                let id = if *bluetooth {
+                    config_protocol::BLE_ID
+                } else {
+                    0
+                };
+                let sent = hid.send_report_with_u8_slice(id, frame).map_err(message)?;
+                JsFuture::from(sent).await.map_err(message)?;
+            }
+            Self::Gatt(_) => {
+                let channel = reports
+                    .channel
+                    .as_ref()
+                    .ok_or(tr!("web.keyboard_disconnected"))?;
+                let sent = channel
+                    .write_value_with_response_with_u8_slice(frame)
+                    .map_err(message)?;
+                JsFuture::from(sent).await.map_err(message)?;
+            }
+        }
         Ok(())
     }
 }

@@ -42,7 +42,12 @@ impl Default for PickerLayout {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_os = "android")]
+pub(super) fn path(name: &str) -> Option<std::path::PathBuf> {
+    Some(rune::android::files_dir()?.join(name))
+}
+
+#[cfg(desktop)]
 pub(super) fn path(name: &str) -> Option<std::path::PathBuf> {
     use std::{env::var_os, path::PathBuf};
     var_os("XDG_CONFIG_HOME")
@@ -106,7 +111,7 @@ impl State {
         self.ui.language_menu = false;
         self.manager.language = choice;
         i18n::apply(choice);
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.sync_overlay();
         let id = choice.map_or("", |_| LANGUAGE.info().id());
         if self.handle.is_some() && store(LANGUAGE_PREF, id).is_none() {

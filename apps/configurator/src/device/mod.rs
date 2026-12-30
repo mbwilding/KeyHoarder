@@ -1,6 +1,8 @@
 //! Device access. The app queues encoded requests on a [`Port`] and every reply comes back
 //! through its continuation, in order. Platform transports only move bytes.
 
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod display;
 pub mod loader;
 #[cfg(not(target_arch = "wasm32"))]
@@ -73,7 +75,14 @@ impl Port {
 /// Whether this build and environment can reach a real keyboard.
 pub fn supported() -> bool {
     #[cfg(target_arch = "wasm32")]
+    return web::supported() || web::bluetooth_supported();
+    #[cfg(not(target_arch = "wasm32"))]
+    cfg!(any(desktop, target_os = "android"))
+}
+
+pub fn usb_supported() -> bool {
+    #[cfg(target_arch = "wasm32")]
     return web::supported();
     #[cfg(not(target_arch = "wasm32"))]
-    cfg!(any(target_os = "linux", windows, target_os = "macos"))
+    supported()
 }

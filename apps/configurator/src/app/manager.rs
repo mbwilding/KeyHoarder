@@ -14,12 +14,13 @@ pub struct Manager {
     pub picker_layout: super::panel::PickerLayout,
     pub appearance: crate::ui::theme::Theme,
     pub language: Option<usize>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub(crate) desktop: super::overlay::Desktop,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub(crate) startup: super::startup::Startup,
     pub(crate) updates: super::updates::Updates,
     pub menu: bool,
+    pub connect_menu: bool,
 }
 
 impl State {
@@ -55,7 +56,7 @@ impl State {
         if self.id == id {
             change(self);
         } else if let Some(other) = self.manager.others.iter_mut().find(|s| s.id == id) {
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             {
                 other.manager.desktop.options = self.manager.desktop.options;
             }
@@ -65,7 +66,7 @@ impl State {
             });
         }
         self.select_ready();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.sync_overlay();
     }
 
@@ -143,6 +144,11 @@ impl State {
             self.ui.model_search = rune::TextEdit::new("");
             let mut manager = std::mem::take(&mut self.manager);
             std::mem::swap(self, &mut manager.others[i]);
+            #[cfg(target_os = "android")]
+            if let Link::Failed(why) = &manager.others[i].link {
+                self.notify(super::Tone::Bad, why.clone());
+                manager.others[i].link = Link::Idle;
+            }
             if !manager.others[i].port.is_open()
                 && !matches!(manager.others[i].link, Link::Connecting | Link::Failed(_))
             {
@@ -230,7 +236,7 @@ impl State {
         });
         self.manager.found = found;
         self.select_ready();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.sync_overlay();
         if auto_connect && self.handle.is_some() {
             for device in new {

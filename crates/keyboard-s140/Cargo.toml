@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Nordic S140 keyboard sessions, Just Works pairing and bond handling."
 
 [features]
+default = ["ble-config"]
 ble-config = ["usb-composite/ble-config", "dep:keyboard-settings", "dep:embassy-futures", "dep:embassy-sync"]
 
 [dependencies]

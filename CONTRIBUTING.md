@@ -105,6 +105,21 @@ cargo test --locked -p configurator two_attached -- --ignored
 
 Keep backups, flash dumps and private layouts outside Git. Normal builds need no vendor checkout. See the [offline firmware tests](docs/harness.md) for optional inputs. To check the Configurator's import and restore with your own Defy export, run `DYGMA_BACKUP=/path/to/backup.json cargo test --locked -p configurator private_bazecor_automatic_restore -- --ignored`. This test uses a virtual device.
 
+## Build the Android app
+
+Use the pinned Rust compiler, a JDK, Kotlin (`kotlinc`), Android SDK platform 36, Build Tools 36.0.0 and an Android NDK. The local build used NDK r28c. Set `ANDROID_HOME` to the SDK and `ANDROID_NDK_LATEST_HOME` to the NDK. Put the SDK platform tools, JDK and Kotlin compiler on your path.
+
+```sh
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo install --locked --git https://github.com/anomalyco/rune --rev 57c5d5a05d6c788f51a8f48553ec98b795e6a042 rune-cli
+rune android build --manifest-path apps/android/Cargo.toml --abi arm64-v8a,x86_64 --target-dir target --out-dir target/android/keyhoarder-android --strip symbols
+adb install -r target/android/keyhoarder-android/keyhoarder-android-universal.apk
+```
+
+This debug APK supports ARM64 phones and the x86_64 emulator. The [Android host](apps/android) handles device selection and permissions. The [shared editor](apps/configurator) uses the same configuration client as desktop. Test **Connect → USB** with a data cable, then pair the keyboard in Android settings and test **Connect → Bluetooth**. Firmware installation remains in the desktop and web apps.
+
+To check the universal APK locally, also install the `armv7-linux-androideabi` and `i686-linux-android` Rust targets and run `apps/android/build.sh 0.1.0` from the repository root. Rune uses a debug key by default. Keep that APK for testing.
+
 ## Reproduce a site build
 
 ```sh
@@ -119,7 +134,7 @@ Without that variable, local web and desktop builds use the published firmware c
 
 ## Browser regression test
 
-With Google Chrome and Node installed, run the smoke test after the site build. It serves the local assets to an isolated page, disables WebGPU, exercises the editor, checks WebHID device filtering and simulates a failed download. No physical keyboard is opened.
+With Google Chrome and Node installed, run the smoke test after the site build. It serves the local assets to an isolated page, disables WebGPU, exercises the editor, checks WebHID device filtering, exercises Web Bluetooth with and without WebHID and simulates a failed download. No physical keyboard is opened.
 
 ```sh
 npm install --prefix target/browser-tests --no-save --ignore-scripts playwright-core@1.60.0
@@ -132,11 +147,11 @@ Set `CHROME_BIN` to the browser executable if Chrome is outside its usual instal
 
 The [release workflow](.github/workflows/release.yml) runs on pull requests and pushes that touch the listed paths. Most Markdown edits are excluded. Only a successful run on `main` deploys the website and publishes downloads. The workflow can also be run manually from **Actions → Release → Run workflow**. Select `main` to publish.
 
-Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). A change to a firmware image or desktop app inputs triggers a GitHub release. A website change alone can deploy without creating a release.
+Before publishing, check the [compatibility matrix and acceptance checklist](docs/verification.md). A change to a firmware image or the desktop or Android app inputs triggers a GitHub release. A website change alone can deploy without creating a release.
 
-Every GitHub release includes all firmware downloads, including the experimental Defy Wired scanner BIN and Neuron UF2. The catalogue lists UF2 files separately so existing desktop clients can still read the BIN entries. The first release and releases with desktop changes also include all three desktop apps. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons. The build generates the checksums from the files it produces. The installer uses the catalogue to verify downloads.
+Every GitHub release includes all firmware downloads, including the experimental Defy Wired scanner BIN and Neuron UF2. The catalogue lists UF2 files separately so existing desktop clients can still read the BIN entries. The first release and releases with desktop or Android changes also include all three desktop apps and a signed Android APK. `SHA256SUMS` covers just these downloads. The website and annotated Git tag retain the full firmware manifest for installation and version comparisons. The build generates the checksums from the files it produces. The installer uses the catalogue to verify downloads.
 
-On pushes, the workflow checks desktop inputs against the last published release before starting the Linux, Windows and macOS jobs. Cancelling a run before deployment leaves the comparison unchanged. The next run includes changes since the last release, even across several commits. A firmware change alone can ship without waiting for a Mac runner. Pull requests and manual runs still build and verify all three apps. Use a manual run on a branch to check changes to the packaging workflow without publishing.
+On pushes, the workflow checks desktop and Android inputs against the last published release before starting the Linux, Windows and macOS jobs. Cancelling a run before deployment leaves the comparison unchanged. The next run includes changes since the last release, even across several commits. A firmware change alone can ship without waiting for a Mac runner. Pull requests and manual runs still build and verify all three desktop apps. Use a manual run on a branch to check changes to the packaging workflow without publishing.
 
 The [release task](tools/xtask/src/release.rs) uses Cargo metadata, Git tags and the GitHub CLI to compare the complete catalogue with the last published downloads. Use a checkout with tags and an authenticated `gh` session. The task replaces `target/downloads`. Publishing is a separate workflow step.
 
@@ -147,6 +162,12 @@ Cargo supplies the major and minor version. The workflow run number supplies the
 For example, changing one Voyager Classic key assignment can update only the Voyager Classic firmware. A change to the shared keyboard engine can affect several models. The Defy halves share one scanner image, versioned independently of the Neuron.
 
 The website’s `firmware/manifest.json` records the desktop configurator version in `desktop`. The release task carries it forward from the last published release when the desktop build is skipped. The website and the desktop app use that version and the same filenames as the packaging task.
+
+### Android package
+
+The [release workflow](.github/workflows/release.yml) builds Android only on `main` when publishing desktop downloads. The APK uses the same version as desktop and the workflow run number as its Android version code.
+
+The signing job uses the `android-release` GitHub environment, restricted to the `main` branch. Its two environment secrets are `ANDROID_KEYSTORE_BASE64` (a base64 encoded PKCS12 keystore with alias `keyhoarder`) and `ANDROID_KEYSTORE_PASSWORD` (the password for both the keystore and key). The workflow checks the signing certificate fingerprint before publishing. Keep a secure backup of both files outside the repository. Android requires the same signing key to install future updates over an existing release.
 
 ### Desktop packages
 

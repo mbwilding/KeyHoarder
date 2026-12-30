@@ -241,6 +241,13 @@ impl Controller {
         self.profile().capabilities
     }
 
+    pub fn bluetooth_host(self, board: &str) -> bool {
+        match self {
+            Self::NiceNanoV2 => board == "left",
+            _ => self.capabilities().bluetooth,
+        }
+    }
+
     pub const fn wiring(self) -> Option<WiringLimits> {
         self.profile().wiring
     }

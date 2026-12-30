@@ -182,7 +182,7 @@ impl State {
 
     /// Sends a write and reports anything but success.
     pub fn write(&mut self, request: &Request<'_>) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.overlay.edited();
         if let Some(kb) = &mut self.kb {
             kb.dirty = true;
@@ -199,7 +199,7 @@ impl State {
     }
 
     pub(super) fn close(&mut self) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         {
             self.overlay = Default::default();
         }
@@ -235,15 +235,19 @@ impl State {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
-    pub fn connect(&mut self) {
+    #[cfg(not(desktop))]
+    pub fn choose_connection(&mut self, bluetooth: bool) {
+        self.close_menus();
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        crate::device::web::connect(handle);
+        #[cfg(target_arch = "wasm32")]
+        crate::device::web::connect(handle, bluetooth);
+        #[cfg(target_os = "android")]
+        crate::device::android::choose(handle, bluetooth);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub fn connect(&mut self) {
         match crate::device::native::scan() {
             Ok(found) => self.discovery_changed(found, true),
@@ -251,7 +255,7 @@ impl State {
         }
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub fn scan_keyboards(&mut self) {
         match crate::device::native::scan() {
             Ok(found) => self.scanned(found),
@@ -316,16 +320,16 @@ impl State {
     }
 
     pub fn disconnect(&mut self) {
-        let simulated = self.simulated();
+        #[cfg(any(desktop, target_arch = "wasm32"))]
+        let rescan = !self.simulated();
         self.close();
         self.link = Link::Idle;
-        if simulated {
-            return;
+        #[cfg(desktop)]
+        if rescan {
+            self.scan_keyboards();
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        self.scan_keyboards();
         #[cfg(target_arch = "wasm32")]
-        if let Some(handle) = self.handle.clone() {
+        if rescan && let Some(handle) = self.handle.clone() {
             crate::device::web::scan(handle, false);
         }
     }
@@ -373,7 +377,7 @@ impl State {
                 if layer >= kb.layers() || kb.active_layer == Some(layer) {
                     return;
                 }
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(desktop)]
                 self.overlay.layer_changed(kb.active_layer);
                 kb.active_layer = Some(layer);
                 if self.ui.layer != layer {
@@ -412,13 +416,13 @@ impl State {
                     self.refresh_links();
                 }
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Event::Overlay { toggle, held } => self.overlay.action(toggle, held),
-            #[cfg(target_arch = "wasm32")]
+            #[cfg(not(desktop))]
             Event::Overlay { .. } => {}
             Event::Keys(held) => {
                 if let Some(kb) = &mut self.kb {
-                    #[cfg(not(target_arch = "wasm32"))]
+                    #[cfg(desktop)]
                     self.overlay
                         .keys_changed(kb, held, self.manager.desktop.options);
                     kb.held = held;
@@ -625,7 +629,7 @@ impl State {
     fn loaded(&mut self, name: String, unsaved: bool) {
         let Some(kb) = &mut self.kb else { return };
         kb.decode();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.overlay.loaded();
         let layer = kb.active_layer.unwrap_or_default();
         kb.dirty = unsaved;

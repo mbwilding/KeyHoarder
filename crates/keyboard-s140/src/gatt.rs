@@ -58,7 +58,7 @@ const ENCRYPTED: u8 = crate::pairing::LEVEL;
 const STACK_VALUE: u8 = 2;
 const BLUETOOTH: u32 = 1 << 16;
 
-fn add(service: u16, item: Characteristic) -> Result<Handles, Failure> {
+fn add(service: u16, kind: u32, item: Characteristic) -> Result<Handles, Failure> {
     let props = item.properties();
     let writable = props.write || props.write_without_response;
     let attr_md = [
@@ -67,7 +67,7 @@ fn add(service: u16, item: Characteristic) -> Result<Handles, Failure> {
         STACK_VALUE,
     ];
     let cccd = [OPEN, ENCRYPTED, STACK_VALUE];
-    let uuid = BLUETOOTH | u32::from(item.uuid());
+    let uuid = kind | u32::from(item.uuid());
     let value = Attribute::new(&uuid, &attr_md, item.initial());
     let mut md = [0u32; 7];
     md[0] = (props.read as u32) << 1
@@ -104,18 +104,58 @@ fn add(service: u16, item: Characteristic) -> Result<Handles, Failure> {
     })
 }
 
-pub fn register() -> Result<Service, Failure> {
-    let uuid = BLUETOOTH | u32::from(HID_SERVICE);
+fn primary(uuid: u32) -> Result<u16, Failure> {
     let mut service = 0u16;
     unsafe { svc::<0xa8>(1, address(&uuid), output(&mut service), 0) }
         .map_err(|e| (Stage::Service, e, uuid))?;
     if service == 0 {
         return Err((Stage::Service, 0, uuid));
     }
-    Service::register(|item| add(service, item)).map_err(|e| match e {
+    Ok(service)
+}
+
+pub fn register() -> Result<Service, Failure> {
+    let service = primary(BLUETOOTH | u32::from(HID_SERVICE))?;
+    Service::register(|item| {
+        #[cfg(feature = "ble-config")]
+        if item == Characteristic::Channel {
+            use usb_composite::bluetooth::gatt::config;
+            let mut kind = 0u8;
+            unsafe {
+                svc::<0x62>(
+                    address(&config::BASE.to_le_bytes()),
+                    output(&mut kind),
+                    0,
+                    0,
+                )
+            }
+            .map_err(|e| (Stage::Service, e, 0x62))?;
+            let kind = u32::from(kind) << 16;
+            let config = primary(kind | u32::from(config::SERVICE))?;
+            return add(config, kind, item);
+        }
+        add(service, BLUETOOTH, item)
+    })
+    .map_err(|e| match e {
         RegistrationError::Stack(error) => error,
         RegistrationError::InvalidHandles => (Stage::Characteristic, 0, 0),
     })
+}
+
+pub fn advertisement(start: u32, len: u32) -> [u32; 4] {
+    #[cfg(feature = "ble-config")]
+    {
+        use usb_composite::bluetooth::gatt::config::SERVICE_ADVERTISEMENT;
+        static mut SCAN: [u8; SERVICE_ADVERTISEMENT.len()] = SERVICE_ADVERTISEMENT;
+        [
+            start,
+            len,
+            (&raw mut SCAN) as u32,
+            SERVICE_ADVERTISEMENT.len() as u32,
+        ]
+    }
+    #[cfg(not(feature = "ble-config"))]
+    [start, len, 0, 0]
 }
 
 pub fn request_security(handle: u16, parameters: &[u8; 5]) -> Result<(), u32> {

@@ -297,6 +297,11 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32, tools: Option<El>) -
         0.
     };
     let selector_width = width
+        + if cfg!(target_os = "android") {
+            TOUCH_ICON + gap
+        } else {
+            0.
+        }
         - logo_space
         - download_space
         - (if screens { 4. } else { 3. }) * (TOUCH_ICON + gap)
@@ -308,7 +313,7 @@ pub fn bar(s: &State, p: &Palette, height: f32, width: f32, tools: Option<El>) -
         .child(selector(s, p, height, selector_width, compact))
         .children(tools)
         .children(screens.then(|| item(p, Page::Screens)))
-        .child(firmware)
+        .children((!cfg!(target_os = "android")).then_some(firmware))
         .child(item(p, Page::Preferences));
     if !compact {
         bar = bar.children(AppPanel::ALL.map(|panel| {

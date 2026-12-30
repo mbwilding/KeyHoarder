@@ -117,7 +117,7 @@ impl State {
         let _ = tx;
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub(crate) fn toggle_updates(&mut self) {
         let enabled = !self.manager.updates.enabled;
         self.manager.updates = Updates {

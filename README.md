@@ -1,6 +1,6 @@
 # KeyHoarder
 
-[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Desktop overlay](docs/overlay.md) · [Configurator guide](apps/configurator/README.md) · [Desktop downloads](https://github.com/mbwilding/KeyHoarder/releases)
+[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Desktop overlay](docs/overlay.md) · [Configurator guide](apps/configurator/README.md) · [Desktop and Android downloads](https://github.com/mbwilding/KeyHoarder/releases)
 
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](DISCLAIMER.md) before installing or updating.
@@ -104,7 +104,7 @@ Use desktop Chrome or Edge for USB in the browser. See [Linux permissions](docs/
 
 ## How it works
 
-The Rust firmware, desktop app and WebAssembly app share keyboard descriptions, settings and a configuration protocol. Live configuration uses a separate HID interface. Each keyboard's profile tells the installer which firmware to use and how to install it.
+The Rust firmware, desktop app, [Android app](docs/quick-start.md) and WebAssembly app share keyboard descriptions, settings and a configuration protocol. Live configuration uses a dedicated HID interface or an encrypted Bluetooth service. Each keyboard's profile tells the installer which firmware to use and how to install it.
 
 [Build and test](CONTRIBUTING.md) · [Add a keyboard](docs/keyboards.md#add-a-keyboard) · [Architecture](docs/architecture.md) · [Device guides](docs/devices/README.md)
 

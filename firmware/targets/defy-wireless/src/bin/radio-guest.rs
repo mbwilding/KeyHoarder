@@ -79,11 +79,11 @@ fn main() -> ! {
     if scenario() == 0 {
         assert_eq!(
             STEP.load(Ordering::Relaxed),
-            if cfg!(feature = "ble-config") { 36 } else { 32 }
+            if cfg!(feature = "ble-config") { 39 } else { 32 }
         );
         assert_eq!(
             ITEM.load(Ordering::Relaxed),
-            if cfg!(feature = "ble-config") { 14 } else { 12 }
+            if cfg!(feature = "ble-config") { 15 } else { 12 }
         );
     }
     exit(0)
@@ -132,11 +132,23 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
     let n = match n {
         27 | 29 => 26,
         28 | 30 => 21,
-        31.. => n - 4,
+        31 => {
+            assert_eq!(id, 0x62);
+            assert_eq!(bytes::<16>(a), config_protocol::gatt::BASE.to_le_bytes());
+            write(b, 2u8);
+            return 0;
+        }
+        32 => {
+            assert_eq!((id, a, read(b)), (0xa8, 1, 0x2d816));
+            write(c, 65u16);
+            return 0;
+        }
+        33 => 26,
+        34.. => n - 7,
         _ => n,
     };
     #[cfg(feature = "ble-config")]
-    if id == 0xad && b == 59 {
+    if id == 0xad && matches!(b, 59 | 67) {
         assert_eq!((a, read(c), d), (3, 2, 0));
         write(read(c + 4), 0u16);
         return 0;
@@ -155,7 +167,7 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 (0x20, 0x10001, 6),
                 (0x40, 257, 0),
                 (0x23, 0xf70001, 0),
-                (1, 0, 0),
+                (1, cfg!(feature = "ble-config") as u32, 0),
                 (0xa1, 2400, 0),
                 (0xa0, 0, 0),
             ][n as usize - 2];
@@ -199,19 +211,29 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 (0x2a4c, 4, 1),
                 (0x2a4d, 18, 20),
                 (0x2a4d, 12, 20),
+                (0xd817, 24, 20),
             ][item as usize];
-            assert_eq!((a, read(b), read(read(c))), (7, props, 0x10000 | uuid));
+            let (service, kind) = if item == 14 {
+                (65, 0x20000)
+            } else {
+                (7, 0x10000)
+            };
+            assert_eq!((a, read(b), read(read(c))), (service, props, kind | uuid));
             assert_eq!(
                 bytes::<3>(read(c + 4)),
                 [
-                    if matches!(item, 11 | 13) { 0 } else { 0x21 },
+                    if matches!(item, 11 | 13 | 14) {
+                        0
+                    } else {
+                        0x21
+                    },
                     if props & 12 == 0 { 0 } else { 0x21 },
                     2
                 ]
             );
             assert_eq!((read(c + 8), read(c + 12)), (len, len));
             assert_ne!(read(c + 16), 0);
-            if item < 6 || item == 12 {
+            if props & 16 != 0 {
                 assert_eq!(bytes::<3>(read(b + 20)), [0x11, 0x21, 2])
             } else {
                 assert_eq!(read(b + 20), 0)
@@ -222,12 +244,7 @@ fn dispatch(n: u32, id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
             let value = 10 + 4 * item as u16;
             write(
                 d,
-                [
-                    value,
-                    0,
-                    if item < 6 || item == 12 { value + 1 } else { 0 },
-                    0,
-                ],
+                [value, 0, if props & 16 != 0 { value + 1 } else { 0 }, 0],
             );
         }
         (11 | 13 | 15 | 17 | 21, 0xab) => {

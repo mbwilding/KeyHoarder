@@ -119,6 +119,13 @@ fn translations(out: &Path) -> io::Result<()> {
 }
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(desktop)");
+    if matches!(
+        std::env::var("CARGO_CFG_TARGET_OS").as_deref(),
+        Ok("linux" | "macos" | "windows")
+    ) {
+        println!("cargo::rustc-cfg=desktop");
+    }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=assets/icon.svg");
     println!("cargo:rerun-if-changed=artwork.rs");

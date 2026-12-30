@@ -4,6 +4,7 @@ use crate::{Driver, Target};
 use keyboards::zsa_stm32f303::{self as flash, END, SETTINGS};
 use sha2::{Digest, Sha256};
 
+#[cfg(not(target_os = "android"))]
 mod descriptors;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;

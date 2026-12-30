@@ -1,4 +1,4 @@
-use super::{Bus, Inspection, Layout, Step, Target, descriptors, program};
+use super::{Bus, Inspection, Layout, Step, Target, program};
 use nusb::transfer::{ControlIn, ControlOut, ControlType, Recipient};
 use nusb::{Interface, MaybeFuture};
 use std::time::Duration;
@@ -21,7 +21,14 @@ fn dfu_error(error: nusb::Error) -> String {
     format!("Cannot access DFU. Close other flashing tools. {advice} {error}")
 }
 
+#[cfg(target_os = "android")]
+fn identify(_: Layout) -> Result<nusb::Device, String> {
+    Err("Use the desktop app for DFU installation.".into())
+}
+
+#[cfg(not(target_os = "android"))]
 fn identify(layout: Layout) -> Result<nusb::Device, String> {
+    use super::descriptors;
     let mut devices = nusb::list_devices()
         .wait()
         .map_err(|e| e.to_string())?

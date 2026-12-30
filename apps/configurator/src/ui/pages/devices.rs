@@ -190,43 +190,37 @@ pub fn menu(s: &State, p: &Palette, height: f32, compact: bool) -> El {
     );
     list = connections(s, p, list, true).0;
     let mut tools = col().gap(6.);
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     if device::supported() {
-        tools = tools.child(controls::primary(
-            p,
-            "connect-keyboard",
-            tr!("devices.connect_usb"),
-            true,
-            |s| {
-                s.close_menus();
-                s.connect();
-            },
-        ));
+        tools = tools.child(connect(s, p, true));
     }
-    let pair = || el().w_full().equal_columns(2).gap(6.);
-    tools = tools.child(
-        pair()
-            .child(
-                controls::outline(
-                    p,
-                    "add-virtual",
-                    tr!("devices.add_virtual"),
-                    true,
-                    State::choose_virtual,
-                )
-                .px(4.),
+    let mut actions = el()
+        .w_full()
+        .equal_columns(if cfg!(target_os = "android") { 1 } else { 2 })
+        .gap(6.)
+        .child(
+            controls::outline(
+                p,
+                "add-virtual",
+                tr!("devices.add_virtual"),
+                true,
+                State::choose_virtual,
             )
-            .child(
-                controls::outline(
-                    p,
-                    "install-firmware",
-                    tr!("devices.install_firmware"),
-                    true,
-                    State::show_installer,
-                )
-                .px(4.),
-            ),
-    );
+            .px(4.),
+        );
+    if !cfg!(target_os = "android") {
+        actions = actions.child(
+            controls::outline(
+                p,
+                "install-firmware",
+                tr!("devices.install_firmware"),
+                true,
+                State::show_installer,
+            )
+            .px(4.),
+        );
+    }
+    tools = tools.child(actions);
     if compact {
         let panels = crate::app::AppPanel::ALL
             .map(|panel| panel.update_badge(s, p, panel.button(p, false).px(4.)));
@@ -246,6 +240,60 @@ pub fn menu(s: &State, p: &Palette, height: f32, compact: bool) -> El {
         .child(tools)
 }
 
+#[cfg(not(desktop))]
+fn connect(s: &State, p: &Palette, in_menu: bool) -> El {
+    #[cfg(target_os = "android")]
+    let (hid, ble, wired) = (true, true, "USB");
+    #[cfg(target_arch = "wasm32")]
+    let (hid, ble, wired) = (
+        device::web::supported(),
+        device::web::bluetooth_supported(),
+        tr!("devices.hid"),
+    );
+    let mut trigger = controls::primary(
+        p,
+        "connect-keyboard",
+        tr!("devices.connect"),
+        true,
+        move |s| {
+            if hid && ble {
+                s.manager.connect_menu = !s.manager.connect_menu;
+            } else {
+                s.choose_connection(ble);
+            }
+        },
+    );
+    let wide = in_menu || crate::ui::narrow();
+    if wide {
+        trigger = trigger.w_full();
+    }
+    let options = s.manager.connect_menu.then(|| {
+        let list = if in_menu {
+            col().w_full()
+        } else {
+            select::menu(p, "connect-keyboard", 260.)
+        };
+        list.key("connect-options")
+            .gap(6.)
+            .child(controls::outline(p, "connect-hid", wired, true, |s| {
+                s.choose_connection(false)
+            }))
+            .child(controls::outline(
+                p,
+                "connect-ble",
+                tr!("special.bluetooth"),
+                true,
+                |s| s.choose_connection(true),
+            ))
+    });
+    if in_menu {
+        col().gap(6.).child(trigger).children(options)
+    } else {
+        let picker = select::dropdown(trigger, options, |s| s.manager.connect_menu = false);
+        if wide { picker.w_full() } else { picker }
+    }
+}
+
 fn tools(s: &State, p: &Palette) -> El {
     if s.ui.choosing_virtual {
         return controls::outline(p, "virtual-back", tr!("devices.back"), true, |s| {
@@ -255,25 +303,15 @@ fn tools(s: &State, p: &Palette) -> El {
             }
         });
     }
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     {
-        if !device::supported() {
-            return el();
-        }
-        let connect = controls::primary(
-            p,
-            "connect-keyboard",
-            tr!("devices.connect_usb"),
-            true,
-            State::connect,
-        );
-        if crate::ui::narrow() {
-            connect.w_full()
+        if device::supported() {
+            connect(s, p, false)
         } else {
-            connect
+            el()
         }
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     {
         use crate::app::AppPanel;
         let compact = crate::ui::room() < 860.;
@@ -365,8 +403,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     let choosing = s.ui.choosing_virtual;
     let narrow = crate::ui::narrow();
     let mut list = col().w_full().gap(SPACING);
-    let stacked =
-        !choosing && (crate::ui::room() < 360. || (cfg!(target_arch = "wasm32") && narrow));
+    let stacked = !choosing && (crate::ui::room() < 360. || (cfg!(not(desktop)) && narrow));
     let heading = if stacked {
         col()
     } else {
@@ -388,7 +425,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
         };
         let font = if choosing && narrow {
             theme::HEADING
-        } else if cfg!(target_arch = "wasm32") && crate::ui::room() < 320. {
+        } else if cfg!(not(desktop)) && crate::ui::room() < 320. {
             theme::TITLE
         } else {
             theme::BIG
@@ -416,14 +453,14 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
             .child(brand)
             .child(tools(s, p)),
     );
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     if !choosing {
         list = list.child(
             row()
                 .flex_wrap()
                 .gap(10.)
                 .items_center()
-                .child(web_preferences(s, p))
+                .child(appearance(s, p))
                 .child(el().grow(1.))
                 .child(project_links(p)),
         );
@@ -431,7 +468,7 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
     if choosing {
         return catalogue::choices(s, p, list, catalogue::Mode::Virtual);
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     if let Some(update) = controls::desktop_release(s, p, "desktop-download") {
         list = list.child(update);
     }
@@ -449,9 +486,13 @@ fn choices(s: &State, p: &Palette, height: f32) -> El {
 
 fn connections(s: &State, p: &Palette, mut list: El, menu: bool) -> (El, bool) {
     if let Link::Failed(why) = &s.link
-        && s.device.is_none()
+        && (s.device.is_none() || cfg!(target_os = "android"))
     {
-        list = list.child(surface::note(p, why.clone()).color(p.bad));
+        let error = s
+            .device
+            .as_ref()
+            .map_or_else(|| why.clone(), |d| format!("{}\n{why}", d.name));
+        list = list.child(surface::note(p, error).color(p.bad));
     }
     let mut extra = false;
     for session in s.manager.others.iter().filter(|other| other.is_reading()) {
@@ -502,8 +543,8 @@ fn connections(s: &State, p: &Palette, mut list: El, menu: bool) -> (El, bool) {
     (list, extra)
 }
 
-#[cfg(target_arch = "wasm32")]
-fn web_preferences(s: &State, p: &Palette) -> El {
+#[cfg(not(desktop))]
+fn appearance(s: &State, p: &Palette) -> El {
     row()
         .gap(10.)
         .items_center()
@@ -578,13 +619,22 @@ fn setup_actions(p: &Palette) -> El {
     };
     col()
         .gap(8.)
-        .child(actions.gap(8.).child(install).child(add))
+        .child(
+            actions
+                .gap(8.)
+                .children((!cfg!(target_os = "android")).then_some(install))
+                .child(add),
+        )
         .children(crate::ui::linux::setup(p, "linux-setup"))
 }
 
 fn welcome(p: &Palette, width: f32, height: f32) -> El {
     let hint = if !device::supported() {
         tr!("devices.to_connect_a_real_keyboard_open_this")
+    } else if !device::usb_supported() {
+        tr!("devices.bluetooth_firmware")
+    } else if cfg!(target_os = "android") {
+        tr!("devices.android")
     } else if cfg!(target_arch = "wasm32") {
         tr!("devices.choose_install_firmware_for_a_first_install")
     } else {

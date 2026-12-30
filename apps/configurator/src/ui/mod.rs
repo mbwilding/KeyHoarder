@@ -3,12 +3,12 @@
 
 pub mod components;
 mod linux;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 pub(crate) mod overlay;
 mod settings;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 pub(crate) mod window;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 pub use overlay::{overlay_snapshot, overlay_views_snapshot};
 pub mod pages;
 pub mod theme;
@@ -359,7 +359,7 @@ fn overlay(s: &State, p: &Palette, space: &Space) -> Option<El> {
 
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Tracking only the locale makes Rune skip web redraws when plain State fields change.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     let _pause = rune::tracked::Paused::new();
     let p = s.manager.appearance.for_window(cx);
     #[cfg(target_arch = "wasm32")]
@@ -376,14 +376,16 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     } else {
         VERTICAL_INSET
     };
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     let caption = window::height(cx);
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     let caption = 0.;
+    let [safe_top, right, safe_bottom, left] = cx.safe_area();
+    let safe_bottom = safe_bottom.max(cx.keyboard_inset());
     let top = if caption > 0. { caption + 10. } else { bottom };
     let space = Space {
-        width: cx.window_width() - 2.0 * side,
-        height: cx.window_height() - top - bottom,
+        width: cx.window_width() - 2.0 * side - left - right,
+        height: cx.window_height() - top - bottom - safe_top - safe_bottom,
     };
     ROOM.set(space.width);
     let mut root = row()
@@ -428,9 +430,20 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(components::select::overlays())
         .children(keyboard::drag_preview(s, &p, cx.window_width()))
         .children(pages::macros::drag_preview(s, &p, cx.window_width()));
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     if caption > 0. {
         root = root.child(window::bar(s, &p, cx.is_maximized()));
     }
-    root
+    if [safe_top, right, safe_bottom, left] == [0.; 4] {
+        root
+    } else {
+        el().w_full()
+            .h_full()
+            .fill(p.page)
+            .pt(safe_top)
+            .pr(right)
+            .pb(safe_bottom)
+            .pl(left)
+            .child(root)
+    }
 }

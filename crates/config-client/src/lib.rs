@@ -9,6 +9,18 @@ use config_protocol::{
 };
 use std::{fmt, io, time::Duration};
 
+pub fn gatt_uuid(id: u16) -> String {
+    let hex = format!("{:032x}", config_protocol::gatt::uuid(id));
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    )
+}
+
 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
 pub mod hid;
 #[cfg(target_os = "linux")]

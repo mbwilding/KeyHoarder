@@ -88,6 +88,7 @@ pub struct Resources;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Config(pub [u8; 12]);
 
+const VENDOR_UUIDS: u8 = keyboard_s140::VENDOR_UUIDS;
 const CONFIG: [(u32, Config); 6] = [
     (
         0x20,
@@ -98,7 +99,10 @@ const CONFIG: [(u32, Config); 6] = [
         0x23,
         Config([CONNECTION_TAG, 0, MTU as u8, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
     ),
-    (0x01, Config([0; 12])),
+    (
+        0x01,
+        Config([VENDOR_UUIDS, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ),
     (0xa1, Config([0x60, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])),
     (0xa0, Config([0; 12])),
 ];

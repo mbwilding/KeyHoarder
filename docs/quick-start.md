@@ -25,6 +25,8 @@ For a local file, open the [latest release](https://github.com/mbwilding/KeyHoar
 * On **Windows x64**, open `KeyHoarder-<version>-windows-x86_64.exe` directly. It includes the Visual C++ runtime.
 * On **macOS 11 or later**, open `KeyHoarder-<version>-macos-universal.dmg` on either Intel or Apple silicon. Drag **KeyHoarder.app** onto the **Applications** shortcut, eject the disk image and open **KeyHoarder** from Applications. Allow keyboard access if prompted. If the keyboard connects but reports no input, check **System Settings → Privacy & Security → Input Monitoring**.
 
+On **Android 8.0 or later**, download `KeyHoarder-<version>-android.apk` from the most recent [GitHub release](https://github.com/mbwilding/KeyHoarder/releases) with app downloads. Open it and allow installation from your browser or file manager if prompted. The same APK covers 32 bit and 64 bit ARM and x86 devices. Use it to edit a keyboard that already runs KeyHoarder firmware. Use the web or desktop app to install firmware.
+
 The desktop apps have no publisher signature. The Mac app has an ad hoc signature and is not notarised.
 
 The Configurator requires you to tick **I accept the risks of flashing firmware** for a first installation or experimental firmware. For standard updates, continuing confirms that you accept the risks. Manual flashing outside the Configurator bypasses these prompts.
@@ -45,9 +47,12 @@ If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) 
 
 ### Connect and edit
 
-With KeyHoarder firmware installed, the desktop app detects keyboards automatically using native HID. In desktop Chrome or Edge, select **Connect USB** and approve the keyboard.
+With KeyHoarder firmware installed, the desktop app detects keyboards automatically. In the browser or the Android app, select **Connect**. If both connection methods are available, choose one.
 
-The browser needs [WebHID](config-protocol.md) for live editing. Browsers without WebHID, including Chrome on Android, can still use **Add virtual**.
+* **USB** uses WebHID in desktop Chrome or Edge. In the Android app, use a data cable and approve the USB prompt.
+* **Bluetooth** requires firmware with the KeyHoarder [configuration service](config-protocol.md#interface). Pair the keyboard in Android settings before selecting it in the app. In browsers with Web Bluetooth, select the keyboard while it is advertising. A paired keyboard may also appear in the WebHID picker.
+
+If neither browser API is available, you can still use **Add virtual**.
 
 The editor opens the first keyboard that finishes connecting. Select its name to switch keyboards, view details or add another keyboard.
 
@@ -63,7 +68,7 @@ Some keyboards have separate firmware for different parts. For example, the [Def
 
 ## Troubleshooting
 
-* **Nothing appears.** Try a data cable, close other tabs and configurators, reconnect and grant access again. If **Connect USB** is missing in the browser, use desktop Chrome, Edge or the desktop app.
+* **Nothing appears.** Try a data cable, close other tabs and configurators, reconnect and grant access again. If **Connect** is missing in the browser, use desktop Chrome, Edge or the desktop app.
 * **The browser asks for another device.** The firmware loader can appear as a separate USB device. Check the name in your [device guide](devices/README.md) and select the same keyboard at each step. Stop if you cannot identify it.
 * **A download fails verification.** Reload before starting an installation. If a write has started, keep the keyboard powered and follow the recovery instructions for its model.
 * **The model or revision is wrong.** Stop. Check the model guide before trying anything else. Never select another model to get past a failed check.

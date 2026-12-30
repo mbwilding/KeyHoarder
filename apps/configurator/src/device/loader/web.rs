@@ -43,10 +43,7 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: Target, automat
                 s.flash = Flash::Idle;
                 s.flash_before = None;
                 s.go(crate::app::Page::Layout);
-                s.notify(
-                    crate::app::Tone::Info,
-                    tr!("web.firmware_installed_select_connect_usb_to_reconnect"),
-                );
+                s.notify(crate::app::Tone::Info, tr!("web.reconnect_after_install"));
             }
         });
     });

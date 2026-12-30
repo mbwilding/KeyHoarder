@@ -7,6 +7,8 @@ use usb_composite::bluetooth::{
     gatt::{Service, payload_limit},
 };
 
+pub const VENDOR_UUIDS: u8 = cfg!(feature = "ble-config") as u8;
+
 const DISCONNECTED: u16 = 0x11;
 const SECURITY: u16 = 0x1a;
 const CLIENT_TIMEOUT: u16 = 0x3b;

@@ -7,6 +7,14 @@
 
 On Linux, open **Linux setup (udev)** on the welcome screen or in **App settings**. Both versions include the [device rules and setup instructions](../../docs/linux.md).
 
+## Connecting a keyboard
+
+The desktop app detects keyboards automatically. In a supported browser over HTTPS, choose **Connect**. When both options appear, use **USB or paired Bluetooth** for devices exposed by WebHID or **Bluetooth** for Web Bluetooth. The browser may need the keyboard to be advertising to find it.
+
+In the [Android build](../../CONTRIBUTING.md#build-the-android-app), choose **Connect → USB** and approve access to the keyboard. For **Connect → Bluetooth**, pair the keyboard in Android settings first, allow Nearby devices and choose its name. Use the desktop or web installer for firmware updates.
+
+Bluetooth typing can work on older firmware that lacks the [configuration service](../../docs/config-protocol.md#interface). If Android reports that Bluetooth configuration is unavailable, try USB. On a [Corne Mini](../../docs/devices/foostan/corne-mini-36.md), connect the left half.
+
 ## Keyboard menu
 
 The editor opens the first keyboard that finishes connecting. Select the keyboard name to see each live layout, active layer and connection. Pressed keys light up in the previews. Select a keyboard to switch to it. Each keyboard keeps its pending edits.
@@ -46,8 +54,6 @@ Hold **Shift** while dragging a slider or colour picker to move at 1/50 of the n
 Select **App settings** before connecting, or use the cog in the keyboard editor. These preferences apply to every keyboard. **Overlay** has its own button beside the cog. In narrow editor windows, open the keyboard selector to find both commands. Press **Escape** or choose **Close** to return to your edit.
 
 ![App settings showing theme, language, updates and tray options](../../docs/images/app-settings.png)
-
-The desktop app detects keyboards automatically. In the browser, choose **Connect USB** and approve the keyboard. If a keyboard is missing, reconnect it or reopen KeyHoarder.
 
 On a fresh desktop setup the theme follows the system and **Start at login**, **Start in tray**, **Close to tray** and **Overlay** are off. Official desktop releases check for app updates by default. Local development builds leave those checks off.
 

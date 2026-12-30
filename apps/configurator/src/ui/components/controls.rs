@@ -130,6 +130,9 @@ pub fn update_badge(p: &Palette, size: f32) -> El {
 }
 
 pub fn firmware_badge(s: &State, p: &Palette, size: f32) -> Option<(String, El)> {
+    if cfg!(target_os = "android") {
+        return None;
+    }
     if let Some(title) = s.available_update() {
         return Some((title, update_badge(p, size)));
     }

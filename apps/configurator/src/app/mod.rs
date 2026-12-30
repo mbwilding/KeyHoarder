@@ -12,11 +12,11 @@ pub(crate) mod manager;
 #[cfg(test)]
 mod migration;
 mod notice;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 pub(crate) mod overlay;
 pub(crate) mod panel;
 mod session;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 pub(crate) mod startup;
 pub(crate) mod updates;
 
@@ -110,7 +110,7 @@ pub struct ChordDraft {
 pub(crate) enum AppPanel {
     App,
     Linux,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     Overlay,
 }
 
@@ -236,7 +236,7 @@ pub struct State {
     pub updates: std::collections::VecDeque<Firmware>,
     pub progress: firmware_installer::update::Progress,
     pub manager: manager::Manager,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub(crate) overlay: overlay::Session,
     pub id: usize,
     pub device: Option<crate::device::Found>,
@@ -276,7 +276,7 @@ impl State {
             updates: Default::default(),
             progress: Default::default(),
             manager: manager::Manager::default(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             overlay: Default::default(),
             id: manager::next_id(),
             device: None,
@@ -291,6 +291,7 @@ impl State {
 
     pub fn close_menus(&mut self) {
         self.manager.menu = false;
+        self.manager.connect_menu = false;
         self.close_selector();
         self.ui.fn_menu = false;
         self.ui.layout_menu = false;
@@ -303,7 +304,7 @@ impl State {
         self.stop_capture();
         self.ui.macro_recording = false;
         self.ui.panel = Some(panel);
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         match panel {
             AppPanel::App => self.load_startup(false),
             AppPanel::Linux => (),
@@ -314,7 +315,7 @@ impl State {
     pub(crate) fn close_panel(&mut self) {
         self.ui.panel = None;
         self.close_menus();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         self.cancel_overlay_preview();
         self.select_ready();
     }

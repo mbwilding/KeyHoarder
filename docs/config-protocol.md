@@ -1,11 +1,12 @@
 # Configuration protocol
 
-The desktop and web apps send the same configuration messages over HID. The build selects how the app accesses HID.
+Desktop, Android and web clients share one protocol across HID and Bluetooth GATT.
 
 | Client | Live editing |
 | --- | --- |
 | [Desktop app](../crates/config-client/src/hid.rs) | Native HID through `hidraw` on Linux and `hidapi` on Windows and macOS |
-| [Browser](../apps/configurator/src/device/web/transport.rs) | WebHID through `navigator.hid`. Without WebHID, virtual keyboards still work and **Connect USB** is hidden. |
+| [Browser](../apps/configurator/src/device/web/transport.rs) | WebHID for USB and paired HID devices, Web Bluetooth for the configuration service. **Connect** appears when either API is available. |
+| [Android](../apps/android/kotlin) | USB host access to the configuration interface or Bluetooth GATT on a paired device |
 
 The browser has no WebUSB fallback for live editing. [STM32 DFU](../installers/src/dfu/web.rs) uses WebUSB to access the bootloader. The [Defy installer](../installers/src/dygma/web.rs) uses Web Serial for stock firmware and loader operations. The [browser test](../apps/configurator/tests/web.cjs) checks that discovery never requests WebUSB, even when WebHID is unavailable.
 
@@ -15,11 +16,11 @@ USB vendor and product IDs narrow the [catalogue](keyboards.md#registry) to cand
 
 The device has two USB interfaces. Interface 0 is the keyboard HID with the stock report descriptor minus vendor report 5, on IN `0x81`. Interface 1 is the configuration HID with no subclass, usage page `0xFF60`, usage `0x61`. It has 64 byte input and output reports without report IDs, carried on interrupt endpoints `0x82` IN and `0x01` OUT at 1 ms. Configuration traffic therefore never shares an endpoint with keyboard, mouse or consumer reports. The [descriptor test](../firmware/targets/defy-wireless/tests/usb/main.rs) checks the full configuration descriptor and the new report descriptor byte for byte.
 
-Use one configuration client per keyboard at a time. Paired Bluetooth connections that expose the configuration service carry the same protocol. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
+Use one configuration client per keyboard at a time. The [configuration service](../crates/config-protocol/src/gatt.rs) uses UUID `43f5d816-1b02-47cc-807e-26474781a72c`, advertised in the scan response. On a paired, encrypted link, subscribe to notifications on characteristic `43f5d817-1b02-47cc-807e-26474781a72c`, then write each 20 byte frame with response. Replies and events use notifications on that characteristic. The existing Bluetooth HID path uses report ID 5. Both paths carry the same frames. The [Bluetooth adapter](../crates/usb-composite/src/bluetooth/configuration.rs) restricts loader and maintenance operations to USB.
 
 ## Frames and messages
 
-The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by the firmware and every client. Each report is one frame. The five header bytes hold flags (first, last, event), a 16 bit request ID, a sequence number and the payload length. USB carries up to 59 payload bytes per frame. [Bluetooth](../crates/config-protocol/src/bluetooth.rs) uses report ID 5 and carries up to 15 payload bytes in each 20 byte report.
+The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by the firmware and every client. Each report is one frame. The five header bytes hold flags (first, last, event), a 16 bit request ID, a sequence number and the payload length. USB carries up to 59 payload bytes per frame. [Bluetooth](../crates/config-protocol/src/bluetooth.rs) carries up to 15 payload bytes per 20 byte frame. GATT transfers the frame without a report ID.
 
 A message is a postcard encoding of a request, response or event, split across frames. Messages are limited to 512 bytes and table slices to 448 bytes. A frame out of sequence, from another request or past the limit drops the partial message, and the next first frame starts cleanly.
 

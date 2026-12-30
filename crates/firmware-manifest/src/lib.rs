@@ -63,6 +63,14 @@ pub fn filename(artifact: &str) -> String {
     format!("{artifact}.{}", if uf2 { "uf2" } else { "bin" })
 }
 
+fn requires_bluetooth(artifact: &str) -> bool {
+    keyboards::ALL
+        .iter()
+        .filter(|keyboard| keyboard.features.bluetooth)
+        .flat_map(|keyboard| keyboard.firmware)
+        .any(|f| f.artifact == artifact && f.controller.bluetooth_host(f.board))
+}
+
 impl Manifest {
     pub fn all_images(&self) -> impl Iterator<Item = &Image> {
         self.images.iter().chain(&self.uf2)
@@ -165,6 +173,12 @@ impl Manifest {
         if !program.windows(stamp.len()).any(|s| s == stamp.as_bytes()) {
             return Err(format!("{artifact} does not contain version {version}").into());
         }
+        let service = config_protocol::gatt::SERVICE_ADVERTISEMENT;
+        if requires_bluetooth(artifact) && !program.windows(service.len()).any(|s| s == service) {
+            return Err(
+                format!("{artifact} is missing the Bluetooth configuration service").into(),
+            );
+        }
         images.push(Image {
             name,
             version: version.clone(),
@@ -255,6 +269,38 @@ mod tests {
         assert!(shared.images.iter().all(|i| i.version == shared.version));
         let minor = build("0.2.14", Some(&shared), ["both", "both"]);
         assert!(minor.images.iter().all(|i| i.version == minor.version));
+    }
+
+    #[test]
+    fn bluetooth_hosts_must_advertise_configuration() {
+        let mut release = build("0.1.55", None, ["a", "b"]);
+        let defy = "dygma-defy-neuron-wireless";
+        let corne = "foostan-corne-mini-36-left";
+        assert!(requires_bluetooth(defy));
+        assert!(requires_bluetooth(corne));
+        assert!(!requires_bluetooth("dygma-defy-neuron-wireless-keyscanner"));
+        assert!(!requires_bluetooth("foostan-corne-mini-36-right"));
+        assert!(!requires_bluetooth("dygma-defy-wired-neuron"));
+
+        let mut raw = b"0.1.55".to_vec();
+        let missing = release.build_image(defy, None, |_| Ok::<_, String>(raw.clone()));
+        assert!(missing.unwrap_err().contains("Bluetooth configuration"));
+        let service = config_protocol::gatt::SERVICE_ADVERTISEMENT;
+        raw.extend_from_slice(&service);
+        release
+            .build_image(defy, None, |_| Ok::<_, String>(raw.clone()))
+            .unwrap();
+
+        let mut uf2 = vec![0; 1024];
+        uf2[32..38].copy_from_slice(b"0.1.55");
+        uf2[320..338].copy_from_slice(&service);
+        let missing = release.build_image(corne, None, |_| Ok::<_, String>(uf2.clone()));
+        assert!(missing.unwrap_err().contains("Bluetooth configuration"));
+        uf2[280..288].copy_from_slice(&service[..8]);
+        uf2[544..554].copy_from_slice(&service[8..]);
+        release
+            .build_image(corne, None, |_| Ok::<_, String>(uf2.clone()))
+            .unwrap();
     }
 
     #[test]

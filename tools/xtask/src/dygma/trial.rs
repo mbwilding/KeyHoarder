@@ -1251,7 +1251,7 @@ impl Trial {
                     ",dygma-neuron-wireless/rf-runtime"
                 }
                 HalfDiagnostic::RadioTrial if self.o.ble_config && self.o.dock_check => {
-                    ",dygma-neuron-wireless/powered-dock,dygma-neuron-wireless/ble-config"
+                    ",dygma-neuron-wireless/powered-dock"
                 }
                 HalfDiagnostic::RadioTrial if self.o.ble_config => {
                     ",dygma-neuron-wireless/radio-trial,dygma-neuron-wireless/ble-config"

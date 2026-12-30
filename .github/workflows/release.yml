@@ -157,6 +157,77 @@ jobs:
           path: ${{ steps.package.outputs.path }}
           if-no-files-found: error
 
+  android:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android tools and Rune
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_LATEST_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 https://github.com/JetBrains/kotlin/releases/download/v2.2.21/kotlin-compiler-2.2.21.zip -o "$RUNNER_TEMP/kotlin.zip"
+          echo "a623871f1cd9c938946948b70ef9170879f0758043885bbd30c32f024e511714  $RUNNER_TEMP/kotlin.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/kotlin.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
+          cargo install --debug --locked --git https://github.com/anomalyco/rune --rev 57c5d5a05d6c788f51a8f48553ec98b795e6a042 rune-cli
+      - name: Build and verify the universal APK
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: apps/android/build.sh "$VERSION"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-build
+          path: target/android/package/keyhoarder-android-universal.apk
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-android:
+    needs: [build, tests, desktop, android]
+    runs-on: ubuntu-latest
+    environment: android-release
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-build
+      - name: Install Android signing tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
+      - name: Sign and verify the release APK
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keystore=$(mktemp "$RUNNER_TEMP/keystore.XXXXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset ANDROID_KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          apk="KeyHoarder-$VERSION-android.apk"
+          "$signer" sign --ks "$keystore" --ks-key-alias keyhoarder --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out "$apk" keyhoarder-android-universal.apk
+          unset ANDROID_KEYSTORE_PASSWORD
+          "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: f4fe8ebed665bde155104c24eefd257643853d9c0328abac5be075cf3462f9a0'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-release
+          path: KeyHoarder-${{ needs.build.outputs.version }}-android.apk
+          if-no-files-found: error
+
   build:
     outputs:
       version: ${{ steps.firmware.outputs.version }}
@@ -179,6 +250,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cargo fetch --locked
+          RUSTC_BOOTSTRAP=1 cargo fetch --locked --manifest-path "$(rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.toml"
           previous=$(git tag --sort=version:refname | awk '/^v[0-9]+\.[0-9]+\.[0-9]+$/' | tail -1)
           if [[ -n "$previous" ]]; then
             git for-each-ref --format='%(contents)' "refs/tags/$previous" > "$RUNNER_TEMP/previous.json"
@@ -222,9 +294,10 @@ jobs:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
           needs.tests.result == 'success' && needs.build.result == 'success' &&
+          (needs.build.outputs.desktop == 'false' || needs.sign-android.result == 'success') &&
           (needs.desktop.result == 'success' ||
            (github.event_name == 'push' && needs.build.outputs.desktop == 'false' && needs.desktop.result == 'skipped')) }}
-    needs: [tests, desktop, build]
+    needs: [tests, desktop, sign-android, build]
     permissions:
       pages: write
       id-token: write
@@ -271,6 +344,11 @@ jobs:
           pattern: desktop-*
           merge-multiple: true
           path: downloads
+      - uses: actions/download-artifact@v7
+        if: needs.build.outputs.desktop == 'true'
+        with:
+          name: android-release
+          path: downloads
       - name: Publish verified downloads and checksums
         if: needs.build.outputs.publish == 'true'
         env:
@@ -280,8 +358,8 @@ jobs:
         run: |
           (cd downloads && jq -r '(.images + .uf2)[] | "\(.sha256)  \(.name)"' <<< "$MANIFEST" | sha256sum --check -)
           if [[ "$DESKTOP" == true ]]; then
-            [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 3 ]]
-            for suffix in linux-x86_64.AppImage macos-universal.dmg windows-x86_64.exe; do
+            [[ $(find downloads -name 'KeyHoarder-*' | wc -l) -eq 4 ]]
+            for suffix in linux-x86_64.AppImage macos-universal.dmg windows-x86_64.exe android.apk; do
               test -s "downloads/KeyHoarder-${TAG#v}-$suffix"
             done
           fi

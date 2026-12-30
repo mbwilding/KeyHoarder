@@ -219,6 +219,41 @@ async function test(browser, hid) {
         throw new Error('Simulated lost report');
       }
     };
+    const channel = {
+      async startNotifications() {
+        window.requests.push('subscribe');
+        return this;
+      },
+      async writeValueWithResponse(bytes) {
+        window.reports.push(Array.from(bytes));
+        const reply = new Uint8Array(20);
+        reply.set([3, bytes[1], bytes[2], 0, 1, 0]);
+        this.value = new DataView(reply.buffer);
+        this.oncharacteristicvaluechanged({ target: this });
+      },
+    };
+    const device = {
+      name: 'Corne Mini 1',
+      gatt: {
+        async connect() { this.connected = true; return this; },
+        async getPrimaryService(uuid) {
+          window.requests.push(uuid);
+          return {
+            async getCharacteristic(id) { window.requests.push(id); return channel; },
+          };
+        },
+        disconnect() {
+          this.connected = false;
+          window.requests.push('disconnect');
+          window.cleanedUp = !device.ongattserverdisconnected && !channel.oncharacteristicvaluechanged;
+        },
+      },
+    };
+    Object.defineProperty(navigator, 'bluetooth', {
+      value: location.search === '?ble' ? {
+        async requestDevice(options) { window.requests.push(options.filters); return device; },
+      } : undefined,
+    });
     window.unknown = new HIDDevice(0x1234, 0x9876);
     Object.defineProperty(navigator, 'usb', {
       value: {
@@ -258,10 +293,10 @@ async function test(browser, hid) {
   assert.match(commands, /^sudo install .*70-keyhoarder\.rules &&\n/);
   await click(button('Close'));
   await button('Download rules').waitFor({ state: 'hidden' });
-  assert.equal(await button('Connect USB').count(), Number(hid));
+  assert.equal(await button('Connect').count(), Number(hid));
   if (hid) {
     await page.waitForFunction(() => window.requests.includes("WebHID"));
-    await click(button('Connect USB'));
+    await click(button('Connect'));
     await page.getByText('Choose a supported keyboard running KeyHoarder.').first().waitFor();
     assert.equal(await page.evaluate(() => !!window.unknown.wasOpened), false);
     assert.deepEqual(await page.evaluate(() => window.requests),
@@ -346,7 +381,7 @@ async function test(browser, hid) {
     await page.setViewportSize({ width: 320, height: 740 });
     await page.reload();
     const link = await checkDesktopLink(button('Language'));
-    const connect = await button('Connect USB').boundingBox();
+    const connect = await button('Connect').boundingBox();
     assert.ok(link.x + link.width <= connect.x + connect.width + 1);
   } else {
     await click(button('Close'));
@@ -367,6 +402,22 @@ async function test(browser, hid) {
     await page.locator('#help').waitFor();
     assert.match(await page.locator('#loading [role=status]').innerText(), /could not start/);
   }
+  await page.unroute('**/app_bg.wasm');
+  await page.goto(origin + '/?ble');
+  await click(button('Connect'));
+  if (hid) {
+    await button('USB or paired Bluetooth').waitFor();
+    await click(button('Bluetooth'));
+  }
+  await page.waitForFunction(() => window.cleanedUp);
+  const service = '43f5d816-1b02-47cc-807e-26474781a72c';
+  const channel = '43f5d817-1b02-47cc-807e-26474781a72c';
+  assert.deepEqual(await page.evaluate(() => window.requests.filter(r => r !== 'WebHID')),
+    [[{ services: [service] }], service, channel, 'subscribe', 'disconnect']);
+  const frames = await page.evaluate(() => window.reports);
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].length, 20);
+  assert.deepEqual(frames[0].slice(0, 6), [3, 1, 0, 0, 1, 0]);
   assert.deepEqual(errors, []);
   await page.close();
 }

@@ -143,8 +143,9 @@ fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
             )?;
         }
     }
-    dependencies(&metadata, "configurator")?
-        .keys()
+    let mut apps = dependencies(&metadata, "configurator")?;
+    apps.extend(dependencies(&metadata, "keyhoarder-android")?);
+    apps.keys()
         .map(|path| {
             let path = path
                 .strip_prefix(workspace)?
@@ -388,6 +389,7 @@ mod tests {
     #[test]
     fn desktop_changes_exclude_web_and_firmware() {
         let roots = [
+            "apps/android/".into(),
             "apps/configurator/".into(),
             "crates/config-client/".into(),
             "installers/".into(),
@@ -406,6 +408,9 @@ mod tests {
         }
         for path in [
             ".cargo/config.toml",
+            "apps/android/AndroidManifest.xml",
+            "apps/android/kotlin/MainActivity.kt",
+            "apps/android/build.sh",
             "apps/configurator/Cargo.toml",
             "apps/configurator/src/lib.rs",
             "crates/config-client/src/lib.rs",
@@ -421,7 +426,12 @@ mod tests {
     #[test]
     fn shared_code_is_independent_of_hardware_adapters() {
         let inputs = desktop_inputs(&crate::root()).unwrap();
-        for path in ["apps/configurator/", "installers/", "crates/keyboards/"] {
+        for path in [
+            "apps/android/",
+            "apps/configurator/",
+            "installers/",
+            "crates/keyboards/",
+        ] {
             assert!(inputs.contains(&path.to_owned()));
         }
     }

@@ -311,7 +311,7 @@ pub fn copy_workspace(root: &Path, out: &Path) -> Result<()> {
         fs::copy(root.join(item), out.join(item))?;
     }
     for dir in [
-        "apps/configurator",
+        "apps",
         "installers",
         "keyboards",
         "firmware",

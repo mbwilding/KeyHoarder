@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "apps/configurator",
+    "apps/android",
     "installers",
     "apps/configurator/xtask",
     "crates/config-client",

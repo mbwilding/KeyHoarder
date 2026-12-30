@@ -509,13 +509,13 @@ fn guide(s: &State, p: &Palette, target: Target) -> El {
             Item::Finish => {
                 let hint = if cfg!(target_arch = "wasm32") {
                     tr!("install.select_the_restarted_keyboard_in_the_browser")
-                } else if crate::device::supported() {
+                } else if crate::device::usb_supported() {
                     tr!("install.connect_the_restarted_keyboard_to_open_your")
                 } else {
                     tr!("install.open_website")
                 };
                 let mut buttons = super::actions();
-                if crate::device::supported() {
+                if crate::device::usb_supported() {
                     buttons = buttons.child(controls::primary(
                         p,
                         "dfu-connect",

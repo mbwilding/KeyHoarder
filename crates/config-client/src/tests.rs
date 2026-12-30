@@ -2,6 +2,18 @@ use super::*;
 use config_protocol::Description;
 use std::collections::VecDeque;
 
+#[test]
+fn bluetooth_uuids_match_the_configuration_service() {
+    assert_eq!(
+        gatt_uuid(protocol::gatt::SERVICE),
+        "43f5d816-1b02-47cc-807e-26474781a72c"
+    );
+    assert_eq!(
+        gatt_uuid(protocol::gatt::CHANNEL),
+        "43f5d817-1b02-47cc-807e-26474781a72c"
+    );
+}
+
 /// A fake keyboard that answers each complete request and pushes an event before every reply.
 struct Fake {
     assembler: Assembler<MAX_MESSAGE>,

@@ -11,17 +11,17 @@ use crate::app::{AppPanel, State};
 use rune::{El, col, row};
 
 impl AppPanel {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     pub(crate) const ALL: [Self; 2] = [Self::Overlay, Self::App];
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     pub(crate) const ALL: [Self; 1] = [Self::App];
 
     pub(super) fn key(self) -> &'static str {
         match self {
             Self::App => "app-settings",
             Self::Linux => "linux-setup",
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Self::Overlay => "overlay-settings",
         }
     }
@@ -30,7 +30,7 @@ impl AppPanel {
         match self {
             Self::App => tr!("app.app_settings"),
             Self::Linux => tr!("linux.setup"),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Self::Overlay => tr!("overlay.overlay"),
         }
     }
@@ -39,7 +39,7 @@ impl AppPanel {
         match self {
             Self::App => 850.,
             Self::Linux => 610.,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Self::Overlay => 1600.,
         }
     }
@@ -48,13 +48,13 @@ impl AppPanel {
         match self {
             Self::App => Icon::AppSettings,
             Self::Linux => Icon::Wired,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Self::Overlay => Icon::Layers,
         }
     }
 
     pub(super) fn update_badge(self, s: &State, p: &Palette, button: El) -> El {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         if self == Self::App
             && let Some(version) = s.manager.updates.available()
         {
@@ -67,7 +67,7 @@ impl AppPanel {
                         .inert(),
                 );
         }
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(not(desktop))]
         let _ = (s, p);
         button
     }
@@ -93,7 +93,7 @@ impl AppPanel {
                 .w_full()
                 .child(app_settings(s, p, height))
                 .vertical(p),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(desktop)]
             Self::Overlay => super::overlay::settings(s, p, height),
         }
     }
@@ -120,13 +120,13 @@ fn app_settings(s: &State, p: &Palette, height: f32) -> El {
         .child(devices::project_links(p))
         .children(super::linux::setup(p, "settings-linux-setup"))
         .children(controls::desktop_release(s, p, "settings-download"));
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(not(desktop))]
     return general;
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     desktop_settings(s, p, general.children(update_preference(s, p)))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 fn desktop_settings(s: &State, p: &Palette, general: El) -> El {
     let startup = col()
         .gap(10.)
@@ -158,7 +158,7 @@ fn desktop_settings(s: &State, p: &Palette, general: El) -> El {
         .child(surface::card(p, tr!("devices.startup_and_tray"), startup))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 fn startup_preferences(s: &State, p: &Palette) -> Option<El> {
     use rune::LoginItemStatus as Status;
     let startup = &s.manager.startup;
@@ -200,7 +200,7 @@ fn startup_preferences(s: &State, p: &Palette) -> Option<El> {
     )
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 fn update_preference(s: &State, p: &Palette) -> Option<El> {
     firmware_installer::Package::hosted().then(|| {
         controls::check(

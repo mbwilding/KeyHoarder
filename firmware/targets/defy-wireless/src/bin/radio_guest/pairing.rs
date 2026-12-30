@@ -296,6 +296,16 @@ pub fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> u32 {
                 expected[2] = 0x04;
             }
             assert_eq!(bytes::<23>(read(b)), expected);
+            #[cfg(feature = "ble-config")]
+            {
+                assert_eq!(read(b + 12), 18);
+                let scan = bytes::<18>(read(b + 8));
+                assert_eq!(&scan[..2], &[17, 7]);
+                assert_eq!(
+                    &scan[2..],
+                    &config_protocol::gatt::uuid(config_protocol::gatt::SERVICE).to_le_bytes()
+                );
+            }
             write(a, 2u8);
         }
         0x73 => {

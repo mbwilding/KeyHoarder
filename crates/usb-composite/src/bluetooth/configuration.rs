@@ -1,9 +1,10 @@
 //! One serial request stream per paired peer. Finish each reply before taking an event.
 use crate::{Events, Platform, config};
 use config_protocol::{
-    self as protocol, Assembler, BLE_REPORT, EVENT, FrameError, MAX_CHUNK, MAX_MESSAGE, Reason,
-    Request, Response,
+    self as protocol, Assembler, EVENT, FrameError, MAX_CHUNK, MAX_MESSAGE, Reason, Request,
+    Response,
 };
+pub use config_protocol::{BLE_REPORT, FIRST};
 use keyboard_settings::Configuration;
 
 pub struct Channel<'a> {

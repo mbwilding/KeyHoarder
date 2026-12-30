@@ -15,7 +15,7 @@ sudo udevadm control --reload && sudo udevadm trigger
 
 The first command installs the rules. Keep the `70` prefix so they run before `73-seat-late.rules`. Reloading makes udev read the new file. [Triggering device events](https://man7.org/linux/man-pages/man8/udevadm.8.html) applies the rules to connected devices without a reboot.
 
-Try connecting again. In the browser, choose **Connect USB** and grant access when prompted. If access is still blocked, reconnect the USB cable or disconnect and reconnect the saved Bluetooth slot. Keep the pairing. See [Verify access](#verify-access) if the problem persists.
+Try connecting again. In the browser, choose **Connect** and grant access when prompted. If access is still blocked, reconnect the USB cable or disconnect and reconnect the saved Bluetooth slot. Keep the pairing. See [Verify access](#verify-access) if the problem persists.
 
 ## Start the AppImage
 

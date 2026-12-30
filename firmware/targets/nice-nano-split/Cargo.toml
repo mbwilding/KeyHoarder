@@ -50,13 +50,13 @@ embassy-executor = { workspace = true, features = ["platform-cortex-m", "executo
 embassy-nrf = { workspace = true, features = ["nrf52840", "time-driver-rtc1", "unstable-pac"] }
 
 mcu-nrf52 = { path = "../../mcu/nrf52" }
-keyboard-s140 = { workspace = true, features = ["ble-config"], optional = true }
+keyboard-s140 = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 keyboard-engine = { workspace = true, features = ["pairing-key"], optional = true }
 embedded-storage-async = { workspace = true, optional = true }
 embassy-time.workspace = true
 keyboards.workspace = true
-usb-composite = { optional = true, workspace = true, features = ["first-save", "loader-key", "ble-config", "voltage"] }
+usb-composite = { optional = true, workspace = true, features = ["first-save", "loader-key", "voltage"] }
 settings-store = { workspace = true, optional = true }
 embassy-embedded-hal = { version = "0.6", optional = true }
 embassy-futures.workspace = true

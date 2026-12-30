@@ -51,7 +51,7 @@ fn advertise(filter: u32, slot: Option<u8>) -> Result<u8, Failure> {
     let start = (&raw mut ADVERT) as u32;
     let offset = keyboards::Advertisement::NAME_OFFSET as u32;
     let len = packet.len as u32;
-    let data = [start, len, 0, 0];
+    let data = keyboard_s140::gatt::advertisement(start, len);
     let params = [1u32, 0, 160, 6000, 0, (1 << 8) | filter];
     let mut handle = 0xffu8;
     check::<0x7c>(

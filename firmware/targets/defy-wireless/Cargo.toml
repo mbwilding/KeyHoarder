@@ -51,7 +51,8 @@ embassy-nrf = { workspace = true, features = ["nrf52833", "reset-pin-as-gpio", "
 [dependencies]
 config-protocol.workspace = true
 keyboard-bluetooth = { workspace = true, optional = true }
-keyboard-s140 = { workspace = true, optional = true }
+# Radio diagnostics also build a reduced HID service.
+keyboard-s140 = { path = "../../../crates/keyboard-s140", default-features = false, optional = true }
 zeroize = { version = "1.9", default-features = false, optional = true }
 dygma-rf-gateway = { workspace = true, optional = true }
 dygma-half-loader = { workspace = true, optional = true }

@@ -25,7 +25,7 @@ The [Wireless](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c9
 
 ## First installation
 
-The following installation, update and wireless features apply to the **Wireless Neuron**. The browser uses Web Serial to install from stock firmware. KeyHoarder keeps the existing radio firmware and uses HID for live editing.
+The following installation, update and wireless features apply to the **Wireless Neuron**. The browser uses Web Serial to install from stock firmware. KeyHoarder keeps the existing radio firmware. Live editing uses HID or the encrypted [Bluetooth configuration service](../../config-protocol.md#interface).
 
 1. Export a **Bazecor JSON backup** and keep it. Check that you can reach the [Neuron recovery button](#return-to-stock). You need desktop Bazecor for recovery. Keep another keyboard handy.
 2. Use a custom layout in Bazecor. Quit Bazecor, switch off both batteries, connect both halves to the Neuron with their short cables, then connect the Neuron directly to the computer.
@@ -60,6 +60,8 @@ To retry an interrupted halves update, reconnect both halves and choose the halv
 Pair in a trusted place. Bluetooth Just Works encrypts the connection without verifying the host with a PIN. Hosts that require a passkey may refuse to pair.
 
 With both halves cabled to the Wireless Neuron and the Neuron connected to a computer over USB, **both battery switches can stay off**. The Neuron handles Bluetooth. The cables carry power and key presses. Save layout edits before switching because the Neuron restarts to leave USB.
+
+The Wireless Neuron provides Bluetooth configuration for the [Android and web apps](../../../apps/configurator/README.md#connecting-a-keyboard). The scanners need no change for this service. To save edits over Bluetooth, keep the Neuron powered by USB with both halves cabled. Saving is disabled while docked.
 
 For the dock, switch on both batteries and put the Neuron in the left half. It tries the last selected host if that slot is saved. Layer keys keep working even when no host is connected.
 

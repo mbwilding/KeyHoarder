@@ -107,9 +107,7 @@ impl Palette {
             {
                 Some(Icon::Refresh)
             }
-            v if v == tr!("devices.connect_usb") || v == tr!("install.connect_neuron") => {
-                Some(Icon::Wired)
-            }
+            v if v == tr!("install.connect_neuron") => Some(Icon::Wired),
             v if v == tr!("macros.start_recording") || v == tr!("macros.stop_recording") => {
                 Some(Icon::Record)
             }

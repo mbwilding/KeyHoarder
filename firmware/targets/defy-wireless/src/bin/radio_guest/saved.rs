@@ -7,6 +7,7 @@ use embassy_futures::block_on;
 use s140::peer::saved::{Completed, run as radio};
 
 pub(super) const ADDRESS: [u8; 7] = [0, 1, 2, 3, 4, 5, 6];
+const LIVE_SAVE: bool = cfg!(all(feature = "ble-config", feature = "first-save"));
 const ATTRIBUTES: [u8; 9] = [7; 9];
 static RESUME: AtomicU32 = AtomicU32::new(0);
 static FILTER: AtomicU32 = AtomicU32::new(0);
@@ -196,12 +197,15 @@ fn attempt(store: &mut Bonds) -> Result<Completed, Failure> {
     if scenario() == 52 && !resumed() {
         crate::SETTLE.store(1, Ordering::Relaxed);
         assert!(poll_once(task.as_mut()).is_pending());
-        assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), 1);
+        assert_eq!(SUBSCRIPTIONS.load(Ordering::Relaxed), u32::from(LIVE_SAVE));
         crate::SETTLE.store(1, Ordering::Relaxed);
         for _ in 0..40 {
             assert!(poll_once(task.as_mut()).is_pending());
         }
-        assert_eq!(FLASHED.load(Ordering::Relaxed), 0x1_000c);
+        assert_eq!(
+            FLASHED.load(Ordering::Relaxed),
+            if LIVE_SAVE { 0x1_000c } else { 0 }
+        );
         send(&bridge, One, HAS_KEYS, &[0, 2, 0, 0, 0]);
         assert!(poll_once(task.as_mut()).is_pending());
         send(&bridge, One, HAS_KEYS, &[0; 5]);
@@ -258,14 +262,14 @@ pub(crate) fn run() -> ! {
     let complete = result.unwrap();
     if scenario() == 52 {
         assert_eq!(complete.detail, 5);
-        assert!(!complete.unsaved());
+        assert_eq!(complete.unsaved(), !LIVE_SAVE);
     } else {
         assert_eq!(complete.detail, 3 | typing::CORNERS);
         assert!(complete.unsaved());
     }
     SUBSCRIPTIONS.store(0, Ordering::Relaxed);
     assert_eq!(DISABLED.load(Ordering::Relaxed), 2);
-    if scenario() == 52 {
+    if scenario() == 52 && LIVE_SAVE {
         use embedded_storage_async::nor_flash::NorFlash;
         let base = dygma_device::defy::memory::BONDS.start;
         block_on(flash.write(base, mapped())).unwrap();
@@ -397,7 +401,7 @@ pub(super) fn dispatch(id: u8, [a, b, c, d]: [u32; 4]) -> Option<u32> {
         0xb2 => {
             assert_eq!(
                 PHASE.load(Ordering::Relaxed),
-                if scenario() == 52 { 8 } else { 11 }
+                if scenario() == 52 && LIVE_SAVE { 8 } else { 11 }
             );
             assert_eq!((a, d), (3, 0));
             assert_eq!(u16::from_le_bytes(bytes(c)), MAX_ATTRIBUTES as u16);

@@ -502,4 +502,6 @@ mod tests;
 #[cfg(any(not(target_os = "none"), feature = "ble-config"))]
 mod bluetooth;
 #[cfg(any(not(target_os = "none"), feature = "ble-config"))]
+pub mod gatt;
+#[cfg(any(not(target_os = "none"), feature = "ble-config"))]
 pub use bluetooth::{BLE_DESCRIPTOR, BLE_ID, BLE_REPORT, bluetooth_frames};

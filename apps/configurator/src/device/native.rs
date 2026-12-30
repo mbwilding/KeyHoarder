@@ -1,8 +1,12 @@
-//! Desktop transport: a worker thread owns the HID device and answers queued jobs in order.
+//! Native transport: a worker thread owns the device and answers queued jobs in order.
 
 use super::Job;
+#[cfg(target_os = "android")]
+use super::android::{connect, scan};
 use crate::app::State;
-use config_client::{Client, hid};
+use config_client::Client;
+#[cfg(desktop)]
+use config_client::hid;
 #[cfg(target_os = "linux")]
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -28,6 +32,7 @@ impl Worker {
 
 pub use super::Found;
 
+#[cfg(desktop)]
 fn identify(endpoint: hid::Endpoint) -> Option<Found> {
     let name = if endpoint.bluetooth {
         endpoint
@@ -52,6 +57,7 @@ fn identify(endpoint: hid::Endpoint) -> Option<Found> {
     })
 }
 
+#[cfg(desktop)]
 pub fn scan() -> Result<Vec<Found>, String> {
     let endpoints =
         hid::devices().map_err(|e| tr!("native.could_not_list_hid_keyboards_e", e = e))?;
@@ -85,6 +91,7 @@ pub(super) fn wait_for_keyboard(usb: (u16, u16), attempts: u8) -> Result<Found, 
     Err(tr!("native.keyboard_not_found_check_the_usb_connection").into())
 }
 
+#[cfg(desktop)]
 fn connect(found: &Found) -> Result<hid::Connection, String> {
     let device = hid::Connection::open(&found.path).map_err(|error| {
         #[cfg(target_os = "linux")]
@@ -114,13 +121,27 @@ fn connect(found: &Found) -> Result<hid::Connection, String> {
 }
 
 pub fn open(found: &Found, post: Post) -> Result<(Worker, String), String> {
+    #[cfg(desktop)]
     let device = connect(found)?;
+    #[cfg(target_os = "android")]
+    let found = found.clone();
+    let name = found.description();
     let (worker, queue) = Worker::queued();
     std::thread::Builder::new()
         .name("keyboard".into())
-        .spawn(move || run(Client::new(device), queue, post))
+        .spawn(move || {
+            #[cfg(target_os = "android")]
+            let device = match connect(&found) {
+                Ok(device) => device,
+                Err(why) => {
+                    post(Box::new(move |s| s.connect_failed(why)));
+                    return;
+                }
+            };
+            run(Client::new(device), queue, post)
+        })
         .map_err(|e| e.to_string())?;
-    Ok((worker, found.description()))
+    Ok((worker, name))
 }
 
 fn run<T: config_client::Transport>(
@@ -157,6 +178,7 @@ fn run<T: config_client::Transport>(
     }
 }
 
+#[cfg(desktop)]
 pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
     let first = subscribe();
     std::thread::Builder::new()
@@ -175,6 +197,7 @@ pub fn watch(handle: rune::AppHandle<State>) -> std::io::Result<()> {
     Ok(())
 }
 
+#[cfg(desktop)]
 fn refresh(handle: &rune::AppHandle<State>) {
     if let Ok(found) = scan() {
         handle.update(move |s, _| s.discovery_changed(found, true));

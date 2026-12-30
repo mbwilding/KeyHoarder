@@ -13,7 +13,11 @@ The physical browser and Linux checks below used [build 0.1.41](https://github.c
 | Windows x64 | Automated HID and installer tests. The executable includes the Visual C++ runtime | Launch, permissions, discovery, editing, reconnect and installation |
 | macOS on Intel and Apple silicon | Automated HID and installer tests on Intel. Universal bundle and ad hoc signature verified | Launch, permissions, discovery, editing, reconnect and installation on both architectures |
 
-Android Chrome does not support live USB configuration in KeyHoarder.
+The signed Android APK installed and opened on Android 8.0 (x86) and Android 15 (x86_64) emulators. The APK also contains both ARM builds.
+
+The Android debug build loaded a simulated Corne Mini over an encrypted connection in the Android 15 emulator. A temporary key edit and discard both reached the simulated keyboard. A physical Android phone selected a paired keyboard and reported the missing configuration service on earlier firmware. USB and the new Bluetooth service still need a physical keyboard check.
+
+The browser smoke test covers Web Bluetooth selection and frame exchange with a simulated service. Android Chrome does not support live USB configuration in KeyHoarder.
 
 The physical browser and Linux tests used a Defy on firmware 0.1.38 and a Voyager and Moonlander on 0.1.37. They read the devices without changing settings or firmware.
 

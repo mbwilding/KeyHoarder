@@ -14,7 +14,7 @@ pub mod ui;
 
 pub use app::{Page, State};
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, desktop))]
 mod tests;
 pub use ui::view;
 
@@ -45,7 +45,7 @@ fn demo_colors(s: &mut State) {
 
 /// Everything the app does on a frame apart from drawing.
 pub(crate) fn poll(s: &mut State, t: f64, tx: &mut rune::Tx) -> bool {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     s.poll_overlay(t, tx);
     s.poll_updates(t, tx);
     let (changed, again) = s.notice_tick(t);
@@ -332,20 +332,20 @@ const SCENES: &[Scene] = scenes!(
     }),
     ("sessions", demo_sessions),
     ("welcome", |s| s.manager.found.clear()),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     ("overlay", demo_live),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     ("overlay-views", |s| {
         demo_live(s);
         s.manager.desktop.options.keys.limit = 3;
     }),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     ("app-settings", |s| {
         demo(s);
         s.ui.panel = Some(app::AppPanel::App);
         s.manager.startup.status = Some(rune::LoginItemStatus::Enabled);
     }),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     ("overlay-settings", |s| {
         demo(s);
         s.overlay_displays(
@@ -401,7 +401,7 @@ pub fn app_spec() -> rune::AppSpec<State> {
 pub fn start() {
     let language = app::panel::load_language();
     i18n::apply(language);
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     let args = {
         use clap::Parser;
         let args = app::startup::Args::parse();
@@ -414,7 +414,7 @@ pub fn start() {
     let app = rune::App::new(app_spec())
         .on_key_capture(capture_tab)
         .color_scheme(appearance.scheme());
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     let app = app.titlebar(ui::window::TITLEBAR);
     let handle = app.handle();
     #[cfg(target_arch = "wasm32")]
@@ -431,7 +431,7 @@ pub fn start() {
             device::web::scan(watch.clone(), true);
         })
     };
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(desktop)]
     let (app, desktop, hidden, manual) = {
         let hidden = args.hidden() && !rune::is_headless();
         let (app, desktop, hidden) = app::overlay::attach(app.args(args.rune), hidden);
@@ -454,14 +454,14 @@ pub fn start() {
         (app, desktop, hidden, !args.login && !args.allow_multiple)
     };
     app.init(move || {
-        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        #[cfg_attr(target_os = "android", allow(unused_mut))]
         let mut state = State {
             manager: app::manager::Manager {
                 picker_layout: app::panel::load_layout(),
                 updates: app::updates::Updates::load(),
                 appearance,
                 language,
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(desktop)]
                 desktop,
                 ..Default::default()
             },
@@ -470,7 +470,7 @@ pub fn start() {
         };
         #[cfg(target_arch = "wasm32")]
         state.resume_install();
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         {
             state.overlay_displays(rune::displays());
             state.load_startup(manual);
@@ -481,7 +481,7 @@ pub fn start() {
             }
         }
         // Preloads an image for the Firmware Update page, for runs driven without dialogs.
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(desktop)]
         if let Some(path) = std::env::var_os("CONFIGURATOR_FIRMWARE") {
             let name = std::path::Path::new(&path)
                 .file_name()
@@ -493,7 +493,7 @@ pub fn start() {
     .run();
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(desktop)]
 fn start_devices(state: &mut State) {
     if let Some(handle) = state.handle.clone()
         && let Err(err) = device::native::watch(handle)

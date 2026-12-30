@@ -3,7 +3,7 @@ name = "configurator"
 version.workspace = true
 edition = "2024"
 publish = false
-description = "KeyHoarder configurator for desktop and browser."
+description = "KeyHoarder configurator for desktop, Android and browser."
 default-run = "KeyHoarder"
 
 [[bin]]
@@ -66,6 +66,13 @@ wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
   "Blob",
+  "Bluetooth",
+  "BluetoothDevice",
+  "BluetoothLeScanFilterInit",
+  "BluetoothRemoteGattServer",
+  "BluetoothRemoteGattService",
+  "BluetoothRemoteGattCharacteristic",
+  "RequestDeviceOptions",
   "HtmlAnchorElement",
   "Url",
   "Document",
@@ -85,3 +92,6 @@ web-sys = { version = "0.3", features = [
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 async-hid = { version = "0.5.3", default-features = false, features = ["win32"] }
 futures-lite = "2"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

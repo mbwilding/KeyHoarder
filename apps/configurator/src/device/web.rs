@@ -1,4 +1,4 @@
-//! Browser configuration over WebHID.
+//! Browser configuration over WebHID and Web Bluetooth.
 mod transport;
 
 use super::{Found, Job};
@@ -12,8 +12,8 @@ use rune::AppHandle;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-pub use transport::supported;
 use transport::{Device, Reports, granted};
+pub use transport::{bluetooth_supported, supported};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::{JsFuture, spawn_local};
 
@@ -25,7 +25,7 @@ struct Inbox {
 
 struct Connection {
     device: Device,
-    _reports: Reports,
+    reports: Reports,
     session: Rc<RefCell<Session>>,
     inbox: Rc<Inbox>,
     queue: RefCell<VecDeque<Job>>,
@@ -71,9 +71,13 @@ fn message(error: JsValue) -> String {
         .unwrap_or_else(|| format!("{error:?}"))
 }
 
-pub fn connect(handle: AppHandle<State>) {
+pub fn connect(handle: AppHandle<State>, bluetooth: bool) {
     spawn_local(async move {
-        let result = choose(None).await;
+        let result = if bluetooth {
+            transport::choose_bluetooth().await.map(|d| identify(&d))
+        } else {
+            choose(None).await
+        };
         handle.update(move |s, _| match result {
             Ok(found) => {
                 if !s.manager.found.contains(&found) {
@@ -108,7 +112,15 @@ pub fn scan(handle: AppHandle<State>, auto_connect: bool) {
     }
     spawn_local(async move {
         let Ok(devices) = granted().await else { return };
-        let found = devices.iter().map(identify).collect();
+        let mut found: Vec<_> = devices.iter().map(identify).collect();
+        let gatt: Vec<_> = GRANTED.with(|list| {
+            list.borrow()
+                .iter()
+                .filter(|d| matches!(d, Device::Gatt(_)))
+                .cloned()
+                .collect()
+        });
+        found.extend(gatt.iter().map(identify));
         handle.update(move |s, _| s.discovery_changed(found, auto_connect));
     });
 }
@@ -166,6 +178,7 @@ async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<
     let bluetooth = device.bluetooth();
     let decoder = session.clone();
     let pending = inbox.clone();
+    let disconnected = handle.clone();
     let listener = device
         .listen(
             move |bytes| match decoder.borrow_mut().transport_accept(bluetooth, bytes) {
@@ -182,11 +195,18 @@ async fn attach(handle: AppHandle<State>, key: usize, device: Device) -> Result<
                 }
                 _ => {}
             },
+            move || {
+                disconnected.update(move |s, _| {
+                    s.route(key, |s| {
+                        s.disconnected(tr!("session.the_keyboard_was_disconnected"))
+                    })
+                })
+            },
         )
         .await?;
     let link = Rc::new(Connection {
         device,
-        _reports: listener,
+        reports: listener,
         session,
         inbox,
         queue: RefCell::default(),
@@ -202,7 +222,7 @@ pub fn close(key: usize) {
         link.inbox
             .reply
             .signal(Err(tr!("web.keyboard_disconnected").into()));
-        link.device.close();
+        link.device.close(&link.reports);
     }
 }
 
@@ -222,7 +242,7 @@ async fn call(link: &Connection, message_bytes: &[u8], timeout_ms: u32) -> Resul
             config_protocol::REPORT
         };
         for mut frame in frames {
-            device.write(&mut frame[..len]).await?;
+            device.write(&link.reports, &mut frame[..len]).await?;
         }
         link.inbox.reply.wait().await
     };

@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron 固件",
   "devices.start_at_login_help": "登录此计算机时打开 {{app_name}}。",
   "devices.connect_automatically": "插入运行 {{app_name}} 的键盘即可自动连接。首次安装请选择“安装固件”。",
+  "devices.privacy_policy": "隐私政策",
   "devices.protocol": "协议",
   "devices.read_settings_again": "重新读取设置",
   "devices.remap_keys_build_layers_record_macros_and": "重新分配按键、创建键层、录制宏，还能在编辑时预览灯光。",

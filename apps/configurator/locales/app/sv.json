@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Firmware för Neuron",
   "devices.start_at_login_help": "Öppna {{app_name}} när du loggar in på datorn.",
   "devices.connect_automatically": "Koppla in ett tangentbord som kör {{app_name}} för att ansluta automatiskt. Välj Installera firmware vid första installationen.",
+  "devices.privacy_policy": "Integritetspolicy",
   "devices.protocol": "Protokoll",
   "devices.read_settings_again": "Läs in inställningarna igen",
   "devices.remap_keys_build_layers_record_macros_and": "Ändra tangentfunktioner, skapa lager, spela in makron och förhandsvisa belysningen medan du redigerar.",

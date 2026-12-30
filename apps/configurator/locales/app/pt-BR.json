@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Firmware do Neuron",
   "devices.start_at_login_help": "Abra o {{app_name}} ao fazer login neste computador.",
   "devices.connect_automatically": "Conecte o cabo de um teclado com o {{app_name}} para que ele seja detectado automaticamente. Na primeira instalação, escolha Instalar firmware.",
+  "devices.privacy_policy": "Política de privacidade",
   "devices.protocol": "Protocolo",
   "devices.read_settings_again": "Ler configurações novamente",
   "devices.remap_keys_build_layers_record_macros_and": "Remapeie teclas, crie camadas, grave macros e visualize a iluminação enquanto edita.",

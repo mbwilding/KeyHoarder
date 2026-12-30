@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Firmware til Neuron",
   "devices.start_at_login_help": "Åbn {{app_name}}, når du logger på denne computer.",
   "devices.connect_automatically": "Tilslut et tastatur med {{app_name}} for at oprette forbindelse automatisk. Vælg Installer firmware ved første installation.",
+  "devices.privacy_policy": "Privatlivspolitik",
   "devices.protocol": "Protokol",
   "devices.read_settings_again": "Læs indstillingerne igen",
   "devices.remap_keys_build_layers_record_macros_and": "Skift tasternes funktioner, opret lag, optag makroer og se belysningen, mens du redigerer.",

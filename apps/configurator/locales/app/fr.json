@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Micrologiciel du Neuron",
   "devices.start_at_login_help": "Ouvrir {{app_name}} à l’ouverture de session sur cet ordinateur.",
   "devices.connect_automatically": "Branchez un clavier équipé de {{app_name}} pour le connecter automatiquement. Pour une première installation, choisissez « Installer le micrologiciel ».",
+  "devices.privacy_policy": "Politique de confidentialité",
   "devices.protocol": "Protocole",
   "devices.read_settings_again": "Relire les paramètres",
   "devices.remap_keys_build_layers_record_macros_and": "Réaffectez les touches, créez des couches, enregistrez des macros et prévisualisez l’éclairage en temps réel.",

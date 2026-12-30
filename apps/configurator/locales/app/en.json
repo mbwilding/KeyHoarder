@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron firmware",
   "devices.start_at_login_help": "Open {{app_name}} when you sign in to this computer.",
   "devices.connect_automatically": "Plug in a keyboard running {{app_name}} to connect automatically. For a first install, choose Install firmware.",
+  "devices.privacy_policy": "Privacy policy",
   "devices.protocol": "Protocol",
   "devices.read_settings_again": "Read settings again",
   "devices.remap_keys_build_layers_record_macros_and": "Remap keys, build layers, record macros and preview lighting as you edit.",

@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Прошивка Neuron",
   "devices.start_at_login_help": "Запускать {{app_name}} при входе в систему на этом компьютере.",
   "devices.connect_automatically": "Подключите клавиатуру с {{app_name}}, и приложение распознает её автоматически. Для первой установки выберите «Установить прошивку».",
+  "devices.privacy_policy": "Политика конфиденциальности",
   "devices.protocol": "Протокол",
   "devices.read_settings_again": "Заново считать настройки",
   "devices.remap_keys_build_layers_record_macros_and": "Переназначайте клавиши, создавайте слои, записывайте макросы и просматривайте подсветку при редактировании.",

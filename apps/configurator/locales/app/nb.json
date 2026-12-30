@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Fastvare for Neuron",
   "devices.start_at_login_help": "Åpne {{app_name}} når du logger på denne datamaskinen.",
   "devices.connect_automatically": "Koble til et tastatur med {{app_name}} for å opprette forbindelse automatisk. Velg «Installer fastvare» ved første installasjon.",
+  "devices.privacy_policy": "Personvernerklæring",
   "devices.protocol": "Protokoll",
   "devices.read_settings_again": "Les innstillingene på nytt",
   "devices.remap_keys_build_layers_record_macros_and": "Endre tastefunksjoner, opprett lag, ta opp makroer og se belysningen mens du redigerer.",

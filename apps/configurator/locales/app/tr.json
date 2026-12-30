@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron aygıt yazılımı",
   "devices.start_at_login_help": "Bu bilgisayarda oturum açtığınızda {{app_name}}'ı açın.",
   "devices.connect_automatically": "Otomatik bağlantı için {{app_name}} yüklü bir klavye takın. İlk kurulum için “Aygıt yazılımını yükle” seçeneğini kullanın.",
+  "devices.privacy_policy": "Gizlilik politikası",
   "devices.protocol": "Protokol",
   "devices.read_settings_again": "Ayarları yeniden oku",
   "devices.remap_keys_build_layers_record_macros_and": "Tuşları yeniden atayın, katmanlar oluşturun, makrolar kaydedin ve düzenleme sırasında aydınlatmayı önizleyin.",

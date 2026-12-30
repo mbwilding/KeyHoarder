@@ -165,9 +165,17 @@ The website’s `firmware/manifest.json` records the desktop configurator versio
 
 ### Android package
 
-The [release workflow](.github/workflows/release.yml) builds Android only on `main` when publishing desktop downloads. The APK uses the same version as desktop and the workflow run number as its Android version code.
+The [release workflow](.github/workflows/release.yml) builds Android only on `main` when publishing desktop downloads. The APK and Play app bundle use the desktop version and the workflow run number as their Android version code. Run `apps/android/bundle.sh` after the universal APK build to generate and validate an unsigned bundle locally.
 
 The signing job uses the `android-release` GitHub environment, restricted to the `main` branch. Its two environment secrets are `ANDROID_KEYSTORE_BASE64` (a base64 encoded PKCS12 keystore with alias `keyhoarder`) and `ANDROID_KEYSTORE_PASSWORD` (the password for both the keystore and key). The workflow checks the signing certificate fingerprint before publishing. Keep a secure backup of both files outside the repository. Android requires the same signing key to install future updates over an existing release.
+
+### Google Play
+
+Upload the signed `android-play` workflow artefact to [Play Console](https://play.google.com/console/) for the first release of `com.keyhoarder.configurator`. Use the same app signing certificate as the GitHub APK. Complete the store listing, declarations and closed test setup, then submit the release for review.
+
+After GitHub publishes a release, the Play job exchanges the workflow's OpenID Connect token for a short lived Google access token. Set the `GOOGLE_PLAY_PROVIDER` resource name and `GOOGLE_PLAY_SERVICE_ACCOUNT` email as variables in `android-release`. Restrict the Google identity provider to this repository, release workflow, branch and environment. Give the service account release permissions only for KeyHoarder.
+
+The [publisher](apps/android/publish.py) updates the live closed test (`alpha`) until production is live. After Google grants production access, set the environment variable `GOOGLE_PLAY_TRACK` to `production` to start production with the next app release, or promote the tested release in Play Console. Once production is live, the publisher selects it automatically. Resolve pending reviews and unfinished rollouts in Play Console before retrying the job. Run `python3 -B -m unittest discover -s apps/android` to test track selection and upload checks offline.
 
 ### Desktop packages
 

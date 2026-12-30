@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Fastbúnaður Neuron",
   "devices.start_at_login_help": "Opna {{app_name}} þegar þú skráir þig inn á þessa tölvu.",
   "devices.connect_automatically": "Stingdu lyklaborði með {{app_name}} í samband til að tengjast sjálfkrafa. Við fyrstu uppsetningu skaltu velja „Setja upp fastbúnað“.",
+  "devices.privacy_policy": "Persónuverndarstefna",
   "devices.protocol": "Samskiptareglur",
   "devices.read_settings_again": "Lesa stillingar aftur",
   "devices.remap_keys_build_layers_record_macros_and": "Breyttu virkni lykla, búðu til lög, taktu upp fjölva og forskoðaðu lýsinguna um leið.",

@@ -51,6 +51,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
       - run: cargo fmt --all --check
       - run: cargo xtask links
+      - run: python3 -B -m unittest discover -b -s apps/android
       - name: Check isolated and production Configurator catalogues
         run: |
           for board in example/corne-42 example/wired; do
@@ -186,10 +187,14 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: apps/android/build.sh "$VERSION"
+      - name: Build and validate the Play app bundle
+        run: apps/android/bundle.sh
       - uses: actions/upload-artifact@v6
         with:
           name: android-build
-          path: target/android/package/keyhoarder-android-universal.apk
+          path: |
+            target/android/package/keyhoarder-android-universal.apk
+            target/android/package/keyhoarder-android.aab
           if-no-files-found: error
           retention-days: 1
 
@@ -204,7 +209,7 @@ jobs:
       - name: Install Android signing tools
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
-      - name: Sign and verify the release APK
+      - name: Sign and verify the release APK and Play app bundle
         env:
           VERSION: ${{ needs.build.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -218,14 +223,25 @@ jobs:
           unset ANDROID_KEYSTORE_BASE64
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           apk="KeyHoarder-$VERSION-android.apk"
+          bundle="KeyHoarder-$VERSION-android.aab"
           "$signer" sign --ks "$keystore" --ks-key-alias keyhoarder --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$apk" keyhoarder-android-universal.apk
+          jarsigner -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -signedjar "$bundle" keyhoarder-android.aab keyhoarder
           unset ANDROID_KEYSTORE_PASSWORD
-          "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: f4fe8ebed665bde155104c24eefd257643853d9c0328abac5be075cf3462f9a0'
+          fingerprint=f4fe8ebed665bde155104c24eefd257643853d9c0328abac5be075cf3462f9a0
+          "$signer" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint"
+          jarsigner -verify "$bundle"
+          keytool -printcert -jarfile "$bundle" -rfc | openssl x509 -outform DER | sha256sum | grep -Fx "$fingerprint  -"
       - uses: actions/upload-artifact@v6
         with:
           name: android-release
           path: KeyHoarder-${{ needs.build.outputs.version }}-android.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-play
+          path: KeyHoarder-${{ needs.build.outputs.version }}-android.aab
           if-no-files-found: error
 
   build:
@@ -374,3 +390,40 @@ jobs:
           fi
           gh release upload "$TAG" downloads/* --clobber
           gh release edit "$TAG" --draft=false
+
+  google-play:
+    needs: [build, publish]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          needs.publish.result == 'success' && needs.build.outputs.desktop == 'true' &&
+          needs.build.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    environment: android-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: apps/android
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-play
+      - name: Authenticate with Google Play
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PLAY_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+          create_credentials_file: false
+          export_environment_variables: false
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 600s
+      - name: Submit the signed bundle for review
+        env:
+          PLAY_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PLAY_TRACK: ${{ vars.GOOGLE_PLAY_TRACK }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: python3 apps/android/publish.py "KeyHoarder-$VERSION-android.aab"

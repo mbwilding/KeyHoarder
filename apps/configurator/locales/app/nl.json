@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron-firmware",
   "devices.start_at_login_help": "Open {{app_name}} wanneer je je aanmeldt op deze computer.",
   "devices.connect_automatically": "Sluit een toetsenbord met {{app_name}} aan om automatisch verbinding te maken. Kies ‘Firmware installeren’ voor de eerste installatie.",
+  "devices.privacy_policy": "Privacybeleid",
   "devices.protocol": "Protocol",
   "devices.read_settings_again": "Instellingen opnieuw uitlezen",
   "devices.remap_keys_build_layers_record_macros_and": "Wijs toetsen opnieuw toe, maak lagen, neem macro's op en bekijk de verlichting tijdens het bewerken.",

@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron 韌體",
   "devices.start_at_login_help": "登入這部電腦時開啟 {{app_name}}。",
   "devices.connect_automatically": "插上已在執行 {{app_name}} 的鍵盤即可自動連接。首次安裝請選擇「安裝韌體」。",
+  "devices.privacy_policy": "隱私權政策",
   "devices.protocol": "通訊協定",
   "devices.read_settings_again": "重新讀取設定",
   "devices.remap_keys_build_layers_record_macros_and": "重新對應按鍵、建立鍵層、錄製巨集，並在編輯時預覽燈光效果。",

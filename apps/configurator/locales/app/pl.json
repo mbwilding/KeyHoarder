@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Oprogramowanie modułu Neuron",
   "devices.start_at_login_help": "Otwieraj {{app_name}} po zalogowaniu się na tym komputerze.",
   "devices.connect_automatically": "Podłącz klawiaturę z {{app_name}}, aby połączyć się automatycznie. Przy pierwszej instalacji wybierz „Zainstaluj oprogramowanie”.",
+  "devices.privacy_policy": "Polityka prywatności",
   "devices.protocol": "Protokół",
   "devices.read_settings_again": "Odczytaj ustawienia ponownie",
   "devices.remap_keys_build_layers_record_macros_and": "Zmieniaj przypisania klawiszy, twórz warstwy, nagrywaj makra i sprawdzaj podświetlenie na bieżąco.",

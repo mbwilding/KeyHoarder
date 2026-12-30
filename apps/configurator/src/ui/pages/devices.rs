@@ -626,6 +626,15 @@ fn setup_actions(p: &Palette) -> El {
                 .child(add),
         )
         .children(crate::ui::linux::setup(p, "linux-setup"))
+        .children(cfg!(target_os = "android").then(|| {
+            text(tr!("devices.privacy_policy"))
+                .font(theme::STRONG)
+                .color(if p.dark { p.accent_soft } else { p.accent })
+                .self_start()
+                .focusable(true)
+                .wrap()
+                .href("https://keyhoarder.com/android-privacy.html")
+        }))
 }
 
 fn welcome(p: &Palette, width: f32, height: f32) -> El {

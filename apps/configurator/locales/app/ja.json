@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuronのファームウェア",
   "devices.start_at_login_help": "このコンピューターにログインすると{{app_name}}を開きます。",
   "devices.connect_automatically": "{{app_name}}を搭載したキーボードをつなぐと自動的に接続します。初回は「ファームウェアをインストール」を選択してください。",
+  "devices.privacy_policy": "プライバシーポリシー",
   "devices.protocol": "プロトコル",
   "devices.read_settings_again": "設定を再読み込み",
   "devices.remap_keys_build_layers_record_macros_and": "キーの割り当てを変更し、レイヤーを作成したりマクロを記録したりできます。編集中にライティングもプレビューできます。",

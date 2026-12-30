@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Firmware del Neuron",
   "devices.start_at_login_help": "Apri {{app_name}} quando accedi a questo computer.",
   "devices.connect_automatically": "Collega una tastiera con {{app_name}} per connetterti automaticamente. Per la prima installazione, scegli «Installa firmware».",
+  "devices.privacy_policy": "Informativa sulla privacy",
   "devices.protocol": "Protocollo",
   "devices.read_settings_again": "Rileggi impostazioni",
   "devices.remap_keys_build_layers_record_macros_and": "Riassegna i tasti, crea livelli, registra macro e visualizza l’anteprima dell’illuminazione mentre apporti modifiche.",

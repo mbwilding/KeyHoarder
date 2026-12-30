@@ -148,6 +148,7 @@
   "devices.neuron_firmware": "Neuron-Firmware",
   "devices.start_at_login_help": "Öffne {{app_name}}, wenn du dich an diesem Computer anmeldest.",
   "devices.connect_automatically": "Schließe eine Tastatur mit {{app_name}} an, um sie automatisch zu verbinden. Wähle bei der ersten Installation „Firmware installieren“.",
+  "devices.privacy_policy": "Datenschutzerklärung",
   "devices.protocol": "Protokoll",
   "devices.read_settings_again": "Einstellungen erneut auslesen",
   "devices.remap_keys_build_layers_record_macros_and": "Belege Tasten neu, erstelle Ebenen, zeichne Makros auf und sieh dir die Beleuchtung direkt beim Bearbeiten an.",

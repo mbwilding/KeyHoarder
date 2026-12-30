@@ -374,6 +374,35 @@ fn single_battery_uses_one_unlabelled_percentage_and_one_card() {
 }
 
 #[test]
+fn corne_bluetooth_allows_more_time_for_handshake_and_settings() {
+    use crate::device::{Found, native::Worker, sim::Sim};
+    let board = &keyboards::FOOSTAN_CORNE_MINI_36;
+    for (bluetooth, timeouts) in [(false, [400, 2000, 12_000]), (true, [6000, 6000, 36_000])] {
+        let mut state = State::new();
+        state.device = Some(Found {
+            name: board.name.into(),
+            bluetooth,
+            path: "test".into(),
+            id: None,
+        });
+        let (worker, queue) = Worker::queued();
+        let mut sim = Sim::new(board);
+        state.opened(Port::Native(worker), board.name.into());
+        for (request, timeout) in [Request::Describe, Request::Snapshot, Request::ReadRecord]
+            .into_iter()
+            .zip(timeouts)
+        {
+            let job = queue.try_recv().unwrap();
+            assert_eq!(protocol::decode(&job.message), Some(request));
+            assert_eq!(job.timeout_ms, timeout);
+            if request != Request::ReadRecord {
+                (job.then)(&mut state, sim.exchange(&job.message));
+            }
+        }
+    }
+}
+
+#[test]
 fn only_the_opening_handshake_retries_a_missed_reply() {
     let (worker, queue) = crate::device::native::Worker::queued();
     let mut state = State::new();

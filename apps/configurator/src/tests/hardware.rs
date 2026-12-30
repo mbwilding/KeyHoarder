@@ -25,7 +25,7 @@ fn an_attached_keyboard_loads() {
     s.opened(Port::Native(worker), name);
     while s.loading || s.pending > 0 {
         let change = queue
-            .recv_timeout(Duration::from_secs(5))
+            .recv_timeout(Duration::from_secs(40))
             .expect("the keyboard stopped answering");
         change(&mut s);
     }
@@ -106,7 +106,7 @@ fn two_attached_keyboards_load_concurrently() {
         .chain(&s.manager.others)
         .any(|k| k.loading || k.pending > 0)
     {
-        let (id, change) = queue.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (id, change) = queue.recv_timeout(Duration::from_secs(40)).unwrap();
         s.route(id, change);
     }
     assert!(s.ready().is_some());
@@ -158,11 +158,12 @@ fn bluetooth_record_trial() {
     )
     .unwrap();
     let mut s = State::new();
+    s.device = Some(paths[0].clone());
     let start = std::time::Instant::now();
     s.opened(Port::Native(worker), name);
     let drain = |s: &mut State| {
         while s.loading || s.pending > 0 || s.saving {
-            rx.recv_timeout(Duration::from_secs(12)).unwrap()(s);
+            rx.recv_timeout(Duration::from_secs(50)).unwrap()(s);
         }
     };
     drain(&mut s);

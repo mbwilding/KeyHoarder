@@ -76,6 +76,11 @@ impl State {
             self.notify(Tone::Bad, tr!("session.that_request_is_too_large_to_send"));
             return;
         };
+        let timeout_ms = if self.device.as_ref().is_some_and(|d| d.bluetooth) {
+            timeout_ms.max(TIMEOUT_MS) * 3
+        } else {
+            timeout_ms
+        };
         let job = Job {
             message: message.to_vec(),
             timeout_ms,
@@ -443,12 +448,7 @@ impl State {
         if !unsaved {
             self.baseline = None;
         }
-        let timeout = if self.device.as_ref().is_some_and(|d| d.bluetooth) {
-            TIMEOUT_MS
-        } else {
-            400
-        };
-        self.send_within(&Request::Describe, timeout, move |s, response| {
+        self.send_within(&Request::Describe, 400, move |s, response| {
             let Response::Description(d) = response else {
                 return s
                     .connect_failed(tr!("session.the_keyboard_did_not_describe_itself").into());

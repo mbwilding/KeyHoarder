@@ -6,6 +6,8 @@ publish.workspace = true
 description = "The keyboard.toml schema: identity, matrix, key layout, LEDs and factory layers of a keyboard."
 
 [dependencies]
+config-protocol.workspace = true
+keyboard-links.workspace = true
 hardware-profiles = { workspace = true, features = ["serde"] }
 keycap-geometry.workspace = true
 hid-reports.workspace = true

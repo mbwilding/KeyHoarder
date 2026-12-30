@@ -9,7 +9,8 @@ default = ["hosted-firmware"]
 hosted-firmware = ["firmware-bundle/hosted-firmware"]
 
 [dependencies]
-firmware-bundle = { path = "../../../crates/firmware-bundle", default-features = false }
+semver = "1"
+firmware-bundle = { path = "../crates/firmware-bundle", default-features = false }
 config-client = { workspace = true, features = ["model"] }
 config-protocol.workspace = true
 keyboard-settings.workspace = true
@@ -24,8 +25,10 @@ keyboard-links.workspace = true
 getrandom = { version = "0.4", features = ["wasm_js"] }
 zeroize = "1.9"
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 embassy-futures.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 nusb = "0.2"
 serialport = { version = "4.10.1", default-features = false }
 

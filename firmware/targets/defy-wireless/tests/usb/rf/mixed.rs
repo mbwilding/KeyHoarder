@@ -18,7 +18,7 @@ fn radio_rows_cannot_confirm_a_loader_request_during_handover() {
             hands.connected(3 + i as u8, false);
             hands.rows[i][0] = 1;
         }
-        let keys = [&events.boot_key, &events.maintenance.right_key];
+        let keys = [&events.boot_key, &events.maintenance.alternate_key];
         for key in keys {
             assert!(key.arm(2));
         }

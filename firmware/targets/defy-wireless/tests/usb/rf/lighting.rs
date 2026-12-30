@@ -1,7 +1,7 @@
 use super::*;
 use crate::sockets::lighting_wired::{check_layer, color, upload_colors};
+use dygma_split_link::half_lighting::Update::{self, *};
 use dygma_split_link::wired::Port;
-use keyboard_engine::lighting::Update::{self, *};
 
 fn stream(retry: bool) -> Vec<Update> {
     let mut frames = Vec::new();

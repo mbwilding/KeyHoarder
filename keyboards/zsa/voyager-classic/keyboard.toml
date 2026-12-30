@@ -36,7 +36,7 @@ split = true
 # One entry per controller. `cargo xtask firmware zsa/voyager-classic` builds them.
 [[firmware]]
 board = "stm32f303"
-controller = "voyager-classic"
+controller = "stm32f303-ignition"
 artifact = "zsa-voyager-classic"
 
 [firmware.first_install]

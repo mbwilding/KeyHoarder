@@ -1,143 +1,24 @@
 //! Firmware updates: choose an image, confirm with a key press, install and verify it, then
-//! reconnect and compare the settings. The Neuron goes first if it needs an update.
+//! reconnect and compare the settings. The installer chooses the component order.
 
 use super::{Keyboard, State, Tone};
 use crate::device::{Port, loader};
-use config_protocol::{LoaderState, LoaderStep, Maintenance, Request, Response};
-use dygma_neuron_loader::{Image, Stage};
+use config_protocol::{LoaderState, LoaderStep, Request, Response};
+pub use firmware_installer::update::{Firmware, FirmwareStatus, Flash, HalvesStatus, Payload};
 use firmware_installer::{
-    Hosted, Package, Target, Versions,
-    dygma::{self, halves},
+    Hosted, Package, Target,
+    update::{self, Stage, UpdateError, halves, halves_status},
+    workflow,
 };
 use rune::{FileDialogOptions, FileHandle, Tx};
 use semver::Version;
-use std::sync::Arc;
 
 /// Status polls while waiting for the key, about thirty seconds of round trips.
 const POLLS: u32 = 3000;
 
-#[derive(Clone)]
-pub struct Firmware {
-    pub name: String,
-    pub image: Payload,
-    pub release: Option<Versions>,
-}
-
-#[derive(Clone)]
-pub enum Payload {
-    Neuron(Arc<Image>),
-    Halves(Arc<Vec<u8>>),
-}
-
-impl Payload {
-    fn request(&self, step: LoaderStep) -> Request<'static> {
-        match self {
-            Self::Neuron(_) => Request::Loader(step),
-            Self::Halves(_) => Request::Maintenance(Maintenance::UpdateHalves(step)),
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
-pub enum Flash {
-    #[default]
-    Idle,
-    Downloading,
-    CheckingNeuron,
-    /// Awaiting confirmation before sending the image.
-    Confirm,
-    /// Armed and waiting for the top left key.
-    Key,
-    /// The keyboard is restarting into its loader.
-    Entering,
-    /// Waiting for the browser's serial port chooser.
-    Port {
-        error: Option<String>,
-    },
-    Running {
-        stage: Stage,
-        done: usize,
-        total: usize,
-    },
-    Halves {
-        side: halves::Side,
-        step: halves::Step,
-    },
-    /// Installed and started; waiting for the keyboard to come back.
-    Restarting,
-    Done,
-    Failed(String),
-}
-
-impl Flash {
-    /// Whether an update is under way and the page should not be left to chance.
-    pub fn busy(&self) -> bool {
-        !matches!(
-            self,
-            Self::Idle | Self::Confirm | Self::Done | Self::Failed(_)
-        )
-    }
-}
-
-#[derive(Debug, Default, PartialEq, Eq)]
-pub enum FirmwareStatus {
-    #[default]
-    Unavailable,
-    Checking,
-    Current,
-    Update(Version),
-    Newer(Version),
-    Unknown(Version),
-    Failed,
-}
-
-impl FirmwareStatus {
-    pub fn compare(installed: &str, hosted: Version) -> Self {
-        let Ok(installed) = Version::parse(installed) else {
-            return Self::Unknown(hosted);
-        };
-        match installed.cmp_precedence(&hosted) {
-            std::cmp::Ordering::Less => Self::Update(hosted),
-            std::cmp::Ordering::Equal if installed == hosted => Self::Current,
-            std::cmp::Ordering::Equal => Self::Unknown(hosted),
-            std::cmp::Ordering::Greater => Self::Newer(hosted),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HalvesStatus {
-    Unknown,
-    Older,
-    Current,
-    Newer,
-}
-
-fn halves_status(installed: &[Option<Version>; 2], release: &Version) -> HalvesStatus {
-    let mut known = installed
-        .iter()
-        .flatten()
-        .map(|v| v.cmp_precedence(release));
-    if known.clone().any(|order| order.is_gt()) {
-        HalvesStatus::Newer
-    } else if known.any(|order| order.is_lt()) {
-        HalvesStatus::Older
-    } else if installed.contains(&None) {
-        HalvesStatus::Unknown
-    } else {
-        HalvesStatus::Current
-    }
-}
-
 impl Keyboard {
     pub fn scanner_versions(&self) -> [Option<Version>; 2] {
-        self.sides.unwrap_or_default().map(|side| {
-            if side.link() != Some(config_protocol::Link::Cable) {
-                return None;
-            }
-            let [major, minor, patch] = keyboards::component_parts(side.version?)?;
-            Some(Version::new(major, minor, patch))
-        })
+        update::scanner_versions(self.sides)
     }
 
     pub fn halves_status(&self) -> Option<HalvesStatus> {
@@ -148,86 +29,45 @@ impl Keyboard {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct UpdatePlan {
-    neuron: Option<Version>,
-    halves: Option<Version>,
-}
-
-impl UpdatePlan {
-    fn select(
-        installed: &str,
-        scanners: &[Option<Version>; 2],
-        versions: &Versions,
-        only_halves: bool,
-    ) -> Result<Self, String> {
-        let neuron = match FirmwareStatus::compare(installed, versions.controller.clone()) {
-            FirmwareStatus::Current => None,
-            FirmwareStatus::Update(version) if !only_halves => Some(version),
-            _ => {
-                return Err(tr!(
-                    "flash.this_release_requires_neuron_versions_controller_your",
-                    versions_controller = versions.controller,
-                    installed = installed
-                ));
-            }
-        };
-        let release = versions
-            .scanner
-            .clone()
-            .ok_or(tr!("flash.missing_firmware_for_the_halves"))?;
-        let halves = match halves_status(scanners, &release) {
-            HalvesStatus::Newer if neuron.is_none() => {
-                return Err(tr!("flash.a_half_has_newer_firmware_both_halves").into());
-            }
-            HalvesStatus::Newer | HalvesStatus::Current => None,
-            HalvesStatus::Older | HalvesStatus::Unknown => Some(release),
-        };
-        Ok(Self { neuron, halves })
-    }
-}
-
 async fn prepare_update(
     target: Target,
     installed: &str,
     scanners: &[Option<Version>; 2],
     only_halves: bool,
 ) -> Result<(Option<Firmware>, Option<Firmware>), String> {
-    let hosted = Hosted::load(target).await?;
-    let versions = hosted
-        .versions()?
-        .ok_or(tr!("flash.couldn_t_verify_the_available_versions_refresh"))?;
-    let plan = UpdatePlan::select(installed, scanners, &versions, only_halves)?;
-    let neuron = if let Some(release) = plan.neuron {
-        let image = dygma::check_neuron(target, &hosted.controller_bytes().await?)?;
-        Some(Firmware {
-            name: tr!(
-                "flash.update_neuron_from_installed_to_release",
-                installed = installed,
-                release = release
-            ),
-            image: Payload::Neuron(Arc::new(image)),
-            release: Some(versions.clone()),
-        })
-    } else {
-        None
-    };
-    let halves = if let Some(release) = plan.halves {
-        let bytes = hosted.scanner_bytes().await?;
-        dygma::focus::validate(&bytes)?;
-        Some(Firmware {
-            name: tr!(
-                "flash.check_both_halves_against_release_with_neuron",
-                release = release,
-                versions_controller = versions.controller
-            ),
-            image: Payload::Halves(Arc::new(bytes)),
-            release: Some(versions),
-        })
-    } else {
-        None
-    };
-    Ok((neuron, halves))
+    let (mut controller, mut scanners) =
+        update::prepare_update(target, installed, scanners, only_halves)
+            .await
+            .map_err(|e| match e {
+                UpdateError::Version(version) => tr!(
+                    "flash.this_release_requires_neuron_versions_controller_your",
+                    versions_controller = version,
+                    installed = installed
+                ),
+                UpdateError::Missing => tr!("flash.missing_firmware_for_the_halves").into(),
+                UpdateError::Newer => tr!("flash.a_half_has_newer_firmware_both_halves").into(),
+                UpdateError::Unverified => {
+                    tr!("flash.couldn_t_verify_the_available_versions_refresh").into()
+                }
+                UpdateError::Validation(error) => error,
+            })?;
+    if let Some(file) = &mut controller {
+        file.name = tr!(
+            "flash.update_neuron_from_installed_to_release",
+            installed = installed,
+            release = file.name
+        );
+    }
+    if let Some(file) = &mut scanners
+        && let Some(versions) = &file.release
+    {
+        file.name = tr!(
+            "flash.check_both_halves_against_release_with_neuron",
+            release = file.name,
+            versions_controller = versions.controller
+        );
+    }
+    Ok((controller, scanners))
 }
 
 impl State {
@@ -255,7 +95,7 @@ impl State {
         if self.simulated() || !Package::hosted() {
             return;
         }
-        let Some(target) = self.focus_target().or_else(|| self.dfu_target()) else {
+        let Some(target) = self.live_target().or_else(|| self.inspected_target()) else {
             return;
         };
         let (Some(handle), Some(kb)) = (self.handle.clone(), self.kb.as_mut()) else {
@@ -298,7 +138,7 @@ impl State {
     }
 
     fn download_update(&mut self, only_halves: bool) {
-        let (Some(handle), Some(target)) = (self.handle.clone(), self.focus_target()) else {
+        let (Some(handle), Some(target)) = (self.handle.clone(), self.live_target()) else {
             return;
         };
         if self.flash.busy() {
@@ -321,7 +161,7 @@ impl State {
                     return;
                 }
                 s.flash = Flash::Idle;
-                if s.focus_target() != Some(target) {
+                if s.live_target() != Some(target) {
                     return;
                 }
                 let Some(kb) = s.ready() else { return };
@@ -333,9 +173,9 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok((Some(neuron), halves)) => {
+                    Ok((Some(controller), halves)) => {
                         s.next_halves = halves;
-                        s.offer(neuron);
+                        s.offer(controller);
                     }
                     Ok((None, Some(halves))) => {
                         if halves
@@ -421,14 +261,7 @@ impl State {
         }
         self.next_halves = None;
         let image = match bytes {
-            Ok(bytes) if halves::is_image(&bytes) => Ok(Payload::Halves(Arc::new(bytes))),
-            Ok(bytes) => match self.focus_target() {
-                Some(target) if !self.simulated() => {
-                    firmware_installer::dygma::check_neuron(target, &bytes)
-                }
-                _ => Image::from_bin(&bytes).map_err(|fault| fault.text().to_owned()),
-            }
-            .map(|image| Payload::Neuron(Arc::new(image))),
+            Ok(bytes) => Payload::validate(bytes, self.live_target().filter(|_| !self.simulated())),
             Err(e) => Err(tr!("flash.the_image_was_not_read_e", e = e)),
         };
         match image {
@@ -444,68 +277,51 @@ impl State {
         }
     }
 
-    pub fn focus_target(&self) -> Option<Target> {
+    pub fn live_target(&self) -> Option<Target> {
         let kb = self.ready()?;
-        firmware_installer::targets().find(|t| {
-            t.profile.driver == firmware_installer::Driver::FocusN2
-                && (t.keyboard.vendor, t.keyboard.model)
-                    == (kb.device.vendor.as_str(), kb.device.model.as_str())
-                && (self.simulated() || t.firmware.board == kb.device.board)
-        })
+        workflow::connected(&kb.device, self.simulated()).filter(|&t| workflow::plan(t).live_update)
     }
 
     pub fn supports_flash(&self) -> bool {
-        self.focus_target().is_some()
+        self.live_target().is_some()
     }
 
     pub fn flash_blocker(&self) -> Option<&'static str> {
         let kb = self.ready()?;
         let file = self.firmware.as_ref()?;
-        if matches!(file.image, Payload::Neuron(_)) {
-            let release = file.release.as_ref()?;
-            return (!matches!(
-                FirmwareStatus::compare(&kb.device.version, release.controller.clone()),
-                FirmwareStatus::Update(_)
-            ))
-            .then_some(tr!("flash.the_neuron_no_longer_needs_this_update"));
-        }
-        match kb.firmware_status {
-            FirmwareStatus::Current => (),
-            FirmwareStatus::Checking => {
-                return Some(tr!("flash.checking_the_installed_neuron_version"));
+        update::blocker(
+            file,
+            &kb.device,
+            &kb.firmware_status,
+            kb.sides,
+            kb.scanner_release.as_ref(),
+        )
+        .map(|reason| match reason {
+            update::Blocker::ControllerCurrent => {
+                tr!("flash.the_neuron_no_longer_needs_this_update")
             }
-            FirmwareStatus::Update(_) => {
-                return Some(tr!("flash.update_the_neuron_before_updating_the_halves"));
+            update::Blocker::CheckingVersion => {
+                tr!("flash.checking_the_installed_neuron_version")
             }
-            _ => {
-                return Some(tr!("flash.the_neuron_must_match_the_current_release"));
+            update::Blocker::ControllerFirst => {
+                tr!("flash.update_the_neuron_before_updating_the_halves")
             }
-        }
-        if kb.sides.is_some_and(|sides| {
-            sides.iter().any(|side| {
-                matches!(
-                    side.link(),
-                    Some(config_protocol::Link::Radio | config_protocol::Link::Bluetooth)
-                )
-            })
-        }) {
-            return Some(tr!("flash.connect_both_halves_by_cable_before_checking"));
-        }
-        let release = file.release.as_ref()?;
-        if kb.device.version != release.controller.to_string()
-            || kb.scanner_release != release.scanner
-        {
-            return Some(tr!(
-                "flash.the_downloaded_firmware_no_longer_matches_cancel"
-            ));
-        }
-        match kb.halves_status() {
-            Some(HalvesStatus::Current) => Some(tr!("flash.both_halves_are_already_up_to_date")),
-            Some(HalvesStatus::Newer) => {
-                Some(tr!("flash.a_half_has_newer_firmware_both_halves_will"))
+            update::Blocker::IncompatibleController => {
+                tr!("flash.the_neuron_must_match_the_current_release")
             }
-            _ => None,
-        }
+            update::Blocker::CableRequired => {
+                tr!("flash.connect_both_halves_by_cable_before_checking")
+            }
+            update::Blocker::ReleaseChanged => {
+                tr!("flash.the_downloaded_firmware_no_longer_matches_cancel")
+            }
+            update::Blocker::ScannersCurrent => {
+                tr!("flash.both_halves_are_already_up_to_date")
+            }
+            update::Blocker::NewerScanner => {
+                tr!("flash.a_half_has_newer_firmware_both_halves_will")
+            }
+        })
     }
 
     pub fn can_flash(&self) -> bool {
@@ -541,7 +357,7 @@ impl State {
             let id = self.id;
             self.flash = Flash::Entering;
             wasm_bindgen_futures::spawn_local(async move {
-                let result = firmware_installer::dygma::web::check_before_restart().await;
+                let result = update::check_before_restart().await;
                 handle.update(move |s, _| {
                     if s.id == id && s.flash == Flash::Entering {
                         s.flash = Flash::Confirm;
@@ -572,9 +388,9 @@ impl State {
         if !self.updating_halves() {
             return self.request_key();
         }
-        self.flash = Flash::CheckingNeuron;
+        self.flash = Flash::CheckingController;
         self.send(&Request::Describe, |s, reply| {
-            if s.flash != Flash::CheckingNeuron {
+            if s.flash != Flash::CheckingController {
                 return;
             }
             let Response::Description(description) = reply else {
@@ -635,7 +451,7 @@ impl State {
         };
         let simulated = matches!(self.port, Port::Sim(_));
         self.flash = Flash::Entering;
-        let Some(target) = self.focus_target() else {
+        let Some(target) = self.live_target() else {
             return self.fail_flash(tr!("flash.the_keyboard_no_longer_matches_the_loader"));
         };
         self.close();
@@ -643,10 +459,7 @@ impl State {
         self.page = super::Page::Firmware;
         self.flash_target = Some(target);
         if simulated {
-            let result = match &firmware.image {
-                Payload::Neuron(image) => loader::simulate(image, |_, _, _| {}),
-                Payload::Halves(_) => Ok(()),
-            };
+            let result = firmware.image.simulate();
             return self.flashed(result, true);
         }
         self.run_loader(true);
@@ -708,7 +521,13 @@ impl State {
             Ok(()) => {
                 self.flash = Flash::Restarting;
                 if simulated {
-                    self.connect_demo();
+                    if let Some(board) = self
+                        .flash_target
+                        .map(|t| t.keyboard)
+                        .or_else(|| self.ready()?.layout)
+                    {
+                        self.connect_virtual(board);
+                    }
                     self.page = super::Page::Firmware;
                 }
             }
@@ -735,7 +554,7 @@ impl State {
             .firmware
             .as_ref()
             .and_then(|file| file.release.as_ref())
-            && (self.focus_target() != self.flash_target
+            && (self.live_target() != self.flash_target
                 || self
                     .ready()
                     .is_none_or(|kb| kb.device.version != release.controller.to_string()))
@@ -764,54 +583,6 @@ impl State {
                 Tone::Bad,
                 tr!("flash.the_settings_differ_from_before_the_update"),
             );
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn select_only_the_components_that_need_an_update_or_a_check() {
-        let v = |patch| Version::new(0, 1, patch);
-        let select = |running, sides: [Option<u64>; 2], only_halves| {
-            UpdatePlan::select(
-                running,
-                &sides.map(|side| side.map(v)),
-                &Versions {
-                    controller: v(43),
-                    scanner: Some(v(49)),
-                },
-                only_halves,
-            )
-        };
-        let current = [Some(49); 2];
-        let mixed = [Some(48), Some(49)];
-        for (running, sides, only, neuron, halves) in [
-            ("0.1.43", [None; 2], false, None, Some(49)),
-            ("0.1.43", mixed, false, None, Some(49)),
-            ("0.1.43", [Some(49), None], false, None, Some(49)),
-            ("0.1.43", current, false, None, None),
-            ("0.1.43", mixed, true, None, Some(49)),
-            ("0.1.42", current, false, Some(43), None),
-            ("0.1.42", [Some(50); 2], false, Some(43), None),
-            ("0.1.42", mixed, false, Some(43), Some(49)),
-        ] {
-            assert_eq!(
-                select(running, sides, only).unwrap(),
-                UpdatePlan {
-                    neuron: neuron.map(v),
-                    halves: halves.map(v),
-                }
-            );
-        }
-        assert!(select("0.1.42", mixed, true).is_err());
-        for only in [false, true] {
-            for installed in ["custom", "0.1.43+local", "0.1.50"] {
-                assert!(select(installed, mixed, only).is_err());
-            }
-            assert!(select("0.1.43", [Some(47), Some(50)], only).is_err());
         }
     }
 }

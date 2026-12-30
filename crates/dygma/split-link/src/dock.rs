@@ -1,10 +1,10 @@
 //! One physical SPI link with independent left and right Bluetooth relay peers.
 use crate::{
-    delivery::Display,
     half_lighting::{PairingLights, advertising_slot},
     wired::{Port, Wired},
 };
 use dygma_protocol::{Error, Packet, ROWS, SLOT_SIZE, Side, spi::Link};
+use keyboard_engine::delivery::Display;
 
 const PORTS: [Port; 2] = [Port::One, Port::Two];
 const NEURON: u8 = 8;
@@ -137,8 +137,7 @@ impl Dock {
             }
         }
         self.peers.set_host_connected(true);
-        self.peers
-            .mark_lighting(core::mem::take(&mut display.dirty), display.sleep.take());
+        self.peers.mark_lighting(display);
         if self
             .probe
             .is_none_or(|sent| now.wrapping_sub(sent) >= Wired::RELAY_PROBE_MS)

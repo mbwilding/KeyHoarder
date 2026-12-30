@@ -73,7 +73,7 @@ fn session(model: &Model) -> Pending {
 
 #[test]
 fn restore_only_once_to_the_original_controller() {
-    let mut model = Model::default();
+    let mut model = Model::for_board(target().keyboard);
     model.set_keys(0, &[7, 8, 9]).unwrap();
     let mut pending = session(&model);
     let mut keyboard = Keyboard::default();
@@ -101,7 +101,7 @@ fn restore_only_once_to_the_original_controller() {
 
 #[test]
 fn restore_detects_corruption_before_and_after_save() {
-    let pending = session(&Model::default());
+    let pending = session(&Model::for_board(target().keyboard));
     for count in [0, 1] {
         let mut keyboard = Keyboard {
             bad_read_after: Some(count),

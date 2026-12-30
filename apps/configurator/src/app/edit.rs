@@ -1051,7 +1051,7 @@ impl State {
         self.write(&Request::WriteMode { mode });
     }
 
-    pub(crate) fn set_screen(&mut self, index: usize, layout: nice_view::Layout) {
+    pub(crate) fn set_screen(&mut self, index: usize, layout: keyboard_screens::Layout) {
         if !layout.fits() {
             return self.notify(Tone::Bad, tr!("screens.storage"));
         }

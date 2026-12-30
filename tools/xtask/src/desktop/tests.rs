@@ -298,11 +298,14 @@ fn only_supported_devices_and_required_loaders_get_access() {
         .lines()
         .filter(|line| line.contains("1209"))
         .collect();
-    assert_eq!(shared.len(), 1);
+    assert_eq!(
+        shared.len(),
+        keyboards::usb_candidates((0x1209, 0x0009)).count()
+    );
     assert!(
-        shared[0].contains(
+        shared.iter().any(|rule| rule.contains(
             r#"ATTRS{manufacturer}=="Foostan", ATTRS{product}=="Corne Mini", ENV{ID_USB_INTERFACE_NUM}=="01""#
-        )
+        ))
     );
     for target in firmware_installer::targets() {
         let (vendor, product) = target.loader();

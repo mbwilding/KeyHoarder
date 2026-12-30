@@ -233,9 +233,9 @@ pub struct State {
     /// The settings record taken before an update, compared after it.
     pub flash_before: Option<Vec<u8>>,
     pub flash_target: Option<firmware_installer::Target>,
-    /// Firmware for both halves, offered once the Neuron is updated.
+    /// Firmware for both halves, offered once the controller is updated.
     pub next_halves: Option<Firmware>,
-    pub half_steps: [Option<firmware_installer::dygma::halves::Step>; 2],
+    pub half_steps: [Option<firmware_installer::update::halves::Step>; 2],
     pub manager: manager::Manager,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) overlay: overlay::Session,

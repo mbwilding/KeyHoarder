@@ -8,7 +8,7 @@ fn factory_lighting_reaches_the_display_before_the_first_save() {
     let mut display = Display::default();
     model.apply_lighting(&mut display);
     assert_eq!(display.state.palette.as_slice(), model.palette());
-    assert_eq!(display.state.colors.unpack(), model.colors().unpack());
+    assert_eq!(&display.state.colors, model.colors());
     assert_eq!(display.state.brightness, model.settings().brightness()[0]);
     assert_eq!(display.state.mode, model.mode());
 }
@@ -72,7 +72,7 @@ fn configured() -> Model {
     model
         .set_multi_actions(0, &[8, 224, 1, 1, 1, 1, 5, 225, 1, 1, 1, 1])
         .unwrap();
-    let keys: Vec<u16> = (0..model.custom.len() as u16)
+    let keys: Vec<u16> = (0..model.key_count() as u16)
         .map(|i| match i % 11 {
             0 => entries::MULTI_ACTION + i % 5,
             3 => 53980,
@@ -204,7 +204,10 @@ fn tables_reject_writes_past_their_end() {
     assert_eq!(model.set_mode(11), Err(Rejected));
     assert_eq!(model.set_macros(2047, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_palette(63, &[1, 2]), Err(Rejected));
-    assert_eq!(model.set_colors(1779, &[1, 2]), Err(Rejected));
+    assert_eq!(
+        model.set_colors(keyboard_engine::geometry::COLORS.saturating_sub(1), &[1, 2]),
+        Err(Rejected)
+    );
     assert_eq!(model.set_multi_actions(773, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_chord_words(288, &[1, 2]), Err(Rejected));
     assert_eq!(model.set_chords(&[]), Err(Rejected));
@@ -403,7 +406,10 @@ fn colour_edits_preserve_the_neighbour_and_reject_invalid_indices_atomically() {
     assert_eq!(&model.colors().packed()[..2], &[0xf1, 0x40]);
     assert_eq!(model.set_colors(1, &[2, 16]), Err(Rejected));
     assert_eq!(model.set_colors(usize::MAX, &[0]), Err(Rejected));
-    assert_eq!(model.colors().unpack().get(..4).unwrap(), &[1, 15, 0, 4]);
+    assert_eq!(
+        model.colors().unpack().take(4).collect::<Vec<_>>(),
+        &[1, 15, 0, 4]
+    );
 }
 
 #[test]
@@ -453,9 +459,10 @@ fn full_tables_still_fit_the_maximum_record() {
         model.set_colors(last, &[15]).unwrap();
     }
     let mut bytes = [0; MAX_RECORD];
-    assert_eq!(model.encode_record(&mut bytes), Ok(MAX_RECORD));
-    assert_eq!(model.encode_record(&mut [0; MAX_RECORD - 1]), Err(Rejected));
-    let loaded = Model::decode_record(&bytes).unwrap();
+    let limit = record_capacity(&keyboards::BOARD);
+    assert_eq!(model.encode_record(&mut bytes), Ok(limit));
+    assert_eq!(model.encode_record(&mut bytes[..limit - 1]), Err(Rejected));
+    let loaded = Model::decode_record(&bytes[..limit]).unwrap();
     #[cfg(feature = "screens")]
     assert_eq!(loaded.screens, model.screens);
     assert_eq!(loaded.multi_actions(), model.multi_actions());

@@ -1,6 +1,8 @@
 //! HID configuration interface. One task owns the configuration and handles each
 //! request before reading the next.
 
+#[cfg(feature = "maintenance")]
+use crate::service::{Key, Operation};
 use crate::{Events, Platform};
 use config_protocol::{
     self as protocol, Assembler, Description, LoaderState, LoaderStep, MAX_CHUNK, MAX_MESSAGE,
@@ -15,13 +17,11 @@ use embassy_usb::{
     class::hid::{self, HidReader, HidReaderWriter, HidWriter, ReadError},
     driver::{Driver, EndpointError},
 };
-use keyboard_engine::geometry::{COLORS, KEYS, LIGHTING, PALETTE_BYTES};
-use keyboard_links::Recovery;
-#[cfg(feature = "maintenance")]
-use keyboard_links::Side;
+use keyboard_engine::geometry::LIGHTING;
 use keyboard_settings::{Configuration, Model};
 
-const TABLES: [usize; 6] = [KEYS * 2, 774 * 2, 289 * 2, 2048, PALETTE_BYTES, COLORS];
+const _: () = assert!(keyboard_engine::geometry::ROWS * 2 <= protocol::KEY_BYTES);
+const TABLES: [usize; 6] = keyboard_settings::table_sizes(&keyboards::BOARD);
 
 pub struct Config<'d, D: Driver<'d>> {
     reader: HidReader<'d, D, REPORT>,
@@ -56,7 +56,9 @@ pub enum After {
     Save,
     Loader,
     #[cfg(feature = "maintenance")]
-    Maintenance(protocol::Maintenance),
+    Notify(protocol::Maintenance),
+    #[cfg(feature = "maintenance")]
+    Stop(protocol::Maintenance),
 }
 
 impl<'d, D: Driver<'d>> Config<'d, D> {
@@ -438,32 +440,36 @@ pub fn handle<'s>(
         }
         Request::Diagnostics(kind) => return diagnostics(kind, config, scratch),
         Request::Save => return save(config),
-        Request::Loader(step) => return loader(step, None, config, events, platform),
-        #[cfg(feature = "maintenance")]
-        Request::Maintenance(action) if platform.maintenance_available() => {
-            use protocol::Maintenance::*;
-            if matches!(action, LeftRecovery(_) | RightRecovery(_) | UpdateHalves(_))
-                && !platform.scanner_service_available()
-            {
-                return reject(Reason::Unsupported);
-            }
-            let (step, target) = match action {
-                LeftRecovery(step) => (step, Recovery::Half(Side::Left)),
-                RightRecovery(step) => (step, Recovery::Half(Side::Right)),
-                UpdateHalves(step) => {
-                    if !matches!(save_state(config), SaveState::Loaded | SaveState::Saved) {
-                        events.cancel_confirmation();
-                        return reject(Reason::Busy);
-                    }
-                    (step, Recovery::Update)
-                }
-                RestartController | RestartHalves => {
-                    return (Response::Done, After::Maintenance(action));
-                }
-                _ => return reject(Reason::Unsupported),
-            };
-            return loader(step, Some(target), config, events, platform);
+        Request::Loader(step) => {
+            return loader(
+                step,
+                #[cfg(feature = "maintenance")]
+                None,
+                config,
+                events,
+                platform,
+            );
         }
+        #[cfg(feature = "maintenance")]
+        Request::Maintenance(action) => {
+            let Some(policy) = platform.maintenance() else {
+                return reject(Reason::Unsupported);
+            };
+            return match (policy.request)(action, save_state(config)) {
+                Ok(Operation::Notify) => (Response::Done, After::Notify(action)),
+                Ok(Operation::Stop) => (Response::Done, After::Stop(action)),
+                Ok(Operation::Confirm { step, target, key }) => {
+                    loader(step, Some((target, key)), config, events, platform)
+                }
+                Err(reason) => {
+                    if reason == Reason::Busy {
+                        events.cancel_confirmation();
+                    }
+                    reject(reason)
+                }
+            };
+        }
+        #[cfg(not(feature = "maintenance"))]
         Request::Maintenance(_) => return reject(Reason::Unsupported),
     };
     #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
@@ -525,7 +531,7 @@ fn save<'s>(config: &mut Configuration) -> (Response<'s>, After) {
 
 fn loader<'s>(
     step: LoaderStep,
-    _recovery: Option<Recovery>,
+    #[cfg(feature = "maintenance")] command: Option<(protocol::Maintenance, Key)>,
     config: &mut Configuration,
     events: &Events,
     platform: &impl Platform,
@@ -542,27 +548,30 @@ fn loader<'s>(
         #[cfg(not(feature = "maintenance"))]
         let key = &events.boot_key;
         #[cfg(feature = "maintenance")]
-        let key = {
-            if step != LoaderStep::Arm && events.maintenance.recovery_armed.get() != _recovery {
+        let (target, key) = {
+            let (target, choice) = match command {
+                Some((target, key)) => (Some(target), key),
+                None => (None, Key::Primary),
+            };
+            if step != LoaderStep::Arm && events.maintenance.armed.get() != target {
                 return (Response::Loader(LoaderState::KeyRequired), After::Nothing);
             }
-            let (left, right) = (&events.boot_key, &events.maintenance.right_key);
-            let use_right = match _recovery {
-                Some(Recovery::Half(Side::Left)) => true,
-                // Either half can confirm, so one that stopped working can still be updated.
-                Some(Recovery::Update) if step == LoaderStep::Arm => !left.connected(),
-                Some(Recovery::Update) => right.status(now) != KeyStatus::KeyRequired,
-                _ => false,
+            let (primary, alternate) = (&events.boot_key, &events.maintenance.alternate_key);
+            let use_alternate = match choice {
+                Key::Primary => false,
+                Key::Alternate => true,
+                Key::Either if step == LoaderStep::Arm => !primary.connected(),
+                Key::Either => alternate.status(now) != KeyStatus::KeyRequired,
             };
-            let (key, other) = if use_right {
-                (right, left)
+            let (key, other) = if use_alternate {
+                (alternate, primary)
             } else {
-                (left, right)
+                (primary, alternate)
             };
             if step == LoaderStep::Arm {
                 other.cancel();
             }
-            key
+            (target, key)
         };
         let state = |status| match status {
             KeyStatus::KeyRequired => LoaderState::KeyRequired,
@@ -573,21 +582,13 @@ fn loader<'s>(
             LoaderStep::Status => (Response::Loader(state(key.status(now))), After::Nothing),
             LoaderStep::Arm if key.arm(now) => {
                 #[cfg(feature = "maintenance")]
-                events.maintenance.recovery_armed.set(_recovery);
+                events.maintenance.armed.set(target);
                 (Response::Loader(LoaderState::Waiting), After::Nothing)
             }
             LoaderStep::Confirm if key.confirm(now) => {
                 #[cfg(feature = "maintenance")]
-                if let Some(target) = _recovery {
-                    let action = match target {
-                        Recovery::Update => protocol::Maintenance::UpdateHalves(step),
-                        Recovery::Half(Side::Left) => protocol::Maintenance::LeftRecovery(step),
-                        Recovery::Half(Side::Right) => protocol::Maintenance::RightRecovery(step),
-                    };
-                    return (
-                        Response::Loader(LoaderState::Entering),
-                        After::Maintenance(action),
-                    );
+                if let Some(action) = target {
+                    return (Response::Loader(LoaderState::Entering), After::Stop(action));
                 }
                 if config.request_loader() {
                     (Response::Loader(LoaderState::Entering), After::Loader)
@@ -748,9 +749,9 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                         .copied()
                         == Some(true);
                 if events.online()
-                    && platform.maintenance_available()
-                    && links.left.wired()
-                    && links.right.wired()
+                    && platform
+                        .maintenance()
+                        .is_some_and(|policy| (policy.bluetooth)(links))
                     && !events.maintenance.edited.get()
                     && matches!(
                         save_state(config),
@@ -758,7 +759,7 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
                     )
                     && available
                     && events.boot_key.status(now) == KeyStatus::KeyRequired
-                    && events.maintenance.right_key.status(now) == KeyStatus::KeyRequired
+                    && events.maintenance.alternate_key.status(now) == KeyStatus::KeyRequired
                 {
                     events.maintenance.bluetooth_requested.set(true);
                     events.maintenance.stop.signal(());
@@ -845,25 +846,16 @@ impl<'d, D: Driver<'d>> Config<'d, D> {
         match after {
             After::Nothing => {}
             #[cfg(feature = "maintenance")]
-            After::Maintenance(action) => {
-                use protocol::Maintenance::*;
+            After::Notify(action) | After::Stop(action) => {
                 platform.drain_reply().await;
-                if platform.maintenance_available() {
+                if platform.maintenance().is_some() {
                     events.cancel_confirmation();
-                    match action {
-                        RestartHalves => events.maintenance.restart_halves.set(true),
-                        RestartController | RightRecovery(_) | LeftRecovery(_)
-                        | UpdateHalves(_) => {
-                            events.maintenance.recover.set(match action {
-                                UpdateHalves(_) => Some(Recovery::Update),
-                                LeftRecovery(_) => Some(Recovery::Half(Side::Left)),
-                                RightRecovery(_) => Some(Recovery::Half(Side::Right)),
-                                _ => None,
-                            });
-                            events.maintenance.stop.signal(());
-                            core::future::pending::<()>().await;
-                        }
-                        _ => (),
+                    if matches!(after, After::Stop(_)) {
+                        events.maintenance.stopped.set(Some(action));
+                        events.maintenance.stop.signal(());
+                        core::future::pending::<()>().await;
+                    } else {
+                        events.maintenance.notification.set(Some(action));
                     }
                 }
             }

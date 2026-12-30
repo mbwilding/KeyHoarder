@@ -34,7 +34,15 @@ fn identify(endpoint: hid::Endpoint) -> Option<Found> {
             .name
             .unwrap_or_else(|| tr!("manager.keyboard").into())
     } else {
-        keyboards::find_usb(endpoint.usb?)?.display_name.to_owned()
+        let mut candidates = keyboards::usb_candidates(endpoint.usb?);
+        let first = candidates.next()?;
+        if candidates.next().is_some() {
+            endpoint
+                .name
+                .unwrap_or_else(|| tr!("manager.keyboard").into())
+        } else {
+            first.display_name.to_owned()
+        }
     };
     Some(Found {
         name,

@@ -1,12 +1,12 @@
-use crate::half_lighting::HalfLighting;
 use crate::{
     Matrix,
     battery::{Filter, policy},
     delivery::Delivery,
-    lighting::{Lighting, RETRY_LAYERS},
+    half_lighting::{HalfLighting, RETRY_LAYERS},
 };
 use dygma_protocol::spi::{WIRED_NEURON, WIRELESS_NEURON};
 use dygma_protocol::{BATTERY_SAVING, Error, HAS_KEYS, MAX_PAYLOAD, Packet, SLOT_SIZE, Side};
+use keyboard_engine::{delivery::Display, lighting::Lighting};
 
 const PROBE_MS: u32 = 100;
 pub const REJOIN_MS: u32 = 12;
@@ -411,7 +411,9 @@ impl<const WIRED_ONLY: bool> Peers<WIRED_ONLY> {
         Ok(())
     }
 
-    pub(crate) fn mark_lighting(&mut self, dirty: u32, sleep: Option<bool>) {
+    pub(crate) fn mark_lighting(&mut self, display: &mut Display) {
+        let dirty = core::mem::take(&mut display.dirty);
+        let sleep = display.sleep.take();
         if dirty != 0 || sleep.is_some() {
             for peer in self.ports.iter_mut().flatten() {
                 peer.lighting.mark(dirty);
@@ -455,7 +457,7 @@ impl<const WIRED_ONLY: bool> Peers<WIRED_ONLY> {
         #[cfg(not(feature = "rf-replay"))]
         let (update, more) = peer.lighting.next_lighting(self.host_connected, state)?;
         #[cfg(feature = "rf-replay")]
-        if let (Some(channel), crate::lighting::Update::Mode) = (self.advertising, update) {
+        if let (Some(channel), crate::half_lighting::Update::Mode) = (self.advertising, update) {
             let slot = crate::half_lighting::advertising_slot(channel, more)?;
             peer.lighting.sent(update);
             return Some(slot);

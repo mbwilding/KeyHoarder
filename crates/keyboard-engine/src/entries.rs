@@ -6,9 +6,9 @@ pub mod conversion;
 use aliases::Aliases;
 
 pub use hid_reports::names::MULTI_ACTION;
+use hid_reports::names::MULTI_ACTION_SLOTS as ACTIVE;
 const MODIFIER: u16 = 0xc011;
 const LAYER: u16 = 0xc812;
-const ACTIVE: usize = 70;
 
 #[derive(Clone, Copy)]
 enum Kind {

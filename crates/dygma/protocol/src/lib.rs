@@ -91,7 +91,13 @@ const CRC8: [u8; 256] = {
     table
 };
 
-pub use keyboard_links::{Recovery, Side};
+pub use keyboard_links::Side;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recovery {
+    Half(Side),
+    Update,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

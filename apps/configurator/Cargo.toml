@@ -23,28 +23,27 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "wasm
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
 serde_json.workspace = true
-firmware-installer = { path = "installers", default-features = false }
+firmware-installer = { path = "../../installers", default-features = false }
 hid-reports.workspace = true
 keycap-geometry.workspace = true
 keyboard-lighting = { path = "../../crates/keyboard-lighting" }
 config-client = { workspace = true, features = ["model"] }
 keyboard-settings = { workspace = true, features = ["screens"] }
 image = { version = "0.25.10", default-features = false, features = ["gif", "png", "jpeg"] }
-nice-view.workspace = true
+keyboard-screens = { workspace = true, features = ["render"] }
 keyboard-links = { workspace = true, features = ["voltage"] }
 keyboards.workspace = true
 config-protocol = { path = "../../crates/config-protocol" }
-dygma-neuron-loader = { path = "../../crates/dygma/neuron-loader" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f51a8f48553ec98b795e6a042", default-features = false, features = ["extra-widgets"] }
 
 [dev-dependencies]
+dygma-neuron-loader.workspace = true
 embassy-futures.workspace = true
 
 [build-dependencies]
-keyboard-bluetooth.workspace = true
 serde_json.workspace = true
 rune-i18n = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f51a8f48553ec98b795e6a042", default-features = false, features = ["codegen"] }
-keyboards.workspace = true
+keyboards = { workspace = true, features = ["permissions"] }
 embed-resource = "3.0"
 png = "0.18"
 rune-svg = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f51a8f48553ec98b795e6a042", features = ["svg"] }

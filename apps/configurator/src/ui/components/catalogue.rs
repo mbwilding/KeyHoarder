@@ -19,10 +19,9 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
         Mode::Virtual => keyboards::ALL.iter().map(|board| (board, None)).collect(),
         Mode::Install => keyboards::ALL
             .iter()
-            .filter_map(|board| {
-                let target = firmware_installer::targets().find(|t| t.keyboard == board);
-                (target.is_some() || firmware_installer::uf2::halves(board).is_some())
-                    .then_some((board, target))
+            .flat_map(|board| {
+                firmware_installer::workflow::methods(board)
+                    .map(move |method| (board, Some(method)))
             })
             .collect(),
     };
@@ -106,25 +105,15 @@ pub fn choices(s: &State, p: &Palette, list: El, mode: Mode) -> El {
             list = list.child(text(title).font(theme::STRONG).color(p.soft));
         }
         found = true;
-        list = list.child(if let Some(target) = target {
+        list = list.child(if let Some(method) = target {
             surface::keyboard_entry(
                 p,
-                &format!("stock-{}", target.firmware.artifact),
+                &format!("stock-{}", method.id()),
                 Some(board),
                 board.display_name,
-                target.profile.description,
+                method.description(),
                 tr!("catalogue.select"),
-                move |s| s.select_install(target, false),
-            )
-        } else if matches!(mode, Mode::Install) {
-            surface::keyboard_entry(
-                p,
-                &format!("stock-{}-{}", board.vendor, board.model),
-                Some(board),
-                board.display_name,
-                "nice!nano v2 · S140 6.1.1 · UF2",
-                tr!("catalogue.select"),
-                move |s| s.open_nano(board),
+                move |s| s.select_method(method),
             )
         } else {
             surface::keyboard_entry(

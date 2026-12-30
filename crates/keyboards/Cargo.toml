@@ -6,7 +6,11 @@ publish.workspace = true
 description = "Every keyboard.toml in the keyboard catalogue as constants: identity, USB IDs, matrix, key layout, LEDs and factory layers."
 build = "build.rs"
 
+[features]
+permissions = ["dep:keyboard-bluetooth"]
+
 [dependencies]
+keyboard-bluetooth = { workspace = true, optional = true }
 hardware-profiles.workspace = true
 
 [build-dependencies]

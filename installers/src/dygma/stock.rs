@@ -65,10 +65,11 @@ impl Bridge for Focus<'_> {
 }
 
 pub async fn wired(
+    target: Target,
     scanner: &[u8],
     mut progress: impl FnMut(Step),
 ) -> Result<Option<String>, Failure> {
-    let board = &keyboards::DYGMA_DEFY_WIRED;
+    let board = target.keyboard;
     let mut link = open((board.usb_vendor, board.usb_product), Port::Focus)
         .await
         .map_err(Failure::Stopped)?;

@@ -106,16 +106,14 @@ impl Platform for Neuron<'_> {
     }
 
     #[cfg(feature = "half-recovery")]
-    fn maintenance_available(&self) -> bool {
+    fn maintenance(&self) -> Option<usb_composite::service::Policy> {
         #[cfg(all(target_arch = "arm", feature = "key-confirm"))]
-        return self.loader_available() && crate::nvmc::powered();
-        #[cfg(not(all(target_arch = "arm", feature = "key-confirm")))]
-        false
-    }
-
-    #[cfg(feature = "half-recovery")]
-    fn scanner_service_available(&self) -> bool {
-        !cfg!(feature = "rf-runtime")
+        if self.loader_available() && crate::nvmc::powered() {
+            return Some(dygma_split_link::maintenance::policy::<
+                { !cfg!(feature = "rf-runtime") },
+            >());
+        }
+        None
     }
 
     #[cfg(feature = "half-recovery")]

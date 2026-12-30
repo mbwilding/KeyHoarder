@@ -110,6 +110,25 @@ fn desktop_inputs(root: &Path) -> Result<Vec<String>> {
         .parent()
         .ok_or("invalid manifest path")?
         .strip_prefix(workspace)?;
+        if package["name"] == "configurator" {
+            for dep in package["dependencies"]
+                .as_array()
+                .ok_or("missing dependencies")?
+            {
+                if dep["kind"] == "dev" {
+                    continue;
+                }
+                if let Some(local) = dep["path"].as_str() {
+                    let relative = Path::new(local).strip_prefix(workspace)?;
+                    if relative.starts_with("firmware")
+                        || relative.starts_with("crates")
+                            && relative.parent() != Some(Path::new("crates"))
+                    {
+                        return Err(format!("Configurator depends on hardware adapter {}. Use the catalogue or installer interface",relative.display()).into());
+                    }
+                }
+            }
+        }
         if shared(path) {
             check_shared(
                 &metadata,
@@ -347,7 +366,11 @@ mod tests {
 
     #[test]
     fn desktop_changes_exclude_web_and_firmware() {
-        let roots = ["apps/configurator/".into(), "crates/config-client/".into()];
+        let roots = [
+            "apps/configurator/".into(),
+            "crates/config-client/".into(),
+            "installers/".into(),
+        ];
         for path in [
             ".github/workflows/release.yml",
             "apps/configurator/assets/web/index.html",
@@ -367,7 +390,7 @@ mod tests {
             "crates/config-client/src/lib.rs",
             "keyboards/zsa/voyager-classic/keyboard.toml",
             "tools/xtask/src/desktop.rs",
-            "apps/configurator/udev.rs",
+            "installers/src/workflow.rs",
             "docs/linux.md",
         ] {
             assert!(desktop_changed(path, &roots), "{path}");
@@ -376,11 +399,10 @@ mod tests {
 
     #[test]
     fn shared_code_is_independent_of_hardware_adapters() {
-        assert!(
-            desktop_inputs(&crate::root())
-                .unwrap()
-                .contains(&"apps/configurator/".to_owned())
-        );
+        let inputs = desktop_inputs(&crate::root()).unwrap();
+        for path in ["apps/configurator/", "installers/", "crates/keyboards/"] {
+            assert!(inputs.contains(&path.to_owned()));
+        }
     }
 
     #[test]

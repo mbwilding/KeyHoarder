@@ -1,5 +1,5 @@
 use crate::app::{State, flash::Payload};
-use firmware_installer::dygma::{halves, native::run, stock::Failure};
+use firmware_installer::update::Failure;
 use rune::AppHandle;
 use std::time::Duration;
 
@@ -9,22 +9,21 @@ pub fn install(image: Payload, handle: AppHandle<State>, target: firmware_instal
         let handle = handle.clone();
         move || {
             let report = handle.clone();
-            let result = match &image {
-                Payload::Neuron(image) => run(target.loader(), image, move |stage, done, total| {
+            let second = handle.clone();
+            let result = pollster::block_on(image.install(
+                target,
+                true,
+                move |stage, done, total| {
                     report.update(move |s, _| s.flash_progress(stage, done, total));
-                }),
-                Payload::Halves(image) => {
-                    pollster::block_on(halves::update(target, true, image, move |side, step| {
-                        report.update(move |s, _| s.halves_progress(side, step));
-                    }))
-                    .map_err(|failure| match failure {
-                        Failure::Permission => tr!("native.could_not_open_the_keyboard").into(),
-                        Failure::Stopped(why)
-                        | Failure::RetryChooser(why)
-                        | Failure::Recovery(why) => why,
-                    })
-                }
-            };
+                },
+                move |side, step| {
+                    second.update(move |s, _| s.halves_progress(side, step));
+                },
+            ))
+            .map_err(|failure| match failure {
+                Failure::Permission => tr!("native.could_not_open_the_keyboard").into(),
+                Failure::Stopped(why) | Failure::RetryChooser(why) | Failure::Recovery(why) => why,
+            });
             let ok = result.is_ok();
             handle.update(move |s, _| s.flashed(result, false));
             if !ok {

@@ -1,7 +1,7 @@
 //! USB identity and descriptors captured from the stock Defy Wireless Neuron.
 
-pub const VENDOR: u16 = keyboards::DYGMA_DEFY.usb_vendor;
-pub const APPLICATION: u16 = keyboards::DYGMA_DEFY.usb_product;
+pub const VENDOR: u16 = u16::from_le_bytes([DESCRIPTORS[8], DESCRIPTORS[9]]);
+pub const APPLICATION: u16 = u16::from_le_bytes([DESCRIPTORS[10], DESCRIPTORS[11]]);
 pub const LOADER: u16 = 0x0013;
 pub const RELEASE: u16 = 0x0100;
 /// The N2 loader reports twelve zeros instead of the chip serial.

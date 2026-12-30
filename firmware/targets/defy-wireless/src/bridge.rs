@@ -83,7 +83,7 @@ impl<'a> Bridge<'a> {
                 .boot_key
                 .sample(port(Side::Left), &mut rows[0], now);
             #[cfg(feature = "half-recovery")]
-            self.events.maintenance.right_key.sample_mask(
+            self.events.maintenance.alternate_key.sample_mask(
                 port(Side::Right),
                 &mut rows[0],
                 1 << 15,

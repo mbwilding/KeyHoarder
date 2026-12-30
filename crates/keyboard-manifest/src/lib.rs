@@ -4,10 +4,12 @@
 //! identity, matrix, physical key layout, lighting and factory layers once, for the firmware
 //! and the Configurator.
 
-pub use hardware_profiles::{Controller, Display, DisplayMode, Loader, Shield};
+pub use hardware_profiles::{Controller, Display, DisplayMode, InstallDriver, Loader, Shield};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
+
+pub mod catalogue;
 
 pub const SCHEMA: u32 = 1;
 
@@ -171,18 +173,10 @@ pub struct Features {
     pub split: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum InstallDriver {
-    FocusN2,
-    FocusUf2,
-    Stm32Dfu,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FirstInstall {
-    pub driver: InstallDriver,
+    pub driver: Option<InstallDriver>,
     pub loader_usb: [u16; 2],
     pub description: String,
     pub hardware: String,
@@ -209,20 +203,28 @@ impl Firmware {
     }
 
     pub fn scanner_artifact(&self) -> Option<String> {
-        match self.first_install.as_ref()?.driver {
-            InstallDriver::FocusN2 => Some(format!("{}-keyscanner", self.artifact())),
-            InstallDriver::FocusUf2 => Some(format!(
-                "{}-halves",
-                self.artifact().strip_suffix("-neuron")?
-            )),
-            InstallDriver::Stm32Dfu => None,
-        }
+        self.first_install.as_ref()?;
+        let scanner = self.controller.installer()?.scanner?;
+        let base = self.artifact().strip_suffix(scanner.replace)?;
+        Some(format!("{base}{}", scanner.suffix))
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct Alias {
+    pub model: String,
+    #[serde(default)]
+    pub usb_only: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Identity {
+    #[serde(default)]
+    pub demo: bool,
+    #[serde(default)]
+    pub aliases: Vec<Alias>,
     /// Directory names under `keyboards/`.
     pub vendor: String,
     pub model: String,
@@ -449,6 +451,7 @@ impl Manifest {
                 .count();
             manifest.leds.count = count.try_into().map_err(|_| Error::Led(u16::MAX))?;
         }
+        manifest.resolve_artifacts();
         manifest.validate()?;
         Ok(manifest)
     }
@@ -474,7 +477,7 @@ impl Manifest {
         if base.keyboard.vendor != variant.keyboard.vendor || base.keyboard.model != model {
             return Err(Error::LayoutSource(model));
         }
-        let manifest = Self {
+        let mut manifest = Self {
             schema: variant.schema,
             keyboard: variant.keyboard,
             usb: variant.usb,
@@ -483,6 +486,7 @@ impl Manifest {
             unassigned: variant.unassigned,
             ..base
         };
+        manifest.resolve_artifacts();
         manifest.validate()?;
         Ok(manifest)
     }
@@ -564,6 +568,22 @@ impl Manifest {
         Ok(())
     }
 
+    fn resolve_artifacts(&mut self) {
+        let id = format!("{}-{}", self.keyboard.vendor, self.device_model());
+        for f in &mut self.firmware {
+            if f.artifact.is_none() && (f.first_install.is_some() || f.controller.paired_uf2()) {
+                let suffix = f
+                    .controller
+                    .installer()
+                    .and_then(|profile| profile.alternate_suffix);
+                f.artifact = Some(match suffix {
+                    Some(s) => format!("{id}{s}"),
+                    None => format!("{id}-{}", f.board),
+                });
+            }
+        }
+    }
+
     fn validate(&self) -> Result<(), Error> {
         if self.schema != SCHEMA {
             return Err(Error::Schema(self.schema));
@@ -616,26 +636,22 @@ impl Manifest {
                 return Err(Error::Artifact(name.into()));
             }
             if let Some(install) = &firmware.first_install {
-                let variant = format!("{model}-{}", firmware.board);
-                if name != variant
-                    && !(install.driver == InstallDriver::FocusUf2
-                        && name == format!("{model}-neuron"))
-                    && !(install.driver == InstallDriver::Stm32Dfu && name == model)
+                let Some(profile) = firmware.controller.installer() else {
+                    return Err(Error::Installer(firmware.board.clone()));
+                };
+                if name != format!("{model}-{}", firmware.board)
+                    && !profile
+                        .alternate_suffix
+                        .is_some_and(|suffix| name.strip_prefix(&model) == Some(suffix))
                 {
                     return Err(Error::Artifact(name.into()));
                 }
-                let compatible = match (install.driver, firmware.controller.loader()) {
-                    (InstallDriver::FocusN2, Loader::FocusN2) => {
-                        self.features.split && self.features.rf
-                    }
-                    (InstallDriver::FocusUf2, Loader::FocusUf2) => {
+                let compatible = install.driver.is_none_or(|driver| driver == profile.driver)
+                    && profile.scanner.is_none_or(|scanner| {
                         self.features.split
-                            && !self.features.rf
+                            && self.features.rf == scanner.rf
                             && firmware.scanner_artifact().is_some()
-                    }
-                    (InstallDriver::Stm32Dfu, Loader::RomDfu | Loader::Ignition) => true,
-                    _ => false,
-                };
+                    });
                 if !compatible
                     || install.hardware.trim().is_empty()
                     || install.description.trim().is_empty()
@@ -919,7 +935,8 @@ impl Manifest {
                             return Some(0);
                         }
                         let at = actions.iter().position(|a| *a == entry)?;
-                        (at < 70).then_some(hid_reports::names::MULTI_ACTION + at as u16)
+                        (at < hid_reports::names::MULTI_ACTION_SLOTS)
+                            .then_some(hid_reports::names::MULTI_ACTION + at as u16)
                     })
                     .ok_or_else(|| Error::Cell {
                         layer: layer.name.clone(),
@@ -1044,11 +1061,15 @@ impl Manifest {
         }
     }
 
+    pub fn polygon(&self, key: &Key) -> impl Iterator<Item = [f32; 2]> {
+        key.rotated(self.corners(key))
+    }
+
     /// Width and height of the layout in key units, including rotated corners.
     pub fn extent(&self) -> (f32, f32) {
         let mut extent = (0.0f32, 0.0f32);
         for key in &self.layout.keys {
-            for [x, y] in key.rotated(self.corners(key)) {
+            for [x, y] in self.polygon(key) {
                 extent.0 = extent.0.max(x);
                 extent.1 = extent.1.max(y);
             }
@@ -1424,7 +1445,7 @@ mod tests {
             CORNE_MINI.replace("columns = 12", "columns = 10"),
             CORNE_MINI.replace("at = [0, 1]", "at = [0, 0]"),
             CORNE_MINI.replace("foostan-corne-mini-36-left", "foostan-corne-mini-36-right"),
-            VOYAGER.replace("voyager-classic", "moonlander"),
+            VOYAGER.replace("stm32f303-ignition", "stm32f303-rom-dfu"),
         ] {
             assert!(Manifest::parse(&bad).is_err());
         }

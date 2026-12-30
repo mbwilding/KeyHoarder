@@ -2,7 +2,7 @@ use image::{
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, RgbaImage,
     codecs::gif::GifDecoder, imageops,
 };
-use nice_view::{HEIGHT, MAX_FRAMES, MAX_PIXELS, Media, WIDTH};
+use keyboard_screens::{HEIGHT, MAX_FRAMES, MAX_PIXELS, Media, WIDTH};
 use std::io::Cursor;
 
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;

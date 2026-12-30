@@ -1,6 +1,7 @@
 //! Builds the firmware each keyboard manifest declares.
 
 use crate::Result;
+use firmware_installer::workflow::{self, Output};
 use keyboards::{ALL, Firmware, Keyboard};
 use std::{fs, path::Path, process::Command};
 
@@ -78,10 +79,7 @@ pub fn build(root: &Path, filter: Option<&str>, extra: &[&str]) -> Result<()> {
     build_version(root, filter, extra, None)?;
     let target = root.join(std::env::var_os("CARGO_TARGET_DIR").unwrap_or_else(|| "target".into()));
     for (keyboard, firmware) in selected(filter)? {
-        if let Some(install) = firmware.first_install
-            && install.driver == keyboards::InstallDriver::FocusUf2
-        {
-            let name = install.scanner_artifact.ok_or("Missing scanner profile")?;
+        if let Some(Output::Manual { scanner: name }) = workflow::output(keyboard, firmware)? {
             let scanner = build_scanner(
                 root,
                 &target.join("controllers").join(firmware.artifact),
@@ -126,7 +124,6 @@ fn build_version(
         if firmware.controller.check_stack() {
             cargo.env("RUSTFLAGS", "-Zemit-stack-sizes");
         }
-        let nice_nano = firmware.nice_nano();
         let shared = firmware.artifact != firmware.package();
         let build_dir = if shared {
             let dir = target.join("controllers").join(firmware.artifact);
@@ -153,14 +150,10 @@ fn build_version(
             fs::rename(staged, &image)?;
         }
         println!("Built {}", image.display());
-        if firmware.controller.loader() == keyboards::Loader::FocusUf2 || nice_nano {
+        if firmware.controller.uf2() {
             let uf2 = image.with_extension("uf2");
             let bytes = crate::image::flash_image(&fs::read(&image)?)?;
-            let encoded = if nice_nano {
-                firmware_installer::uf2::nice_nano(&bytes, firmware.artifact)?
-            } else {
-                firmware_installer::dygma::uf2::rp2040(&bytes)?
-            };
+            let encoded = workflow::encode_uf2(firmware, &bytes)?;
             fs::write(&uf2, encoded)?;
             println!("Built {}", uf2.display());
         }
@@ -227,63 +220,37 @@ pub fn web(root: &Path, previous: Option<&Path>) -> Result<()> {
     for (keyboard, firmware) in selected(None)? {
         let id = format!("{}/{}", keyboard.vendor, keyboard.directory);
         let artifact = firmware.artifact;
-        if firmware.nice_nano() {
-            publish(artifact, &mut |run| {
-                build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
-                let bytes = fs::read(
-                    target
-                        .join(firmware.target())
-                        .join("release")
-                        .join(firmware_manifest::filename(artifact)),
-                )?;
-                let image = firmware_installer::uf2::Image::check(bytes, artifact)
-                    .ok_or("Invalid nice!nano release image")?;
-                Ok(image.bytes().to_vec())
-            })?;
-            continue;
-        }
-        let Some(install) = firmware.first_install else {
+        let Some(output) = workflow::output(keyboard, firmware)? else {
             continue;
         };
-        match install.driver {
-            keyboards::InstallDriver::Stm32Dfu => {
-                publish(artifact, &mut |run| {
-                    build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
-                    application_image(&fs::read(
-                        target
-                            .join(firmware.target())
-                            .join("release")
-                            .join(artifact),
-                    )?)
-                })?;
-            }
-            keyboards::InstallDriver::FocusUf2 => {
-                let dir = target.join("controllers").join(artifact);
-                let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
+        match output {
+            Output::Manual { scanner } | Output::Sealed { scanner } => {
+                let dir = if matches!(output, Output::Manual { .. }) {
+                    target.join("controllers").join(artifact)
+                } else {
+                    target.clone()
+                };
                 publish(scanner, &mut |run| {
                     build_scanner(root, &dir, &id, firmware.controller, run)
                 })?;
-                publish(artifact, &mut |run| {
-                    build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
-                    Ok(fs::read(
-                        target
-                            .join(firmware.target())
-                            .join("release")
-                            .join(firmware_manifest::filename(artifact)),
-                    )?)
-                })?;
             }
-            keyboards::InstallDriver::FocusN2 => {
-                if !dygma_device::defy::supports_install(keyboard, firmware) {
-                    return Err(format!("Unsupported N2 installation target {id}").into());
-                }
-                let scanner = install.scanner_artifact.ok_or("Missing scanner profile")?;
-                publish(scanner, &mut |run| {
-                    build_scanner(root, &target, &id, firmware.controller, run)
-                })?;
-                publish(artifact, &mut |run| web_controller(root, &id, run))?;
-            }
+            _ => {}
         }
+        publish(artifact, &mut |run| {
+            if matches!(output, Output::Sealed { .. }) {
+                return web_controller(root, &id, run);
+            }
+            build_version(root, Some(&format!("{id}/{}", firmware.board)), &[], run)?;
+            let release = target.join(firmware.target()).join("release");
+            if matches!(output, Output::Application) {
+                return application_image(&fs::read(release.join(artifact))?);
+            }
+            let bytes = fs::read(release.join(firmware_manifest::filename(artifact)))?;
+            if matches!(output, Output::Paired) {
+                return Ok(workflow::verify_paired(bytes, artifact)?);
+            }
+            Ok(bytes)
+        })?;
     }
     if let Some(previous) = previous {
         release.desktop = previous.desktop.clone();

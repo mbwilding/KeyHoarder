@@ -1,44 +1,16 @@
 use super::{Flash, Install, State, run};
-use firmware_installer::uf2::{self, Image, InstallError};
+use firmware_installer::paired::{InstallError, MAX_BYTES, Update};
 use rune::{FileDialogOptions, Tx};
-use std::sync::Arc;
-
-pub(crate) struct Update {
-    pub board: &'static keyboards::Keyboard,
-    pub files: [&'static keyboards::Firmware; 2],
-    pub images: [Option<Arc<Image>>; 2],
-    pub pairing: Option<uf2::Pairing>,
-    pub keep: bool,
-    pub fetching: bool,
-    pub saved: [bool; 2],
-    pub copied: [bool; 2],
-    pub error: Option<String>,
-}
-
-impl Update {
-    fn image(&self, index: usize) -> Option<Arc<Image>> {
-        let image = self.images.get(index)?.as_ref()?;
-        if self.keep {
-            Some(image.clone())
-        } else {
-            Some(Arc::new(image.paired(self.pairing.as_ref()?)))
-        }
-    }
-
-    pub fn started(&self) -> bool {
-        self.copied.contains(&true) || self.saved.contains(&true)
-    }
-}
 
 impl Install {
     pub fn selected(&self) -> bool {
-        self.target.is_some() || self.nano.is_some()
+        self.target.is_some() || self.paired.is_some()
     }
 }
 
 impl State {
-    pub fn open_nano(&mut self, board: &'static keyboards::Keyboard) {
-        let Some(files) = uf2::halves(board) else {
+    pub fn open_pair(&mut self, board: &'static keyboards::Keyboard) {
+        let Some(update) = Update::new(board) else {
             return;
         };
         if self.flash.busy()
@@ -53,94 +25,54 @@ impl State {
         }
         self.install = Install {
             request: super::super::manager::next_id(),
-            nano: Some(Update {
-                board,
-                files,
-                images: [None, None],
-                pairing: None,
-                keep: false,
-                fetching: false,
-                saved: [false; 2],
-                copied: [false; 2],
-                error: None,
-            }),
+            paired: Some(update),
             ..Default::default()
         };
     }
 
-    pub fn nano_mode(&mut self, keep: bool) {
-        let Some(nano) = self.install.nano.as_mut() else {
+    pub fn pair_mode(&mut self, keep: bool) {
+        let Some(pairing) = self.install.paired.as_mut() else {
             return;
         };
-        if self.flash.busy() || nano.started() {
+        if self.flash.busy() || pairing.started() {
             return;
         }
-        nano.error = None;
-        nano.keep = keep;
-        if keep {
-            nano.pairing = None;
-        } else if nano.pairing.is_none() {
-            match uf2::Pairing::generate() {
-                Ok(pairing) => nano.pairing = Some(pairing),
-                Err(error) => nano.error = Some(error.to_string()),
-            }
-        }
+        pairing.set_mode(keep);
     }
 
-    pub fn download_nano(&mut self) {
-        let (Some(handle), Some(nano)) = (self.handle.clone(), self.install.nano.as_mut()) else {
+    pub fn download_pair(&mut self) {
+        let (Some(handle), Some(pairing)) = (self.handle.clone(), self.install.paired.as_mut())
+        else {
             return;
         };
-        if self.flash.busy() || nano.started() {
+        if self.flash.busy() || pairing.started() {
             return;
         }
         let id = self.install.request;
-        let artifacts = nano.files.map(|f| f.artifact);
+        let Some(artifacts) = pairing.begin_download() else {
+            return;
+        };
         self.flash = Flash::Downloading;
-        nano.fetching = true;
-        nano.images = [None, None];
-        nano.error = None;
         run(move || async move {
-            let result = firmware_installer::Hosted::halves(artifacts)
-                .await
-                .and_then(|[left, right]| {
-                    let validate = |bytes, artifact| {
-                        Image::check(bytes, artifact)
-                            .map(Arc::new)
-                            .ok_or_else(|| format!("{artifact}.uf2 failed verification."))
-                    };
-                    Ok([
-                        validate(left, artifacts[0])?,
-                        validate(right, artifacts[1])?,
-                    ])
-                });
+            let result = Update::download(artifacts).await;
             handle.update(move |s, _| {
                 if s.install.request != id {
                     return;
                 }
                 s.flash = Flash::Idle;
-                if let Some(nano) = s.install.nano.as_mut() {
-                    nano.fetching = false;
-                    match result {
-                        Ok(images) => nano.images = images.map(Some),
-                        Err(error) => nano.error = Some(error),
-                    }
+                if let Some(pairing) = s.install.paired.as_mut() {
+                    pairing.downloaded(result);
                 }
             });
         });
     }
 
-    pub fn choose_nano(&mut self, index: usize, tx: &mut Tx) {
+    pub fn choose_component(&mut self, index: usize, tx: &mut Tx) {
         #[cfg(target_arch = "wasm32")]
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        let Some(firmware) = self
-            .install
-            .nano
-            .as_ref()
-            .and_then(|n| n.files.get(index).copied())
-        else {
+        let Some(firmware) = self.install.paired.as_ref().and_then(|n| n.filename(index)) else {
             return;
         };
         if self.flash.busy() {
@@ -152,14 +84,14 @@ impl State {
             if s.install.request != id || s.flash.busy() {
                 return;
             }
-            let Some(nano) = s.install.nano.as_mut() else {
+            let Some(pairing) = s.install.paired.as_mut() else {
                 return;
             };
             let file = match file {
                 Ok(Some(f)) => f,
                 Ok(None) => return,
                 Err(_) => {
-                    nano.error = Some(tr!("install.could_not_read_this_firmware_file").into());
+                    pairing.error = Some(tr!("install.could_not_read_this_firmware_file").into());
                     return;
                 }
             };
@@ -168,65 +100,56 @@ impl State {
                     return;
                 }
                 state.flash = Flash::Idle;
-                let Some(nano) = state.install.nano.as_mut() else {
+                let Some(pairing) = state.install.paired.as_mut() else {
                     return;
                 };
-                nano.images[index] = bytes
-                    .ok()
-                    .and_then(|bytes| Image::check(bytes, firmware.artifact))
-                    .map(Arc::new);
-                nano.error = nano.images[index].is_none().then(|| {
+                pairing.error = (!pairing.accept(index, bytes.ok())).then(|| {
                     format!(
-                        "{} {}.uf2",
-                        tr!("install.could_not_read_this_firmware_file"),
-                        firmware.artifact
+                        "{} {firmware}",
+                        tr!("install.could_not_read_this_firmware_file")
                     )
                 });
             };
             #[cfg(not(target_arch = "wasm32"))]
-            loaded(s, file.read_range_bytes(0, uf2::MAX_BYTES + 1));
+            loaded(s, file.read_range_bytes(0, MAX_BYTES + 1));
             #[cfg(target_arch = "wasm32")]
             {
                 s.flash = Flash::Downloading;
                 run(move || async move {
-                    let bytes = file.read_range(0, uf2::MAX_BYTES + 1).await;
+                    let bytes = file.read_range(0, MAX_BYTES + 1).await;
                     handle.update(move |s, _| loaded(s, bytes));
                 });
             }
         });
     }
 
-    pub fn install_nano(&mut self, index: usize, save: bool, tx: &mut Tx) {
+    pub fn install_pair(&mut self, index: usize, save: bool, tx: &mut Tx) {
         if self.flash.busy() || !self.risk_cleared() {
             return;
         }
         let Some(handle) = self.handle.clone() else {
             return;
         };
-        let Some(nano) = self.install.nano.as_ref() else {
+        let Some(pairing) = self.install.paired.as_ref() else {
             return;
         };
-        let Some(image) = nano.image(index) else {
+        let Some(image) = pairing.image(index) else {
             return;
         };
         let id = self.install.request;
-        let name = format!("{}.uf2", nano.files[index].artifact);
+        let name = pairing.filename(index);
         let completed = move |result: Result<(), InstallError>| {
             handle.update(move |s, _| {
                 if s.install.request != id {
                     return;
                 }
                 s.flash = Flash::Idle;
-                let Some(nano) = s.install.nano.as_mut() else {
+                let Some(pairing) = s.install.paired.as_mut() else {
                     return;
                 };
-                nano.error = match result {
+                pairing.error = match result {
                     Ok(()) => {
-                        if save {
-                            nano.saved[index] = true;
-                        } else {
-                            nano.copied[index] = true;
-                        }
+                        pairing.completed(index, save);
                         None
                     }
                     Err(InstallError::Cancelled) => None,
@@ -240,7 +163,7 @@ impl State {
         if save {
             let mut options =
                 FileDialogOptions::new().filter(tr!("install.firmware_file"), &["uf2"]);
-            options.file_name = Some(name);
+            options.file_name = name;
             tx.pick_save_file(options, move |s: &mut State, choice, _| {
                 if s.install.request != id {
                     return;

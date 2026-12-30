@@ -1,4 +1,4 @@
-use keyboards::neuron_wired::{FLASH, SETTINGS_OFFSET};
+use dygma_device::defy::wired::{FLASH, SETTINGS_OFFSET};
 use std::{env, fs, path::PathBuf};
 
 fn main() {

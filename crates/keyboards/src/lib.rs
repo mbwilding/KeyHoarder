@@ -4,6 +4,11 @@
 //! Every keyboard described by a `keyboard.toml` under `keyboards/<vendor>/<model>/`, validated
 //! and turned into constants at build time. Adding a directory with a manifest adds a keyboard.
 
+#[cfg(feature = "permissions")]
+extern crate std;
+#[cfg(feature = "permissions")]
+pub mod udev;
+
 mod bluetooth;
 pub use bluetooth::Advertisement;
 
@@ -92,13 +97,6 @@ impl Features {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallDriver {
-    FocusN2,
-    FocusUf2,
-    Stm32Dfu,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FirstInstall {
     pub driver: InstallDriver,
     pub scanner_artifact: Option<&'static str>,
@@ -108,7 +106,7 @@ pub struct FirstInstall {
 }
 
 pub use hardware_profiles::{
-    Controller, Display, DisplayMode, Loader, Mcu, Shield, neuron_wired, nice_nano, zsa_stm32f303,
+    Controller, Display, DisplayMode, InstallDriver, Loader, Mcu, Shield, nice_nano, zsa_stm32f303,
 };
 
 /// A firmware binary built for one controller of a keyboard.
@@ -133,8 +131,8 @@ impl Firmware {
     pub fn features(&self) -> &'static [&'static str] {
         self.controller.features(self.board, self.display)
     }
-    pub const fn nice_nano(&self) -> bool {
-        matches!(self.controller.loader(), Loader::NiceNanoUf2)
+    pub const fn paired_uf2(&self) -> bool {
+        self.controller.paired_uf2()
     }
 }
 
@@ -165,6 +163,8 @@ pub struct Layer {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Keyboard {
+    pub aliases: &'static [(&'static str, bool)],
+    pub demo: bool,
     pub vendor: &'static str,
     pub brand: &'static str,
     pub model: &'static str,
@@ -201,6 +201,23 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    pub fn screen_mode(&self) -> Option<DisplayMode> {
+        self.firmware
+            .iter()
+            .find(|f| f.controller.supports_screens())
+            .map(|f| f.display_mode)
+    }
+
+    pub fn features_for(&self, model: &str) -> Features {
+        let mut f = self.features;
+        if self.aliases.contains(&(model, true)) {
+            f.bluetooth = false;
+            f.battery = false;
+            f.battery_settings = false;
+        }
+        f
+    }
+
     pub const fn factory_macros(&self) -> [u8; 2048] {
         let mut bytes = [0; 2048];
         bytes
@@ -280,23 +297,30 @@ include!(concat!(env!("OUT_DIR"), "/keyboards.rs"));
 pub fn install_artifacts() -> impl Iterator<Item = &'static str> {
     ALL.iter()
         .flat_map(|k| k.firmware)
-        .filter(|f| f.first_install.is_some() || f.nice_nano())
+        .filter(|f| f.first_install.is_some() || f.paired_uf2())
         .map(|f| (f.artifact, f.first_install.and_then(|i| i.scanner_artifact)))
         .flat_map(|(controller, scanner)| core::iter::once(controller).chain(scanner))
 }
 
-/// Layouts without a firmware target may use a USB identity shared by unrelated devices.
-pub fn find_usb(id: (u16, u16)) -> Option<&'static Keyboard> {
+pub fn demo() -> &'static Keyboard {
+    ALL.iter().find(|b| b.demo).unwrap_or(&ALL[0])
+}
+
+pub fn usb_candidates(id: (u16, u16)) -> impl Iterator<Item = &'static Keyboard> {
     ALL.iter()
-        .find(|b| !b.firmware.is_empty() && (b.usb_vendor, b.usb_product) == id)
+        .filter(move |b| !b.firmware.is_empty() && (b.usb_vendor, b.usb_product) == id)
+}
+
+pub fn find_usb(id: (u16, u16)) -> Option<&'static Keyboard> {
+    let mut matches = usb_candidates(id);
+    let board = matches.next()?;
+    matches.next().is_none().then_some(board)
 }
 
 pub fn find(vendor: &str, model: &str) -> Option<&'static Keyboard> {
-    let model = match (vendor, model) {
-        ("foostan", "corne-mini" | "corne-mini-usb") => "corne-mini-36",
-        _ => model,
-    };
-    ALL.iter().find(|k| k.vendor == vendor && k.model == model)
+    ALL.iter().find(|k| {
+        k.vendor == vendor && (k.model == model || k.aliases.iter().any(|a| a.0 == model))
+    })
 }
 
 #[cfg(test)]
@@ -359,7 +383,12 @@ mod tests {
         assert_eq!(find(BOARD.vendor, BOARD.model), Some(&BOARD));
         if BOARD.vendor == "example" {
             assert_eq!(ALL, &[BOARD]);
-            assert_eq!(BOARD.positions(), 48);
+            if BOARD.model == "large-matrix" {
+                assert_eq!(BOARD.positions(), 128);
+                assert_eq!(BOARD.factory_code(127), 11);
+            } else {
+                assert_eq!(BOARD.positions(), 48);
+            }
             if BOARD.model == "corne-42" {
                 assert_eq!(BOARD.keys.len(), 42);
                 assert_eq!(BOARD.firmware[0].display_mode, DisplayMode::Dark);
@@ -383,7 +412,7 @@ mod tests {
             let features = board.features;
             assert_eq!(features.wireless, features.bluetooth || features.rf);
             if !board.firmware.is_empty() {
-                assert_eq!(find_usb((board.usb_vendor, board.usb_product)), Some(board));
+                assert!(usb_candidates((board.usb_vendor, board.usb_product)).any(|b| b == board));
             }
         }
     }

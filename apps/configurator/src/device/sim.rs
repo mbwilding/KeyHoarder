@@ -1,11 +1,11 @@
 //! A simulated keyboard backed by the firmware's own settings model. It answers the
 //! configuration protocol without hardware, for the demo mode and for tests.
 
-use super::factory::{self, tables};
 use config_protocol::{
     self as protocol, Description, Event, LoaderState, MAX_CHUNK, MAX_MESSAGE, Reason, Request,
     Response, SaveState, Side, Table,
 };
+use keyboard_settings::table_sizes as tables;
 use keyboard_settings::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, Model};
 
 pub struct Sim {
@@ -31,24 +31,22 @@ pub struct Sim {
 
 impl Default for Sim {
     fn default() -> Self {
-        Self::new(&keyboards::DYGMA_DEFY)
+        Self::new(keyboards::demo())
     }
 }
 
 impl Sim {
     /// A keyboard of this model with its factory layers.
     pub fn new(board: &'static keyboards::Keyboard) -> Self {
-        let mut model = factory::model(board);
-        if let Some(profile) = board.firmware.iter().find(|f| f.nice_nano()) {
-            model.screens = Some(nice_view::Screens::factory(profile.display_mode));
-        }
-        let keys = (0..tables(board)[Table::Keys as usize] / 2)
+        let mut model = Model::for_board(board);
+        model.screens = board.screen_mode().map(keyboard_screens::Screens::factory);
+        let keys = (0..model.key_count())
             .map(|i| model.key(i).unwrap())
             .collect();
-        let colors = model.colors().unpack()[..tables(board)[Table::Colors as usize]].to_vec();
+        let colors = model.colors().unpack().collect();
         Self {
             board,
-            schema: keyboard_settings::Schema::for_board(board),
+            schema: model.schema(),
             model,
             keys,
             colors,
@@ -304,10 +302,12 @@ impl Sim {
                 Reason::OutOfRange,
             ),
             Request::ReadMode => Response::Mode(self.model.mode()),
-            Request::WriteMode { mode } => done(
-                self.board.features.supports_effect(mode) && self.model.set_mode(mode).is_ok(),
-                Reason::OutOfRange,
-            ),
+            Request::WriteMode { .. } if !self.board.features.lighting => {
+                Response::Rejected(Reason::Unsupported)
+            }
+            Request::WriteMode { mode } => {
+                done(self.model.set_mode(mode).is_ok(), Reason::OutOfRange)
+            }
             Request::StepMode { next } => {
                 let mode = if self.board.features.lighting {
                     keyboard_lighting::step(self.model.mode(), next, self.board.features.animations)
@@ -425,6 +425,70 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use config_client::{
+        Client, Transport,
+        model::{read_model, record, write_model},
+    };
+    use protocol::{Assembler, REPORT};
+    use std::{collections::VecDeque, io, time::Duration};
+
+    struct Hid {
+        sim: Sim,
+        request: Assembler<MAX_MESSAGE>,
+        replies: VecDeque<[u8; REPORT]>,
+    }
+
+    impl Transport for Hid {
+        fn write(&mut self, frame: &[u8; REPORT]) -> io::Result<()> {
+            if let Some(message) = self.request.push(frame).unwrap() {
+                let reply = self.sim.exchange(message.bytes).unwrap();
+                self.replies
+                    .extend(protocol::frames(message.id, false, &reply));
+            }
+            Ok(())
+        }
+
+        fn read(&mut self, _: Duration) -> io::Result<Option<[u8; REPORT]>> {
+            Ok(self.replies.pop_front())
+        }
+    }
+
+    #[test]
+    fn hid_settings_round_trip_for_every_keyboard() {
+        for board in keyboards::ALL {
+            let mut client = Client::new(Hid {
+                sim: Sim::new(board),
+                request: Assembler::default(),
+                replies: VecDeque::new(),
+            });
+            let mut device = client.describe().unwrap();
+            assert_eq!(device.matching_board(), Some(board));
+            device.tables[Table::Keys as usize] += 2;
+            assert!(device.matching_board().is_none());
+            if let Some(other) = keyboards::ALL.iter().find(|&other| other != board) {
+                assert!(matches!(
+                    write_model(&mut client, &Model::for_board(other)),
+                    Err(config_client::Error::Unexpected)
+                ));
+            }
+            let mut model = read_model(&mut client).unwrap();
+            assert_eq!(model.key_count(), board.positions() * LAYER_NAMES_COUNT);
+            assert_eq!(model.key(model.key_count()), None);
+            model.set_keys(model.key_count() - 1, &[42]).unwrap();
+            model.set_layer_name(0, "Edited").unwrap();
+            if let Some(last) = tables(board)[Table::Colors as usize].checked_sub(1) {
+                model.set_colors(last, &[15]).unwrap();
+            } else {
+                assert!(model.set_colors(0, &[1]).is_err());
+            }
+            let bytes = record(&model).unwrap();
+            let restored = Model::decode_record_for(board, &bytes).unwrap();
+            write_model(&mut client, &restored).unwrap();
+            let actual = read_model(&mut client).unwrap();
+            assert_eq!(record(&actual).unwrap(), bytes, "{}", board.model);
+        }
+    }
 
     fn ask(sim: &mut Sim, request: Request<'_>) -> Vec<u8> {
         let mut buffer = [0u8; MAX_MESSAGE];

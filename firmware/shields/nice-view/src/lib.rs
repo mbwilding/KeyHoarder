@@ -1,38 +1,39 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod canvas;
 #[cfg(test)]
 mod render_tests;
 
-use canvas::Canvas;
-pub use keyboard_drivers::ls011b7dh03::Frame;
+use keyboard_drivers::ls011b7dh03::Frame as PanelFrame;
 use keyboard_drivers::ls011b7dh03::Panel;
+#[cfg(test)]
 use keyboard_links::Status;
 pub use keyboard_screens::*;
 
 pub const INVERSION_MS: u64 = 33;
-pub const FRAME_MS: u64 = 2 * INVERSION_MS;
+#[derive(Clone, PartialEq, Eq)]
+pub struct Frame(PanelFrame);
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub enum View {
-    #[default]
-    Starting,
-    Unpaired,
-    Slots([bool; 5]),
-    Host(Status),
-    Wireless {
-        status: Status,
-        active: bool,
-        saved: bool,
-        usb: bool,
-    },
-    Right {
-        signal_percent: Option<u8>,
-        level: Option<u8>,
-        millivolts: u16,
-        usb: bool,
-    },
+impl Frame {
+    pub const WHITE: Self = Self(PanelFrame::WHITE);
+    pub fn white(&self, x: usize, y: usize) -> bool {
+        self.0.white(x, y)
+    }
+}
+
+impl Surface for Frame {
+    fn clear(&mut self) {
+        *self = Self::WHITE
+    }
+    fn invert(&mut self) {
+        self.0.invert()
+    }
+    fn white(&self, x: usize, y: usize) -> bool {
+        self.0.white(usize::from(HEIGHT) - 1 - y, x)
+    }
+    fn pixel(&mut self, x: usize, y: usize, white: bool) {
+        self.0.pixel(usize::from(HEIGHT) - 1 - y, x, white)
+    }
 }
 
 pub struct Screen {
@@ -90,109 +91,7 @@ impl Screen {
             view.draw(&mut self.image, layout, phase);
             self.previous = Some((view, phase));
         }
-        self.panel.update(&self.image)
-    }
-}
-
-impl View {
-    pub fn render(self, frame: &mut Frame) {
-        self.render_mode(frame, DisplayMode::default());
-    }
-
-    pub fn render_mode(self, frame: &mut Frame, mode: DisplayMode) {
-        self.render_at(frame, mode, 0);
-    }
-
-    pub fn render_at(self, frame: &mut Frame, mode: DisplayMode, now_ms: u64) {
-        self.render_layout(frame, &self.factory(mode), now_ms);
-    }
-
-    fn factory(self, mode: DisplayMode) -> Layout {
-        Layout::factory(matches!(self, Self::Right { .. }), mode)
-    }
-
-    pub fn render_layout(self, frame: &mut Frame, layout: &Layout, now_ms: u64) {
-        self.draw(frame, layout, self.phase(layout, now_ms));
-    }
-
-    pub fn page(self) -> Page {
-        match self {
-            Self::Starting => Page::Startup,
-            Self::Unpaired => Page::Setup,
-            Self::Slots(_) => Page::Bluetooth,
-            _ => Page::Main,
-        }
-    }
-
-    pub fn positioned(self, mut w: Widget) -> Widget {
-        if w.centre_idle && w.kind == Kind::Connection {
-            let has_signal = match self {
-                Self::Right { signal_percent, .. } => signal_percent.is_some(),
-                Self::Host(st) | Self::Wireless { status: st, .. } => {
-                    st.online
-                        && matches!(
-                            st.host,
-                            keyboard_links::Host::Bluetooth {
-                                rssi_dbm: Some(_),
-                                ..
-                            }
-                        )
-                }
-                _ => false,
-            };
-            if !has_signal {
-                w.x = (WIDTH - w.size().0) / 2;
-            }
-        }
-        w
-    }
-
-    fn phase(self, layout: &Layout, now_ms: u64) -> (u8, u8) {
-        if !layout.enabled {
-            return (0, 0);
-        }
-        let widgets = layout.page(self.page());
-        let contains = |kind| widgets.iter().flatten().any(|w| w.kind == kind);
-        let logo = if contains(Kind::Logo) {
-            ((now_ms / FRAME_MS) % 24) as u8
-        } else {
-            0
-        };
-        (
-            logo,
-            if contains(Kind::Picture) {
-                layout.media.frame(now_ms)
-            } else {
-                0
-            },
-        )
-    }
-
-    fn draw(self, frame: &mut Frame, layout: &Layout, phase: (u8, u8)) {
-        *frame = Frame::WHITE;
-        if !layout.enabled {
-            return;
-        }
-        let mut c = Canvas(frame);
-        let widgets = layout.page(self.page());
-        for &widget in widgets.iter().flatten() {
-            if !widget.kind.shape()
-                && widget.kind != Kind::SlotMark
-                && widget.valid(matches!(self, Self::Right { .. }))
-            {
-                c.widget(self.positioned(widget), self, phase, &layout.media);
-            }
-        }
-        for &widget in widgets.iter().flatten() {
-            let marked = widget.kind == Kind::SlotMark
-                && matches!(self, Self::Slots(values) if values[usize::from(widget.slot-1)]);
-            if (widget.kind.shape() || marked) && widget.valid(false) {
-                c.shape(widget);
-            }
-        }
-        if layout.mode == DisplayMode::Dark {
-            frame.invert();
-        }
+        self.panel.update(&self.image.0)
     }
 }
 
@@ -392,11 +291,11 @@ mod tests {
             usb: true,
         };
         right(Some(100)).render(&mut image);
-        panel.update(&image);
+        panel.update(&image.0);
         right(None).render(&mut image);
-        let data = panel.update(&image);
+        let data = panel.update(&image.0);
         assert!((25..1498).contains(&data.len()));
-        assert_eq!(panel.update(&image).len(), 2);
+        assert_eq!(panel.update(&image.0).len(), 2);
         let before = image.clone();
         View::Right {
             signal_percent: None,
@@ -521,4 +420,14 @@ mod layout_tests {
             assert!(Layout::decode(&data[1..], right).is_none());
         }
     }
+}
+
+#[test]
+fn corne_portrait_corners_map_to_the_mounted_panel() {
+    let mut frame = Frame::WHITE;
+    Canvas(&mut frame).rect(0, 0, 1, 1, false);
+    assert!(!frame.white(159, 0));
+    assert!(frame.white(0, 67));
+    Canvas(&mut frame).rect(67, 159, 1, 1, false);
+    assert!(!frame.white(0, 67));
 }

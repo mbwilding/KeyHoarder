@@ -19,7 +19,8 @@ Use a desktop with graphics support for the GUI. For live Linux access, see [ude
 
 | Directory | Contents |
 | --- | --- |
-| [apps](apps) | The Configurator, installers and website builder |
+| [apps](apps) | The Configurator and website builder |
+| [installers](installers) | Firmware validation, installation, updates and recovery |
 | [crates](crates) | Shared keyboard, configuration and firmware libraries |
 | [crates/dygma](crates/dygma) | Dygma device definitions, protocols, connections and firmware loaders |
 | [keyboards](keyboards) | Keyboard manifests, layouts and hardware profiles |

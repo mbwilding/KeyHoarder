@@ -1,6 +1,15 @@
 # Configuration protocol
 
-The desktop and web apps use the same framed HID requests for editing. The browser uses WebHID. The Defy installer can use Web Serial for stock firmware and loader operations. STM32 DFU uses WebUSB. Neither installer transport is used to edit a running keyboard.
+The desktop and web apps send the same configuration messages over HID. The build selects how the app accesses HID.
+
+| Client | Live editing |
+| --- | --- |
+| [Desktop app](../crates/config-client/src/hid.rs) | Native HID through `hidraw` on Linux and `hidapi` on Windows and macOS |
+| [Browser](../apps/configurator/src/device/web/transport.rs) | WebHID through `navigator.hid`. Without WebHID, virtual keyboards still work and **Connect USB** is hidden. |
+
+The browser has no WebUSB fallback for live editing. [STM32 DFU](../installers/src/dfu/web.rs) uses WebUSB to access the bootloader. The [Defy installer](../installers/src/dygma/web.rs) uses Web Serial for stock firmware and loader operations. The [browser test](../apps/configurator/tests/web.cjs) checks that discovery never requests WebUSB, even when WebHID is unavailable.
+
+USB vendor and product IDs narrow the [catalogue](keyboards.md#registry) to candidate keyboards. The [connection check](../apps/configurator/src/app/session.rs) uses `Describe` to identify the model and [validate its settings layout](../crates/config-client/src/model.rs) before loading settings. An unknown or incompatible device stops the connection.
 
 ## Interface
 
@@ -10,7 +19,9 @@ Use one configuration client per keyboard at a time. Paired Bluetooth connection
 
 ## Frames and messages
 
-The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by the firmware and every client. Each report is one frame. Its header holds flags (first, last, event), a 16 bit request ID, a sequence number and the payload length, followed by up to 59 payload bytes. A message is a postcard encoding of a request, response or event, split across frames. Messages are limited to 512 bytes and table slices to 448 bytes. A frame out of sequence, from another request or past the limit drops the partial message, and the next first frame starts cleanly.
+The [`config-protocol`](../crates/config-protocol/src/lib.rs) crate is shared by the firmware and every client. Each report is one frame. The five header bytes hold flags (first, last, event), a 16 bit request ID, a sequence number and the payload length. USB carries up to 59 payload bytes per frame. [Bluetooth](../crates/config-protocol/src/bluetooth.rs) uses report ID 5 and carries up to 15 payload bytes in each 20 byte report.
+
+A message is a postcard encoding of a request, response or event, split across frames. Messages are limited to 512 bytes and table slices to 448 bytes. A frame out of sequence, from another request or past the limit drops the partial message, and the next first frame starts cleanly.
 
 | Request | Reply |
 | --- | --- |

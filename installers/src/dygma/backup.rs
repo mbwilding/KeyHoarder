@@ -81,7 +81,7 @@ pub struct Backup {
 pub(super) type Settings = BTreeMap<&'static str, Vec<u16>>;
 
 pub(super) fn commands(target: Target) -> impl Iterator<Item = (&'static str, usize)> {
-    let model = Model::default();
+    let model = Model::for_board(target.keyboard);
     let board = target.keyboard;
     FIELDS
         .iter()
@@ -148,7 +148,7 @@ impl Backup {
             }
         }
         let invalid = || "The keyboard settings are incompatible with this firmware.".to_string();
-        let mut model = Model::default();
+        let mut model = Model::for_board(target.keyboard);
         for &(name, field) in FIELDS {
             let value = match field {
                 // HACK: These always seem to auto enable

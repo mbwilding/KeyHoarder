@@ -282,7 +282,7 @@ pub(crate) fn sample(s: &State, view: View) -> Content {
                 content.held([0; config_protocol::KEY_BYTES]);
                 return content;
             }
-            let layout = &keyboards::DYGMA_DEFY;
+            let layout = keyboards::demo();
             let mut faces = vec![Face::default(); layout.positions()];
             for key in layout.keys {
                 faces[layout.index(key)].led = key
@@ -395,7 +395,7 @@ fn preview(s: &State, cx: &mut Cx<State>) -> El {
 
 #[test]
 fn only_the_keyboard_is_visible_without_a_background() {
-    let layout = &keyboards::DYGMA_DEFY;
+    let layout = keyboards::demo();
     let mut state = State::new();
     state.connect_virtual(layout);
     let env = rune::Env {

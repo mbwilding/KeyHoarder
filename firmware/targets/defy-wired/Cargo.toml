@@ -15,9 +15,11 @@ device = []
 
 [build-dependencies]
 keyboards.workspace = true
+dygma-device.workspace = true
 
 [dependencies]
 keyboards.workspace = true
+dygma-device.workspace = true
 keyboard-settings.workspace = true
 usb-composite = { workspace = true, features = ["first-save"] }
 settings-store.workspace = true

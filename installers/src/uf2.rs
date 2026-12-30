@@ -83,7 +83,7 @@ pub fn halves(board: &keyboards::Keyboard) -> Option<[&'static keyboards::Firmwa
         board
             .firmware
             .iter()
-            .find(|f| f.board == half && f.nice_nano())
+            .find(|f| f.board == half && f.paired_uf2())
     };
     Some([find("left")?, find("right")?])
 }
@@ -122,7 +122,7 @@ impl Image {
         block[20..24].copy_from_slice(&((last / BLOCK) as u32).to_le_bytes());
         bytes.append(&mut block);
         let count = (bytes.len() / BLOCK) as u32;
-        for chunk in bytes.chunks_exact_mut(BLOCK) {
+        for chunk in bytes.as_chunks_mut::<BLOCK>().0 {
             chunk[24..28].copy_from_slice(&count.to_le_bytes());
         }
         Self(bytes)
@@ -133,7 +133,9 @@ impl Image {
             return None;
         }
         let raw: Vec<_> = bytes
-            .chunks_exact(BLOCK)
+            .as_chunks::<BLOCK>()
+            .0
+            .iter()
             .flat_map(|b| b[32..32 + PAYLOAD].iter().copied())
             .collect();
         (nice_nano(&raw, artifact).ok()? == bytes).then_some(Self(bytes))
@@ -290,7 +292,13 @@ fn local_pairing_only_writes_the_dedicated_page() {
         let personalised = source.paired(&pair);
         assert_eq!(source.bytes(), public);
         assert!(Image::check(personalised.bytes().to_vec(), side).is_none());
-        for (i, block) in personalised.bytes().chunks_exact(BLOCK).enumerate() {
+        for (i, block) in personalised
+            .bytes()
+            .as_chunks::<BLOCK>()
+            .0
+            .iter()
+            .enumerate()
+        {
             let word = |at: usize| u32::from_le_bytes(block[at..at + 4].try_into().unwrap());
             assert_eq!(word(24), 3);
             assert_eq!(word(20), i as u32);

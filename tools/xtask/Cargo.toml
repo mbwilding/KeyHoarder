@@ -10,11 +10,10 @@ serde_json.workspace = true
 dygma-half-loader.workspace = true
 dygma-device.workspace = true
 firmware-manifest.workspace = true
-firmware-installer = { path = "../../apps/configurator/installers", default-features = false }
+firmware-installer = { path = "../../installers", default-features = false }
 object = { version = "0.41", default-features = false, features = ["read_core", "elf", "std", "unaligned"] }
 sha2.workspace = true
 firmware-tools.workspace = true
 moonlander-tools.workspace = true
 neuron-inspect.workspace = true
-keyboard-bluetooth.workspace = true
-keyboards.workspace = true
+keyboards = { workspace = true, features = ["permissions"] }

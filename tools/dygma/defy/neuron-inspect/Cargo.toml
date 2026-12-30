@@ -1,5 +1,6 @@
 [package]
 name = "neuron-inspect"
+default-run = "neuron-inspect"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -46,6 +47,8 @@ serde_json = { workspace = true, optional = true }
 embassy-futures = { workspace = true, optional = true }
 
 [dev-dependencies]
+config-client = { workspace = true, features = ["model"] }
+keyboards.workspace = true
 defy-tools.workspace = true
 config-protocol.workspace = true
 dygma-neuron-loader.workspace = true

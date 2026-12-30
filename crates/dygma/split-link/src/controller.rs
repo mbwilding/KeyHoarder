@@ -1,9 +1,9 @@
 use crate::{
     Matrix,
-    delivery::Display,
     wired::{Peers, Port, Telemetry},
 };
 use dygma_protocol::{Error, Packet, Side, spi::Link};
+use keyboard_engine::delivery::Display;
 
 pub type Controller = SplitController<false>;
 pub type WiredNeuron = SplitController<true>;
@@ -136,8 +136,7 @@ impl<const WIRED_ONLY: bool> SplitController<WIRED_ONLY> {
         rx: &[u8],
         display: &mut Display,
     ) -> Result<(), Error> {
-        self.wired
-            .mark_lighting(core::mem::take(&mut display.dirty), display.sleep.take());
+        self.wired.mark_lighting(display);
         self.finish(port, now_ms, rx, Some(display))
     }
 

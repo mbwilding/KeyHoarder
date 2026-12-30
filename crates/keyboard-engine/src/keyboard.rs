@@ -6,7 +6,7 @@ mod macro_layers;
 mod macro_reports;
 mod oneshot;
 
-use crate::geometry::{COLUMNS, KEYS, LAYERS, POSITIONS, ROWS};
+use crate::geometry::{CAPACITY, COLUMNS, KEYS, LAYERS, POSITIONS, ROWS};
 #[cfg(test)]
 use crate::layout::{MOVE, SHIFT, TOGGLE};
 use crate::{
@@ -86,7 +86,7 @@ fn reaches_idle(code: u16) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Transparency([u16; 50]);
+pub struct Transparency([u16; CAPACITY.keys.div_ceil(16)]);
 
 impl Default for Transparency {
     fn default() -> Self {
@@ -95,18 +95,20 @@ impl Default for Transparency {
 }
 
 impl Transparency {
-    pub const FACTORY: Self = {
+    pub const FACTORY: Self = Self::for_board(&keyboards::BOARD);
+
+    pub const fn for_board(board: &keyboards::Keyboard) -> Self {
         let mut mask = Self::new();
         let mut i = 0;
-        while i < KEYS {
-            mask.set(i, default_code(i));
+        while i < crate::geometry::LAYERS * board.positions() {
+            mask.set(i, board.factory_code(i));
             i += 1;
         }
         mask
-    };
+    }
 
     pub const fn new() -> Self {
-        Self([0; 50])
+        Self([0; CAPACITY.keys.div_ceil(16)])
     }
 
     pub const fn set(&mut self, index: usize, code: u16) {

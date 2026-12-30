@@ -2,16 +2,21 @@
 
 use crate::{Client, Device, Error, Result, Transport};
 use config_protocol::Table;
-use keyboard_settings::{LAYER_NAMES_COUNT, MAX_RECORD, Model};
+use keyboard_settings::{
+    LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, Model, Schema, table_sizes,
+};
 
-const TABLES: [(Table, usize); 6] = [
-    (Table::MultiActions, 774 * 2),
-    (Table::Keys, 800 * 2),
-    (Table::Chords, 289 * 2),
-    (Table::Macros, 2048),
-    (Table::Palette, 64),
-    (Table::Colors, 1780),
-];
+impl Device {
+    pub fn matching_board(&self) -> Option<&'static keyboards::Keyboard> {
+        let board = keyboards::find(&self.vendor, &self.model)?;
+        (self.protocol == config_protocol::VERSION
+            && (self.rows, self.columns) == (board.rows, board.columns)
+            && usize::from(self.layers) == LAYER_NAMES_COUNT
+            && usize::from(self.layer_name_bytes) == LAYER_NAME_BYTES
+            && self.tables.map(usize::from) == table_sizes(board))
+        .then_some(board)
+    }
+}
 
 fn words(bytes: &[u8]) -> Vec<u16> {
     bytes
@@ -22,22 +27,44 @@ fn words(bytes: &[u8]) -> Vec<u16> {
         .collect()
 }
 
+pub fn apply_table(
+    model: &mut Model,
+    table: Table,
+    offset: usize,
+    data: &[u8],
+) -> std::result::Result<(), keyboard_settings::Rejected> {
+    if !offset.is_multiple_of(table.unit())
+        || !data.len().is_multiple_of(table.unit())
+        || offset
+            .checked_add(data.len())
+            .is_none_or(|end| end > table_sizes(model.board())[table as usize])
+    {
+        return Err(keyboard_settings::Rejected);
+    }
+    match table {
+        Table::MultiActions => model.set_multi_actions(offset / 2, &words(data)),
+        Table::Keys => model.set_keys(offset / 2, &words(data)),
+        Table::Chords => model.set_chord_words(offset / 2, &words(data)),
+        Table::Macros => model.set_macros(offset, data),
+        Table::Palette => model.set_palette(offset, data),
+        Table::Colors => model.set_colors(offset, data),
+    }
+}
+
 fn check<T: Transport>(
     client: &mut Client<T>,
     device: &Device,
+    schema: Schema,
 ) -> Result<Vec<(u16, crate::Scalar)>> {
-    if device.tables != [1600, 1548, 578, 2048, 64, 1780] {
-        return Err(Error::Unexpected);
-    }
     let scalars: Vec<_> = (0..device.scalars)
         .zip(client.scalars(device.scalars)?)
         .filter(|(_, s)| !crate::retired_scalar(&s.name, s.min, s.max))
         .collect();
-    if scalars.len() != Model::scalar_count() {
+    if scalars.len() != schema.fields().len() {
         return Err(Error::Unexpected);
     }
     for (index, (_, scalar)) in scalars.iter().enumerate() {
-        if Model::scalar_info(index) != Some((&scalar.name, scalar.min, scalar.max)) {
+        if schema.info(index) != Some((&scalar.name, scalar.min, scalar.max)) {
             return Err(Error::Unexpected);
         }
     }
@@ -46,32 +73,28 @@ fn check<T: Transport>(
 
 pub fn read_model<T: Transport>(client: &mut Client<T>) -> Result<Model> {
     let device = client.describe()?;
-    let scalars = check(client, &device)?;
-    let mut model = Model::default();
-    let reject = |_: &str| Error::Malformed;
-    for (table, len) in TABLES {
-        let data = client.read_table(table, len)?;
-        let result = match table {
-            Table::MultiActions => model.set_multi_actions(0, &words(&data)),
-            Table::Keys => model.set_keys(0, &words(&data)),
-            Table::Chords => model.set_chord_words(0, &words(&data)),
-            Table::Macros => model.set_macros(0, &data),
-            Table::Palette => model.set_palette(0, &data),
-            Table::Colors => model.set_colors(0, &data),
-        };
-        result.map_err(|_| reject("table"))?;
+    let board = device.matching_board().ok_or(Error::Unexpected)?;
+    let mut model = Model::for_board(board);
+    let scalars = check(client, &device, model.schema())?;
+    for table in WRITE_ORDER {
+        let data = client.read_table(table, device.table_len(table))?;
+        apply_table(&mut model, table, 0, &data).map_err(|_| Error::Malformed)?;
     }
     for (index, (_, scalar)) in scalars.iter().enumerate() {
         model
             .set_scalar(index, scalar.value)
-            .map_err(|_| reject(&scalar.name))?;
+            .map_err(|_| Error::Malformed)?;
     }
-    model.set_mode(client.mode()?).map_err(|_| reject("mode"))?;
+    if board.features.lighting {
+        model
+            .set_mode(client.mode()?)
+            .map_err(|_| Error::Malformed)?;
+    }
     for layer in 0..LAYER_NAMES_COUNT {
         let name = client.layer_name(layer as u8)?;
         model
             .set_layer_name(layer, &name)
-            .map_err(|_| reject("layer name"))?;
+            .map_err(|_| Error::Malformed)?;
     }
     model.set_default_layer(client.default_layer()?.into());
     model.set_keyscan(client.keyscan()?);
@@ -88,31 +111,36 @@ pub const WRITE_ORDER: [Table; 6] = [
     Table::Colors,
 ];
 
-pub fn table_data(model: &Model, table: Table, positions: usize) -> Vec<u8> {
+pub fn table_data(model: &Model, table: Table) -> Vec<u8> {
     let bytes = |w: &[u16]| w.iter().flat_map(|v| v.to_le_bytes()).collect();
     match table {
         Table::MultiActions => bytes(model.multi_actions()),
-        Table::Keys => (0..positions)
-            .flat_map(|i| model.key(i).unwrap_or(0).to_le_bytes())
+        Table::Keys => (0..model.key_count())
+            .flat_map(|i| model.key(i).unwrap().to_le_bytes())
             .collect(),
         Table::Chords => bytes(model.chords()),
         Table::Macros => model.macros().to_vec(),
         Table::Palette => model.palette().to_vec(),
-        Table::Colors => model.colors().unpack().to_vec(),
+        Table::Colors => model.colors().unpack().collect(),
     }
 }
 
 pub fn write_model<T: Transport>(client: &mut Client<T>, model: &Model) -> Result<()> {
     let device = client.describe()?;
-    let scalars = check(client, &device)?;
-    let len = device.tables[Table::Keys as usize] as usize / 2;
+    let board = device.matching_board().ok_or(Error::Unexpected)?;
+    if board != model.board() {
+        return Err(Error::Unexpected);
+    }
+    let scalars = check(client, &device, model.schema())?;
     for table in WRITE_ORDER {
-        client.write_table(table, &table_data(model, table, len))?;
+        client.write_table(table, &table_data(model, table))?;
     }
     for (index, (wire, _)) in scalars.into_iter().enumerate() {
         client.write_scalar(wire, model.scalar(index).ok_or(Error::Unexpected)?)?;
     }
-    client.write_mode(model.mode())?;
+    if board.features.lighting {
+        client.write_mode(model.mode())?;
+    }
     for layer in 0..LAYER_NAMES_COUNT {
         client.write_layer_name(layer as u8, model.layer_name(layer).unwrap_or(""))?;
     }

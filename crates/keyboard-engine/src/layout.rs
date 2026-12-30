@@ -59,10 +59,14 @@ pub const fn default_code(index: usize) -> u16 {
 
 /// The factory key table of `keyboard.toml`.
 pub const fn default_keys() -> [u16; crate::geometry::KEYS] {
-    let mut keys = [0; crate::geometry::KEYS];
+    keys_for(&keyboards::BOARD)
+}
+
+pub const fn keys_for<const N: usize>(board: &keyboards::Keyboard) -> [u16; N] {
+    let mut keys = [0; N];
     let mut i = 0;
-    while i < keys.len() {
-        keys[i] = default_code(i);
+    while i < crate::geometry::LAYERS * board.positions() {
+        keys[i] = board.factory_code(i);
         i += 1;
     }
     keys
@@ -70,8 +74,12 @@ pub const fn default_keys() -> [u16; crate::geometry::KEYS] {
 
 /// The factory palette of `keyboard.toml` as RGBW bytes.
 pub const fn default_palette() -> [u8; crate::geometry::PALETTE_BYTES] {
-    let palette = keyboards::BOARD.palette;
-    let mut out = [0; crate::geometry::PALETTE_BYTES];
+    palette_for(&keyboards::BOARD)
+}
+
+pub const fn palette_for<const N: usize>(board: &keyboards::Keyboard) -> [u8; N] {
+    let palette = board.palette;
+    let mut out = [0; N];
     let mut i = 0;
     while i < out.len() && i / 4 < palette.len() {
         out[i] = palette[i / 4][i % 4];

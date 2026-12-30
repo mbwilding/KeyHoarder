@@ -14,7 +14,9 @@ use crate::entries::{
 #[cfg(feature = "key-confirm")]
 pub mod boot_key;
 mod model;
-pub use model::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, LayerNames, MAX_RECORD, Model, Rejected};
+pub use model::{
+    LAYER_NAME_BYTES, LAYER_NAMES_COUNT, LayerNames, MAX_RECORD, Model, Rejected, record_capacity,
+};
 pub mod settings;
 #[cfg(feature = "screens")]
 pub use keyboard_screens::{Layout as ScreenLayout, Screens};
@@ -28,6 +30,7 @@ use crate::{
 };
 pub use settings::{Field, SCHEMA, Schema, Settings};
 use tables::Tables;
+pub use tables::table_sizes;
 
 const NO_LAYER: u8 = 0x7e;
 

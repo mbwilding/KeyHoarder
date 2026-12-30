@@ -1,6 +1,7 @@
 schema = 1
 
 [keyboard]
+aliases = [{ model = "corne-mini" }, { model = "corne-mini-usb", usb_only = true }]
 vendor = "foostan"
 model = "corne-mini-36"
 name = "Corne Mini"

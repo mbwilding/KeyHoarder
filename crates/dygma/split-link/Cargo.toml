@@ -5,12 +5,15 @@ edition.workspace = true
 publish.workspace = true
 
 [features]
+maintenance = ["dep:config-protocol", "dep:usb-composite", "usb-composite/maintenance"]
 dock-replay = ["rf-replay"]
 host-model = ["keyboard-engine/host-model"]
 rf-replay = ["keyboard-engine/wireless"]
 spi-diagnostics = ["dep:dygma-device"]
 
 [dependencies]
+config-protocol = { workspace = true, optional = true }
+usb-composite = { workspace = true, optional = true }
 keyboard-links = { workspace = true, features = ["voltage"] }
 dygma-device = { workspace = true, optional = true }
 dygma-protocol.workspace = true

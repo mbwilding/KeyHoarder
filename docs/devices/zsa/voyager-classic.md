@@ -29,7 +29,7 @@ Use this procedure to restore ZSA firmware or recover if an interrupted installa
 
 ## Hardware reference
 
-The [DFU installer](../../../apps/configurator/installers/src/dfu.rs) expects loader ID `3297:0791` and 124 pages of 2 KiB starting at `0x08002000`. Ignition occupies the first 8 KiB of flash, outside this range. The installer checks the memory map and installed firmware, then rechecks the contents before erasing any pages. It writes only the pages needed by the application and verifies all exposed pages before restarting.
+The [DFU installer](../../../installers/src/dfu.rs) expects loader ID `3297:0791` and 124 pages of 2 KiB starting at `0x08002000`. Ignition occupies the first 8 KiB of flash, outside this range. The installer checks the memory map and installed firmware, then rechecks the contents before erasing any pages. It writes only the pages needed by the application and verifies all exposed pages before restarting.
 
 ## Key order
 

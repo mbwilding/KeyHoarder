@@ -1,5 +1,5 @@
 use super::*;
-use nice_view::{DisplayMode, Kind, Layout, Screens};
+use keyboard_screens::{DisplayMode, Kind, Layout, Screens};
 
 fn setup() -> State {
     let mut s = State::new();
@@ -192,9 +192,9 @@ fn top_bar_opens_screens_and_imported_gif_survives_a_reload() {
     assert_eq!(right.widgets[3].unwrap().kind, Kind::Picture);
     assert_eq!(right.media.frames(), 2);
     assert!(right.animated());
-    let mut a = nice_view::Frame::WHITE;
-    let mut b = nice_view::Frame::WHITE;
-    let view = nice_view::View::Right {
+    let mut a = crate::device::display::Frame::WHITE;
+    let mut b = crate::device::display::Frame::WHITE;
+    let view = crate::device::display::View::Right {
         signal_percent: None,
         level: None,
         millivolts: 0,
@@ -235,7 +235,7 @@ fn dropping_a_picture_targets_the_half_under_the_pointer() {
         click(&mut rt, "screen/remove");
         assert_eq!(
             screens(&rt.state).layouts[side].media,
-            nice_view::Media::EMPTY
+            keyboard_screens::Media::EMPTY
         );
         click(&mut rt, "screen/reset");
         assert_eq!(screens(&rt.state), original);
@@ -276,7 +276,7 @@ fn strip_has_independent_hit_targets_and_logo_resizes_without_moving_other_compo
 
 #[test]
 fn compose_custom_screens_and_restore_only_the_selected_one() {
-    use nice_view::Page as Screen;
+    use keyboard_screens::Page as Screen;
     let mut rt = sized(setup(), (1360., 1040.));
     let initial = screens(&rt.state);
     click(&mut rt, "screen/page/Bluetooth");

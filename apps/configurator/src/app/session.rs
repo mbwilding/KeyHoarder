@@ -171,7 +171,10 @@ impl State {
         }
         self.saving = false;
         self.cancel_discard();
-        if matches!(self.flash, super::Flash::Key | super::Flash::CheckingNeuron) {
+        if matches!(
+            self.flash,
+            super::Flash::Key | super::Flash::CheckingController
+        ) {
             return self.fail_flash(&failure);
         }
         self.notify(Tone::Bad, failure);
@@ -203,7 +206,7 @@ impl State {
         self.cancel_flash();
         if matches!(
             self.flash,
-            super::Flash::Downloading | super::Flash::CheckingNeuron
+            super::Flash::Downloading | super::Flash::CheckingController
         ) {
             self.flash = super::Flash::Idle;
         }
@@ -287,7 +290,7 @@ impl State {
 
     /// Connects to the built in simulated keyboard.
     pub fn connect_demo(&mut self) {
-        self.connect_virtual(&keyboards::DYGMA_DEFY);
+        self.connect_virtual(keyboards::demo());
     }
 
     /// Connects to a simulated keyboard of this model.
@@ -460,16 +463,20 @@ impl State {
                     app_protocol = protocol::VERSION
                 ));
             }
-            if let Some(usb) = s.device.as_ref().and_then(|found| found.id)
-                && let Some(board) = keyboards::find_usb(usb)
-                && (board.vendor, board.model) != (d.vendor, d.model)
+            let device = Device::from(d);
+            let Some(board) = device.matching_board() else {
+                return s.connect_failed(tr!("native.unknown_keyboard").into());
+            };
+            if let Some(found) = &s.device
+                && !found.bluetooth
+                && let Some(usb) = found.id
+                && !keyboards::usb_candidates(usb).any(|b| b == board)
             {
                 return s.connect_failed(tr!(
                     "session.the_keyboard_reported_a_different_model_than",
-                    board_display_name = board.display_name
+                    board_display_name = found.name
                 ));
             }
-            let device = Device::from(d);
             let chip = d.chip_id;
             s.kb = Some(Keyboard::new(device.clone()));
             s.send(&Request::Snapshot, move |s, r| {

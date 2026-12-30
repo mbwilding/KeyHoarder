@@ -384,8 +384,8 @@ mod tests {
 
     #[test]
     fn controller_timing_reaches_the_scanner() {
-        use dygma_split_link::half_lighting::HalfLighting;
-        use keyboard_engine::{delivery::Display, lighting::Update};
+        use dygma_split_link::half_lighting::{HalfLighting, Update};
+        use keyboard_engine::delivery::Display;
         use keyboard_settings::Model;
 
         let mut model = Model::default();

@@ -1,5 +1,4 @@
-//! Matrix sizes of the keyboard this build is for. A row is a 16 bit map, so a board has at
-//! most 16 columns, and the key tables hold ten layers of at most 80 positions.
+//! Matrix and table sizes for the selected keyboard and the host catalogue.
 
 pub const LIGHTING: bool = keyboards::BOARD.features.lighting;
 pub const ANIMATIONS: bool = keyboards::BOARD.features.animations;
@@ -7,16 +6,51 @@ pub const ROWS: usize = keyboards::BOARD.rows as usize;
 pub const COLUMNS: usize = keyboards::BOARD.columns as usize;
 pub const POSITIONS: usize = ROWS * COLUMNS;
 
-const _: () = assert!(COLUMNS <= 16 && POSITIONS <= 80);
-
 /// Layers the key and color tables hold.
 pub const LAYERS: usize = 10;
-/// Words in the key table.
 pub const KEYS: usize = LAYERS * POSITIONS;
-/// Bytes in the color table: a palette entry per LED and layer.
-pub const COLORS: usize = if LIGHTING {
-    LAYERS * keyboards::BOARD.leds as usize
-} else {
-    0
+pub const COLORS: usize = Sizes::for_board(&keyboards::BOARD).colors;
+pub const PALETTE_BYTES: usize = Sizes::for_board(&keyboards::BOARD).palette;
+
+pub struct Sizes {
+    pub keys: usize,
+    pub colors: usize,
+    pub palette: usize,
+}
+
+impl Sizes {
+    pub const fn for_board(board: &keyboards::Keyboard) -> Self {
+        let lighting = board.features.lighting;
+        Self {
+            keys: LAYERS * board.positions(),
+            colors: if lighting {
+                LAYERS * board.leds as usize
+            } else {
+                0
+            },
+            palette: if lighting { 64 } else { 0 },
+        }
+    }
+}
+
+/// Host tools edit every keyboard in the catalogue. Firmware includes only its own board.
+pub const CAPACITY: Sizes = {
+    let mut sizes = Sizes::for_board(&keyboards::BOARD);
+    let mut i = 0;
+    while i < keyboards::ALL.len() {
+        let board = &keyboards::ALL[i];
+        let next = Sizes::for_board(board);
+        assert!(board.columns <= u16::BITS as u8 && board.rows <= 8);
+        if next.keys > sizes.keys {
+            sizes.keys = next.keys;
+        }
+        if next.colors > sizes.colors {
+            sizes.colors = next.colors;
+        }
+        if next.palette > sizes.palette {
+            sizes.palette = next.palette;
+        }
+        i += 1;
+    }
+    sizes
 };
-pub const PALETTE_BYTES: usize = if LIGHTING { 64 } else { 0 };

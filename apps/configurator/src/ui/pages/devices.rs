@@ -596,7 +596,7 @@ fn welcome(p: &Palette, width: f32, height: f32) -> El {
     } else {
         (width * 0.41).min(height.max(400.))
     };
-    let board = &keyboards::DYGMA_DEFY;
+    let board = keyboards::demo();
     let preview = keyboard::thumbnail_with(p, board, [w, w * 0.44], |index| {
         let colour = board
             .keys
@@ -629,10 +629,10 @@ fn welcome(p: &Palette, width: f32, height: f32) -> El {
     let preview = col().items_center().gap(12.).child(preview).child(
         controls::outline(
             p,
-            "try-defy",
-            tr!("devices.try_a_virtual_defy_wireless"),
+            "try-demo",
+            &tr!("manager.name_virtual", name = board.display_name),
             true,
-            |s| s.add_virtual(&keyboards::DYGMA_DEFY),
+            |s| s.add_virtual(keyboards::demo()),
         )
         .px(10.),
     );
@@ -694,7 +694,7 @@ pub fn details(editor: &State, p: &Palette, height: f32) -> Option<El> {
         .child(fact(p, tr!("devices.host_link"), s.connection_label()))
         .child(fact(
             p,
-            if s.focus_target().is_some() {
+            if s.live_target().is_some() {
                 tr!("devices.neuron_firmware")
             } else {
                 tr!("devices.firmware")

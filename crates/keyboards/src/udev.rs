@@ -1,4 +1,5 @@
-use keyboards::{Advertisement, InstallDriver};
+use crate::{Advertisement, InstallDriver};
+use std::{borrow::ToOwned, boxed::Box, format, string::String};
 use std::{collections::BTreeSet, fmt::Write};
 
 pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
@@ -6,7 +7,7 @@ pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
     let mut ports = BTreeSet::new();
     let mut bluetooth = BTreeSet::new();
     let mut shared = BTreeSet::new();
-    for board in keyboards::ALL.iter().filter(|b| !b.firmware.is_empty()) {
+    for board in crate::ALL.iter().filter(|b| !b.firmware.is_empty()) {
         if board.features.bluetooth {
             for slot in 0..keyboard_bluetooth::bonds::COUNT {
                 let ad = board.bluetooth_advertisement(Some(slot as u8), false);
@@ -20,12 +21,17 @@ pub fn rules() -> Result<String, Box<dyn std::error::Error>> {
             }
         }
         let usb = (board.usb_vendor, board.usb_product);
-        if usb == (0x1209, 0x0009) {
-            shared.insert((usb, board.usb_manufacturer, board.name));
-            continue;
+        if usb == (0x1209, 0x0009) || crate::usb_candidates(usb).nth(1).is_some() {
+            let name = if board.features.bluetooth {
+                board.usb_product_name()
+            } else {
+                board.name
+            };
+            shared.insert((usb, board.usb_manufacturer, name));
+        } else {
+            devices.insert(usb);
+            ports.insert(("hidraw", usb));
         }
-        devices.insert(usb);
-        ports.insert(("hidraw", usb));
         for install in board.firmware.iter().filter_map(|f| f.first_install) {
             let loader = install.loader_usb.into();
             match install.driver {

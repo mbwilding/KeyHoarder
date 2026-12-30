@@ -33,6 +33,7 @@ pub const AUDIO_TOGGLE: u16 = 0xf009;
 pub const MUSIC_TOGGLE: u16 = 0xf00a;
 pub const MUSIC_MODE: u16 = 0xf00b;
 pub const MULTI_ACTION: u16 = 53980;
+pub const MULTI_ACTION_SLOTS: usize = 70;
 pub const BOOTLOADER: u16 = 0xf00c;
 pub const BATTERY_LEVEL: u16 = 0xd35c;
 pub const BLUETOOTH_PAIRING: u16 = 0xd35d;

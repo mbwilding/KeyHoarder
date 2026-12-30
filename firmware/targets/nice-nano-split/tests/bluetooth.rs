@@ -10,7 +10,7 @@ use usb_composite::{
 #[test]
 fn each_slot_advertises_the_board_and_host_number() {
     let board = keyboards::BOARD;
-    if !board.firmware.iter().any(|f| f.nice_nano()) {
+    if !board.firmware.iter().any(|f| f.paired_uf2()) {
         return;
     }
     for slot in 0..5 {

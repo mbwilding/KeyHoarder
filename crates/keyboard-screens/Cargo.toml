@@ -4,5 +4,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+render = ["dep:keyboard-links"]
+
 [dependencies]
+keyboard-links = { workspace = true, optional = true, features = ["voltage"] }
 hardware-profiles.workspace = true

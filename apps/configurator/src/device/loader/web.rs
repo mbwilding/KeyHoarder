@@ -1,33 +1,27 @@
 use crate::app::{Flash, State, flash::Payload};
 use firmware_installer::Target;
-use firmware_installer::dygma::{halves, stock::Failure, web};
+use firmware_installer::update::Failure;
+pub use firmware_installer::update::supported;
 use firmware_installer::web::sleep;
 use rune::AppHandle;
 use wasm_bindgen_futures::{JsFuture, spawn_local};
-pub use web::supported;
 
 pub fn install(image: Payload, handle: AppHandle<State>, target: Target, automatic: bool) {
     spawn_local(async move {
         let report = handle.clone();
-        let result = match &image {
-            Payload::Neuron(image) => {
-                web::update(
-                    target.loader(),
-                    automatic,
-                    image,
-                    move |stage, done, total| {
-                        report.update(move |s, _| s.flash_progress(stage, done, total));
-                    },
-                )
-                .await
-            }
-            Payload::Halves(image) => {
-                halves::update(target, automatic, image, move |side, step| {
-                    report.update(move |s, _| s.halves_progress(side, step));
-                })
-                .await
-            }
-        };
+        let second = handle.clone();
+        let result = image
+            .install(
+                target,
+                automatic,
+                move |stage, done, total| {
+                    report.update(move |s, _| s.flash_progress(stage, done, total));
+                },
+                move |side, step| {
+                    second.update(move |s, _| s.halves_progress(side, step));
+                },
+            )
+            .await;
         let result = match result {
             Ok(()) => Ok(()),
             Err(Failure::Stopped(why) | Failure::Recovery(why)) => Err(why),

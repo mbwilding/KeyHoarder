@@ -5,6 +5,7 @@
 schema = 1
 
 [keyboard]
+demo = true
 vendor = "dygma"
 model = "defy-wireless"
 device_model = "defy"

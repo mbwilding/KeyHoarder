@@ -515,6 +515,7 @@ dependencies = [
  "config-protocol",
  "hidapi",
  "keyboard-settings",
+ "keyboards",
  "rustix",
 ]
 
@@ -545,13 +546,12 @@ dependencies = [
  "hid-reports",
  "image",
  "js-sys",
- "keyboard-bluetooth",
  "keyboard-lighting",
  "keyboard-links",
+ "keyboard-screens",
  "keyboard-settings",
  "keyboards",
  "keycap-geometry",
- "nice-view",
  "png",
  "pollster",
  "rune",
@@ -969,6 +969,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "critical-section",
+ "dygma-device",
  "dygma-protocol",
  "dygma-split-link",
  "embassy-embedded-hal",
@@ -1042,12 +1043,14 @@ dependencies = [
 name = "dygma-split-link"
 version = "0.1.0"
 dependencies = [
+ "config-protocol",
  "dygma-device",
  "dygma-protocol",
  "keyboard-engine",
  "keyboard-links",
  "keyboards",
  "split-matrix",
+ "usb-composite",
 ]
 
 [[package]]
@@ -1575,6 +1578,7 @@ dependencies = [
  "keyboard-settings",
  "keyboards",
  "nusb",
+ "semver 1.0.28",
  "serde",
  "serde_json",
  "serialport",
@@ -2097,8 +2101,10 @@ version = "0.1.0"
 name = "keyboard-manifest"
 version = "0.1.0"
 dependencies = [
+ "config-protocol",
  "hardware-profiles",
  "hid-reports",
+ "keyboard-links",
  "keycap-geometry",
  "serde",
  "toml 0.9.12+spec-1.1.0",
@@ -2123,6 +2129,7 @@ name = "keyboard-screens"
 version = "0.1.0"
 dependencies = [
  "hardware-profiles",
+ "keyboard-links",
 ]
 
 [[package]]
@@ -2141,6 +2148,7 @@ name = "keyboards"
 version = "0.1.0"
 dependencies = [
  "hardware-profiles",
+ "keyboard-bluetooth",
  "keyboard-manifest",
 ]
 
@@ -5186,7 +5194,6 @@ dependencies = [
  "firmware-installer",
  "firmware-manifest",
  "firmware-tools",
- "keyboard-bluetooth",
  "keyboards",
  "moonlander-tools",
  "neuron-inspect",

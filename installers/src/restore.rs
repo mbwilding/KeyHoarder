@@ -57,14 +57,14 @@ impl Pending {
             return None;
         }
         let pending: Self = serde_json::from_str(json).ok()?;
-        pending.target()?;
+        let target = pending.target()?;
         if matches!(pending.chip, [0, 0] | [u32::MAX, u32::MAX])
             || pending.settings.is_empty()
             || pending.settings.len() > MAX_RECORD
         {
             return None;
         }
-        let mut model = Model::decode_record(&pending.settings).ok()?;
+        let mut model = Model::decode_record_for(target.keyboard, &pending.settings).ok()?;
         while model.remap_step() {}
         (record(&model).ok()? == pending.settings).then_some(pending)
     }
@@ -79,20 +79,13 @@ pub async fn restore(
     if pending.phase != Phase::Restore {
         return Err("The Neuron installation is incomplete.".into());
     }
-    let mut model =
-        Model::decode_record(&pending.settings).map_err(|_| "Invalid temporary settings.")?;
-    while model.remap_step() {}
     let target = pending.target().ok_or("Unknown restore target.")?;
     let board = target.keyboard;
-    let schema = keyboard_settings::Schema::for_board(board);
-    let positions = board.positions() * LAYER_NAMES_COUNT;
-    let tables = TABLES.map(|table| {
-        let mut bytes = table_data(&model, table, positions);
-        if table == protocol::Table::Colors {
-            bytes.truncate(usize::from(board.leds) * LAYER_NAMES_COUNT);
-        }
-        (table, bytes)
-    });
+    let mut model = Model::decode_record_for(board, &pending.settings)
+        .map_err(|_| "Invalid temporary settings.")?;
+    while model.remap_step() {}
+    let schema = model.schema();
+    let tables = TABLES.map(|table| (table, table_data(&model, table)));
     let mut buf = [0; MAX_MESSAGE];
     let mut call = async |request: Request<'_>| {
         let message =

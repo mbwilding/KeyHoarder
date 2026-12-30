@@ -50,7 +50,10 @@ impl Device {
                 })
         });
         if !compatible
-            || (!bluetooth && keyboards::find_usb((hid.vendor_id(), hid.product_id())).is_none())
+            || (!bluetooth
+                && keyboards::usb_candidates((hid.vendor_id(), hid.product_id()))
+                    .next()
+                    .is_none())
         {
             return None;
         }

@@ -6,10 +6,11 @@ publish.workspace = true
 description = "Host side of the HID configuration protocol: request IDs, reassembly, events and desktop HID transports."
 
 [features]
-model = ["dep:keyboard-settings"]
+model = ["dep:keyboard-settings", "dep:keyboards"]
 
 [dependencies]
 config-protocol.workspace = true
+keyboards = { workspace = true, optional = true }
 keyboard-settings = { workspace = true, optional = true }
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

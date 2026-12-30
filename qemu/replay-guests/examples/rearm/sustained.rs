@@ -1,8 +1,8 @@
 use super::*;
 use dygma_protocol::{MAX_PAYLOAD, Side};
-use dygma_split_link::half_lighting::HalfLighting;
+use dygma_split_link::half_lighting::{HalfLighting, RETRY_LAYERS, Update};
 use keyboard_engine::delivery::Display;
-use keyboard_engine::lighting::{Lighting, RETRY_LAYERS, Update};
+use keyboard_engine::lighting::Lighting;
 use usb::Traffic;
 
 const RTC_COUNTER: usize = 0x20004504;

@@ -8,15 +8,16 @@ use dygma_protocol::{
     BATTERY_SAVING, Error, HAS_KEYS, MAX_RF_SIZE, OwnedPacket, Packet, ROWS, Side,
     rf::{self, Incoming, PacketQueue, QUEUE_CAPACITY, Receive, Transmit},
 };
+use dygma_split_link::half_lighting::{
+    BRIGHTNESS, RETRY_LAYERS, SLEEP, Update, brightness_payload,
+};
 use dygma_split_link::radio_delivery::RadioLighting;
 use dygma_split_link::{
     battery::{Battery, policy, reading},
     wired::{BATTERY_LEVEL, BATTERY_STATUS, KEYSCAN_INTERVAL},
 };
 use heapless::Deque;
-use keyboard_engine::lighting::{
-    BRIGHTNESS, DEFAULT_LEVELS, Lighting, RETRY_LAYERS, SLEEP, Update,
-};
+use keyboard_engine::lighting::DEFAULT_LEVELS;
 use keyboard_settings::SideEvent;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -601,7 +602,7 @@ impl Pair {
             .or_else(|| events.wireless.levels())
             .unwrap_or(DEFAULT_LEVELS);
         let enabled = !events.display.borrow().disabled();
-        let payload = Lighting::brightness_payload(levels, both_wired, enabled);
+        let payload = brightness_payload(levels, both_wired, enabled);
         let accepted = self.send(Packet {
             device: 0,
             command: BRIGHTNESS,

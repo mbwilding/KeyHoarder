@@ -2,20 +2,35 @@ mod colors;
 pub use colors::ColorMap;
 
 pub use keyboard_lighting::{Animation, Effect, OFF as EFFECT_BOUNDARY, SOLIDS, Timing, rgb_pwm};
-pub const RETRY_LAYERS: u8 = 28;
-pub const SLEEP: u8 = 4;
-pub const BRIGHTNESS: u8 = 20;
 pub const DEFAULT_LEVELS: [[u8; 2]; 2] = [[255; 2], [128; 2]];
 
+const KEY_LEDS: usize = {
+    let mut span = 0;
+    let mut i = 0;
+    while i < keyboards::BOARD.keys.len() {
+        if let Some(led) = keyboards::BOARD.keys[i].led
+            && led as usize >= span
+        {
+            span = led as usize + 1;
+        }
+        i += 1;
+    }
+    span
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Update {
-    Palette(u8),
-    Keys(u8),
-    Underglow(u8),
-    Brightness,
-    Mode,
-    Bluetooth,
-    Sleep,
+pub struct Indicators {
+    pub leds: [u8; KEY_LEDS],
+    pub ambient: u8,
+}
+
+impl Indicators {
+    pub fn new(ambient: u8) -> Self {
+        Self {
+            leds: [0; KEY_LEDS],
+            ambient,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +59,7 @@ pub struct Lighting {
     pub mode: u8,
     pub layer: u8,
     pub timing: Timing,
-    pub bluetooth: Option<[[u8; 18]; 2]>,
+    pub indicators: Option<Indicators>,
     pub disabled: bool,
 }
 
@@ -59,28 +74,13 @@ impl Default for Lighting {
             mode: 0,
             layer: 0,
             timing: Timing::default(),
-            bluetooth: None,
+            indicators: None,
             disabled: false,
         }
     }
 }
 
 impl Lighting {
-    pub fn brightness_payload(
-        [wired, wireless]: [[u8; 2]; 2],
-        both_wired: bool,
-        enabled: bool,
-    ) -> [u8; 4] {
-        let [keys, glow] = if !crate::geometry::LIGHTING || !enabled {
-            [0, 0]
-        } else if both_wired {
-            wired
-        } else {
-            wireless
-        };
-        [keys, glow, 0, 1]
-    }
-
     pub fn mode_available(&self) -> bool {
         !self.disabled || self.mode >= EFFECT_BOUNDARY
     }

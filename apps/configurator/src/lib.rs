@@ -162,7 +162,7 @@ fn demo_sessions(s: &mut State) {
     demo(s);
     s.select_layer(1);
     s.simulate_key(18);
-    s.add_virtual(&keyboards::DYGMA_DEFY);
+    s.add_virtual(keyboards::demo());
     s.toggle_keyboards();
 }
 
@@ -269,7 +269,10 @@ const SCENES: &[Scene] = scenes!(
         s.ui.prefs = app::PrefsTab::Lighting;
     }),
     ("screens", |s| {
-        s.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
+        let Some(board) = keyboards::ALL.iter().find(|b| b.screen_mode().is_some()) else {
+            return;
+        };
+        s.connect_virtual(board);
         s.go(Page::Screens);
         s.ui.screen.selected = Some(4);
     }),
@@ -291,13 +294,13 @@ const SCENES: &[Scene] = scenes!(
     ("firmware-progress", |s| {
         demo_firmware(s);
         s.flash = app::Flash::Running {
-            stage: dygma_neuron_loader::Stage::Write,
+            stage: firmware_installer::update::Stage::Write,
             done: 72,
             total: 100,
         };
     }),
     ("firmware-halves", |s| {
-        use firmware_installer::dygma::halves::{Side, Step};
+        use firmware_installer::update::halves::{Side, Step};
         demo_firmware(s);
         s.flash = app::Flash::Halves {
             side: Side::Right,
@@ -314,10 +317,9 @@ const SCENES: &[Scene] = scenes!(
     ("install", |s| s.go(Page::Firmware)),
     ("install-source", |s| {
         s.go(Page::Firmware);
-        let defy = firmware_installer::targets()
-            .find(|t| t.keyboard == &keyboards::DYGMA_DEFY)
-            .expect("Defy installer");
-        s.select_install(defy, false);
+        if let Some(target) = firmware_installer::targets().next() {
+            s.select_install(target, false);
+        }
     }),
     ("sessions", demo_sessions),
     ("welcome", |s| s.manager.found.clear()),

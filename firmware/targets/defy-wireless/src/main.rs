@@ -16,6 +16,8 @@ mod spis;
 
 use core::{panic::PanicInfo, pin::Pin, task::Context};
 use dygma_neuron_wireless::{Events, Usb, bridge::Bridge, vbus::StartupVbus};
+#[cfg(feature = "half-recovery")]
+use dygma_split_link::maintenance::DefyMaintenance;
 use embassy_executor::Spawner;
 #[cfg(not(feature = "half-recovery"))]
 use embassy_futures::join::join;

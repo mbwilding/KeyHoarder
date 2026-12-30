@@ -12,8 +12,7 @@ const NAME: &str = "KeyHoarder";
 mod linux;
 #[cfg(unix)]
 mod macos;
-#[path = "../../../apps/configurator/udev.rs"]
-pub mod udev;
+pub use keyboards::udev;
 mod windows;
 
 type Run<'a> = dyn FnMut(&mut Command) -> Result<String> + 'a;

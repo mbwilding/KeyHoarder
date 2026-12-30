@@ -31,7 +31,7 @@ split = true
 
 [[firmware]]
 board = "stm32f303"
-controller = "moonlander"
+controller = "stm32f303-rom-dfu"
 artifact = "zsa-moonlander"
 
 [firmware.first_install]

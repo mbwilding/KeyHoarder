@@ -1,17 +1,41 @@
 use super::*;
+use keyboard_engine::geometry::{CAPACITY, Sizes};
 
 mod record;
-pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD};
+pub use record::{LAYER_NAME_BYTES, LAYER_NAMES_COUNT, MAX_RECORD, record_capacity};
+
+const _: () = {
+    let mut i = 0;
+    while i < keyboards::ALL.len() {
+        let board = &keyboards::ALL[i];
+        assert!(board.layers.len() <= LAYER_NAMES_COUNT);
+        assert!(board.palette.len() <= 16);
+        let mut layer = 0;
+        while layer < board.layers.len() {
+            let name = board.layers[layer].name;
+            assert!(name.len() <= LAYER_NAME_BYTES);
+            let mut n = 0;
+            while n < name.len() {
+                assert!(name.as_bytes()[n] != 0);
+                n += 1;
+            }
+            layer += 1;
+        }
+        i += 1;
+    }
+};
 
 pub type LayerNames = [[u8; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT];
 
 pub struct Model {
+    #[cfg(not(target_os = "none"))]
+    board: &'static keyboards::Keyboard,
     #[cfg(feature = "screens")]
     pub screens: Option<Screens>,
     pub(crate) settings: Settings,
     pub(crate) tables: Tables,
     pub(crate) lighting: LightingEdits,
-    pub(crate) custom: [u16; keyboard_engine::geometry::KEYS],
+    pub(crate) custom: [u16; CAPACITY.keys],
     pub(crate) transparency: Transparency,
     pub(crate) default_layer: u16,
     pub(crate) chord_dirty: bool,
@@ -40,8 +64,41 @@ impl Default for Model {
 
 impl Model {
     pub const fn new() -> Self {
+        Self::build(&keyboards::BOARD)
+    }
+
+    #[cfg(not(target_os = "none"))]
+    pub fn for_board(board: &'static keyboards::Keyboard) -> Self {
+        let mut model = Self::build(board);
+        let keys = model.custom;
+        model.entry_map_dirty = true;
+        model.remap_remaining = Some(Remap::Aliases(aliases::Rebuild::default()));
+        model.set_keys(0, &keys[..model.key_count()]).unwrap();
+        while model.remap_step() {}
+        model
+    }
+
+    pub const fn board(&self) -> &'static keyboards::Keyboard {
+        #[cfg(not(target_os = "none"))]
+        return self.board;
+        #[cfg(target_os = "none")]
+        &keyboards::BOARD
+    }
+
+    pub fn schema(&self) -> Schema {
+        #[cfg(not(target_os = "none"))]
+        return Schema::for_board(self.board());
+        #[cfg(target_os = "none")]
+        SCHEMA
+    }
+
+    pub fn key_count(&self) -> usize {
+        Sizes::for_board(self.board()).keys
+    }
+
+    const fn build(board: &'static keyboards::Keyboard) -> Self {
         let mut layer_names = [[0; LAYER_NAME_BYTES]; LAYER_NAMES_COUNT];
-        let layers = keyboards::BOARD.layers;
+        let layers = board.layers;
         let mut i = 0;
         while i < layers.len() {
             let name = layers[i].name.as_bytes();
@@ -52,13 +109,15 @@ impl Model {
             i += 1;
         }
         Self {
+            #[cfg(not(target_os = "none"))]
+            board,
             #[cfg(feature = "screens")]
             screens: None,
             settings: Settings::DEFAULT,
-            tables: Tables::new(),
+            tables: Tables::new(board),
             lighting: LightingEdits::new(),
-            custom: keyboard_engine::layout::default_keys(),
-            transparency: Transparency::FACTORY,
+            custom: keyboard_engine::layout::keys_for(board),
+            transparency: Transparency::for_board(board),
             default_layer: 0,
             chord_dirty: false,
             entry_map_dirty: false,
@@ -70,7 +129,7 @@ impl Model {
             pointer_dirty: false,
             idle_dirty: false,
             shift_dirty: false,
-            macro_dirty: !keyboards::BOARD.macros.is_empty(),
+            macro_dirty: !board.macros.is_empty(),
             keymap_dirty: false,
             keyscan: 15,
             keyscan_pending: false,
@@ -117,7 +176,7 @@ impl Model {
     pub fn apply_lighting(&mut self, display: &mut Display) {
         let edits = core::mem::take(&mut self.lighting);
         if edits.palette {
-            display.set_palette(&self.tables.palette);
+            display.set_palette(self.tables.palette.first_chunk().unwrap());
         }
         if edits.colors {
             display.set_colors(&self.tables.colors);
@@ -205,7 +264,7 @@ impl Model {
 
     pub fn apply_keymap(&mut self, keyboard: &mut Keyboard) {
         if core::mem::take(&mut self.keymap_dirty) {
-            keyboard.install_keymap(&self.custom, self.transparency);
+            keyboard.install_keymap(self.custom.first_chunk().unwrap(), self.transparency);
         }
     }
 
@@ -301,11 +360,11 @@ impl Model {
     }
 
     pub fn scalar(&self, index: usize) -> Option<u16> {
-        Some(SCHEMA.field(index)?.get(&self.settings))
+        Some(self.schema().field(index)?.get(&self.settings))
     }
 
     pub fn set_scalar(&mut self, index: usize, value: u16) -> Result<(), Rejected> {
-        self.set(SCHEMA.field(index).ok_or(Rejected)?, value)
+        self.set(self.schema().field(index).ok_or(Rejected)?, value)
     }
 
     /// Write keys from `offset`, in raw key codes. Writing from zero in order matches a
@@ -313,7 +372,7 @@ impl Model {
     pub fn set_keys(&mut self, offset: usize, keys: &[u16]) -> Result<(), Rejected> {
         let end = offset
             .checked_add(keys.len())
-            .filter(|&e| e <= self.custom.len())
+            .filter(|&e| e <= self.key_count())
             .ok_or(Rejected)?;
         if offset == 0 {
             self.pending_entry_end = 0;
@@ -357,9 +416,8 @@ impl Model {
     }
 
     pub fn set_palette(&mut self, offset: usize, bytes: &[u8]) -> Result<(), Rejected> {
-        let slot = self
-            .tables
-            .palette
+        let len = self.palette().len();
+        let slot = self.tables.palette[..len]
             .get_mut(offset..offset + bytes.len())
             .ok_or(Rejected)?;
         slot.copy_from_slice(bytes);
@@ -384,7 +442,7 @@ impl Model {
     }
 
     pub fn set_mode(&mut self, mode: u8) -> Result<(), Rejected> {
-        if !keyboards::BOARD.features.supports_effect(mode) {
+        if !self.board().features.supports_effect(mode) {
             return Err(Rejected);
         }
         self.tables.mode = mode;
@@ -394,7 +452,9 @@ impl Model {
 
     /// The user-facing key code at a keymap position.
     pub fn key(&self, index: usize) -> Option<u16> {
-        self.custom.get(index).map(|&code| self.aliases.read(code))
+        self.custom[..self.key_count()]
+            .get(index)
+            .map(|&code| self.aliases.read(code))
     }
 
     pub fn multi_actions(&self) -> &[u16] {
@@ -410,7 +470,7 @@ impl Model {
     }
 
     pub fn palette(&self) -> &[u8] {
-        &self.tables.palette
+        &self.tables.palette[..Sizes::for_board(self.board()).palette]
     }
 
     pub fn colors(&self) -> &lighting::ColorMap {

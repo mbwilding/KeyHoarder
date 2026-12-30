@@ -15,7 +15,7 @@ fn main() {
     let profile = BOARD
         .firmware
         .iter()
-        .find(|f| f.nice_nano() && f.board == side)
+        .find(|f| f.paired_uf2() && f.board == side)
         .expect("KEYBOARD must declare this nice!nano half");
     assert!(
         profile.display.is_none() || cfg!(feature = "nice-view"),

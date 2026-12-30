@@ -2,6 +2,8 @@ use super::*;
 use crate::{Event, MockDriver, Usb, address_and_configure, drain, shortcut_settings};
 use dygma_device::defy::trial::{Stage, rf_typing};
 use dygma_neuron_wireless::rf_session::{self, Gateway, Outcome};
+#[cfg(feature = "half-recovery")]
+use dygma_split_link::maintenance::DefyMaintenance;
 use std::{
     cell::Cell,
     future::poll_fn,
@@ -344,8 +346,8 @@ fn a_wired_restart_types() {
         fn identity(&self) -> usb_composite::Identity {
             Neuron::default().identity()
         }
-        fn maintenance_available(&self) -> bool {
-            true
+        fn maintenance(&self) -> Option<usb_composite::service::Policy> {
+            Some(dygma_split_link::maintenance::policy::<true>())
         }
     }
 
@@ -419,8 +421,8 @@ fn continuous_rf_stops_before_handing_both_cabled_halves_to_the_updater() {
         fn loader_available(&self) -> bool {
             true
         }
-        fn maintenance_available(&self) -> bool {
-            true
+        fn maintenance(&self) -> Option<usb_composite::service::Policy> {
+            Some(dygma_split_link::maintenance::policy::<true>())
         }
         fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
             config.save_state = keyboard_settings::SaveState::Loaded;

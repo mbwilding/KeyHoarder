@@ -1,7 +1,7 @@
 use super::{IO, Packet, fail, get, ignore, print, put, redirect, word};
 use dygma_protocol::{MAX_PAYLOAD, Side};
-use dygma_split_link::half_lighting::HalfLighting;
-use keyboard_engine::lighting::{Lighting, Update};
+use dygma_split_link::half_lighting::{HalfLighting, Update, brightness_payload};
+use keyboard_engine::lighting::Lighting;
 
 const ENABLED: usize = 0x20009bc7;
 const OWNER: usize = 0x20009b1c;
@@ -151,7 +151,7 @@ fn setters() {
             if get(COMMIT) != 1 || get(EEPROM + 9) != u8::from(raw != old) {
                 fail(b"Focus LED commit\0");
             }
-            let payload = Lighting::brightness_payload(
+            let payload = brightness_payload(
                 [[expected[0], expected[1]], [expected[2], expected[3]]],
                 bits & 7 == 3,
                 enabled,

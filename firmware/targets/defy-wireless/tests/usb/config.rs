@@ -3,6 +3,8 @@ use config_protocol::{
     self as protocol, Assembler, Event, LoaderState, LoaderStep, MAX_MESSAGE, Reason, Request,
     Response, SaveState, Table,
 };
+#[cfg(feature = "half-recovery")]
+use dygma_split_link::maintenance::DefyMaintenance;
 
 struct Link<'a> {
     io: &'a Io,
@@ -461,11 +463,8 @@ fn controller_only_service_rejects_scanner_operations_without_arming_a_key() {
         fn loader_available(&self) -> bool {
             true
         }
-        fn maintenance_available(&self) -> bool {
-            true
-        }
-        fn scanner_service_available(&self) -> bool {
-            false
+        fn maintenance(&self) -> Option<usb_composite::service::Policy> {
+            Some(dygma_split_link::maintenance::policy::<false>())
         }
         fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
             config.save_state = keyboard_settings::SaveState::Loaded;
@@ -532,8 +531,8 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         fn prepare(&mut self, config: &mut keyboard_settings::Configuration) {
             config.save_state = keyboard_settings::SaveState::Loaded;
         }
-        fn maintenance_available(&self) -> bool {
-            true
+        fn maintenance(&self) -> Option<usb_composite::service::Policy> {
+            Some(dygma_split_link::maintenance::policy::<true>())
         }
         async fn drain_reply(&self) {
             poll_fn(|_| {
@@ -637,7 +636,7 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
         }
         if left_missing {
             let sample = |mut row: u16, time| {
-                let key = &events.maintenance.right_key;
+                let key = &events.maintenance.alternate_key;
                 key.sample_mask(Some(Port::Two), &mut row, 1 << 15, || time);
             };
             sample(0, 100);
@@ -664,7 +663,7 @@ fn maintenance_waits_for_the_reply_and_keeps_recovery_separate_from_n2() {
             let sample = |mut row: u16, port, time| {
                 events
                     .maintenance
-                    .right_key
+                    .alternate_key
                     .sample_mask(port, &mut row, 1 << 15, || time);
                 row
             };
@@ -819,8 +818,8 @@ fn cabled_bluetooth_works_without_battery_readings_and_yields_to_recovery() {
                 .set_keys(0, &[hid_reports::names::BLUETOOTH_KEYS[3]; 2])
                 .unwrap();
         }
-        fn maintenance_available(&self) -> bool {
-            true
+        fn maintenance(&self) -> Option<usb_composite::service::Policy> {
+            Some(dygma_split_link::maintenance::policy::<true>())
         }
         fn loader_available(&self) -> bool {
             true

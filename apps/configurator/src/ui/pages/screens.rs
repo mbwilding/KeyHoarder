@@ -1,3 +1,4 @@
+use crate::device::display::{FRAME_MS, View, pixels};
 use crate::{
     app::{Keyboard, Page, State, Tone},
     model::artwork,
@@ -7,12 +8,10 @@ use crate::{
     },
 };
 use keyboard_links::{Host, Status, Telemetry};
-use nice_view::{
-    DisplayMode, Frame, HEIGHT, Kind, Layout, Page as Screen, Screens, View, WIDTH, Widget,
-};
+use keyboard_screens::{DisplayMode, HEIGHT, Kind, Layout, Page as Screen, Screens, WIDTH, Widget};
 use rune::{
-    Cursor, Drag, El, FileDialogOptions, FileHandle, ImageFilter, Key, Phase, Pixels, Tx, col, el,
-    row, text,
+    Cursor, Drag, El, FileDialogOptions, FileHandle, ImageFilter, Key, Phase, Tx, col, el, row,
+    text,
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -113,7 +112,7 @@ pub(crate) fn tick(s: &mut State, t: f64, tx: &mut Tx) -> bool {
     {
         return false;
     }
-    let frame = nice_view::FRAME_MS;
+    let frame = FRAME_MS;
     let ms = (t * 1000.) as u64;
     tx.wake_at(t + (frame - ms % frame) as f64 / 1000.);
     let previous = std::mem::replace(&mut s.ui.screen.ms, ms);
@@ -217,19 +216,6 @@ fn readings(kb: &Keyboard, sample: bool, editor: &Editor) -> [View; 2] {
     ]
 }
 
-fn pixels(view: View, layout: &Layout, ms: u64) -> Pixels {
-    let mut frame = Frame::WHITE;
-    view.render_layout(&mut frame, layout, ms);
-    let mut rgba = Vec::with_capacity(usize::from(WIDTH) * usize::from(HEIGHT) * 4);
-    for y in 0..usize::from(HEIGHT) {
-        for x in 0..usize::from(WIDTH) {
-            let c = if frame.white(159 - y, x) { 255 } else { 0 };
-            rgba.extend_from_slice(&[c, c, c, 255]);
-        }
-    }
-    Pixels::from_rgba(WIDTH.into(), HEIGHT.into(), rgba)
-}
-
 fn edit(s: &mut State, side: usize, change: impl FnOnce(&mut Layout)) {
     if let Some(screens) = s.ready().and_then(|kb| kb.screens) {
         let mut layout = screens.layouts[side];
@@ -241,7 +227,7 @@ fn edit(s: &mut State, side: usize, change: impl FnOnce(&mut Layout)) {
         layout.widgets = main;
         layout.set_page(page, edited);
         if !layout.has_picture() {
-            layout.media = nice_view::Media::EMPTY;
+            layout.media = keyboard_screens::Media::EMPTY;
         }
         s.set_screen(side, layout);
     }
@@ -674,7 +660,7 @@ fn properties(
             |_| {},
         )
         .w_full()
-        .max_len(nice_view::TEXT_LEN)
+        .max_len(keyboard_screens::TEXT_LEN)
         .select_all_on_focus(true)
         .on_input_change(move |s: &mut State, _| {
             let mut next = w;

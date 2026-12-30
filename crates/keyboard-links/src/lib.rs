@@ -12,12 +12,6 @@ pub enum Side {
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Recovery {
-    Half(Side),
-    Update,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Link {
     #[default]

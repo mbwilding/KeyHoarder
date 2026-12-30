@@ -3,9 +3,7 @@
 mod file;
 
 use super::{Page, State, Tone, Ui};
-use crate::device::factory;
-use crate::model::words;
-use config_client::model::{WRITE_ORDER as TABLES, table_data};
+use config_client::model::{WRITE_ORDER as TABLES, apply_table, table_data};
 use config_protocol::{MAX_CHUNK, Request, Response, Table};
 use keyboard_settings::{MAX_RECORD, Model};
 use rune::{FileDialogOptions, FileHandle, Tx};
@@ -27,19 +25,11 @@ impl State {
     /// The loaded settings as a record.
     pub fn record(&self) -> Result<Vec<u8>, String> {
         let kb = self.ready().ok_or(tr!("backup.no_keyboard_is_connected"))?;
-        let mut model = Model::default();
+        let mut model = kb.model().ok_or(tr!("native.unknown_keyboard"))?;
         let reject = |what: &str| tr!("backup.the_keyboard_s_what_do_not_fit", what = what);
         for table in TABLES {
             let data = &kb.tables[table as usize];
-            match table {
-                Table::MultiActions => model.set_multi_actions(0, &words(data)),
-                Table::Keys => model.set_keys(0, &words(data)),
-                Table::Chords => model.set_chord_words(0, &words(data)),
-                Table::Macros => model.set_macros(0, data),
-                Table::Palette => model.set_palette(0, data),
-                Table::Colors => model.set_colors(0, data),
-            }
-            .map_err(|_| reject(tr!("backup.tables")))?;
+            apply_table(&mut model, table, 0, data).map_err(|_| reject(tr!("backup.tables")))?;
         }
         for &field in kb.fields.iter().flatten() {
             model
@@ -69,24 +59,17 @@ impl State {
     /// Writes a record to the keyboard as live edits, then reads everything back. Nothing
     /// reaches flash until it is saved.
     pub fn restore(&mut self, record: &[u8]) {
-        let Ok(model) = Model::decode_record(record) else {
+        let Some(kb) = self.ready() else {
+            return self.notify(Tone::Bad, tr!("backup.connect_a_keyboard_first"));
+        };
+        let Ok(model) = kb.decode_record(record) else {
             return self.notify(Tone::Bad, tr!("backup.that_file_is_not_a_settings_backup"));
         };
         self.apply_backup(&model, Restore::Backup);
     }
 
     pub fn factory_board(&self) -> Option<&'static keyboards::Keyboard> {
-        let kb = self.ready()?;
-        let board = kb.layout?;
-        (kb.device.rows == board.rows
-            && kb.device.columns == board.columns
-            && usize::from(kb.layers()) == keyboard_settings::LAYER_NAMES_COUNT
-            && kb.device.tables.map(usize::from) == factory::tables(board)
-            && board
-                .layers
-                .iter()
-                .all(|l| l.name.len() <= usize::from(kb.device.layer_name_bytes)))
-        .then_some(board)
+        self.ready()?.device.matching_board()
     }
 
     pub fn restore_defaults(&mut self) {
@@ -96,7 +79,7 @@ impl State {
                 tr!("backup.no_matching_defaults_for_this_keyboard"),
             );
         };
-        self.apply_backup(&factory::model(board), Restore::Defaults);
+        self.apply_backup(&Model::for_board(board), Restore::Defaults);
     }
 
     fn apply_backup(&mut self, model: &Model, source: Restore) {
@@ -118,7 +101,6 @@ impl State {
         let mode = kb.mode;
         let default_layer = kb.default_layer;
         let names = kb.layer_names.clone();
-        let positions = kb.keys.len();
         let sizes = kb.device.tables;
         let active = kb.active_layer;
         self.discarding = source != Restore::Backup;
@@ -126,7 +108,7 @@ impl State {
             if !lighting && matches!(table, Table::Palette | Table::Colors) {
                 continue;
             }
-            let mut data = table_data(model, table, positions);
+            let mut data = table_data(model, table);
             data.truncate(sizes[table as usize].into());
             if source != Restore::Backup {
                 for (index, chunk) in data.chunks(MAX_CHUNK).enumerate() {
@@ -156,7 +138,7 @@ impl State {
         }
         if let Some(current) = screens {
             let next = if source == Restore::Defaults {
-                Some(nice_view::Screens::factory(current.factory_mode))
+                Some(keyboard_screens::Screens::factory(current.factory_mode))
             } else {
                 model.screens
             };
@@ -164,8 +146,11 @@ impl State {
                 for (index, layout) in next.layouts.into_iter().enumerate() {
                     let mut layout = layout;
                     if current.layouts[index].legacy && source == Restore::Defaults {
-                        layout =
-                            nice_view::Layout::defaults(index == 1, current.factory_mode, true);
+                        layout = keyboard_screens::Layout::defaults(
+                            index == 1,
+                            current.factory_mode,
+                            true,
+                        );
                     } else if !current.layouts[index].legacy {
                         layout.upgrade();
                     }
@@ -204,7 +189,10 @@ impl State {
 
     pub fn discard(&mut self) {
         let Some(record) = &self.baseline else { return };
-        let Ok(model) = Model::decode_record(record) else {
+        let Some(kb) = self.ready() else {
+            return self.notify(Tone::Bad, tr!("backup.connect_a_keyboard_first"));
+        };
+        let Ok(model) = kb.decode_record(record) else {
             return self.notify(Tone::Bad, tr!("backup.could_not_read_the_saved_settings"));
         };
         self.apply_backup(&model, Restore::Discard);
@@ -273,13 +261,13 @@ impl State {
             Ok(bytes) => {
                 let Some(kb) = self.ready() else { return };
                 let decoded = if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
-                    let Some(target) = self.focus_target() else {
+                    let Some(target) = self.live_target() else {
                         return self.notify(
                             Tone::Bad,
                             tr!("backup.this_keyboard_does_not_support_bazecor_imports"),
                         );
                     };
-                    firmware_installer::dygma::Backup::parse(target, &bytes).map(|b| b.model)
+                    firmware_installer::workflow::import_backup(target, &bytes)
                 } else {
                     file::decode(kb, &bytes)
                 };

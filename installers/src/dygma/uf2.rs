@@ -1,4 +1,4 @@
-use keyboards::neuron_wired::{FLASH as BASE, SETTINGS_OFFSET, UF2_FAMILY as FAMILY};
+use dygma_device::defy::wired::{FLASH as BASE, SETTINGS_OFFSET, UF2_FAMILY as FAMILY};
 const PAYLOAD: usize = 256;
 const BLOCK: usize = 512;
 
@@ -39,6 +39,12 @@ pub fn rp2040(image: &[u8]) -> Result<Vec<u8>, String> {
     Ok(crate::uf2::encode(image, BASE, FAMILY))
 }
 
+pub fn compatible(target: crate::Target) -> bool {
+    target.keyboard == &keyboards::DYGMA_DEFY_WIRED
+        && target.keyboard.firmware.first() == Some(target.firmware)
+        && target.firmware.first_install == Some(target.profile)
+}
+
 pub fn validate(target: crate::Target, bytes: &[u8]) -> Result<(), String> {
     let (blocks, tail) = bytes.as_chunks::<BLOCK>();
     if !tail.is_empty() || bytes.is_empty() || bytes.len() > 512 * 1024 {
@@ -49,9 +55,7 @@ pub fn validate(target: crate::Target, bytes: &[u8]) -> Result<(), String> {
         .flat_map(|block| &block[32..32 + PAYLOAD])
         .copied()
         .collect();
-    if target.keyboard != &keyboards::DYGMA_DEFY_WIRED
-        || target.keyboard.firmware.first() != Some(target.firmware)
-        || target.firmware.first_install != Some(target.profile)
+    if !compatible(target)
         || rp2040(&program)? != bytes
         || ![target.keyboard.model, target.firmware.board]
             .iter()

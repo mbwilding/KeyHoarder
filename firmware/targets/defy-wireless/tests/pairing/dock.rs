@@ -1868,7 +1868,7 @@ fn leaving_menu_resends_host_state_to_both_peers_once() {
         }
     }
     for id in [9, 10] {
-        for cmd in [52, keyboard_engine::lighting::BRIGHTNESS, 21] {
+        for cmd in [52, dygma_split_link::half_lighting::BRIGHTNESS, 21] {
             assert_eq!(
                 packets.iter().filter(|&&p| p == (id, cmd)).count(),
                 1,
@@ -2108,7 +2108,15 @@ fn direct_dock_uses_the_navigation_layer_offline_and_never_types_the_selector() 
         .unwrap();
         h.relay.tick(now + 1, events, &h.pad);
     };
-    let lights = || events.display.borrow().state.bluetooth.unwrap();
+    let lights = || {
+        let display = events.display.borrow();
+        [Side::Left, Side::Right].map(|side| {
+            dygma_split_link::half_lighting::indicator_bytes(
+                display.state.indicators.as_ref().unwrap(),
+                side,
+            )
+        })
+    };
     scan(&mut h, 4, 0, 0);
     assert_eq!(lights()[0][17] >> 4, BREATHE | RED);
     assert_eq!(lights()[1][17] & 15, BLUE);

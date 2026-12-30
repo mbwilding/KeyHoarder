@@ -1,20 +1,8 @@
 //! Turns each `<vendor>/<model>/keyboard.toml` into a constant, so no_std crates and the
 //! Configurator share one validated description.
 
-use keyboard_manifest::{Loader, Manifest};
+use keyboard_manifest::catalogue::catalogue;
 use std::{env, fmt::Write, fs, path::PathBuf};
-
-fn directories(path: &PathBuf) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    found.sort();
-    found
-}
 
 fn main() {
     println!("cargo::rerun-if-env-changed=GITHUB_RUN_NUMBER");
@@ -37,7 +25,12 @@ fn main() {
     println!("cargo::rerun-if-env-changed=KEYBOARD");
     let chosen = env::var("KEYBOARD")
         .expect("set KEYBOARD=<vendor>/<model>; .cargo/config.toml names the one host checks use");
-    let examples = chosen.starts_with("example/");
+    let examples = chosen.starts_with("example/")
+        && !PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../keyboards")
+            .join(&chosen)
+            .join("keyboard.toml")
+            .is_file();
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(if examples {
         "../../fixtures/keyboards"
     } else {
@@ -52,79 +45,22 @@ fn main() {
     let mut selected = None;
     let mut wired = Vec::new();
     let mut preview = std::collections::BTreeMap::new();
-    let mut artifacts = std::collections::BTreeSet::new();
-    let mut published = std::collections::BTreeSet::new();
-    for vendor in directories(&root) {
-        for model in directories(&vendor) {
-            if single && model != root.join(&chosen) {
-                continue;
-            }
-            let path = model.join("keyboard.toml");
-            let Ok(text) = fs::read_to_string(&path) else {
-                continue;
-            };
-            println!("cargo::rerun-if-changed={}", path.display());
-            let m = Manifest::parse_with_layout(&text, |sibling| {
-                let source = vendor.join(sibling).join("keyboard.toml");
-                println!("cargo::rerun-if-changed={}", source.display());
-                fs::read_to_string(source).ok()
-            })
-            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let flags = text
-                .lines()
-                .map(str::trim)
-                .skip_while(|s| *s != "[features]")
-                .skip(1)
-                .take_while(|s| !s.starts_with('['))
-                .filter(|s| !s.starts_with('#'))
-                .filter_map(|s| s.split_once('=').map(|(key, _)| key.trim()));
-            assert!(
-                flags.is_sorted(),
-                "{} must list features alphabetically",
-                path.display()
-            );
-            let place = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
-            assert_eq!(
-                (place(&vendor), place(&model)),
-                (m.keyboard.vendor.clone(), m.keyboard.model.clone()),
-                "{} must name its own directory",
-                path.display()
-            );
-            for f in &m.firmware {
-                let artifact = f.artifact();
-                assert!(
-                    artifacts.insert((f.controller.mcu().target(), artifact.to_owned())),
-                    "duplicate firmware output {artifact} for {}",
-                    f.controller.mcu().target()
-                );
-                if f.first_install.is_some() || f.controller.loader() == Loader::NiceNanoUf2 {
-                    for name in std::iter::once(artifact).chain(f.scanner_artifact().as_deref()) {
-                        assert!(
-                            published.insert(name.to_ascii_lowercase()),
-                            "duplicate web firmware output {name}"
-                        );
-                    }
-                }
-            }
-            for action in m.preview.values() {
-                if let Some(prior) = preview.insert(action.code, action.clone()) {
-                    assert_eq!(
-                        prior,
-                        *action,
-                        "conflicting preview code {:#x} in {}",
-                        action.code,
-                        path.display()
-                    );
-                }
-            }
-            let (width, height) = m.extent();
-            let name = format!("{}_{}", m.keyboard.vendor, m.device_model())
-                .to_uppercase()
-                .replace('-', "_");
-            writeln!(
+    for m in catalogue(&root, single.then_some(chosen.as_str())).unwrap_or_else(|e| panic!("{e}")) {
+        for action in m.preview.values() {
+            preview.insert(action.code, action.clone());
+        }
+        let (width, height) = m.extent();
+        let name = m.symbol();
+        let aliases = m
+            .keyboard
+            .aliases
+            .iter()
+            .map(|a| (a.model.as_str(), a.usb_only))
+            .collect::<Vec<_>>();
+        writeln!(
                 out,
-                "pub const {name}: Keyboard = Keyboard {{ vendor: {:?}, brand: {:?}, model: {:?}, #[cfg(not(target_os = \"none\"))] directory: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, battery_settings: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
-                m.keyboard.vendor,
+                "pub const {name}: Keyboard = Keyboard {{ aliases: &{:?}, demo: {}, vendor: {:?}, brand: {:?}, model: {:?}, #[cfg(not(target_os = \"none\"))] directory: {:?}, name: {:?}, experimental: {}, display_name: {:?}, flash_instructions: {:?}, usb_vendor: {:#06x}, usb_product: {:#06x}, usb_manufacturer: {:?}, rows: {}, columns: {}, width: {:?}, mirrored: {}, height: {:?}, features: Features {{ animations: {}, audio: {}, battery: {}, battery_settings: {}, bluetooth: {}, caps_word: {}, chords: {}, lighting: {}, macros: {}, mouse: {}, multi: {}, rf: {}, split: {}, wireless: {} }}, firmware: &[{}], leds: {}, white: {}, palette: &{:?}, presets: {:?}, strips: &[{}], macros: &{:?}, multi_actions: &{:?}, layers: &[{}], keys: &[",
+                aliases, m.keyboard.demo, m.keyboard.vendor,
                 m.brand(),
                 m.device_model(),
                 m.keyboard.model,
@@ -162,7 +98,7 @@ fn main() {
                         f.display.map_or_else(|| "None".to_owned(), |d| format!("Some(Display::{d:?})")), f.display_mode.unwrap_or_default(), f.artifact(),
                         f.first_install.as_ref().map_or_else(|| "None".to_owned(), |i| format!(
                             "Some(FirstInstall {{ driver: InstallDriver::{:?}, scanner_artifact: {:?}, hardware: {:?}, loader_usb: {:?}, description: {:?} }})",
-                            i.driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description
+                            f.controller.installer().unwrap().driver, f.scanner_artifact(), i.hardware, i.loader_usb, i.description
                         ))
                     ))
                     .collect::<Vec<_>>()
@@ -194,8 +130,8 @@ fn main() {
                     .join(", ")
             )
             .unwrap();
-            for k in &m.layout.keys {
-                writeln!(
+        for k in &m.layout.keys {
+            writeln!(
                     out,
                     "Key {{ row: {}, column: {}, x: {:?}, y: {:?}, w: {:?}, h: {:?}, r: {:?}, legend_angle: {:?}, led: {:?}, shape: &{:?} }},",
                     k.at[0],
@@ -210,26 +146,25 @@ fn main() {
                     m.outline(k)
                 )
                 .unwrap();
-            }
-            out.push_str("] };\n");
-            if m.layout.keys[0].switch.is_some() {
-                wired.push(name.clone());
-                let mut keys = m.layout.keys.iter().collect::<Vec<_>>();
-                keys.sort_by_key(|k| (k.led, k.at[1] >= m.matrix.columns / 2, k.at));
-                let positions = keys.iter().map(|k| (k.at[0], k.at[1])).collect::<Vec<_>>();
-                let switches = keys.iter().map(|k| k.switch.unwrap()).collect::<Vec<_>>();
-                let rgb = keys.iter().map(|k| k.rgb).collect::<Option<Vec<_>>>();
-                writeln!(
+        }
+        out.push_str("] };\n");
+        if m.layout.keys[0].switch.is_some() {
+            wired.push(name.clone());
+            let mut keys = m.layout.keys.iter().collect::<Vec<_>>();
+            keys.sort_by_key(|k| (k.led, k.at[1] >= m.matrix.columns / 2, k.at));
+            let positions = keys.iter().map(|k| (k.at[0], k.at[1])).collect::<Vec<_>>();
+            let switches = keys.iter().map(|k| k.switch.unwrap()).collect::<Vec<_>>();
+            let rgb = keys.iter().map(|k| k.rgb).collect::<Option<Vec<_>>>();
+            writeln!(
                     out,
                     "pub const {name}_WIRING: Wiring<{{ {name}.keys.len() }}> = Wiring {{ positions: {positions:?}, switches: {switches:?}, rgb: {rgb:?} }};"
                 )
                 .unwrap();
-            }
-            if model == root.join(&chosen) {
-                selected = Some(name.clone());
-            }
-            names.push(name);
         }
+        if format!("{}/{}", m.keyboard.vendor, m.keyboard.model) == chosen {
+            selected = Some(name.clone());
+        }
+        names.push(name);
     }
     names.sort();
     let board = selected.unwrap_or_else(|| {

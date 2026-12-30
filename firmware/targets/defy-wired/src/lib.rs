@@ -7,8 +7,8 @@ use keyboards::BOARD;
 use settings_store::{Found, Layout};
 use usb_composite::{Identity, Platform};
 
-pub use keyboards::neuron_wired::FLASH_SIZE;
-use keyboards::neuron_wired::{SETTINGS_OFFSET, SLOT_SIZE};
+pub use dygma_device::defy::wired::FLASH_SIZE;
+use dygma_device::defy::wired::{SETTINGS_OFFSET, SLOT_SIZE};
 const SLOTS: Layout = Layout {
     base: SETTINGS_OFFSET,
     slot_size: SLOT_SIZE,

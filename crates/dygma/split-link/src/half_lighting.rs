@@ -1,7 +1,47 @@
 //! Lighting packets the stock Defy 2.6.0 halves accept from the Neuron.
 
 use dygma_protocol::{MAX_PAYLOAD, Packet, Side};
-use keyboard_engine::lighting::{BRIGHTNESS, Lighting, SLEEP, Update};
+use keyboard_engine::lighting::{Indicators, Lighting};
+
+pub const RETRY_LAYERS: u8 = 28;
+pub const SLEEP: u8 = 4;
+pub const BRIGHTNESS: u8 = 20;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Update {
+    Palette(u8),
+    Keys(u8),
+    Underglow(u8),
+    Brightness,
+    Mode,
+    Bluetooth,
+    Sleep,
+}
+
+pub fn brightness_payload(
+    [wired, wireless]: [[u8; 2]; 2],
+    both_wired: bool,
+    enabled: bool,
+) -> [u8; 4] {
+    let [keys, glow] = if !keyboard_engine::geometry::LIGHTING || !enabled {
+        [0, 0]
+    } else if both_wired {
+        wired
+    } else {
+        wireless
+    };
+    [keys, glow, 0, 1]
+}
+
+pub fn indicator_bytes(map: &Indicators, side: Side) -> [u8; 18] {
+    let mut data = [0; 18];
+    let start = usize::from(side == Side::Right) * 35;
+    for (i, &code) in map.leds.iter().skip(start).take(35).enumerate() {
+        data[i / 2] |= (code & 15) << (4 * (i % 2));
+    }
+    data[17] |= map.ambient << 4;
+    data
+}
 
 const NEURON: u8 = 5;
 const PAIRING: u32 = 0x1f808ed4;
@@ -75,7 +115,7 @@ impl HalfLighting for Lighting {
         }
         let (command, len) = match update {
             Update::Brightness => {
-                buf[..4].copy_from_slice(&Lighting::brightness_payload(
+                buf[..4].copy_from_slice(&brightness_payload(
                     [self.brightness, self.wireless],
                     both_wired,
                     online && !self.disabled,
@@ -83,16 +123,15 @@ impl HalfLighting for Lighting {
                 (BRIGHTNESS, 4)
             }
             Update::Bluetooth => {
-                buf[..18]
-                    .copy_from_slice(&self.bluetooth.as_ref()?[usize::from(side == Side::Right)]);
+                buf[..18].copy_from_slice(&indicator_bytes(self.indicators.as_ref()?, side));
                 (dygma_protocol::bluetooth_lights::COMMAND, 18)
             }
             Update::Mode => {
                 let mut len = mode_bytes(self, buf)?;
                 if self.mode == 0
-                    && let Some(map) = &self.bluetooth
+                    && let Some(map) = &self.indicators
                 {
-                    let data = &map[usize::from(side == Side::Right)];
+                    let data = &indicator_bytes(map, side);
                     if let Some(range) = dygma_protocol::bluetooth_lights::range(data) {
                         if range != [0; 4] {
                             buf[4..8].copy_from_slice(&range);

@@ -1,6 +1,7 @@
 //! Writes the synthetic settings fixture for `cargo xtask alarm --first-save`: configuration
 //! request frames, the reply frames the firmware must send and the saved settings region.
 
+use config_client::model::{WRITE_ORDER, apply_table, table_data};
 use config_protocol::{self as protocol, MAX_CHUNK, MAX_MESSAGE, Request, Response, Table};
 use embedded_storage_async::nor_flash::{ErrorType, NorFlash, NorFlashErrorKind, ReadNorFlash};
 use keyboard_settings::{Field, LAYER_NAMES_COUNT, MAX_RECORD, Model};
@@ -14,15 +15,7 @@ const REGION: settings_store::Layout = settings_store::Layout {
     base: 0,
     slot_size: 3 * PAGE as u32,
 };
-/// Upload order: multi-action entries before keys so aliases resolve, as the configuration client does.
-const TABLES: [(Table, usize); 6] = [
-    (Table::MultiActions, 774 * 2),
-    (Table::Keys, 800 * 2),
-    (Table::Chords, 289 * 2),
-    (Table::Macros, 2048),
-    (Table::Palette, 64),
-    (Table::Colors, 1780),
-];
+const SIZES: [usize; 6] = keyboard_settings::table_sizes(&keyboards::BOARD);
 const SCALARS: [(Field, u16); 6] = [
     (Field::WiredKeys, 42),
     (Field::WiredUnderglow, 200),
@@ -93,40 +86,23 @@ fn region(model: &Model) -> Result<Vec<u8>> {
     Ok(flash.0)
 }
 
-fn words(bytes: &[u8]) -> Vec<u16> {
-    bytes
-        .as_chunks::<2>()
-        .0
-        .iter()
-        .map(|w| u16::from_le_bytes(*w))
-        .collect()
-}
-
-fn table(model: &Model, table: Table) -> Vec<u8> {
-    let bytes = |w: &[u16]| w.iter().flat_map(|v| v.to_le_bytes()).collect();
-    match table {
-        Table::Keys => bytes(
-            &(0..800)
-                .map(|i| model.key(i).unwrap_or(0))
-                .collect::<Vec<_>>(),
-        ),
-        Table::MultiActions => bytes(model.multi_actions()),
-        Table::Chords => bytes(model.chords()),
-        Table::Macros => model.macros().to_vec(),
-        Table::Palette => model.palette().to_vec(),
-        Table::Colors => model.colors().unpack().to_vec(),
-    }
-}
-
 /// A profile that differs from the defaults in keys, lighting, scalars and layer names.
 fn profile() -> Result<Model> {
     let mut model = Model::default();
     let reject = |what: &'static str| move |_| what;
-    let keys: Vec<u16> = (0..80).map(|i| 4 + (i % 26)).collect();
-    model.set_keys(80, &keys).map_err(reject("keys"))?;
-    let palette: Vec<u8> = (0..64).map(|i| (i * 37 + 11) as u8).collect();
+    let keys: Vec<u16> = (0..keyboards::BOARD.positions())
+        .map(|i| 4 + (i % 26) as u16)
+        .collect();
+    model
+        .set_keys(keyboards::BOARD.positions(), &keys)
+        .map_err(reject("keys"))?;
+    let palette: Vec<u8> = (0..SIZES[Table::Palette as usize])
+        .map(|i| (i * 37 + 11) as u8)
+        .collect();
     model.set_palette(0, &palette).map_err(reject("palette"))?;
-    let colors: Vec<u8> = (0..1780).map(|i| ((i * 7) % 16) as u8).collect();
+    let colors: Vec<u8> = (0..SIZES[Table::Colors as usize])
+        .map(|i| ((i * 7) % 16) as u8)
+        .collect();
     model.set_colors(0, &colors).map_err(reject("colors"))?;
     for (field, value) in SCALARS {
         model.set(field, value).map_err(reject("setting"))?;
@@ -140,11 +116,11 @@ fn profile() -> Result<Model> {
 
 /// Every write a full restore sends for `model`, in order.
 fn upload(model: &Model) -> Vec<(Table, u16, Vec<u8>)> {
-    TABLES
-        .iter()
-        .flat_map(|&(t, len)| {
-            let data = table(model, t);
-            assert_eq!(data.len(), len);
+    WRITE_ORDER
+        .into_iter()
+        .flat_map(|t| {
+            let data = table_data(model, t);
+            assert_eq!(data.len(), SIZES[t as usize]);
             data.chunks(MAX_CHUNK)
                 .enumerate()
                 .map(|(i, chunk)| (t, (i * MAX_CHUNK) as u16, chunk.to_vec()))
@@ -160,17 +136,7 @@ fn apply(model: &mut Model, request: &Request<'_>) -> Result<()> {
             table,
             offset,
             data,
-        } => {
-            let offset = usize::from(offset);
-            match table {
-                Table::Keys => model.set_keys(offset / 2, &words(data)),
-                Table::MultiActions => model.set_multi_actions(offset / 2, &words(data)),
-                Table::Chords => model.set_chord_words(offset / 2, &words(data)),
-                Table::Macros => model.set_macros(offset, data),
-                Table::Palette => model.set_palette(offset, data),
-                Table::Colors => model.set_colors(offset, data),
-            }
-        }
+        } => apply_table(model, table, usize::from(offset), data),
         Request::WriteScalar { index, value } => model.set_scalar(usize::from(index), value),
         Request::WriteMode { mode } => model.set_mode(mode),
         Request::WriteLayerName { layer, name } => model.set_layer_name(usize::from(layer), name),
@@ -192,7 +158,7 @@ fn reply(model: &Model, request: &Request<'_>) -> Result<Vec<u8>> {
             len,
         } => {
             let start = usize::from(offset);
-            bytes = table(model, t)[start..start + usize::from(len)].to_vec();
+            bytes = table_data(model, t)[start..start + usize::from(len)].to_vec();
             Response::Table(&bytes)
         }
         Request::ReadScalar { index } => {
@@ -233,9 +199,10 @@ impl Frames {
 }
 
 fn queries() -> Vec<Request<'static>> {
-    let mut queries: Vec<Request<'static>> = TABLES
-        .iter()
-        .flat_map(|&(table, len)| {
+    let mut queries: Vec<Request<'static>> = WRITE_ORDER
+        .into_iter()
+        .flat_map(|table| {
+            let len = SIZES[table as usize];
             (0..len)
                 .step_by(MAX_CHUNK)
                 .map(move |offset| Request::ReadTable {

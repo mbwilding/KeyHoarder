@@ -7,6 +7,8 @@ mod config;
 mod ep0;
 mod platform;
 mod reports;
+#[cfg(feature = "maintenance")]
+pub mod service;
 #[cfg(feature = "rf-replay")]
 mod wireless;
 #[cfg(feature = "rf-replay")]
@@ -236,7 +238,7 @@ impl Events {
     }
 
     #[cfg(feature = "radio-trial")]
-    pub fn bluetooth_palette(&self, palette: [u8; 11]) {
+    pub fn bluetooth_palette(&self, palette: [u8; hid_reports::names::BLUETOOTH_KEYS.len() + 1]) {
         self.maintenance.bluetooth_palette.set(Some(palette));
         self.maintenance.bluetooth_layers.set(None);
         self.refresh_bluetooth(&self.keyboard.borrow());
@@ -251,25 +253,19 @@ impl Events {
         if self.maintenance.bluetooth_layers.replace(layers) == layers {
             return;
         }
-        let mut colours = [[0; 18]; 2];
-        for pixels in &mut colours {
-            pixels[17] = palette[10] << 4;
-        }
+        let mut colours = keyboard_engine::lighting::Indicators::new(
+            palette[hid_reports::names::BLUETOOTH_KEYS.len()],
+        );
         if self.maintenance.bluetooth_colours.get() {
-            for key in keyboards::BOARD.keys {
-                let Some(led @ 0..=69) = key.led else {
-                    continue;
-                };
-                let position = usize::from(key.row) * usize::from(keyboards::BOARD.columns)
-                    + usize::from(key.column);
+            for key in BOARD.keys {
+                let Some(led) = key.led else { continue };
+                let position = BOARD.index(key);
                 if let Some(action) = keyboard.bluetooth_tap(position) {
-                    let i = led as usize % 35;
-                    colours[led as usize / 35][i / 2] |=
-                        palette[usize::from(action)] << (4 * (i % 2));
+                    colours.leds[usize::from(led)] = palette[usize::from(action)];
                 }
             }
         }
-        if self.display.borrow_mut().bluetooth(colours) {
+        if self.display.borrow_mut().set_indicators(colours) {
             invalidate_polls();
         }
     }
@@ -671,7 +667,7 @@ impl Events {
     fn cancel_confirmation(&self) {
         self.boot_key.cancel();
         #[cfg(feature = "maintenance")]
-        self.maintenance.right_key.cancel();
+        self.maintenance.alternate_key.cancel();
     }
 
     fn transition(&self) {
@@ -994,16 +990,16 @@ pub struct Maintenance {
     #[cfg(all(feature = "radio-trial", feature = "loader-key"))]
     edited: Cell<bool>,
     stop: Signal<NoopRawMutex, ()>,
-    pub right_key: keyboard_settings::boot_key::BootKey,
-    recovery_armed: Cell<Option<keyboard_links::Recovery>>,
-    recover: Cell<Option<keyboard_links::Recovery>>,
-    restart_halves: Cell<bool>,
+    pub alternate_key: keyboard_settings::boot_key::BootKey,
+    armed: Cell<Option<config_protocol::Maintenance>>,
+    stopped: Cell<Option<config_protocol::Maintenance>>,
+    notification: Cell<Option<config_protocol::Maintenance>>,
     #[cfg(feature = "radio-trial")]
     pub bluetooth_action: Cell<u8>,
     #[cfg(feature = "radio-trial")]
     pub bluetooth_colours: Cell<bool>,
     #[cfg(feature = "radio-trial")]
-    bluetooth_palette: Cell<Option<[u8; 11]>>,
+    bluetooth_palette: Cell<Option<[u8; hid_reports::names::BLUETOOTH_KEYS.len() + 1]>>,
     #[cfg(feature = "radio-trial")]
     bluetooth_layers: Cell<Option<(u32, u8)>>,
     #[cfg(feature = "radio-trial")]
@@ -1029,12 +1025,12 @@ impl Maintenance {
         self.stop.signal(());
     }
 
-    pub fn recovery_requested(&self) -> Option<keyboard_links::Recovery> {
-        self.recover.get()
+    pub fn stopped_for(&self) -> Option<config_protocol::Maintenance> {
+        self.stopped.get()
     }
 
-    pub fn take_half_restart(&self) -> bool {
-        self.restart_halves.take()
+    pub fn take_notification(&self) -> Option<config_protocol::Maintenance> {
+        self.notification.take()
     }
 }
 

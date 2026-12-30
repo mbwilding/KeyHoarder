@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
     "apps/configurator",
-    "apps/configurator/installers",
+    "installers",
     "apps/configurator/xtask",
     "crates/config-client",
     "crates/config-protocol",
@@ -50,7 +50,7 @@ members = [
 ]
 default-members = [
     "apps/configurator",
-    "apps/configurator/installers",
+    "installers",
     "crates/config-client",
     "crates/config-protocol",
     "crates/dygma/*",

@@ -55,12 +55,10 @@ pub fn desktop_filename(os: &str, arch: &str, version: &str) -> Option<String> {
 }
 
 pub fn filename(artifact: &str) -> String {
-    let uf2 = keyboards::ALL.iter().flat_map(|k| k.firmware).any(|f| {
-        f.artifact == artifact
-            && (f.nice_nano()
-                || f.first_install
-                    .is_some_and(|i| i.driver == keyboards::InstallDriver::FocusUf2))
-    });
+    let uf2 = keyboards::ALL
+        .iter()
+        .flat_map(|k| k.firmware)
+        .any(|f| f.artifact == artifact && f.controller.uf2());
     format!("{artifact}.{}", if uf2 { "uf2" } else { "bin" })
 }
 

@@ -4,7 +4,7 @@
 use dygma_protocol::{ROWS, Side};
 #[cfg(defy_matrix)]
 use keyboard_engine::keyboard::{Keyboard, Output};
-use keyboard_engine::{delivery, lighting};
+mod delivery;
 use split_matrix::{Half, MirroredRight, Split};
 
 pub mod battery;
@@ -12,6 +12,8 @@ pub mod controller;
 #[cfg(feature = "spi-diagnostics")]
 pub mod diagnostics;
 pub mod half_lighting;
+#[cfg(feature = "maintenance")]
+pub mod maintenance;
 #[cfg(any(feature = "host-model", feature = "rf-replay"))]
 pub mod radio_delivery;
 pub mod wired;

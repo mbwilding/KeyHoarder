@@ -8,7 +8,7 @@
 
 ![Keyboard setup with Install firmware and the virtual Defy shortcut](images/welcome.png)
 
-The screenshots show a virtual Dygma Defy. Choose **Try a virtual Defy Wireless** to follow along. Controls vary by model. Virtual keyboards are temporary, so use **Settings → Backups** to keep a copy before closing the app.
+The screenshots show a virtual Dygma Defy. Choose **Dygma Defy Wireless (virtual)** to follow along. Controls vary by model. Virtual keyboards are temporary, so use **Settings → Backups** to keep a copy before closing the app.
 
 ## Use a real keyboard
 
@@ -45,7 +45,11 @@ If your keyboard already runs KeyHoarder, [connect and edit](#connect-and-edit) 
 
 ### Connect and edit
 
-With KeyHoarder firmware installed, select **Connect USB** in the browser and approve the keyboard. The desktop app detects keyboards automatically. If a keyboard is missing, reconnect it or quit and reopen KeyHoarder. The editor opens the first keyboard that finishes connecting. Select its name to switch keyboards, view details or add another keyboard.
+With KeyHoarder firmware installed, the desktop app detects keyboards automatically using native HID. In desktop Chrome or Edge, select **Connect USB** and approve the keyboard.
+
+The browser needs [WebHID](config-protocol.md) for live editing. Browsers without WebHID, including Chrome on Android, can still use **Add virtual**.
+
+The editor opens the first keyboard that finishes connecting. Select its name to switch keyboards, view details or add another keyboard.
 
 Try a change and test it by typing. **Save changes** writes it to the keyboard. **Discard changes** restores the previous values. Closing the tab can leave unsaved edits active until the keyboard restarts. [Learn the editor controls](../apps/configurator/README.md).
 
@@ -59,7 +63,7 @@ Some keyboards have separate firmware for different parts. For example, the [Def
 
 ## Troubleshooting
 
-* **Nothing appears.** Try a data cable, close other tabs and configurators, reconnect and grant access again. USB editing requires WebHID. Android Chrome is unsupported for live USB access.
+* **Nothing appears.** Try a data cable, close other tabs and configurators, reconnect and grant access again. If **Connect USB** is missing in the browser, use desktop Chrome, Edge or the desktop app.
 * **The browser asks for another device.** The firmware loader can appear as a separate USB device. Check the name in your [device guide](devices/README.md) and select the same keyboard at each step. Stop if you cannot identify it.
 * **A download fails verification.** Reload before starting an installation. If a write has started, keep the keyboard powered and follow the recovery instructions for its model.
 * **The model or revision is wrong.** Stop. Check the model guide before trying anything else. Never select another model to get past a failed check.

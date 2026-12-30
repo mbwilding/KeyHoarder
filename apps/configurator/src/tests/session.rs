@@ -35,7 +35,12 @@ fn connecting_reads_every_setting() {
     assert_eq!(kb.keys.len(), 800);
     assert_eq!((kb.key(0, 0), kb.key(2, 1)), (41, 0x3a));
     assert_eq!(kb.layout.unwrap().display_name, "Dygma Defy Wireless");
-    assert_eq!(kb.fields.len(), keyboard_settings::Model::scalar_count());
+    assert_eq!(
+        kb.fields.len(),
+        keyboard_settings::Schema::for_board(kb.layout.unwrap())
+            .fields()
+            .len()
+    );
     assert!(!kb.settings.caps_word.enabled);
     assert_eq!(kb.settings.tap_hold.hold_ms, 200);
     assert_eq!(kb.settings.chords.window_ms, 100);
@@ -661,4 +666,47 @@ fn corne_battery_levels_are_visible_without_sleep_settings() {
     let kb = rt.state.ready().unwrap();
     assert_eq!(kb.battery_sides().unwrap().len(), 2);
     assert_eq!(kb.millivolts, [3965, 3924]);
+}
+
+#[test]
+fn catalogue_extension_resolves_usb_candidates_by_description() {
+    use crate::device::{Found, native::Worker, sim::Sim};
+    for board in keyboards::ALL.iter().filter(|b| !b.firmware.is_empty()) {
+        let usb = (board.usb_vendor, board.usb_product);
+        let mut state = State::new();
+        state.device = Some(Found {
+            name: "HID".into(),
+            bluetooth: false,
+            path: "test".into(),
+            id: Some(usb),
+        });
+        let (worker, queue) = Worker::queued();
+        let mut sim = Sim::new(board);
+        state.opened(Port::Native(worker), "HID".into());
+        while let Ok(job) = queue.try_recv() {
+            (job.then)(&mut state, sim.exchange(&job.message));
+        }
+        assert_eq!(state.ready().unwrap().layout, Some(board));
+    }
+}
+
+#[test]
+fn unknown_description_cannot_load_or_back_up_default_settings() {
+    use crate::device::{native::Worker, sim::Sim};
+    let mut state = State::new();
+    let (worker, queue) = Worker::queued();
+    state.opened(Port::Native(worker), "Unidentified".into());
+    let job = queue.try_recv().unwrap();
+    let reply = Sim::default().exchange(&job.message).unwrap();
+    let Some(Response::Description(mut description)) = protocol::decode(&reply) else {
+        panic!("Expected the description request first");
+    };
+    description.vendor = "";
+    let mut bytes = [0; MAX_MESSAGE];
+    let reply = protocol::encode(&Response::Description(description), &mut bytes).unwrap();
+    (job.then)(&mut state, Ok(reply.to_vec()));
+    assert!(matches!(state.link, Link::Failed(_)));
+    assert!(state.ready().is_none());
+    assert!(state.record().is_err());
+    assert!(queue.try_recv().is_err());
 }

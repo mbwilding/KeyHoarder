@@ -234,7 +234,7 @@ async function test(browser, hid) {
   // Rune mirrors controls for accessibility. The canvas handles pointer events.
   const click = locator => locator.click({ force: true });
   await page.goto(origin);
-  await button('Try a virtual Defy Wireless').waitFor();
+  await button('Dygma Defy Wireless (virtual)').waitFor();
   await click(button('Linux setup (udev)'));
   await button('Download rules').waitFor();
   const [download] = await Promise.all([
@@ -290,7 +290,7 @@ async function test(browser, hid) {
     return link;
   };
   await checkDesktopLink(button('Language'));
-  await click(button('Try a virtual Defy Wireless'));
+  await click(button('Dygma Defy Wireless (virtual)'));
   await checkDesktopLink(keyboards);
   await click(button('Key 17'));
   await click(page.getByRole('tab', { name: 'Media & LED' }));
@@ -328,7 +328,7 @@ async function test(browser, hid) {
   await button('Close').scrollIntoViewIfNeeded();
   if (hid) {
     await click(button('Remove'));
-    await button('Try a virtual Defy Wireless').waitFor();
+    await button('Dygma Defy Wireless (virtual)').waitFor();
     await page.evaluate(() => {
       window.wired = new HIDDevice(0x35ef, 0x10);
       const devices = [window.unknown, window.wired, new HIDDevice(0x35ef, 0x12), new HIDDevice(0, 0, 5)];

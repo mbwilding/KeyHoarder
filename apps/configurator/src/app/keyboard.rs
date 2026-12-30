@@ -9,7 +9,7 @@ use crate::model::{
 use config_client::Device;
 use config_protocol::{SaveState, Side, Table};
 
-use keyboard_settings::{Field, Settings};
+use keyboard_settings::{Field, Model, Settings};
 
 pub struct Keyboard {
     pub device: Device,
@@ -27,7 +27,7 @@ pub struct Keyboard {
     pub chords: Vec<Chord>,
     pub fields: Vec<Option<Field>>,
     pub settings: Settings,
-    pub screens: Option<nice_view::Screens>,
+    pub screens: Option<keyboard_screens::Screens>,
     pub mode: u8,
     pub layer_names: Vec<String>,
     pub default_layer: u8,
@@ -76,20 +76,19 @@ impl Keyboard {
     }
 
     pub fn features(&self) -> keyboards::Features {
-        let mut features = self
-            .layout
-            .map(|layout| layout.features)
-            .unwrap_or_default();
-        if self.device.vendor == "foostan" && self.device.model == "corne-mini-usb" {
-            features.battery = false;
-            features.bluetooth = false;
-        }
-        features
+        self.layout
+            .map(|layout| layout.features_for(&self.device.model))
+            .unwrap_or_default()
     }
 
     pub fn supports_setting(&self, field: Field) -> bool {
         self.fields.contains(&Some(field))
-            && self.layout.is_none_or(|layout| field.supported(layout))
+            && self.layout.is_some_and(|layout| {
+                field.supported(&keyboards::Keyboard {
+                    features: self.features(),
+                    ..*layout
+                })
+            })
     }
 
     pub fn supports_effect(&self, mode: u8) -> bool {
@@ -114,16 +113,22 @@ impl Keyboard {
         crate::model::words(&self.tables[table as usize])
     }
 
+    pub(super) fn model(&self) -> Option<Model> {
+        self.layout.map(Model::for_board)
+    }
+
+    pub(super) fn decode_record(&self, bytes: &[u8]) -> Result<Model, ()> {
+        let mut model = self.model().ok_or(())?;
+        model.load_record(bytes).map_err(|_| ())?;
+        Ok(model)
+    }
+
     /// Decodes the raw tables into the editors' form.
     pub(super) fn load_record(&mut self, bytes: &[u8]) -> Result<(), ()> {
-        let model = keyboard_settings::Model::decode_record(bytes).map_err(|_| ())?;
+        let model = self.decode_record(bytes)?;
         for table in config_client::TABLES {
             let index = table as usize;
-            let data = config_client::model::table_data(
-                &model,
-                table,
-                self.tables[Table::Keys as usize].len() / 2,
-            );
+            let data = config_client::model::table_data(&model, table);
             let len = self.tables[index].len();
             self.tables[index].copy_from_slice(data.get(..len).ok_or(())?);
         }
@@ -249,7 +254,8 @@ impl Keyboard {
 
     pub fn multi_action_capacity(&self) -> usize {
         // The firmware resolves this many multi-action keys.
-        multi_actions::capacity(self.tables[Table::MultiActions as usize].len() / 2).min(70)
+        multi_actions::capacity(self.tables[Table::MultiActions as usize].len() / 2)
+            .min(hid_reports::names::MULTI_ACTION_SLOTS)
     }
 
     pub fn chord_capacity(&self) -> usize {

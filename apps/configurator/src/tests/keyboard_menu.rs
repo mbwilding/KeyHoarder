@@ -405,7 +405,7 @@ fn empty_editor_offers_installation_and_a_virtual_defy() {
         assert!(has_heading(tr!("devices.set_up_your_keyboard")));
         assert!(rt.find("overlay/placement").is_none());
         for key in [
-            "try-defy",
+            "try-demo",
             "overlay-settings",
             "app-settings",
             "add-virtual",
@@ -419,7 +419,7 @@ fn empty_editor_offers_installation_and_a_virtual_defy() {
                 "{width} {key}"
             );
         }
-        click(&mut rt, "try-defy");
+        click(&mut rt, "try-demo");
         assert!(rt.state.simulated());
         assert_eq!(
             rt.state.ready().unwrap().layout,
@@ -805,4 +805,42 @@ fn linux_setup_saves_the_embedded_rules_without_a_keyboard() {
     click(&mut rt, "app-settings");
     click(&mut rt, "settings-linux-setup");
     assert!(rt.find("udev-download").is_some());
+}
+
+#[test]
+fn catalogue_extension() {
+    let Ok(id) = std::env::var("KEYHOARDER_TEST_KEYBOARD") else {
+        return;
+    };
+    let (vendor, model) = id.split_once('/').unwrap();
+    let board = keyboards::find(vendor, model).unwrap();
+    let mut editor = runtime(State::new());
+    click(&mut editor, "add-virtual");
+    click(&mut editor, "model-search");
+    editor.paste(vendor);
+    settle(&mut editor);
+    click(&mut editor, &format!("virtual/{id}"));
+    assert_eq!(editor.state.ready().unwrap().layout, Some(board));
+    let mut installer = runtime(State::new());
+    click(&mut installer, "nav/Firmware");
+    click(&mut installer, "model-search");
+    installer.paste(vendor);
+    settle(&mut installer);
+    let method = firmware_installer::workflow::methods(board).next().unwrap();
+    assert_eq!(
+        method.components(),
+        board
+            .firmware
+            .iter()
+            .map(|f| f.artifact)
+            .collect::<Vec<_>>()
+    );
+    click(&mut installer, &format!("stock-{}", method.id()));
+    assert_eq!(
+        installer.state.install.paired.as_ref().unwrap().board,
+        board
+    );
+    let usb = (board.usb_vendor, board.usb_product);
+    assert!(keyboards::find_usb(usb).is_none());
+    assert!(keyboards::usb_candidates(usb).count() >= 2);
 }

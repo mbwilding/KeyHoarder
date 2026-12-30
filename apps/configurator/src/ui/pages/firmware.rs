@@ -4,8 +4,10 @@ use crate::app::{FirmwareStatus, Flash, Keyboard, State, flash::HalvesStatus};
 use crate::ui::components::{controls, surface};
 use crate::ui::theme::{self, Palette};
 use config_protocol::{Link, Side};
-use dygma_neuron_loader::Stage;
-use firmware_installer::dygma::halves;
+use firmware_installer::{
+    update::{Stage, halves},
+    workflow::{self, Method},
+};
 use rune::{El, col, row, text};
 
 fn stage(stage: Stage) -> &'static str {
@@ -82,7 +84,7 @@ fn wired_guide(p: &Palette) -> El {
         .color(p.accent_soft)
         .wrap()
         .focusable(true)
-        .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates")
+        .href(workflow::MANUAL_GUIDE)
 }
 
 fn risk_notice(s: &State, p: &Palette) -> El {
@@ -161,7 +163,7 @@ fn update(s: &State, p: &Palette) -> El {
     if let Some(board) = s
         .ready()
         .and_then(|kb| kb.layout)
-        .filter(|board| firmware_installer::uf2::halves(board).is_some())
+        .filter(|board| workflow::methods(board).any(|m| matches!(m, Method::Paired(_))))
     {
         let clean =
             !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
@@ -180,14 +182,12 @@ fn update(s: &State, p: &Palette) -> El {
                 "firmware-nano",
                 &format!("{} · UF2", tr!("devices.install_firmware")),
                 clean,
-                move |s| s.open_nano(board),
+                move |s| s.open_pair(board),
             )));
     }
     if s.ready().and_then(|kb| kb.layout).is_some_and(|board| {
-        board.firmware.iter().any(|f| {
-            f.first_install
-                .is_some_and(|i| i.driver == firmware_installer::Driver::FocusUf2)
-        })
+        workflow::methods(board)
+            .any(|m| matches!(m, Method::Package(t) if workflow::plan(t).manual_copy))
     }) {
         return col()
             .gap(10.)
@@ -199,7 +199,7 @@ fn update(s: &State, p: &Palette) -> El {
             }))
             .child(wired_guide(p));
     }
-    if s.dfu_target().is_some() {
+    if s.inspected_target().is_some() {
         let ready =
             !s.flash.busy() && !s.saving && !s.discarding && s.ready().is_some_and(|kb| !kb.dirty);
         return col()
@@ -214,7 +214,7 @@ fn update(s: &State, p: &Palette) -> El {
                 "firmware-dfu",
                 tr!("firmware.continue_to_usb_update"),
                 ready,
-                State::open_dfu,
+                State::open_inspected,
             )));
     }
     let instructions = s.ready().and_then(|kb| kb.layout).map(|board| {
@@ -353,7 +353,9 @@ fn update(s: &State, p: &Palette) -> El {
                 )
         }
         Flash::Downloading => card.child(note(tr!("firmware.downloading_and_checking_firmware"))),
-        Flash::CheckingNeuron => card.child(note(tr!("firmware.verifying_the_connected_neuron"))),
+        Flash::CheckingController => {
+            card.child(note(tr!("firmware.verifying_the_connected_neuron")))
+        }
         Flash::Confirm => {
             if let Some(file) = &s.firmware {
                 card = card.child(
@@ -621,7 +623,7 @@ pub fn view(s: &State, p: &Palette) -> El {
         });
         surface::card(
             p,
-            if s.focus_target().is_some() {
+            if s.live_target().is_some() {
                 tr!("firmware.installed_neuron_firmware")
             } else {
                 tr!("firmware.installed_firmware")

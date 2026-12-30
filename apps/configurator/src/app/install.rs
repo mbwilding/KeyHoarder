@@ -1,23 +1,21 @@
-mod nice_nano;
+mod paired;
 use super::{Flash, Page, State};
+pub(crate) use firmware_installer::workflow::Stage;
 use firmware_installer::{
-    Driver, Package, Target, dfu,
-    dygma::{
-        Step,
-        stock::{self, Failure},
-    },
+    Package, Target,
     restore::{Pending, Phase},
+    workflow::{self, Method, Progress, Task},
 };
-use rune::{AppHandle, FileDialogOptions, Tx};
+use rune::{FileDialogOptions, Tx};
 use std::sync::Arc;
 #[cfg(target_arch = "wasm32")]
 pub(super) fn run<F: Future<Output = ()> + 'static>(task: impl FnOnce() -> F + 'static) {
     wasm_bindgen_futures::spawn_local(task());
 }
 #[cfg(not(target_arch = "wasm32"))]
-use {crate::device::native as transport, firmware_installer::dfu::native as usb};
+use crate::device::native as transport;
 #[cfg(target_arch = "wasm32")]
-use {crate::device::web as transport, firmware_installer::dfu::web as usb};
+use crate::device::web as transport;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn run<F: Future<Output = ()> + 'static>(task: impl FnOnce() -> F + Send + 'static) {
@@ -90,7 +88,7 @@ fn checkpoint(pending: &Pending) -> Result<(), String> {
 #[derive(Default)]
 pub(crate) struct Install {
     pub target: Option<Target>,
-    pub nano: Option<nice_nano::Update>,
+    pub paired: Option<firmware_installer::paired::Update>,
     pub stage: Stage,
     package: Option<Arc<Package>>,
     pub source: Option<String>,
@@ -101,45 +99,23 @@ pub(crate) struct Install {
     request: usize,
 }
 
-#[derive(Default)]
-pub(crate) enum Stage {
-    #[default]
-    Start,
-    Source(Option<String>),
-    Fetching,
-    Progress(Step),
-    Loader(Option<String>),
-    Programming,
-    Reconnecting,
-    Restoring,
-    Reconnect(Option<String>),
-    Stopped(String),
-    Recovery(String),
-    Dfu(dfu::Step, usize, usize),
-    Confirm(Arc<dfu::Inspection>),
-    Done(Option<String>),
-}
-
-fn dfu_progress(handle: AppHandle<State>) -> impl FnMut(dfu::Step, usize, usize) {
-    move |step, done, total| {
-        handle.update(move |s, _| s.install.stage = Stage::Dfu(step, done, total))
-    }
-}
-
 impl State {
-    pub fn dfu_target(&self) -> Option<Target> {
-        let kb = self.ready()?;
-        firmware_installer::targets().find(|target| {
-            target.profile.driver == Driver::Stm32Dfu
-                && !self.simulated()
-                && target.keyboard.vendor == kb.device.vendor
-                && target.keyboard.model == kb.device.model
-                && target.firmware.board == kb.device.board
-        })
+    pub fn select_method(&mut self, method: Method) {
+        match method {
+            Method::Package(target) => self.select_install(target, false),
+            Method::Paired(board) => self.open_pair(board),
+        }
     }
 
-    pub fn open_dfu(&mut self) {
-        let Some(target) = self.dfu_target() else {
+    pub fn inspected_target(&self) -> Option<Target> {
+        if self.simulated() {
+            return None;
+        }
+        workflow::connected(&self.ready()?.device, false).filter(|&t| workflow::plan(t).inspect)
+    }
+
+    pub fn open_inspected(&mut self) {
+        let Some(target) = self.inspected_target() else {
             return;
         };
         if self.flash.busy()
@@ -166,17 +142,12 @@ impl State {
     }
 
     pub fn needs_acknowledgement(&self) -> bool {
-        self.install.nano.is_some()
+        self.install.paired.is_some()
             || self.experimental_firmware()
-            || match &self.install.stage {
-                Stage::Confirm(data) => !data.is_update(),
-                Stage::Start | Stage::Stopped(_) => self
-                    .install
-                    .target
-                    .is_some_and(|t| t.profile.driver != Driver::Stm32Dfu),
-                Stage::Loader(_) => true,
-                _ => false,
-            }
+            || self
+                .install
+                .stage
+                .needs_acknowledgement(self.install.target)
     }
 
     pub fn risk_cleared(&self) -> bool {
@@ -203,8 +174,7 @@ impl State {
             return;
         }
         self.install.risk_accepted = false;
-        self.install.uf2_saved =
-            package.local() && package.target().profile.driver == Driver::FocusUf2;
+        self.install.uf2_saved = package.local() && workflow::plan(package.target()).manual_copy;
         self.install.package = Some(Arc::new(package));
         self.install.source = Some(source);
         self.install.stage = if self.install.resume {
@@ -248,34 +218,19 @@ impl State {
     }
 
     fn accept_part(&mut self, target: Target, name: String, bytes: Vec<u8>) -> Result<(), String> {
-        let (controller, scanner, source) =
-            if let Some(controller) = self.install.controller.as_ref() {
-                firmware_installer::dygma::focus::validate_scanner(
-                    &bytes,
-                    target.profile.driver == Driver::FocusUf2,
-                )?;
-                (
-                    controller.clone(),
-                    Some(bytes),
-                    format!(
-                        "{} + {name}",
-                        self.install.source.as_deref().unwrap_or_default()
-                    ),
-                )
-            } else if target.profile.scanner_artifact.is_some() {
-                if target.profile.driver == Driver::FocusUf2 {
-                    firmware_installer::dygma::uf2::validate(target, &bytes)?;
-                } else {
-                    firmware_installer::dygma::check_neuron(target, &bytes)?;
-                }
-                self.install.controller = Some(bytes);
-                self.install.source = Some(name);
-                self.install.stage = Stage::Source(None);
-                return Ok(());
-            } else {
-                (bytes, None, name)
-            };
-        let package = Package::from_files(target, controller, scanner)?;
+        let Some(package) = workflow::part(target, &mut self.install.controller, bytes)? else {
+            self.install.source = Some(name);
+            self.install.stage = Stage::Source(None);
+            return Ok(());
+        };
+        let source = if self.install.controller.is_some() {
+            format!(
+                "{} + {name}",
+                self.install.source.as_deref().unwrap_or_default()
+            )
+        } else {
+            name
+        };
         self.install.controller = None;
         self.accept_package(package, source);
         Ok(())
@@ -289,7 +244,7 @@ impl State {
         ) else {
             return;
         };
-        if self.flash.busy() || target.profile.driver != Driver::FocusUf2 || !self.risk_cleared() {
+        if self.flash.busy() || !workflow::plan(target).manual_copy || !self.risk_cleared() {
             return;
         }
         let id = self.install.request;
@@ -304,7 +259,7 @@ impl State {
                 Ok(None) => return,
                 _ => return s.notify(super::Tone::Bad, tr!("install.choose_a_file_ending_in_uf2")),
             };
-            let Ok(firmware_installer::Payload::Wired { uf2, .. }) = package.payload(target) else {
+            let Some(uf2) = workflow::manual_image(&package, target) else {
                 return;
             };
             let bytes = uf2.clone();
@@ -333,11 +288,7 @@ impl State {
             return;
         };
         let id = self.install.request;
-        let ext = if target.profile.driver == Driver::FocusUf2 && !self.picking_scanner() {
-            "uf2"
-        } else {
-            "bin"
-        };
+        let ext = workflow::plan(target).extension(self.picking_scanner());
         let options = FileDialogOptions::new().filter(tr!("install.firmware_file"), &[ext]);
         tx.pick_file(options, move |s: &mut State, file, _| match file {
             Ok(Some(file)) if s.install.request == id => {
@@ -481,123 +432,44 @@ impl State {
         let Some(package) = self.install.package.clone() else {
             return;
         };
-        self.flash = Flash::Entering;
-        match &self.install.stage {
-            Stage::Start | Stage::Stopped(_) if target.profile.driver == Driver::FocusUf2 => {
-                if !self.install.uf2_saved {
-                    self.flash = Flash::Idle;
-                    return;
-                }
-                self.install.stage = Stage::Progress(Step::Checking);
-                run(move || async move {
-                    let show = handle.clone();
-                    let next = if let Ok(firmware_installer::Payload::Wired { scanner, .. }) =
-                        package.payload(target)
-                    {
-                        match stock::wired(scanner, move |step| {
-                            show.update(move |s, _| s.install.stage = Stage::Progress(step))
-                        })
-                        .await
-                        {
-                            Ok(warning) => Stage::Done(warning),
-                            Err(why) => why.into(),
-                        }
-                    } else {
-                        Stage::Stopped(
-                            tr!("install.choose_the_matching_wired_neuron_and_scanner").into(),
-                        )
-                    };
-                    handle.update(move |s, _| s.install_result(next));
-                });
-            }
-            Stage::Start | Stage::Stopped(_) if target.profile.driver == Driver::Stm32Dfu => {
-                self.install.stage = Stage::Dfu(dfu::Step::Identify, 0, 0);
-                run(move || async move {
-                    let next = match usb::inspect(target, dfu_progress(handle.clone())).await {
-                        Ok(data) => Stage::Confirm(Arc::new(data)),
-                        Err(why) => Stage::Stopped(why),
-                    };
-                    handle.update(move |s, _| s.install_result(next));
-                });
-            }
-            Stage::Confirm(inspection) => {
-                let inspection = inspection.clone();
-                self.install.stage = Stage::Dfu(dfu::Step::Compare, 0, 0);
-                run(move || async move {
-                    let next =
-                        match usb::install(&package, &inspection, dfu_progress(handle.clone()))
-                            .await
-                        {
-                            Ok(()) => Stage::Done(None),
-                            Err(why) => Stage::Recovery(why),
-                        };
-                    handle.update(move |s, _| s.install_result(next));
-                });
-            }
-            Stage::Start | Stage::Stopped(_) => {
-                self.install.stage = Stage::Progress(Step::Checking);
-                run(move || async move {
-                    let show = handle.clone();
-                    let result = stock::scanners(
-                        &package,
-                        target,
-                        move |step| {
-                            show.update(move |s, _| s.install.stage = Stage::Progress(step))
-                        },
-                        checkpoint,
-                    )
-                    .await;
-                    let next = match result {
-                        Ok(note) => Stage::Loader(note),
-                        Err(why) => why.into(),
-                    };
-                    handle.update(move |s, _| {
-                        let verified = matches!(next, Stage::Loader(None));
-                        s.install_result(next);
-                        if verified {
-                            s.continue_install(true);
-                        }
-                    });
-                });
-            }
-            Stage::Loader(_) => {
-                let Some(mut pending) =
-                    read().filter(|p| p.target() == Some(target) && p.phase == Phase::Loader)
-                else {
-                    return self.install_result(Stage::Recovery(storage_error().into()));
-                };
-                self.install.stage = Stage::Programming;
-                run(move || async move {
-                    let show = handle.clone();
-                    let result = stock::controller(
-                        automatic,
-                        &package,
-                        &mut pending,
-                        move |stage, done, total| {
-                            show.update(move |s, _| s.flash_progress(stage, done, total))
-                        },
-                        checkpoint,
-                    )
-                    .await;
-                    if let Err(why) = result {
-                        return handle.update(move |s, _| s.install_result(why.into()));
-                    }
-                    handle.update(|s, _| s.install.stage = Stage::Reconnecting);
-                    transport::restore_settings(handle, pending, false);
-                });
-            }
-            _ => self.flash = Flash::Idle,
-        }
-    }
-}
 
-impl From<Failure> for Stage {
-    fn from(error: Failure) -> Self {
-        match error {
-            Failure::Permission => Self::Loader(None),
-            Failure::Stopped(e) => Self::Stopped(e),
-            Failure::RetryChooser(e) => Self::Loader(Some(e)),
-            Failure::Recovery(e) => Self::Recovery(e),
-        }
+        let task = match Task::start(
+            &self.install.stage,
+            package,
+            target,
+            self.install.uf2_saved,
+            read,
+            automatic,
+        ) {
+            Ok(Some(task)) => task,
+            Ok(None) => return,
+            Err(_) => return self.install_result(Stage::Recovery(storage_error().into())),
+        };
+        self.flash = Flash::Entering;
+        self.install.stage = task.initial();
+        run(move || async move {
+            let show = handle.clone();
+            let next = task
+                .execute(checkpoint, move |progress| {
+                    show.update(move |s, _| match progress {
+                        Progress::Stage(stage) => s.install.stage = stage,
+                        Progress::Write(stage, done, total) => s.flash_progress(stage, done, total),
+                    });
+                })
+                .await;
+            match next {
+                workflow::Outcome::Restore(pending) => {
+                    handle.update(|s, _| s.install.stage = Stage::Reconnecting);
+                    transport::restore_settings(handle, *pending, false);
+                }
+                workflow::Outcome::Stage(next) => handle.update(move |s, _| {
+                    let advance = next.advance();
+                    s.install_result(next);
+                    if advance {
+                        s.continue_install(true)
+                    }
+                }),
+            }
+        });
     }
 }

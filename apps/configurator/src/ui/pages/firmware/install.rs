@@ -2,7 +2,10 @@ use super::{bar, stage};
 use crate::app::{Flash, Page, State, install::Stage as Install};
 use crate::ui::components::{catalogue, controls, keyboard, surface};
 use crate::ui::theme::{self, Palette};
-use firmware_installer::{Driver, Package, Target, dfu, dygma};
+use firmware_installer::{
+    Package, Target,
+    workflow::{self, Instruction, Item, Prompt},
+};
 use rune::{El, col, el, row, text};
 
 fn needs_cancel(s: &State) -> bool {
@@ -34,9 +37,10 @@ pub fn install_navigation(s: &State, p: &Palette) -> El {
 
 pub fn first_install(s: &State, p: &Palette) -> El {
     let mut content = col().w_full().gap(16.);
-    if let Some(nano) = &s.install.nano {
+    if let Some(pairing) = &s.install.paired {
+        use firmware_installer::paired::ComponentState;
         let idle = !s.flash.busy();
-        let pair = nano.pairing.is_some();
+        let pair = pairing.pairing();
         let mut body = panel().child(surface::note(p, tr!("nano.guide")));
         let modes = super::actions()
             .child(
@@ -44,105 +48,98 @@ pub fn first_install(s: &State, p: &Palette) -> El {
                     p,
                     "nano-pair",
                     tr!("nano.pair"),
-                    idle && !nano.started(),
+                    idle && !pairing.started(),
                     pair,
                 )
-                .on_press(|s: &mut State, _: &mut rune::Tx| s.nano_mode(false)),
+                .on_press(|s: &mut State, _: &mut rune::Tx| s.pair_mode(false)),
             )
             .child(
                 controls::button(
                     p,
                     "nano-keep",
                     tr!("nano.keep"),
-                    idle && !nano.started(),
-                    nano.keep,
+                    idle && !pairing.started(),
+                    pairing.keeping(),
                 )
-                .on_press(|s: &mut State, _: &mut rune::Tx| s.nano_mode(true)),
+                .on_press(|s: &mut State, _: &mut rune::Tx| s.pair_mode(true)),
             );
         body = body.child(modes);
         if pair {
             body = body.child(surface::note(p, tr!("nano.private")));
         }
-        if Package::hosted() && !nano.started() && nano.images.iter().any(Option::is_none) {
+        if pairing.can_download() {
             body = body.child(super::actions().child(controls::primary(
                 p,
                 "hosted-firmware",
                 tr!("firmware.get_latest_firmware"),
                 idle,
-                State::download_nano,
+                State::download_pair,
             )));
         }
-        if nano.fetching {
+        if pairing.downloading() {
             body = body.child(surface::note(
                 p,
                 tr!("firmware.downloading_and_checking_firmware"),
             ));
         }
-        if nano.images.iter().any(Option::is_some) {
+        if pairing.has_files() {
             body = body
-                .child(surface::note(p, nano.board.flash_instructions).key("flash-instructions"))
+                .child(surface::note(p, pairing.board.flash_instructions).key("flash-instructions"))
                 .child(super::risk_notice(s, p));
         }
-        for i in [1, 0] {
+        for (i, state) in pairing.components() {
+            let copied = matches!(state, ComponentState::Copied);
             let side = super::half_name(i == 0);
             let mut actions = super::actions();
-            if nano.images[i].is_none() {
+            if matches!(state, ComponentState::Missing) {
                 let label = format!("{} · {}", side, tr!("firmware.choose_a_file"));
                 actions = actions.child(
-                    controls::button(p, format!("nano-choose-{i}"), &label, idle, false)
-                        .on_press(move |s: &mut State, tx: &mut rune::Tx| s.choose_nano(i, tx)),
+                    controls::button(p, format!("nano-choose-{i}"), &label, idle, false).on_press(
+                        move |s: &mut State, tx: &mut rune::Tx| s.choose_component(i, tx),
+                    ),
                 );
             } else {
-                let enabled = idle && s.risk_cleared() && (pair || nano.keep);
+                let enabled = idle && s.risk_cleared() && pairing.ready();
                 let copy = format!("{} · {}", tr!("install.copy_uf2"), side);
                 let save = format!("{} · {}", tr!("install.save_uf2"), side);
                 actions = actions
                     .child(
-                        controls::button(
-                            p,
-                            format!("nano-install-{i}"),
-                            &copy,
-                            enabled,
-                            !nano.copied[i],
-                        )
-                        .on_press(
-                            move |s: &mut State, tx: &mut rune::Tx| s.install_nano(i, false, tx),
-                        ),
+                        controls::button(p, format!("nano-install-{i}"), &copy, enabled, !copied)
+                            .on_press(move |s: &mut State, tx: &mut rune::Tx| {
+                                s.install_pair(i, false, tx)
+                            }),
                     )
                     .child(
                         controls::button(p, format!("nano-save-{i}"), &save, enabled, false)
                             .on_press(move |s: &mut State, tx: &mut rune::Tx| {
-                                s.install_nano(i, true, tx)
+                                s.install_pair(i, true, tx)
                             }),
                     );
-                if nano.copied[i] || nano.saved[i] {
+                if copied || matches!(state, ComponentState::Saved) {
                     actions = actions.child(surface::note(
                         p,
-                        format!("✓ {}", if nano.copied[i] { copy } else { save }),
+                        format!("✓ {}", if copied { copy } else { save }),
                     ));
                 }
             }
             body = body.child(actions);
         }
-        if !idle && !nano.fetching {
+        if !idle && !pairing.downloading() {
             body = body.child(surface::note(
                 p,
                 tr!("install.keep_usb_connected_until_the_keyboard_restarts"),
             ));
         }
-        if let Some(reason) = &nano.error {
+        if let Some(reason) = &pairing.error {
             body = body.child(surface::alert(p, tr!("firmware.update_failed"), reason));
         }
         body = body.child(surface::note(p, tr!("nano.manual")));
-        content = content.child(surface::card(p, nano.board.display_name, body));
+        content = content.child(surface::card(p, pairing.board.display_name, body));
     } else if let Some(target) = s.install.target {
         let body = match &s.install.stage {
             Install::Fetching => surface::note(p, tr!("install.loading_and_verifying_firmware")),
             Install::Source(error) => source(s, p, target, error.as_deref()),
-            _ if matches!(target.profile.driver, Driver::FocusN2 | Driver::FocusUf2) => {
-                focus(s, p, target)
-            }
-            _ => stm32(s, p, target),
+            _ => guide(s, p, target),
         };
         let mut card = col().gap(20.).w_full().child(
             row()
@@ -162,7 +159,7 @@ pub fn first_install(s: &State, p: &Palette) -> El {
             if let Some(source) = &s.install.source {
                 card = card.child(surface::note(p, source));
             }
-            card = card.child(steps(p, target.profile.driver, &s.install.stage));
+            card = card.child(steps(p, target, &s.install.stage));
         }
         card = card.child(body);
         if !s.flash.busy()
@@ -192,7 +189,7 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     if let Some(why) = error {
         content = content.child(surface::alert(p, tr!("install.firmware_unavailable"), why));
     }
-    let wired = target.profile.driver == Driver::FocusUf2;
+    let wired = workflow::plan(target).manual_copy;
     if wired {
         content = content
             .child(caution(
@@ -267,41 +264,26 @@ fn source(s: &State, p: &Palette, target: Target, error: Option<&str>) -> El {
     content.child(actions)
 }
 
-fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
-    let labels: &[&str] = match driver {
-        Driver::FocusN2 => &[
-            tr!("install.read"),
-            tr!("install.halves"),
-            tr!("install.neuron"),
-            tr!("install.restore"),
-        ],
-        Driver::FocusUf2 => &[
-            tr!("install.save_uf2"),
-            tr!("install.halves"),
-            tr!("install.copy_uf2"),
-        ],
-        Driver::Stm32Dfu => &[
-            tr!("install.check"),
-            tr!("install.install"),
-            tr!("devices.connect"),
-        ],
+fn steps(p: &Palette, target: Target, current: &Install) -> El {
+    let Some(active) = current.active() else {
+        return el().h(1.).w_full().fill(p.line);
     };
-    let active = match current {
-        Install::Progress(
-            dygma::Step::Key | dygma::Step::Writing(..) | dygma::Step::CheckingHalves,
-        )
-        | Install::Confirm(_) => 1,
-        Install::Dfu(step, ..) if *step != dfu::Step::Identify => 1,
-        Install::Progress(dygma::Step::Restart)
-        | Install::Loader(_)
-        | Install::Programming
-        | Install::Done(_) => 2,
-        Install::Reconnect(_) | Install::Reconnecting | Install::Restoring => 3,
-        Install::Recovery(_) => return el().h(1.).w_full().fill(p.line),
-        _ => 0,
-    };
+    let labels = workflow::plan(target)
+        .steps
+        .iter()
+        .map(|instruction| match instruction {
+            Instruction::Read => tr!("install.read"),
+            Instruction::Scanners => tr!("install.halves"),
+            Instruction::Controller => tr!("install.neuron"),
+            Instruction::Restore => tr!("install.restore"),
+            Instruction::Save => tr!("install.save_uf2"),
+            Instruction::Copy => tr!("install.copy_uf2"),
+            Instruction::Check => tr!("install.check"),
+            Instruction::Install => tr!("install.install"),
+            Instruction::Connect => tr!("devices.connect"),
+        });
     let mut strip = row().w_full().gap(8.);
-    for (i, label) in labels.iter().enumerate() {
+    for (i, label) in labels.enumerate() {
         let (ink, line) = match i.cmp(&active) {
             std::cmp::Ordering::Less => (p.good, p.good),
             std::cmp::Ordering::Equal => (p.accent_soft, p.accent),
@@ -312,7 +294,7 @@ fn steps(p: &Palette, driver: Driver, current: &Install) -> El {
                 .w(0.)
                 .grow(1.)
                 .gap(7.)
-                .child(text(*label).font(theme::SMALL).color(ink))
+                .child(text(label).font(theme::SMALL).color(ink))
                 .child(el().w_full().h(3.).radius(1.5).fill(line)),
         );
     }
@@ -404,231 +386,70 @@ fn save_uf2(p: &Palette, s: &State) -> El {
     }
 }
 
-fn focus(s: &State, p: &Palette, target: Target) -> El {
-    use dygma::Step;
-    #[cfg(target_arch = "wasm32")]
-    if !dygma::web::supported() || !crate::device::web::supported() {
-        return surface::alert(
-            p,
-            tr!("install.browser_unsupported"),
-            tr!("install.open_this_page_in_chrome_or_edge"),
-        );
-    }
-    let web = cfg!(target_arch = "wasm32");
-    let wired = target.profile.driver == Driver::FocusUf2;
-    let notice = || super::risk_notice(s, p);
-    let mut content = panel();
-    match &s.install.stage {
-        Install::Start | Install::Stopped(_) if wired => {
-            if let Install::Stopped(why) = &s.install.stage {
-                content =
-                    content.child(surface::alert(p, tr!("install.installation_stopped"), why));
-            }
-            content = content
-                .child(title(p, tr!("install.connect_both_halves_to_the_y_shaped")))
-                .child(surface::note(
-                    p,
-                    tr!("install.quit_bazecor_keep_your_backup_and_dygma"),
-                ))
-                .child(super::wired_guide(p));
-            if !s.install.uf2_saved {
-                return content
-                    .child(surface::note(
-                        p,
-                        tr!("install.save_the_uf2_to_your_computer_leave"),
-                    ))
-                    .child(notice())
-                    .child(row().child(save_uf2(p, s)));
-            }
-            content
-                .child(caution(
-                    p,
-                    tr!("install.this_updates_both_halves_if_needed_then"),
-                ))
-                .child(notice())
-                .child(row().child(action(s, p, tr!("install.install_both_halves"))))
-        }
-        Install::Done(error) if wired => {
-            if let Some(why) = error {
-                content = content.child(surface::alert(
-                    p,
-                    tr!("install.check_the_neuron_connection"),
-                    why,
-                ));
-            }
-            content
-                .child(title(
-                    p,
-                    tr!("install.both_halves_verified_now_install_the_neuron"),
-                ))
-                .child(surface::note(
-                    p,
-                    tr!("install.wait_for_the_rpi_rp2_drive_if"),
-                ))
-                .child(surface::note(
-                    p,
-                    tr!("install.copy_the_saved_neuron_uf2_to_rpi"),
-                ))
-                .child(super::wired_guide(p))
-                .child(
-                    super::actions()
-                        .child(save_uf2(p, s))
-                        .child(controls::primary(
-                            p,
-                            "wired-connect",
-                            tr!("install.connect_defy_wired"),
-                            !s.flash.busy(),
-                            State::connect_installed,
-                        )),
-                )
-        }
-        Install::Recovery(why) if wired => content
-            .child(surface::alert(
-                p,
-                tr!("install.stop_before_copying_the_neuron_uf2"),
-                why,
-            ))
-            .child(super::wired_guide(p)),
-        Install::Start | Install::Stopped(_) => {
-            let label = if let Install::Stopped(why) = &s.install.stage {
-                content =
-                    content.child(surface::alert(p, tr!("install.installation_stopped"), why));
-                tr!("install.retry_installation")
-            } else {
-                tr!("install.start_installation")
-            };
-            content
-                .child(title(
-                    p,
-                    tr!("install.cable_both_halves_and_switch_both_batteries"),
-                ))
-                .child(surface::note(
-                    p,
-                    tr!("install.close_bazecor_we_ll_read_your_layout"),
-                ))
-                .child(surface::note(
-                    p,
-                    if web {
-                        tr!("install.keep_this_tab_open_and_usb_connected")
-                    } else {
-                        tr!("install.keep_the_app_open_and_usb_connected")
-                    },
-                ))
-                .child(notice())
-                .child(row().child(action(s, p, label)))
-        }
-        Install::Progress(step) => match step {
-            Step::Checking => content
-                .child(title(
-                    p,
-                    if web {
-                        tr!("install.select_your_defy_in_the_browser")
-                    } else {
-                        tr!("install.checking_keyboard")
-                    },
-                ))
-                .child(surface::note(
-                    p,
-                    tr!("install.keep_keys_released_until_prompted"),
-                )),
-            Step::Reading => content
-                .child(title(p, tr!("install.reading_and_verifying_settings")))
-                .child(surface::note(
-                    p,
-                    tr!("install.keep_keys_released_until_prompted"),
-                )),
-            Step::Key => content
-                .child(title(p, target.keyboard.flash_instructions))
-                .child(caution(
-                    p,
-                    tr!("install.confirm_within_30_seconds_installation_can_erase"),
-                )),
-            Step::CheckingHalves => title(p, tr!("install.checking_both_halves")),
-            Step::Writing(side, done, total) => progress(
-                p,
-                &tr!(
-                    "install.updating_the_side_half",
-                    side = super::half_name(*side == "left")
-                ),
-                *done,
-                *total,
-            ),
-            Step::Restart if wired => title(p, tr!("install.both_halves_verified")),
-            Step::Restart => title(p, tr!("install.waiting_for_the_neuron_to_restart")),
-        },
-        Install::Loader(error) => {
-            content = if let Some(why) = error {
-                content.child(surface::alert(
-                    p,
-                    tr!("install.couldn_t_connect_to_your_neuron"),
-                    why,
-                ))
-            } else {
-                content.child(title(p, tr!("install.both_halves_verified")))
-            };
-            content
-                .child(surface::note(
-                    p,
-                    if web {
-                        tr!("firmware.select_your_neuron_in_the_browser_to")
-                    } else {
-                        tr!("install.keep_only_this_keyboard_connected")
-                    },
-                ))
-                .child(notice())
-                .child(row().child(action(
-                    s,
-                    p,
-                    if web {
-                        tr!("install.connect_neuron")
-                    } else {
-                        tr!("install.continue_installation")
-                    },
-                )))
-        }
-        Install::Programming => match s.flash {
-            Flash::Running {
-                stage: current,
-                done,
-                total,
-            } => progress(p, stage(current), done, total),
-            _ => title(p, tr!("install.connecting_to_your_neuron")),
-        },
-        Install::Recovery(why) => content
-            .child(surface::alert(
-                p,
-                tr!("install.check_the_keyboard_before_continuing"),
-                why,
-            ))
-            .child(surface::note(
-                p,
-                tr!("install.use_the_neuron_recovery_button_and_desktop"),
-            )),
-        Install::Reconnecting => title(p, tr!("install.waiting_for_the_keyboard_to_reconnect")),
-        Install::Restoring => title(p, tr!("install.restoring_and_verifying_settings")),
-        Install::Reconnect(error) => {
-            if let Some(why) = error {
-                content = content.child(surface::alert(p, tr!("install.restore_incomplete"), why));
-            }
-            content
-                .child(title(
-                    p,
-                    tr!("install.reconnect_the_same_keyboard_to_restore_settings"),
-                ))
-                .child(surface::note(
-                    p,
-                    tr!("install.canceling_clears_the_settings_waiting_to_be"),
-                ))
-                .child(row().child(action(s, p, tr!("install.connect_and_restore"))))
-        }
-        _ => content,
+fn prompt(key: Prompt) -> &'static str {
+    match key {
+        Prompt::ReadFailed => tr!("install.could_not_read_the_keyboard"),
+        Prompt::RetryConnection => tr!("install.retry_connection"),
+        Prompt::Stopped => tr!("install.installation_stopped"),
+        Prompt::CableBoth => tr!("install.connect_both_halves_to_the_y_shaped"),
+        Prompt::KeepBackup => tr!("install.quit_bazecor_keep_your_backup_and_dygma"),
+        Prompt::PrepareScanners => tr!("install.this_updates_both_halves_if_needed_then"),
+        Prompt::InstallScanners => tr!("install.install_both_halves"),
+        Prompt::SaveFirst => tr!("install.save_the_uf2_to_your_computer_leave"),
+        Prompt::KeepLayout => tr!("install.keep_your_oryx_layout_if_you_plan"),
+        Prompt::Check => tr!("install.check_keyboard"),
+        Prompt::CableAndPower => tr!("install.cable_both_halves_and_switch_both_batteries"),
+        Prompt::AutomaticBackup => tr!("install.close_bazecor_we_ll_read_your_layout"),
+        Prompt::StayInTab => tr!("install.keep_this_tab_open_and_usb_connected"),
+        Prompt::StayInApp => tr!("install.keep_the_app_open_and_usb_connected"),
+        Prompt::Retry => tr!("install.retry_installation"),
+        Prompt::Start => tr!("install.start_installation"),
+        Prompt::ChooseDevice => tr!("install.select_your_defy_in_the_browser"),
+        Prompt::Checking => tr!("install.checking_keyboard"),
+        Prompt::ReleaseKeys => tr!("install.keep_keys_released_until_prompted"),
+        Prompt::Reading => tr!("install.reading_and_verifying_settings"),
+        Prompt::ConfirmKey => tr!("install.confirm_within_30_seconds_installation_can_erase"),
+        Prompt::CheckingScanners => tr!("install.checking_both_halves"),
+        Prompt::ScannersVerified => tr!("install.both_halves_verified"),
+        Prompt::RestartingController => tr!("install.waiting_for_the_neuron_to_restart"),
+        Prompt::ControllerFailed => tr!("install.couldn_t_connect_to_your_neuron"),
+        Prompt::SelectController => tr!("firmware.select_your_neuron_in_the_browser_to"),
+        Prompt::DisconnectOthers => tr!("install.keep_only_this_keyboard_connected"),
+        Prompt::ConnectController => tr!("install.connect_neuron"),
+        Prompt::Proceed => tr!("install.continue_installation"),
+        Prompt::Reconnecting => tr!("install.waiting_for_the_keyboard_to_reconnect"),
+        Prompt::Restoring => tr!("install.restoring_and_verifying_settings"),
+        Prompt::RestoreFailed => tr!("install.restore_incomplete"),
+        Prompt::ReconnectSame => tr!("install.reconnect_the_same_keyboard_to_restore_settings"),
+        Prompt::CancelClears => tr!("install.canceling_clears_the_settings_waiting_to_be"),
+        Prompt::ConnectRestore => tr!("install.connect_and_restore"),
+        Prompt::Identify => tr!("install.identifying_the_keyboard"),
+        Prompt::Compare => tr!("install.checking_for_changes"),
+        Prompt::Erase => tr!("install.preparing_the_update"),
+        Prompt::Write => tr!("install.installing_firmware"),
+        Prompt::Verify => tr!("install.checking_the_installation"),
+        Prompt::Restart => tr!("install.restarting_the_keyboard"),
+        Prompt::Preserve => tr!("install.your_settings_will_be_preserved"),
+        Prompt::Defaults => tr!("install.default_layout"),
+        Prompt::KeepConnected => tr!("install.keep_usb_connected_until_the_keyboard_restarts"),
+        Prompt::Update => tr!("install.update_firmware_action"),
+        Prompt::Install => tr!("install.install_firmware_action"),
+        Prompt::StopCopy => tr!("install.stop_before_copying_the_neuron_uf2"),
+        Prompt::RecoverLoader => tr!("install.if_your_keyboard_won_t_restart_use"),
+        Prompt::CheckConnection => tr!("install.check_the_keyboard_before_continuing"),
+        Prompt::RecoverController => tr!("install.use_the_neuron_recovery_button_and_desktop"),
+        Prompt::CheckController => tr!("install.check_the_neuron_connection"),
+        Prompt::InstallController => tr!("install.both_halves_verified_now_install_the_neuron"),
+        Prompt::WaitDrive => tr!("install.wait_for_the_rpi_rp2_drive_if"),
+        Prompt::CopyImage => tr!("install.copy_the_saved_neuron_uf2_to_rpi"),
+        Prompt::Verified => tr!("install.firmware_verified"),
+        Prompt::NotConnected => tr!("install.keyboard_not_connected"),
     }
 }
 
-fn stm32(s: &State, p: &Palette, target: Target) -> El {
-    use dfu::Step;
+fn guide(s: &State, p: &Palette, target: Target) -> El {
     #[cfg(target_arch = "wasm32")]
-    if !dfu::web::supported() {
+    if !workflow::supported(target, crate::device::web::supported()) {
         return surface::alert(
             p,
             tr!("install.browser_unsupported"),
@@ -636,104 +457,78 @@ fn stm32(s: &State, p: &Palette, target: Target) -> El {
         );
     }
     let mut content = panel();
-    match &s.install.stage {
-        Install::Start | Install::Stopped(_) => {
-            if let Install::Stopped(why) = &s.install.stage {
-                return content
-                    .child(surface::alert(
-                        p,
-                        tr!("install.could_not_read_the_keyboard"),
-                        why,
-                    ))
-                    .child(row().child(action(s, p, tr!("install.retry_connection"))));
-            }
-            content
-                .child(title(p, target.keyboard.flash_instructions))
-                .child(surface::note(
+    for item in workflow::guide(target, &s.install.stage, s.install.uf2_saved) {
+        let child = match item {
+            Item::Title(id) => title(p, prompt(id)),
+            Item::Instructions => title(p, target.keyboard.flash_instructions),
+            Item::Note(id) => surface::note(p, prompt(id)),
+            Item::Caution(id) => caution(p, prompt(id)),
+            Item::Alert(id, why) => surface::alert(p, prompt(id), why),
+            Item::Link => super::wired_guide(p),
+            Item::Risk => super::risk_notice(s, p),
+            Item::Continue(id) => row().child(action(s, p, prompt(id))),
+            Item::Save => row().child(save_uf2(p, s)),
+            Item::Copy => super::actions()
+                .child(save_uf2(p, s))
+                .child(controls::primary(
                     p,
-                    tr!("install.keep_your_oryx_layout_if_you_plan"),
-                ))
-                .child(row().child(action(s, p, tr!("install.check_keyboard"))))
-        }
-        Install::Dfu(step, done, total) => {
-            let label = match step {
-                Step::Identify => tr!("install.identifying_the_keyboard"),
-                Step::Compare => tr!("install.checking_for_changes"),
-                Step::Erase => tr!("install.preparing_the_update"),
-                Step::Write => tr!("install.installing_firmware"),
-                Step::Verify => tr!("install.checking_the_installation"),
-                Step::Restart => tr!("install.restarting_the_keyboard"),
-            };
-            progress(p, label, *done, *total)
-        }
-        Install::Confirm(data) => content
-            .child(title(
-                p,
-                if data.is_update() {
-                    tr!("install.your_settings_will_be_preserved")
-                } else {
-                    tr!("install.default_layout")
-                },
-            ))
-            .child(caution(
-                p,
-                tr!("install.keep_usb_connected_until_the_keyboard_restarts"),
-            ))
-            .child(super::risk_notice(s, p))
-            .child(row().child(action(
-                s,
-                p,
-                if data.is_update() {
-                    tr!("install.update_firmware_action")
-                } else {
-                    tr!("install.install_firmware_action")
-                },
-            ))),
-        Install::Recovery(why) => content
-            .child(surface::alert(p, tr!("install.installation_stopped"), why))
-            .child(surface::note(
-                p,
-                tr!("install.if_your_keyboard_won_t_restart_use"),
-            )),
-        Install::Done(error) => {
-            content = content.child(title(p, tr!("install.firmware_verified")));
-            if let Some(why) = error {
-                content = content.child(surface::alert(
-                    p,
-                    tr!("install.keyboard_not_connected"),
-                    why,
-                ));
-            }
-            let hint = if cfg!(target_arch = "wasm32") {
-                tr!("install.select_the_restarted_keyboard_in_the_browser")
-            } else if crate::device::supported() {
-                tr!("install.connect_the_restarted_keyboard_to_open_your")
-            } else {
-                tr!("install.open_website")
-            };
-            let mut buttons = super::actions();
-            if crate::device::supported() {
-                buttons = buttons.child(controls::primary(
-                    p,
-                    "dfu-connect",
-                    &tr!(
-                        "install.connect_keyboard",
-                        keyboard = target.keyboard.display_name
-                    ),
+                    "wired-connect",
+                    tr!("install.connect_defy_wired"),
                     !s.flash.busy(),
                     State::connect_installed,
-                ));
+                )),
+            Item::Progress(id, done, total) => progress(p, prompt(id), done, total),
+            Item::Scanner(side, done, total) => progress(
+                p,
+                &tr!(
+                    "install.updating_the_side_half",
+                    side = super::half_name(side == "left")
+                ),
+                done,
+                total,
+            ),
+            Item::Programming => match s.flash {
+                Flash::Running {
+                    stage: current,
+                    done,
+                    total,
+                } => progress(p, stage(current), done, total),
+                _ => title(p, tr!("install.connecting_to_your_neuron")),
+            },
+            Item::Finish => {
+                let hint = if cfg!(target_arch = "wasm32") {
+                    tr!("install.select_the_restarted_keyboard_in_the_browser")
+                } else if crate::device::supported() {
+                    tr!("install.connect_the_restarted_keyboard_to_open_your")
+                } else {
+                    tr!("install.open_website")
+                };
+                let mut buttons = super::actions();
+                if crate::device::supported() {
+                    buttons = buttons.child(controls::primary(
+                        p,
+                        "dfu-connect",
+                        &tr!(
+                            "install.connect_keyboard",
+                            keyboard = target.keyboard.display_name
+                        ),
+                        !s.flash.busy(),
+                        State::connect_installed,
+                    ));
+                }
+                col()
+                    .gap(14.)
+                    .child(surface::note(p, hint))
+                    .child(buttons.child(controls::outline(
+                        p,
+                        "dfu-done",
+                        tr!("ui.close"),
+                        !s.flash.busy(),
+                        |s| s.go(Page::Layout),
+                    )))
             }
-            content
-                .child(surface::note(p, hint))
-                .child(buttons.child(controls::outline(
-                    p,
-                    "dfu-done",
-                    tr!("ui.close"),
-                    !s.flash.busy(),
-                    |s| s.go(Page::Layout),
-                )))
-        }
-        _ => content,
+        };
+        content = content.child(child);
     }
+    content
 }

@@ -1,4 +1,5 @@
 [alias]
+keyboard = "run --locked --quiet -p keyboard-manifest --bin keyboard --"
 neuron = "xtask firmware dygma/defy-wireless"
 inspect-neuron = "run --locked --quiet -p neuron-inspect --bin neuron-inspect --"
 flash-neuron = "run --locked --quiet -p neuron-inspect --features flash --bin neuron-flash --"

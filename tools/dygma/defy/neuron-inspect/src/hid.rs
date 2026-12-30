@@ -69,7 +69,7 @@ fn list() -> Result<()> {
 }
 
 fn summary(model: &Model) {
-    let keys = (0..800)
+    let keys = (0..model.key_count())
         .filter(|&i| model.key(i).is_some_and(|k| k != 0))
         .count();
     let names: Vec<&str> = (0..LAYER_NAMES_COUNT)

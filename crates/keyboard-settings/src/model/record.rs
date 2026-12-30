@@ -2,9 +2,8 @@
 //! sections and older firmware skips what it does not know.
 
 use super::{Model, Rejected};
-use crate::{Field, SCHEMA};
+use crate::{Field, Schema, table_sizes};
 use keyboard_engine::chords::EMPTY_ROW;
-const FEATURES: keyboards::Features = keyboards::BOARD.features;
 
 const KEYS: u16 = 1;
 const MULTI_ACTIONS: u16 = 2;
@@ -30,11 +29,11 @@ const TRUE: u8 = 0x40;
 const BYTE: u8 = 0x80;
 const WORD: u8 = 0xc0;
 
-const fn setting_bytes() -> usize {
+const fn setting_bytes(schema: &Schema) -> usize {
     let mut i = 0;
     let mut size = 0;
-    while i < SCHEMA.fields().len() {
-        let field = SCHEMA.fields()[i];
+    while i < schema.fields().len() {
+        let field = schema.fields()[i];
         assert!(field as u8 <= ID);
         size += match field.range().1 {
             0..=1 => 1,
@@ -65,7 +64,7 @@ fn read_setting(data: &mut &[u8]) -> Result<(u8, u16), Rejected> {
 }
 
 pub use keyboard_links::LAYER_NAME_BYTES;
-pub const LAYER_NAMES_COUNT: usize = 10;
+pub const LAYER_NAMES_COUNT: usize = keyboard_engine::geometry::LAYERS;
 
 const fn section(enabled: bool, size: usize) -> usize {
     if enabled {
@@ -75,20 +74,34 @@ const fn section(enabled: bool, size: usize) -> usize {
     }
 }
 
-pub const MAX_RECORD: usize = section(true, keyboard_engine::geometry::KEYS * 2)
-    + section(FEATURES.multi, 774 * 2)
-    + section(FEATURES.macros, 2048)
-    + section(FEATURES.lighting, keyboard_engine::geometry::PALETTE_BYTES)
-    + section(
-        FEATURES.lighting,
-        keyboard_engine::lighting::ColorMap::BYTES,
-    )
-    + section(FEATURES.chords, 289 * 2)
-    + section(FEATURES.lighting, 1)
-    + section(true, setting_bytes())
-    + section(true, 4)
-    + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES)
-    + SCREEN_SIZE;
+pub const fn record_capacity(board: &keyboards::Keyboard) -> usize {
+    let features = board.features;
+    let [keys, multi, chords, macros, palette, colors] = table_sizes(board);
+    section(true, keys)
+        + section(features.multi, multi)
+        + section(features.macros, macros)
+        + section(features.lighting, palette)
+        + section(features.lighting, colors / 2)
+        + section(features.chords, chords)
+        + section(features.lighting, 1)
+        + section(true, setting_bytes(&Schema::for_board(board)))
+        + section(true, 4)
+        + section(true, LAYER_NAMES_COUNT * LAYER_NAME_BYTES)
+        + SCREEN_SIZE
+}
+
+pub const MAX_RECORD: usize = {
+    let mut largest = 0;
+    let mut i = 0;
+    while i < keyboards::ALL.len() {
+        let n = record_capacity(&keyboards::ALL[i]);
+        if n > largest {
+            largest = n;
+        }
+        i += 1;
+    }
+    largest
+};
 
 /// Lays the record out and keeps the part of it that falls in `out`, which starts `skip`
 /// bytes in. Everything outside that part is skipped without reading it.
@@ -187,24 +200,25 @@ impl Model {
     }
 
     pub fn record_layout(&self) -> RecordLayout {
+        let features = self.board().features;
         let rows = self.tables.chords[1..].as_chunks::<9>().0;
         RecordLayout {
-            multi: if FEATURES.multi {
+            multi: if features.multi {
                 trimmed(&self.tables.multi_actions, u16::MAX)
             } else {
                 0
             },
-            macros: if FEATURES.macros {
+            macros: if features.macros {
                 trimmed_zeros(&self.tables.macros)
             } else {
                 0
             },
-            colors: if FEATURES.lighting {
+            colors: if features.lighting {
                 trimmed_zeros(self.tables.colors.packed())
             } else {
                 0
             },
-            chords: if FEATURES.chords {
+            chords: if features.chords {
                 1 + 9 * trimmed(rows, EMPTY_ROW)
             } else {
                 0
@@ -214,39 +228,39 @@ impl Model {
 
     /// Like `encode_part` for a model that has not changed since `layout` was taken.
     pub fn encode_laid_out(&self, layout: &RecordLayout, skip: usize, out: &mut [u8]) -> usize {
+        let features = self.board().features;
+        let schema = self.schema();
         let mut w = Writer { out, skip, at: 0 };
         // Multi-action entries first so keys decode against the aliases they were stored with.
-        if FEATURES.multi {
+        if features.multi {
             let actions = &self.tables.multi_actions[..layout.multi];
             w.section(MULTI_ACTIONS, actions.len() * 2, |b| {
                 b.words(actions.len(), |i| actions[i]);
             });
         }
-        w.section(KEYS, self.custom.len() * 2, |b| {
-            b.words(self.custom.len(), |i| self.aliases.read(self.custom[i]))
+        w.section(KEYS, self.key_count() * 2, |b| {
+            b.words(self.key_count(), |i| self.aliases.read(self.custom[i]))
         });
-        if FEATURES.macros {
+        if features.macros {
             let macros = &self.tables.macros[..layout.macros];
             w.section(MACROS, macros.len(), |b| b.bytes(macros));
         }
-        if FEATURES.lighting {
-            w.section(PALETTE, self.tables.palette.len(), |b| {
-                b.bytes(&self.tables.palette)
-            });
+        if features.lighting {
+            w.section(PALETTE, self.palette().len(), |b| b.bytes(self.palette()));
             let colors = &self.tables.colors.packed()[..layout.colors];
             w.section(PACKED_COLORS, colors.len(), |b| b.bytes(colors));
         }
-        if FEATURES.chords {
+        if features.chords {
             let chords = &self.tables.chords[..layout.chords];
             w.section(CHORDS, chords.len() * 2, |b| {
                 b.words(chords.len(), |i| chords[i])
             });
         }
-        if FEATURES.lighting {
+        if features.lighting {
             w.section(MODE, 1, |b| b.bytes(&[self.tables.mode]));
         }
-        w.section(SETTINGS, setting_bytes(), |b| {
-            for &field in SCHEMA.fields() {
+        w.section(SETTINGS, setting_bytes(&schema), |b| {
+            for &field in schema.fields() {
                 let id = field as u8;
                 let value = field.get(&self.settings);
                 match field.range().1 {
@@ -286,6 +300,16 @@ impl Model {
         Ok(model)
     }
 
+    #[cfg(not(target_os = "none"))]
+    pub fn decode_record_for(
+        board: &'static keyboards::Keyboard,
+        record: &[u8],
+    ) -> Result<Self, Rejected> {
+        let mut model = Self::for_board(board);
+        model.load_record(record)?;
+        Ok(model)
+    }
+
     /// Loads a record over this model, which is left alone if the record is malformed.
     pub fn load_record(&mut self, record: &[u8]) -> Result<(), Rejected> {
         for load in [false, true] {
@@ -305,7 +329,7 @@ impl Model {
                         let (id, value) = read_setting(&mut rest)?;
                         if load
                             && let Some(field) = Field::from_id(id)
-                            && field.supported(&keyboards::BOARD)
+                            && field.supported(self.board())
                         {
                             let _ = field.set(&mut self.settings, value);
                         }
@@ -320,32 +344,33 @@ impl Model {
     }
 
     fn load_section(&mut self, id: u16, data: &[u8]) {
+        let features = self.board().features;
         let fill = |dst: &mut [u8]| {
             let n = dst.len().min(data.len());
             dst[..n].copy_from_slice(&data[..n]);
         };
         match id {
-            MULTI_ACTIONS if FEATURES.multi => {
+            MULTI_ACTIONS if features.multi => {
                 let mut values = words(data);
                 for dst in &mut self.tables.multi_actions {
                     *dst = values.next().unwrap_or(u16::MAX);
                 }
             }
             KEYS => {
-                let mut keys = [0u16; keyboard_engine::geometry::KEYS];
+                let mut keys = [0u16; keyboard_engine::geometry::CAPACITY.keys];
                 let count = words(data)
-                    .zip(keys.iter_mut())
+                    .zip(keys[..self.key_count()].iter_mut())
                     .map(|(w, k)| *k = w)
                     .count();
                 let _ = self.set_keys(0, &keys[..count]);
             }
-            MACROS if FEATURES.macros => {
+            MACROS if features.macros => {
                 self.tables.macros.fill(0);
                 fill(&mut self.tables.macros);
             }
-            PALETTE if FEATURES.lighting => fill(&mut self.tables.palette),
-            PACKED_COLORS if FEATURES.lighting => self.tables.colors.load_packed(data),
-            CHORDS if FEATURES.chords => {
+            PALETTE if features.lighting => fill(&mut self.tables.palette),
+            PACKED_COLORS if features.lighting => self.tables.colors.load_packed(data),
+            CHORDS if features.chords => {
                 self.tables.chords[1..]
                     .as_chunks_mut::<9>()
                     .0
@@ -354,8 +379,8 @@ impl Model {
                     *dst = word;
                 }
             }
-            MODE if FEATURES.lighting => {
-                if let Some(&mode) = data.first().filter(|&&m| FEATURES.supports_effect(m)) {
+            MODE if features.lighting => {
+                if let Some(&mode) = data.first().filter(|&&m| features.supports_effect(m)) {
                     self.tables.mode = mode;
                 }
             }

@@ -29,8 +29,16 @@ pub enum Controller {
     NiceNanoV2,
     NeuronWireless,
     NeuronWired,
-    Moonlander,
-    VoyagerClassic,
+    #[cfg_attr(
+        feature = "serde",
+        serde(rename = "stm32f303-rom-dfu", alias = "moonlander")
+    )]
+    Stm32f303RomDfu,
+    #[cfg_attr(
+        feature = "serde",
+        serde(rename = "stm32f303-ignition", alias = "voyager-classic")
+    )]
+    Stm32f303Ignition,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,47 +99,97 @@ pub enum Loader {
     Ignition,
 }
 
+mod catalogue;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Deserialize),
+    serde(rename_all = "kebab-case")
+)]
+pub enum InstallDriver {
+    FocusN2,
+    FocusUf2,
+    Stm32Dfu,
+}
+
+pub struct Scanner {
+    pub replace: &'static str,
+    pub suffix: &'static str,
+    pub rf: bool,
+}
+
+pub struct Installer {
+    pub driver: InstallDriver,
+    pub alternate_suffix: Option<&'static str>,
+    pub scanner: Option<Scanner>,
+}
+
+#[derive(Clone, Copy)]
+pub struct WiringLimits {
+    pub rows: u8,
+    pub columns: u8,
+    pub channels: u8,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Capabilities {
+    pub audio: bool,
+    pub battery: bool,
+    pub bluetooth: bool,
+    pub lighting: bool,
+    pub rf: bool,
+}
+
+struct Profile {
+    capabilities: Capabilities,
+    wiring: Option<WiringLimits>,
+    mcu: Mcu,
+    loader: Loader,
+    package: &'static str,
+    matrix: [u8; 2],
+    boards: &'static [&'static str],
+    shield: bool,
+    displays: &'static [Display],
+    installer: Option<Installer>,
+    uf2: bool,
+}
+
 impl Controller {
     pub const fn mcu(self) -> Mcu {
-        match self {
-            Self::NiceNanoV2 => Mcu::Nrf52840,
-            Self::NeuronWireless => Mcu::Nrf52833,
-            Self::NeuronWired => Mcu::Rp2040,
-            Self::Moonlander | Self::VoyagerClassic => Mcu::Stm32f303cc,
-        }
+        self.profile().mcu
     }
 
     pub const fn loader(self) -> Loader {
-        match self {
-            Self::NiceNanoV2 => Loader::NiceNanoUf2,
-            Self::NeuronWireless => Loader::FocusN2,
-            Self::NeuronWired => Loader::FocusUf2,
-            Self::Moonlander => Loader::RomDfu,
-            Self::VoyagerClassic => Loader::Ignition,
-        }
+        self.profile().loader
     }
 
     pub const fn package(self) -> &'static str {
-        match self {
-            Self::NiceNanoV2 => "nice-nano-split",
-            Self::NeuronWireless => "dygma-neuron-wireless",
-            Self::NeuronWired => "dygma-neuron-wired",
-            Self::Moonlander | Self::VoyagerClassic => "stm32f303",
-        }
+        self.profile().package
     }
 
-    pub fn features(self, board: &str, display: Option<Display>) -> &'static [&'static str] {
-        match self {
-            Self::NiceNanoV2 => match (board, display) {
-                ("left", Some(Display::NiceView)) => &["device", "left", "nice-view"],
-                ("left", None) => &["device", "left"],
-                (_, Some(Display::NiceView)) => &["device", "nice-view"],
-                (_, None) => &["device"],
-            },
-            Self::Moonlander => &["device", "rom-dfu", "expander-a7-high"],
-            Self::VoyagerClassic => &["device", "ignition"],
-            _ => &["device"],
-        }
+    pub const fn installer(self) -> Option<Installer> {
+        self.profile().installer
+    }
+
+    pub const fn capabilities(self) -> Capabilities {
+        self.profile().capabilities
+    }
+
+    pub const fn wiring(self) -> Option<WiringLimits> {
+        self.profile().wiring
+    }
+
+    pub const fn paired_uf2(self) -> bool {
+        matches!(self.loader(), Loader::NiceNanoUf2)
+    }
+
+    pub const fn supports_screens(self) -> bool {
+        !self.profile().displays.is_empty()
+    }
+
+    pub const fn uf2(self) -> bool {
+        self.profile().uf2
     }
 
     pub fn supports(
@@ -141,33 +199,16 @@ impl Controller {
         display: Option<Display>,
         matrix: [u8; 2],
     ) -> bool {
-        if display.is_some() && self != Self::NiceNanoV2 {
-            return false;
-        }
-        match self {
-            Self::NiceNanoV2 => {
-                matches!(board, "left" | "right") && shield.is_some() && matrix == [4, 12]
-            }
-            Self::NeuronWireless => {
-                board == "neuron-wireless" && shield.is_none() && matrix == [5, 16]
-            }
-            Self::NeuronWired => board == "neuron-wired" && shield.is_none() && matrix == [5, 16],
-            Self::Moonlander => board == "stm32f303" && shield.is_none() && matrix == [5, 16],
-            Self::VoyagerClassic => board == "stm32f303" && shield.is_none() && matrix == [5, 12],
-        }
+        let profile = self.profile();
+        profile.boards.contains(&board)
+            && profile.matrix == matrix
+            && profile.shield == shield.is_some()
+            && display.is_none_or(|screen| profile.displays.contains(&screen))
     }
 
     pub const fn check_stack(self) -> bool {
         matches!(self.mcu(), Mcu::Rp2040 | Mcu::Stm32f303cc)
     }
-}
-
-pub mod neuron_wired {
-    pub const FLASH: u32 = 0x1000_0000;
-    pub const FLASH_SIZE: usize = 2 * 1024 * 1024;
-    pub const SETTINGS_OFFSET: u32 = 0x1e0000;
-    pub const SLOT_SIZE: u32 = 16384;
-    pub const UF2_FAMILY: u32 = 0xe48b_ff56;
 }
 
 pub mod zsa_stm32f303 {

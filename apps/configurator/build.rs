@@ -3,8 +3,8 @@
 mod artwork;
 #[path = "src/brand.rs"]
 mod brand;
-mod udev;
 use artwork::{ICON, png};
+use keyboards::udev;
 use std::{collections::BTreeMap, fs, io, path::Path};
 
 const SIZES: [u32; 7] = [16, 24, 32, 48, 64, 128, 256];
@@ -126,7 +126,6 @@ fn main() {
     let out = Path::new(&out);
     translations(out).expect("valid configurator translations");
     scenes(out);
-    println!("cargo:rerun-if-changed=udev.rs");
     fs::write(
         out.join("70-keyhoarder.rules"),
         udev::rules().expect("valid udev rules"),

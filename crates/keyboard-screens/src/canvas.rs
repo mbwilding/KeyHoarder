@@ -1,13 +1,13 @@
-use super::{Frame, Kind, View, Widget};
+use super::{Kind, Surface, View, Widget};
 use keyboard_links::Host;
 
-pub struct Canvas<'a>(pub &'a mut Frame);
+pub struct Canvas<'a, T: Surface>(pub &'a mut T);
 
-impl Canvas<'_> {
-    fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, white: bool) {
+impl<T: Surface> Canvas<'_, T> {
+    pub fn rect(&mut self, x: usize, y: usize, w: usize, h: usize, white: bool) {
         for x in x..x + w {
             for y in y..y + h {
-                self.0.pixel(159 - y, x, white);
+                self.0.pixel(x, y, white);
             }
         }
     }
@@ -30,7 +30,6 @@ impl Canvas<'_> {
         }
     }
 
-    #[cfg(test)]
     pub fn centre(&mut self, y: usize, text: &[u8], scale: usize) {
         let width = (text.len() * 6 - 1) * scale;
         self.text((68 - width) / 2, y, text, scale, false);
@@ -88,8 +87,8 @@ impl Canvas<'_> {
                     || row + 1 == height
                 {
                     let x = usize::from(w.x + col);
-                    let y = 159 - usize::from(w.y + row);
-                    self.0.pixel(y, x, !self.0.white(y, x));
+                    let y = usize::from(w.y + row);
+                    self.0.pixel(x, y, !self.0.white(x, y));
                 }
             }
         }
@@ -328,7 +327,7 @@ impl Canvas<'_> {
             let (width, height) = w.size();
             for col in x..x + usize::from(width) {
                 for row in y..y + usize::from(height) {
-                    self.0.pixel(159 - row, col, !self.0.white(159 - row, col));
+                    self.0.pixel(col, row, !self.0.white(col, row));
                 }
             }
         }
@@ -352,7 +351,7 @@ impl Canvas<'_> {
             let start = (usize::from(frame) * sh + row * sh / dh) * sw;
             for col in 0..dw {
                 self.0
-                    .pixel(159 - y - row, x + col, !media.pixel(start + col * sw / dw));
+                    .pixel(x + col, y + row, !media.pixel(start + col * sw / dw));
             }
         }
     }
@@ -510,14 +509,4 @@ fn glyph(ch: u8) -> [u8; 5] {
         b'%' => [67, 35, 8, 98, 97],
         _ => [2, 1, 81, 9, 6],
     }
-}
-
-#[test]
-fn corne_portrait_corners_map_to_the_mounted_panel() {
-    let mut frame = Frame::WHITE;
-    Canvas(&mut frame).rect(0, 0, 1, 1, false);
-    assert!(!frame.white(159, 0));
-    assert!(frame.white(0, 67));
-    Canvas(&mut frame).rect(67, 159, 1, 1, false);
-    assert!(!frame.white(0, 67));
 }

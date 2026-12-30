@@ -1,9 +1,9 @@
-use crate::half_lighting::HalfLighting;
-use dygma_protocol::{MAX_PAYLOAD, Packet, Side, rf};
-use keyboard_engine::{
-    delivery::{BRIGHTNESS, Delivery, Display},
-    lighting::Update,
+use crate::{
+    delivery::Delivery,
+    half_lighting::{HalfLighting, Update},
 };
+use dygma_protocol::{MAX_PAYLOAD, Packet, Side, rf};
+use keyboard_engine::delivery::{BRIGHTNESS, Display};
 
 #[derive(Default)]
 pub struct RadioLighting([Delivery; 2]);

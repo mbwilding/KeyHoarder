@@ -33,13 +33,8 @@ pub trait Platform {
     }
 
     #[cfg(feature = "maintenance")]
-    fn scanner_service_available(&self) -> bool {
-        true
-    }
-
-    #[cfg(feature = "maintenance")]
-    fn maintenance_available(&self) -> bool {
-        false
+    fn maintenance(&self) -> Option<crate::service::Policy> {
+        None
     }
 
     #[cfg(feature = "maintenance")]

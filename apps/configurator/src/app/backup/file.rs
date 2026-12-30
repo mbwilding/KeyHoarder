@@ -124,7 +124,7 @@ pub(super) fn encode(kb: &Keyboard) -> Result<Vec<u8>, String> {
             colours: colours[i * leds..(i + 1) * leds].to_vec(),
         })
         .collect();
-    let defaults = Model::default();
+    let defaults = kb.model().ok_or(tr!("native.unknown_keyboard"))?;
     let backup = Backup {
         format_version: 1,
         vendor: kb.device.vendor.clone(),
@@ -180,10 +180,10 @@ pub(super) fn decode(kb: &Keyboard, bytes: &[u8]) -> Result<Model, String> {
     }
     table.multi_actions.resize(size(Table::MultiActions) / 2, 0);
     table.macros.resize(size(Table::Macros), 0);
-    let mut model = Model::default();
+    let mut model = kb.model().ok_or(tr!("native.unknown_keyboard"))?;
     if let Some(data) = file.screens {
         model.screens = Some(
-            nice_view::Screens::decode(&data)
+            keyboard_screens::Screens::decode(&data)
                 .ok_or(tr!("backup.that_file_is_not_a_settings_backup"))?,
         );
     }
@@ -260,10 +260,11 @@ mod tests {
     fn screen_backup_round_trips_and_malformed_layouts_are_rejected() {
         let mut state = State::new();
         state.connect_virtual(&keyboards::FOOSTAN_CORNE_MINI_36);
-        let mut layout = nice_view::Layout::factory(true, nice_view::DisplayMode::Light);
+        let mut layout =
+            keyboard_screens::Layout::factory(true, keyboard_screens::DisplayMode::Light);
         layout.enabled = false;
-        layout.widgets[3] = Some(nice_view::Kind::Picture.widget(5, 45, 3));
-        layout.media = nice_view::Media::new(18, 18, &[12; 10]).unwrap();
+        layout.widgets[3] = Some(keyboard_screens::Kind::Picture.widget(5, 45, 3));
+        layout.media = keyboard_screens::Media::new(18, 18, &[12; 10]).unwrap();
         layout.media.set(3239);
         state.set_screen(1, layout);
         let kb = state.ready().unwrap();

@@ -1,15 +1,11 @@
-# Dygma Defy. Read by the firmware tooling and the Configurator.
-# Key positions are in key units from the top left of the layout. `at` is the matrix
-# position as [row, column]. `w` and `h` default to 1 and `r` is degrees clockwise
-# about the key centre. `led` is the key's LED in a layer's color map.
 schema = 1
 
 [keyboard]
-demo = true
 vendor = "dygma"
 model = "defy-wireless"
 device_model = "defy"
 display_name = "Dygma Defy Wireless"
+demo = true
 flash_instructions = "Tap the top left key on the left half."
 
 [usb]
@@ -21,7 +17,6 @@ manufacturer = "Dygma"
 rows = 5
 columns = 16
 
-# What the Configurator offers for this keyboard.
 [features]
 animations = true
 audio = false
@@ -36,7 +31,6 @@ multi = true
 rf = true
 split = true
 
-# One entry per controller. `cargo xtask firmware dygma/defy-wireless` builds them.
 [[firmware]]
 board = "neuron-wireless"
 controller = "neuron-wireless"
@@ -45,12 +39,9 @@ artifact = "dygma-defy-neuron-wireless"
 [firmware.first_install]
 driver = "focus-n2"
 hardware = "Defy-wireless"
-loader_usb = [0x35ef, 0x0013]  # Wireless Neuron N2 bootloader VID, PID
+loader_usb = [0x35ef, 0x0013]
 description = "Wireless Neuron and both halves. Works by cable, wirelessly and docked."
 
-# Keycap outlines for keys that are not rectangles. Points are in key units from the top
-# left of the key's own box, before its rotation. A key names one with `shape` and mirrors
-# it left to right with `flip`.
 [shapes]
 thumb-lower-1 = [[0.40, 0.92], [1.31, 0.92], [1.32, 0.69], [1.36, 0.01], [0.00, 0.00]]
 thumb-lower-2 = [[0.84, 0.96], [0.48, 0.94], [0.04, 0.95], [0.00, 0.03], [0.25, 0.00], [0.57, 0.00], [1.05, 0.04]]
@@ -61,7 +52,6 @@ thumb-upper-2 = [[0.86, 1.00], [0.47, 0.98], [0.00, 0.98], [0.01, 0.06], [1.07, 
 thumb-upper-3 = [[0.91, 0.05], [0.63, 0.00], [0.36, 0.00], [0.05, 0.03], [0.00, 1.03], [0.40, 1.08], [0.74, 1.17], [1.18, 0.12]]
 thumb-upper-4 = [[0.12, 1.13], [0.49, 1.14], [0.84, 1.21], [0.90, 1.02], [1.15, 0.27], [0.85, 0.13], [0.55, 0.04], [0.26, 0.00], [0.00, 0.00]]
 
-# Degrees clockwise relative to the key. Flipped shapes reverse the angle.
 [legend_angles]
 thumb-upper-3 = 9
 thumb-upper-4 = 4
@@ -98,43 +88,24 @@ keys = [
   { at = [3, 3], x = 3.00, y = 3.00, led = 24, right_led = 59 },
   { at = [3, 4], x = 4.00, y = 3.20, led = 25, right_led = 60 },
   { at = [3, 5], x = 5.00, y = 3.20, led = 26, right_led = 61 },
-  { at = [4, 0], x = 2.98, y = 4.24, led = 27, w = 1.39, h = 0.92, shape = "thumb-upper-1", right_led = 62 },
-  { at = [4, 1], x = 4.33, y = 4.20, led = 28, w = 1.07, h = 1.00, r = 3, shape = "thumb-upper-2", right_led = 63 },
-  { at = [4, 2], x = 5.26, y = 4.29, led = 29, w = 1.18, h = 1.17, r = 10, shape = "thumb-upper-3", right_led = 64 },
-  { at = [4, 3], x = 6.01, y = 4.74, led = 30, w = 1.15, h = 1.21, r = 37, shape = "thumb-upper-4", right_led = 65 },
-  { at = [4, 4], x = 6.21, y = 5.37, led = 31, w = 1.00, h = 2.07, r = 54, shape = "thumb-lower-4", right_led = 66 },
-  { at = [4, 5], x = 5.14, y = 5.40, led = 32, w = 1.27, h = 1.21, r = 15, shape = "thumb-lower-3", right_led = 67 },
-  { at = [4, 6], x = 4.27, y = 5.18, led = 33, w = 1.05, h = 0.96, r = 5, shape = "thumb-lower-2", right_led = 68 },
-  { at = [4, 7], x = 2.97, y = 5.15, led = 34, w = 1.36, h = 0.92, shape = "thumb-lower-1", right_led = 69 },
+  { at = [4, 0], x = 2.98, y = 4.24, w = 1.39, h = 0.92, shape = "thumb-upper-1", led = 27, right_led = 62 },
+  { at = [4, 1], x = 4.33, y = 4.20, w = 1.07, h = 1.00, r = 3, shape = "thumb-upper-2", led = 28, right_led = 63 },
+  { at = [4, 2], x = 5.26, y = 4.29, w = 1.18, h = 1.17, r = 10, shape = "thumb-upper-3", led = 29, right_led = 64 },
+  { at = [4, 3], x = 6.01, y = 4.74, w = 1.15, h = 1.21, r = 37, shape = "thumb-upper-4", led = 30, right_led = 65 },
+  { at = [4, 4], x = 6.21, y = 5.37, w = 1.00, h = 2.07, r = 54, shape = "thumb-lower-4", led = 31, right_led = 66 },
+  { at = [4, 5], x = 5.14, y = 5.40, w = 1.27, h = 1.21, r = 15, shape = "thumb-lower-3", led = 32, right_led = 67 },
+  { at = [4, 6], x = 4.27, y = 5.18, w = 1.05, h = 0.96, r = 5, shape = "thumb-lower-2", led = 33, right_led = 68 },
+  { at = [4, 7], x = 2.97, y = 5.15, w = 1.36, h = 0.92, shape = "thumb-lower-1", led = 34, right_led = 69 },
 ]
 
-# Lighting. A layer's color map has `count` entries, one per LED, and each entry picks a
-# palette color. Keys name their LED with `led` in the layout above; strips are the LEDs
-# under no key.
 [leds]
 count = 178
 white = true
-# Factory palette as "#rrggbb", or "#rrggbbww" to drive the white LED as well.
 palette = [
-  "#ffc40000",
-  "#00fe1800",
-  "#000000ff",
-  "#e7ff0000",
-  "#00feea00",
-  "#0034ff00",
-  "#ff00e800",
-  "#004da857",
-  "#7d00eb13",
-  "#140024db",
-  "#55007e81",
-  "#ff090000",
-  "#00000000",
-  "#00000000",
-  "#00000000",
-  "#00000000",
+  "#ffc40000", "#00fe1800", "#000000ff", "#e7ff0000", "#00feea00", "#0034ff00", "#ff00e800", "#004da857",
+  "#7d00eb13", "#140024db", "#55007e81", "#ff090000", "#00000000", "#00000000", "#00000000", "#00000000",
 ]
 
-# Closed outline in LED order, one measured centre per LED.
 [[leds.strips]]
 name = "Left underglow"
 first = 70
@@ -155,7 +126,6 @@ outline = [
   [1.920, 10.510], [2.650, 10.510], [3.380, 10.510], [4.110, 10.510],
   [4.835, 10.500],
 ]
-# Guide points between LED centres, in path order after the given LED offset.
 bends = [
   [16, 7.170, 0.945], [17, 6.835, 0.595],
   [18, 6.345, 0.475], [18, 6.190, 0.285], [18, 6.090, 0.140],
@@ -182,59 +152,59 @@ count = 2
 [[layers]]
 name = "Base"
 keys = """
-Esc       N1  N2  N3  N4  N5  Minus       Equal      N6  N7  N8     N9   N0         Backspace
-Tab       Q   W   E   R   T   LBracket    RBracket   Y   U   I      O    P          Delete
-CapsLock  A   S   D   F   G   NextEffect  Backslash  H   J   K      L    Semicolon  Quote
-LShift    Z   X   C   V   B                          N   M   Comma  Dot  Slash      RShift
-Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  MO(2)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No  No    BT1  Battery  Application  Enter/LCtrl  OSL(1)  Space  RAlt  No
+Esc       N1  N2  N3  N4  N5  Minus          Equal      N6  N7  N8     N9   N0         Backspace
+Tab       Q   W   E   R   T   LBracket       RBracket   Y   U   I      O    P          Delete
+CapsLock  A   S   D   F   G   NextEffect     Backslash  H   J   K      L    Semicolon  Quote
+LShift    Z   X   C   V   B                             N   M   Comma  Dot  Slash      RShift
+Ctrl+C/Ctrl+V/Ctrl+Shift+V/Ctrl+X  MO(2)  Space  Backspace/LCtrl  Enter/LAlt  LGui  No  No     BT1  Battery  Application  Enter/LCtrl  OSL(1)  Space  RAlt  No
 """
 
 [layers.colors]
 keys = """
-a  4  4  4  4  4  7        7  4  4  4  4  4  5
-a  4  4  4  4  4  7        7  4  4  4  4  4  b
-2  4  4  4  4  4  0        7  4  4  4  4  7  7
-2  4  4  4  4  4              4  4  7  7  7  2
-a  3  1  5  8  2  0  0  6  6  2  8  3  1  2  a
+a  4  4  4  4  4  7           7  4  4  4  4  4  5
+a  4  4  4  4  4  7           7  4  4  4  4  4  b
+2  4  4  4  4  4  0           7  4  4  4  4  7  7
+2  4  4  4  4  4                 4  4  7  7  7  2
+a  3  1  5  8  2  0  0     6  6  2  8  3  1  2  a
 """
 strips = [4, 4, 4]
 
 [[layers]]
 name = "Navigation"
 keys = """
-Esc  BT1/ClearBT1  BT2/ClearBT2  BT3/ClearBT3  BT4/ClearBT4  BT5/ClearBT5  No  No  NumLock  No   KpDivide  KpMultiply  Equal    Backspace
-Tab     No           Home   Up     End    PageUp    No          No  No       Kp7  Kp8       Kp9         KpMinus  No
-No      PrintScreen  Left   Down   Right  PageDown  No          No  No       Kp4  Kp5       Kp6         KpPlus   No
-LShift  No           No     No     No     No                        KpDot    Kp1  Kp2       Kp3         KpEnter  No
-No      No           Trans  Trans  Trans  Trans     No  No  No  No  No       No   Trans     Kp0         No       No
+Esc     BT1/ClearBT1  BT2/ClearBT2  BT3/ClearBT3  BT4/ClearBT4  BT5/ClearBT5  No             No  NumLock  No   KpDivide  KpMultiply  Equal    Backspace
+Tab     No            Home          Up            End           PageUp        No             No  No       Kp7  Kp8       Kp9         KpMinus  No
+No      PrintScreen   Left          Down          Right         PageDown      No             No  No       Kp4  Kp5       Kp6         KpPlus   No
+LShift  No            No            No            No            No                               KpDot    Kp1  Kp2       Kp3         KpEnter  No
+No      No            Trans         Trans         Trans         Trans         No  No     No  No  No       No   Trans     Kp0         No       No
 """
 
 [layers.colors]
 keys = """
-a  c  c  c  c  c  c        c  b  c  0  0  0  5
-a  c  9  3  9  a  c        c  c  3  3  3  0  c
-c  1  3  3  3  a  c        c  c  3  0  3  0  c
-2  c  c  c  c  c              3  3  3  3  6  c
-c  c  1  6  5  2  c  c  c  c  c  c  3  9  c  c
+a  c  c  c  c  c  c           c  b  c  0  0  0  5
+a  c  9  3  9  a  c           c  c  3  3  3  0  c
+c  1  3  3  3  a  c           c  c  3  0  3  0  c
+2  c  c  c  c  c                 3  3  3  3  6  c
+c  c  1  6  5  2  c  c     c  c  c  c  3  9  c  c
 """
 strips = [3, 3, "37"]
 
 [[layers]]
 name = "FKeys"
 keys = """
-Grave  F1     F2            F3             F4         F5         F6     Trans  Trans  F7     F8  F9            F10          F11          F12    No
-No     No     No            MediaPrevious  MediaNext  VolUp      No     Trans  Trans  No     No  ScreenBright  No           No           Trans  No
-No     No     MediaShuffle  MediaStop      MediaPlay  VolDown    No     Trans  Trans  No     No  ScreenDim     SystemSleep  SystemPower  No     No
-No     No     No            No             No         MediaMute  Trans  Trans  Trans  Trans  No  No            No           No           No     No
-No     Trans  No            No             No         No         No     No     No     No     No  No            No           No           No     No
+Grave  F1     F2            F3             F4         F5         F6     Trans     Trans  F7     F8  F9            F10          F11          F12    No
+No     No     No            MediaPrevious  MediaNext  VolUp      No     Trans     Trans  No     No  ScreenBright  No           No           Trans  No
+No     No     MediaShuffle  MediaStop      MediaPlay  VolDown    No     Trans     Trans  No     No  ScreenDim     SystemSleep  SystemPower  No     No
+No     No     No            No             No         MediaMute  Trans  Trans     Trans  Trans  No  No            No           No           No     No
+No     Trans  No            No             No         No         No     No        No     No     No  No            No           No           No     No
 """
 
 [layers.colors]
 keys = """
-4  8  8  8  8  8  8        8  8  8  8  8  8  f
-f  c  f  7  7  9  f        f  f  3  c  f  f  f
-f  c  3  0  1  9  f        f  c  3  0  b  c  f
-f  f  f  f  f  9              f  f  f  f  f  f
-f  8  f  c  f  f  f  f  f  f  f  f  f  f  f  f
+4  8  8  8  8  8  8           8  8  8  8  8  8  f
+f  c  f  7  7  9  f           f  f  3  c  f  f  f
+f  c  3  0  1  9  f           f  c  3  0  b  c  f
+f  f  f  f  f  9                 f  f  f  f  f  f
+f  8  f  c  f  f  f  f     f  f  f  f  f  f  f  f
 """
 strips = [8, 8, "8f"]

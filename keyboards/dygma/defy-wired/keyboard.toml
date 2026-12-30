@@ -34,5 +34,5 @@ artifact = "dygma-defy-wired-neuron"
 [firmware.first_install]
 driver = "focus-uf2"
 hardware = "Dygma Wired"
-loader_usb = [0x2e8a, 0x0003]  # RP2040 ROM bootloader VID, PID
+loader_usb = [0x2e8a, 0x0003]
 description = "Y-shaped Wired Neuron on Dygma firmware. Install both halves, then copy a UF2 file to the Neuron."

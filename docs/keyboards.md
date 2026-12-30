@@ -6,6 +6,8 @@ Start with the [minimal wired fixture](../fixtures/keyboards/example/wired/keybo
 
 ## Manifest
 
+Keep setup instructions and source references in the device guide. In `keyboard.toml`, put identity and USB first, then the matrix, features, firmware, geometry, lighting and factory layers. Omit unused sections. Keep one physical key per line and align the two halves of split keymaps with a wider gap.
+
 Set `keyboard.flash_instructions` to one short sentence explaining how to enter the loader. KeyHoarder shows it on Firmware Update. The instruction does not enable installation support.
 
 ```toml
@@ -41,8 +43,6 @@ multi = true
 rf = true
 split = true
 
-# One entry per controller. `cargo xtask firmware dygma/defy-wireless` builds them.
-
 [[firmware]]
 board = "neuron-wireless"
 controller = "neuron-wireless"
@@ -51,7 +51,7 @@ artifact = "dygma-defy-neuron-wireless"
 [firmware.first_install]
 driver = "focus-n2"
 hardware = "Defy-wireless"
-loader_usb = [0x35ef, 0x0013]  # Wireless Neuron N2 bootloader VID, PID
+loader_usb = [0x35ef, 0x0013]
 description = "Wireless Neuron and both halves. Works by cable, wirelessly and docked."
 
 [layout]
@@ -92,7 +92,7 @@ keys = [
 ]
 ```
 
-For asymmetric layouts, list both sides and use `flip = true` to reflect individual shapes. Outline points start at the top left of the key box and include half the space to neighbouring keys. The Defy positions and thumb outlines were measured from Bazecor 1.14.0 at 66 px per key unit.
+For asymmetric layouts, list both sides and use `flip = true` to reflect individual shapes. Outline points start at the top left of the key box and include half the space to neighbouring keys. In `[legend_angles]`, give each shape's label rotation in degrees clockwise relative to the key. Flipping the shape reverses the angle. The Defy positions and thumb outlines were measured from Bazecor 1.14.0 at 66 px per key unit.
 
 ### Lighting
 
@@ -124,7 +124,9 @@ count = 53
 segments = [[5.29, 10.49, 5.71, 10.32]]
 ```
 
-`segments` draws a strip: one line per LED from `x, y` to `x, y` in key units, in LED order. Leave it out for LEDs with no place on the drawing, such as the Neuron's. A strip with segments needs exactly `count` of them. The Defy's come from measurements of Bazecor's drawing.
+For a closed strip, list one LED centre per entry in `outline`, in wiring order. Use `bends` to add points between LEDs. Each entry gives the preceding LED's offset within the strip, then the point's `x` and `y` coordinates. Use `mirror = { first = 70 }` to reflect the strip starting at LED 70.
+
+For individual lines, give `segments` exactly `count` entries of the form `[x1, y1, x2, y2]` in key units. Omit geometry for LEDs with no position on the drawing.
 
 The Defy numbers follow the stock color map: 0 to 34 are the left keys in matrix order, 35 to 69 the right keys mirrored, 70 to 122 and 123 to 175 the underglow and 176 to 177 the Neuron. An LED outside `count`, used twice or shared between a key and a strip is a build error.
 

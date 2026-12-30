@@ -9,13 +9,17 @@
 3. Hold the middle left thumb key for **NavNum**, the middle right for **Symbols** or both for **System**. Use the layer selector to explore all five layers. On System, the left bottom finger row selects Bluetooth slots 1 to 5.
 4. [Export a backup](../../../apps/configurator/README.md#save-a-backup) to keep edits after closing the app. Virtual keyboards are temporary.
 
-The [keyboard manifest](../../../keyboards/foostan/corne-mini-36/keyboard.toml) describes the physical layout and factory layers. The defaults are based on the [Mini ZMK keymap](https://github.com/KeyboardHoarders/zmk-config-cornemini2).
+The [keyboard manifest](../../../keyboards/foostan/corne-mini-36/keyboard.toml) describes the physical layout and factory layers. The defaults are based on the [Mini ZMK keymap](https://github.com/KeyboardHoarders/zmk-config-cornemini2/blob/HEAD/config/corne.keymap).
 
 ## Hardware
 
 Use the [Corne Mini profile](../../../keyboards/foostan/corne-mini-36/keyboard.toml) only with the standard [Corne wiring](https://github.com/zmkfirmware/zmk/tree/main/app/boards/shields/corne) and [nice!nano pinout](https://github.com/zmkfirmware/zmk/blob/main/app/module/boards/nicekeyboards/nice_nano/arduino_pro_micro_pins.dtsi). This build targets the nRF52840 with the [Adafruit UF2 bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader) and S140 6.1.1 at application offset `0x26000`. The bootloader name alone does not confirm the PCB wiring.
 
-The **left** half connects to the computer. The **right** half always sends keys to the left over an encrypted radio link. Its USB cable supplies power during normal use. Power saving is unavailable. Switch off both halves when idle.
+The **left** half connects to the computer. The **right** half always sends keys to the left over an encrypted radio link. Its USB cable supplies power during normal use.
+
+The current Corne firmware has no automatic power saving when idle. Each half has its own battery and power switch. Use both switches to turn the keyboard off.
+
+The **Shut down** and **Sleep** keys send commands to the computer. KeyHoarder currently has no key to power down or restart the Corne itself.
 
 ### Optional nice!view displays
 
@@ -27,7 +31,7 @@ Use the [standard nice!view wiring](https://nicekeyboards.com/docs/nice-view/pin
 | Data | D2 | P0.17 |
 | Clock | D3 | P0.20 |
 
-Uncomment `display = "nice-view"` in the [firmware entry](../../keyboards.md#controller-profiles) for both halves to use the screen editor, even if only one display is fitted. Dark mode is the default. For a white background, also uncomment `display_mode` and set it to `"light"`. Rebuild with `cargo xtask firmware foostan/corne-mini-36` after changing the manifest.
+Add `display = "nice-view"` to both [firmware entries](../../keyboards.md#controller-profiles) to use the screen editor, even if only one display is fitted. Dark mode is the default. For a white background, add `display_mode = "light"`. Rebuild with `cargo xtask firmware foostan/corne-mini-36` after changing the manifest.
 
 To try both screens without editing the standard manifest, build in dark mode with the command below. Replace `nice-view` with `nice-view-light` for light mode on both halves.
 

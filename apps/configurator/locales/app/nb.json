@@ -640,7 +640,7 @@
   "picker.cancel": "Avbryt",
   "picker.caps_word": "Caps Word",
   "picker.change_the_layout_of_this_picker": "Endre oppsettet for denne velgeren",
-  "picker.check_battery_levels": "Sjekk batterinivået under Innstillinger → Batteri.",
+  "picker.check_battery_levels": "Åpne Innstillinger og velg Batteri for å se batterinivåene.",
   "picker.choose_a_key": "Velg en tast",
   "picker.chord_number_result": "Resultat for tastekombinasjon #{{number}}",
   "picker.colors": "Farger",

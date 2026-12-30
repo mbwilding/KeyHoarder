@@ -1,6 +1,6 @@
 use super::{bar, stage};
 use crate::app::{Flash, Page, State, install::Stage as Install};
-use crate::ui::components::{catalogue, controls, keyboard, surface};
+use crate::ui::components::{Icon, catalogue, controls, keyboard, surface};
 use crate::ui::theme::{self, Palette};
 use firmware_installer::{
     Package, Target,
@@ -116,10 +116,14 @@ pub fn first_install(s: &State, p: &Palette) -> El {
                             }),
                     );
                 if copied || matches!(state, ComponentState::Saved) {
-                    actions = actions.child(surface::note(
-                        p,
-                        format!("✓ {}", if copied { copy } else { save }),
-                    ));
+                    actions = actions.child(
+                        row()
+                            .w_full()
+                            .items_center()
+                            .gap(6.)
+                            .child(Icon::Check.draw(p.good, 16.))
+                            .child(surface::note(p, if copied { copy } else { save }).shrink()),
+                    );
                 }
             }
             body = body.child(actions);

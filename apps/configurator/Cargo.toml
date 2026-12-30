@@ -39,6 +39,7 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f5
 [dev-dependencies]
 dygma-neuron-loader.workspace = true
 embassy-futures.workspace = true
+rune-font = { git = "https://github.com/anomalyco/rune", rev = "57c5d5a05d6c788f51a8f48553ec98b795e6a042", default-features = false }
 
 [build-dependencies]
 serde_json.workspace = true

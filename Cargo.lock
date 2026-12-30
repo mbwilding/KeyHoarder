@@ -555,6 +555,7 @@ dependencies = [
  "png",
  "pollster",
  "rune",
+ "rune-font",
  "rune-i18n",
  "rune-kit",
  "rune-svg",

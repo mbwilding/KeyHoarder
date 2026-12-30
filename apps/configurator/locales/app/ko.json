@@ -640,7 +640,7 @@
   "picker.cancel": "취소",
   "picker.caps_word": "단어 대문자 모드",
   "picker.change_the_layout_of_this_picker": "선택기 레이아웃 변경",
-  "picker.check_battery_levels": "설정 → 배터리에서 잔량을 확인하세요.",
+  "picker.check_battery_levels": "설정에서 배터리를 선택해 잔량을 확인하세요.",
   "picker.choose_a_key": "키 선택",
   "picker.chord_number_result": "동시 입력 #{{number}} 결과",
   "picker.colors": "색상",

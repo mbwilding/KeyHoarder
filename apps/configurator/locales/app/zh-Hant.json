@@ -640,7 +640,7 @@
   "picker.cancel": "取消",
   "picker.caps_word": "單字全大寫",
   "picker.change_the_layout_of_this_picker": "變更此選擇器的配置",
-  "picker.check_battery_levels": "請在「設定」→「電池」中查看電量。",
+  "picker.check_battery_levels": "在「設定」中選擇「電池」即可查看電量。",
   "picker.choose_a_key": "選擇按鍵",
   "picker.chord_number_result": "組合鍵 #{{number}} 的輸出動作",
   "picker.colors": "顏色",

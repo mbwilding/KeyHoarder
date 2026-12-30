@@ -640,7 +640,7 @@
   "picker.cancel": "Отмена",
   "picker.caps_word": "Слово прописными",
   "picker.change_the_layout_of_this_picker": "Изменить раскладку этой панели выбора",
-  "picker.check_battery_levels": "Проверьте заряд в разделе «Настройки» → «Батарея».",
+  "picker.check_battery_levels": "В настройках выберите «Аккумулятор», чтобы проверить уровень заряда.",
   "picker.choose_a_key": "Выберите клавишу",
   "picker.chord_number_result": "Результат аккорда #{{number}}",
   "picker.colors": "Цвета",

@@ -640,7 +640,7 @@
   "picker.cancel": "Annulla",
   "picker.caps_word": "Parola maiuscola",
   "picker.change_the_layout_of_this_picker": "Cambia il layout di questo selettore",
-  "picker.check_battery_levels": "Controlla il livello della batteria in Impostazioni → Batteria.",
+  "picker.check_battery_levels": "Apri Impostazioni e seleziona Batteria per controllare i livelli di carica.",
   "picker.choose_a_key": "Scegli un tasto",
   "picker.chord_number_result": "Risultato della combinazione #{{number}}",
   "picker.colors": "Colori",

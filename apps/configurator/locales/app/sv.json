@@ -640,7 +640,7 @@
   "picker.cancel": "Avbryt",
   "picker.caps_word": "Ord i versaler",
   "picker.change_the_layout_of_this_picker": "Ändra väljarens layout",
-  "picker.check_battery_levels": "Kontrollera batterinivån under Inställningar → Batteri.",
+  "picker.check_battery_levels": "Öppna Inställningar och välj Batteri för att se batterinivåerna.",
   "picker.choose_a_key": "Välj en tangent",
   "picker.chord_number_result": "Resultat för ackord #{{number}}",
   "picker.colors": "Färger",

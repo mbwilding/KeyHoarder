@@ -640,7 +640,7 @@
   "picker.cancel": "Cancel",
   "picker.caps_word": "Caps Word",
   "picker.change_the_layout_of_this_picker": "Change the layout of this picker",
-  "picker.check_battery_levels": "Check battery levels in Settings → Battery.",
+  "picker.check_battery_levels": "Open Settings and select Battery to check charge levels.",
   "picker.choose_a_key": "Choose a key",
   "picker.chord_number_result": "Chord #{{number}} result",
   "picker.colors": "Colors",

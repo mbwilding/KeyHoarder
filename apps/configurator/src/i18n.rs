@@ -89,6 +89,36 @@ fn missing_messages_use_english_without_changing_the_language() {
 }
 
 #[test]
+fn translated_symbols_have_glyphs_in_each_bundled_font() {
+    let fonts: Vec<_> = crate::app_spec()
+        .fonts
+        .iter()
+        .map(|bytes| {
+            rune_font::FontRef::from_data(bytes)
+                .unwrap()
+                .cmap()
+                .unwrap()
+        })
+        .collect();
+    for locale in I18n::new(&CATALOG).locales() {
+        let file = format!("locales/app/{}.json", locale.id());
+        let messages: std::collections::BTreeMap<String, String> =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        for (key, text) in messages {
+            for ch in text
+                .chars()
+                .filter(|ch| matches!(ch, '\u{2000}'..='\u{2bff}' | '\u{1f000}'..='\u{1faff}'))
+            {
+                assert!(
+                    fonts.iter().all(|font| font.map(ch).is_some()),
+                    "{file}: {key} uses unsupported {ch:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn translations_preserve_placeholders_and_expand_branding() {
     fn tokens(text: &str) -> Vec<&str> {
         let mut tokens: Vec<_> = text

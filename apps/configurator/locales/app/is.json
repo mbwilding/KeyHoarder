@@ -640,7 +640,7 @@
   "picker.cancel": "Hætta við",
   "picker.caps_word": "Eitt orð í hástöfum",
   "picker.change_the_layout_of_this_picker": "Breyta uppsetningu þessarar valmyndar",
-  "picker.check_battery_levels": "Athugaðu hleðsluna í Stillingar → Rafhlaða.",
+  "picker.check_battery_levels": "Opnaðu Stillingar og veldu Rafhlaða til að sjá hleðslustöðuna.",
   "picker.choose_a_key": "Veldu lykil",
   "picker.chord_number_result": "Útkoma lyklasamsetningar #{{number}}",
   "picker.colors": "Litir",

@@ -6,7 +6,7 @@ model = "defy-wireless"
 device_model = "defy"
 display_name = "Dygma Defy Wireless"
 demo = true
-flash_instructions = "Tap the top left key on the left half."
+flash_instructions = "Tap the top left key on the left half. If on Windows, first uninstall the keyboard's USB Serial Device (COM) entry under Ports in Device Manager."
 
 [usb]
 vendor_id = 0x35ef

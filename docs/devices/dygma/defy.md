@@ -27,6 +27,8 @@ The [Wireless](https://github.com/Dygmalab/Bazecor/blob/d1760feba50b827e5d3eb7c9
 
 The following installation, update and wireless features apply to the **Wireless Neuron**. The browser uses Web Serial to install from stock firmware. KeyHoarder keeps the existing radio firmware. Live editing uses HID or the encrypted [Bluetooth configuration service](../../config-protocol.md#interface).
 
+**On Windows**, remove any stale serial entry first. With the Neuron plugged in, right click Start, open **Device Manager** and uninstall the keyboard's **USB Serial Device (COM)** entry under **Ports (COM & LPT)**. Do the same if the keyboard stops working after a flash.
+
 1. Export a **Bazecor JSON backup** and keep it. Check that you can reach the [Neuron recovery button](#return-to-stock). You need desktop Bazecor for recovery. Keep another keyboard handy.
 2. Use a custom layout in Bazecor. Quit Bazecor, switch off both batteries, connect both halves to the Neuron with their short cables, then connect the Neuron directly to the computer.
 3. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wireless → Get latest firmware**. Tick **I accept the risks of flashing firmware**, choose **Start installation** and grant serial access if prompted. The app checks the stock settings twice. Tap the top left key on the left half when asked.
@@ -123,6 +125,8 @@ In the keyboard menu, **Host · USB** means the Configurator is connected to the
 Choose **Dygma Defy Wired** only for the **Y-shaped Wired Neuron** (`35ef:0010`) running Dygma firmware. The installer checks the controller identity and available upgrade commands. Dygma 2.6.0 is the reference version. The **Experimental** badge means installation and recovery have not yet been verified on physical hardware. Each half talks to the Neuron over a cable using SPI. The Neuron connects to your computer over USB.
 
 **Before you start**, export a Bazecor JSON backup and have another keyboard handy. Settings do not migrate automatically. Save both stock recovery files, **Wired_neuron.uf2** and **keyscanner.bin**, from [Dygma’s Wired Neuron 2.6.0 folder](https://github.com/Dygmalab/Firmware-release/tree/main/Defy/Wired%20Neuron/2.6.0). Keep these separate from the KeyHoarder downloads.
+
+**On Windows**, remove any stale serial entry first. With the Neuron plugged in, right click Start, open **Device Manager** and uninstall the keyboard's **USB Serial Device (COM)** entry under **Ports (COM & LPT)**. Do the same if the keyboard stops working after a flash.
 
 1. Quit Bazecor. Connect both halves by cable to the **stock** Wired Neuron and connect it directly to the computer. Disconnect other Dygma keyboards and RP2040 boards.
 2. In [KeyHoarder](https://keyhoarder.com/), choose **Install firmware → Dygma → Dygma Defy Wired → Get latest firmware**. Review the experimental warning, tick **I accept the risks of flashing firmware**, choose **Save Neuron UF2** and save `dygma-defy-wired-neuron.uf2` to your computer. Leave the Neuron on Dygma firmware for now.

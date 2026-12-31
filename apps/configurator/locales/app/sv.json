@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Väntar på att tangentbordet ska återansluta…",
   "install.waiting_for_the_neuron_to_restart": "Väntar på att Neuron ska starta om…",
   "install.we_ll_get_the_right_firmware_for": "Vi hämtar rätt firmware för tangentbordet. Välj bara en fil om du redan har en egen kopia.",
+  "install.windows_serial": "När installationen är klar högerklickar du på Start, öppnar Enhetshanteraren och avinstallerar tangentbordets USB Serial Device (COM)-post under Portar (COM och LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Dina inställningar bevaras.",
   "keyboard.key_index": "Tangent {{index}}",

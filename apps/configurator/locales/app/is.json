@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Bíð eftir að lyklaborðið tengist aftur…",
   "install.waiting_for_the_neuron_to_restart": "Bíð eftir að Neuron endurræsist…",
   "install.we_ll_get_the_right_firmware_for": "Forritið sækir réttan fastbúnað fyrir lyklaborðið. Veldu aðeins skrá ef þú átt þegar eigið eintak.",
+  "install.windows_serial": "Þegar uppsetningu lýkur skaltu hægrismella á Start, opna Device Manager og fjarlægja USB Serial Device (COM) færslu lyklaborðsins undir Ports (COM & LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Stillingarnar þínar varðveitast.",
   "keyboard.key_index": "Lykill {{index}}",

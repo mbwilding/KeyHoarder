@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "In attesa che la tastiera si riconnetta…",
   "install.waiting_for_the_neuron_to_restart": "In attesa del riavvio del Neuron…",
   "install.we_ll_get_the_right_firmware_for": "Scaricheremo il firmware adatto alla tua tastiera. Scegli un file solo se hai già una copia.",
+  "install.windows_serial": "Al termine dell'installazione, fai clic con il pulsante destro su Start, apri Gestione dispositivi e disinstalla la voce USB Serial Device (COM) della tastiera sotto Porte (COM e LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Le impostazioni verranno mantenute.",
   "keyboard.key_index": "Tasto {{index}}",

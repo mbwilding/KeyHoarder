@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "正在等待键盘重新连接…",
   "install.waiting_for_the_neuron_to_restart": "正在等待 Neuron 重启…",
   "install.we_ll_get_the_right_firmware_for": "安装程序将自动获取适用于此键盘的固件。仅在已有固件副本时才需选择文件。",
+  "install.windows_serial": "安装完成后，右键单击“开始”，打开设备管理器，卸载“端口(COM 和 LPT)”下键盘的 USB Serial Device (COM) 条目。",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "将保留现有设置。",
   "keyboard.key_index": "按键 {{index}}",

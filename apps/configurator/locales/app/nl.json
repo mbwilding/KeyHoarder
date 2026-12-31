@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Wachten tot het toetsenbord weer verbinding maakt…",
   "install.waiting_for_the_neuron_to_restart": "Wachten tot de Neuron opnieuw opstart…",
   "install.we_ll_get_the_right_firmware_for": "We halen de juiste firmware voor je toetsenbord op. Kies alleen een bestand als je al een eigen exemplaar hebt.",
+  "install.windows_serial": "Klik na de installatie met de rechtermuisknop op Start, open Apparaatbeheer en verwijder het item USB Serial Device (COM) van het toetsenbord onder Poorten (COM en LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Je instellingen blijven behouden.",
   "keyboard.key_index": "Toets {{index}}",

@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Warte auf erneute Verbindung zur Tastatur…",
   "install.waiting_for_the_neuron_to_restart": "Warte auf Neustart des Neurons…",
   "install.we_ll_get_the_right_firmware_for": "Die passende Firmware für deine Tastatur wird automatisch heruntergeladen. Wähle nur dann eine Datei aus, wenn du bereits eine eigene Kopie hast.",
+  "install.windows_serial": "Wenn die Installation abgeschlossen ist, klicke mit der rechten Maustaste auf Start, öffne den Geräte-Manager und deinstalliere den Eintrag USB Serial Device (COM) der Tastatur unter Anschlüsse (COM & LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Deine Einstellungen bleiben erhalten.",
   "keyboard.key_index": "Taste {{index}}",

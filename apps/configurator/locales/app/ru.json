@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Ожидание повторного подключения клавиатуры…",
   "install.waiting_for_the_neuron_to_restart": "Ожидание перезапуска Neuron…",
   "install.we_ll_get_the_right_firmware_for": "Мы подберём прошивку для вашей клавиатуры. Выбирайте файл только в том случае, если у вас уже есть своя копия.",
+  "install.windows_serial": "Когда установка завершится, щёлкните правой кнопкой мыши Пуск, откройте Диспетчер устройств и удалите запись USB Serial Device (COM) клавиатуры в разделе Порты (COM и LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Ваши настройки сохранятся.",
   "keyboard.key_index": "Клавиша {{index}}",

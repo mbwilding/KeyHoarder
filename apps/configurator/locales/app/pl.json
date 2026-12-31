@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Oczekiwanie na ponowne połączenie z klawiaturą…",
   "install.waiting_for_the_neuron_to_restart": "Oczekiwanie na ponowne uruchomienie modułu Neuron…",
   "install.we_ll_get_the_right_firmware_for": "Pobierzemy odpowiednie oprogramowanie dla klawiatury. Wybierz plik tylko wtedy, gdy masz już własną kopię.",
+  "install.windows_serial": "Po zakończeniu instalacji kliknij prawym przyciskiem Start, otwórz Menedżer urządzeń i odinstaluj wpis USB Serial Device (COM) klawiatury w sekcji Porty (COM i LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Ustawienia zostaną zachowane.",
   "keyboard.key_index": "Klawisz {{index}}",

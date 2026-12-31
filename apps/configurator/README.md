@@ -81,7 +81,7 @@ Use your window manager's move shortcut to drag a floating window if dragging th
 
 ### Launch flags
 
-Opening KeyHoarder again brings the running window forward. Quit the running copy before switching versions. From the repository root, run `cargo run` to launch the desktop app. Pass flags with `cargo run -- --start-in-tray` or `cargo desktop --start-in-tray`. Run `cargo run -- --help` to list the available flags.
+Opening KeyHoarder again brings the running window forward. Quit the running copy before switching versions. From the repository root, run `cargo desktop` to launch the desktop app. Pass flags with `cargo desktop -- --start-in-tray` or `cargo desktop --start-in-tray`. Run `cargo desktop -- --help` to list the available flags.
 
 | Flag | Effect |
 | --- | --- |

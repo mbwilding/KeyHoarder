@@ -415,6 +415,36 @@ mod tests {
     }
 
     #[test]
+    fn dygma_shows_the_windows_serial_message_without_adding_a_step() {
+        let windows = |t, stage: &Stage| {
+            guide(t, stage, true)
+                .iter()
+                .any(|i| matches!(i, Item::Windows(Prompt::WindowsSerial)))
+        };
+        let mut seen = [false; 2];
+        for t in crate::targets() {
+            match t.profile.driver {
+                Driver::FocusN2 => {
+                    assert!(windows(t, &Stage::Restoring) && !windows(t, &Stage::Reconnecting));
+                    assert!(!Stage::Restoring.needs_acknowledgement(Some(t)));
+                    assert!(!Stage::Restoring.advance());
+                    seen[0] = true;
+                }
+                Driver::FocusUf2 => {
+                    assert!(windows(t, &Stage::Done(None)));
+                    seen[1] = true;
+                }
+                Driver::Stm32Dfu => {
+                    for stage in [Stage::Start, Stage::Done(None)] {
+                        assert!(!windows(t, &stage));
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, [true, true]);
+    }
+
+    #[test]
     fn first_install_keeps_confirmation_and_recovery_separate() {
         for t in crate::targets() {
             let start = guide(t, &Stage::Start, false);

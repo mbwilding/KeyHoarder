@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Menunggu keyboard terhubung kembali…",
   "install.waiting_for_the_neuron_to_restart": "Menunggu Neuron dimulai ulang…",
   "install.we_ll_get_the_right_firmware_for": "Kami akan mengambil firmware yang sesuai untuk keyboard Anda. Pilih berkas hanya jika Anda sudah memiliki salinannya.",
+  "install.windows_serial": "Setelah instalasi selesai, klik kanan Start, buka Device Manager, lalu copot entri USB Serial Device (COM) milik keyboard di bawah Ports (COM & LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Pengaturan Anda akan dipertahankan.",
   "keyboard.key_index": "Tombol {{index}}",

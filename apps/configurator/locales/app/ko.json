@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "키보드가 다시 연결되기를 기다리는 중…",
   "install.waiting_for_the_neuron_to_restart": "Neuron이 다시 시작되기를 기다리는 중…",
   "install.we_ll_get_the_right_firmware_for": "키보드에 맞는 펌웨어를 자동으로 받습니다. 이미 펌웨어 파일이 있는 경우에만 직접 선택하세요.",
+  "install.windows_serial": "설치가 끝나면 시작 단추를 마우스 오른쪽 단추로 클릭하여 장치 관리자를 열고, 포트(COM 및 LPT) 아래에 있는 키보드의 USB Serial Device (COM) 항목을 제거하세요.",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "설정은 그대로 유지됩니다.",
   "keyboard.key_index": "키 {{index}}",

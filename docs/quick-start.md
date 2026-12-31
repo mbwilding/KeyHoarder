@@ -69,7 +69,7 @@ Some keyboards have separate firmware for different parts. For example, the [Def
 ## Troubleshooting
 
 * **Nothing appears.** Try a data cable, close other tabs and configurators, reconnect and grant access again. If **Connect** is missing in the browser, use desktop Chrome, Edge or the desktop app.
-* **On Windows the keyboard stops working, will not connect or will not flash.** After the firmware changes, Windows can keep a stale serial driver entry for the keyboard that fails with error code 10. Remove it before flashing, or any time the keyboard misbehaves after a flash. With the keyboard plugged in, right click Start, open **Device Manager** and uninstall the keyboard's **USB Serial Device (COM)** entry under **Ports (COM & LPT)**. Try again.
+* **A Dygma keyboard keeps connecting and disconnecting on Windows.** A stale serial driver entry can cause this. With the keyboard plugged in, right click Start, open **Device Manager** and uninstall its **USB Serial Device (COM)** entry under **Ports (COM & LPT)**.
 * **The browser asks for another device.** The firmware loader can appear as a separate USB device. Check the name in your [device guide](devices/README.md) and select the same keyboard at each step. Stop if you cannot identify it.
 * **A download fails verification.** Reload before starting an installation. If a write has started, keep the keyboard powered and follow the recovery instructions for its model.
 * **The model or revision is wrong.** Stop. Check the model guide before trying anything else. Never select another model to get past a failed check.

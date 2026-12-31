@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Klavyenin yeniden bağlanması bekleniyor…",
   "install.waiting_for_the_neuron_to_restart": "Neuron'un yeniden başlaması bekleniyor…",
   "install.we_ll_get_the_right_firmware_for": "Klavyenize uygun aygıt yazılımını indireceğiz. Yalnızca kendi kopyanız varsa dosya seçin.",
+  "install.windows_serial": "Yükleme bittiğinde Başlat'a sağ tıklayın, Aygıt Yöneticisi'ni açın ve Bağlantı Noktaları (COM ve LPT) altındaki klavyenin USB Serial Device (COM) girdisini kaldırın.",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Ayarlarınız korunacak.",
   "keyboard.key_index": "Tuş {{index}}",

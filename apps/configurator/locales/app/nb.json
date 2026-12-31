@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Venter på at tastaturet skal koble seg til igjen…",
   "install.waiting_for_the_neuron_to_restart": "Venter på at Neuron skal starte på nytt…",
   "install.we_ll_get_the_right_firmware_for": "Vi henter riktig fastvare for tastaturet. Velg bare en fil hvis du allerede har en egen kopi.",
+  "install.windows_serial": "Når installasjonen er ferdig, høyreklikker du på Start, åpner Enhetsbehandling og avinstallerer tastaturets USB Serial Device (COM)-oppføring under Porter (COM og LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Innstillingene dine beholdes.",
   "keyboard.key_index": "Tast {{index}}",

@@ -155,7 +155,7 @@ pub(crate) fn guide(target: Target, state: &Stage, saved: bool) -> Vec<Item<'_>>
         ]),
         Stage::Programming => body.push(Programming),
         Stage::Reconnecting => body.push(Title(Reconnecting)),
-        Stage::Restoring => body.push(Title(Restoring)),
+        Stage::Restoring => body.extend([Title(Restoring), Windows(WindowsSerial)]),
         Stage::Reconnect(error) => {
             if let Some(why) = error {
                 body.push(Alert(RestoreFailed, why))
@@ -178,6 +178,7 @@ pub(crate) fn guide(target: Target, state: &Stage, saved: bool) -> Vec<Item<'_>>
                 Title(InstallController),
                 Note(WaitDrive),
                 Note(CopyImage),
+                Windows(WindowsSerial),
                 Link(super::MANUAL),
                 Copy,
             ]);

@@ -5,7 +5,7 @@ layout_from = "defy-wireless"
 vendor = "dygma"
 model = "defy-wired"
 experimental = true
-flash_instructions = "Tap the top left key on the left half. If on Windows, first uninstall the keyboard's USB Serial Device (COM) entry under Ports in Device Manager."
+flash_instructions = "Tap the top left key on the left half."
 
 [usb]
 vendor_id = 0x35ef

@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Aguardando o teclado se reconectar…",
   "install.waiting_for_the_neuron_to_restart": "Aguardando o Neuron reiniciar…",
   "install.we_ll_get_the_right_firmware_for": "Vamos baixar o firmware correto para o teclado. Escolha um arquivo apenas se já tiver sua própria cópia.",
+  "install.windows_serial": "Quando a instalação terminar, clique com o botão direito em Iniciar, abra o Gerenciador de Dispositivos e desinstale a entrada USB Serial Device (COM) do teclado em Portas (COM e LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Suas configurações serão preservadas.",
   "keyboard.key_index": "Tecla {{index}}",

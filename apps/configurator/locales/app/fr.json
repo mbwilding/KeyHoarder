@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "En attente de reconnexion du clavier…",
   "install.waiting_for_the_neuron_to_restart": "En attente du redémarrage du Neuron…",
   "install.we_ll_get_the_right_firmware_for": "L’application téléchargera le micrologiciel adapté à votre clavier. Ne choisissez un fichier que si vous en possédez déjà une copie.",
+  "install.windows_serial": "Une fois l'installation terminée, faites un clic droit sur Démarrer, ouvrez le Gestionnaire de périphériques et désinstallez l'entrée USB Serial Device (COM) du clavier sous Ports (COM et LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Vos paramètres seront conservés.",
   "keyboard.key_index": "Touche {{index}}",

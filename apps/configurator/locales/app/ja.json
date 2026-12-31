@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "キーボードの再接続を待機中…",
   "install.waiting_for_the_neuron_to_restart": "Neuronの再起動を待機中…",
   "install.we_ll_get_the_right_firmware_for": "お使いのキーボードに対応するファームウェアを取得します。すでにファイルをお持ちの場合のみ、ファイルを選択してください。",
+  "install.windows_serial": "インストールが完了したら、スタートを右クリックしてデバイス マネージャーを開き、ポート (COM と LPT) にあるキーボードの USB Serial Device (COM) をアンインストールしてください。",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "設定は保持されます。",
   "keyboard.key_index": "キー{{index}}",

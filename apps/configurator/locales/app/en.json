@@ -415,6 +415,7 @@
   "install.waiting_for_the_keyboard_to_reconnect": "Waiting for the keyboard to reconnect…",
   "install.waiting_for_the_neuron_to_restart": "Waiting for the Neuron to restart…",
   "install.we_ll_get_the_right_firmware_for": "We’ll get the right firmware for your keyboard. Choose a file only if you already have your own copy.",
+  "install.windows_serial": "When the install finishes, right click Start, open Device Manager and uninstall the keyboard's USB Serial Device (COM) entry under Ports (COM & LPT).",
   "install.wired_neuron": "Wired Neuron",
   "install.your_settings_will_be_preserved": "Your settings will be preserved.",
   "keyboard.key_index": "Key {{index}}",

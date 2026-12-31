@@ -404,6 +404,7 @@ pub(super) fn prompt(key: Prompt) -> &'static str {
         Prompt::Stopped => tr!("install.installation_stopped"),
         Prompt::CableBoth => tr!("install.connect_both_halves_to_the_y_shaped"),
         Prompt::KeepBackup => tr!("install.quit_bazecor_keep_your_backup_and_dygma"),
+        Prompt::WindowsSerial => tr!("install.windows_serial"),
         Prompt::PrepareScanners => tr!("install.this_updates_both_halves_if_needed_then"),
         Prompt::InstallScanners => tr!("install.install_both_halves"),
         Prompt::SaveFirst => tr!("install.save_the_uf2_to_your_computer_leave"),
@@ -469,10 +470,16 @@ fn guide(s: &State, p: &Palette, target: Target) -> El {
     }
     let mut content = panel();
     for item in workflow::guide(target, &s.install.stage, s.install.uf2_saved) {
+        if matches!(item, Item::Windows(_))
+            && crate::platform::current() != crate::platform::Os::Windows
+        {
+            continue;
+        }
         let child = match item {
             Item::Title(id) => title(p, prompt(id)),
             Item::Instructions => title(p, target.keyboard.flash_instructions),
             Item::Note(id) => surface::note(p, prompt(id)),
+            Item::Windows(id) => caution(p, prompt(id)),
             Item::Caution(id) => caution(p, prompt(id)),
             Item::Alert(id, why) => surface::alert(p, prompt(id), why),
             Item::Link(manual) => super::manual_guide(p, manual),

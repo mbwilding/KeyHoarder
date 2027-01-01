@@ -33,14 +33,14 @@ permissions:
 
 concurrency:
   group: keyhoarder-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, proxmox-linux]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
@@ -48,7 +48,8 @@ jobs:
           components: rustfmt, rust-src
           targets: thumbv7em-none-eabihf, wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
+      - if: runner.environment == 'github-hosted'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
       - run: cargo fmt --all --check
       - run: cargo xtask links
       - run: python3 -B -m unittest discover -b -s apps/android
@@ -94,8 +95,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: linux
+            runner: [self-hosted, Linux, X64, proxmox-linux]
+          - os: windows
+            runner: [self-hosted, Windows, X64, proxmox-windows]
+          - os: macos
+            runner: [self-hosted, macOS, X64, proxmox-mac]
+    runs-on: ${{ matrix.runner }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
@@ -103,7 +110,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
-      - if: runner.os == 'Linux'
+      - if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev squashfs-tools desktop-file-utils
       - uses: Swatinem/rust-cache@v2
         with:
@@ -162,8 +169,12 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.build.outputs.desktop == 'true'
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android, i686-linux-android
@@ -184,34 +195,11 @@ jobs:
           echo "$RUNNER_TEMP/kotlinc/bin" >> "$GITHUB_PATH"
           cargo install --debug --locked --git https://github.com/anomalyco/rune --rev 57c5d5a05d6c788f51a8f48553ec98b795e6a042 rune-cli
       - name: Build and verify the universal APK
-        env:
-          VERSION: ${{ needs.build.outputs.version }}
         run: apps/android/build.sh "$VERSION"
       - name: Build and validate the Play app bundle
         run: apps/android/bundle.sh
-      - uses: actions/upload-artifact@v6
-        with:
-          name: android-build
-          path: |
-            target/android/package/keyhoarder-android-universal.apk
-            target/android/package/keyhoarder-android.aab
-          if-no-files-found: error
-          retention-days: 1
-
-  sign-android:
-    needs: [build, tests, desktop, android]
-    runs-on: ubuntu-latest
-    environment: android-release
-    steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: android-build
-      - name: Install Android signing tools
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;36.0.0'
       - name: Sign and verify the release APK and Play app bundle
         env:
-          VERSION: ${{ needs.build.outputs.version }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
@@ -222,12 +210,13 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           unset ANDROID_KEYSTORE_BASE64
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          package=target/android/package
           apk="KeyHoarder-$VERSION-android.apk"
           bundle="KeyHoarder-$VERSION-android.aab"
           "$signer" sign --ks "$keystore" --ks-key-alias keyhoarder --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" keyhoarder-android-universal.apk
+            --out "$apk" "$package/keyhoarder-android-universal.apk"
           jarsigner -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
-            -signedjar "$bundle" keyhoarder-android.aab keyhoarder
+            -signedjar "$bundle" "$package/keyhoarder-android.aab" keyhoarder
           unset ANDROID_KEYSTORE_PASSWORD
           fingerprint=f4fe8ebed665bde155104c24eefd257643853d9c0328abac5be075cf3462f9a0
           "$signer" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint"
@@ -310,10 +299,10 @@ jobs:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
           needs.tests.result == 'success' && needs.build.result == 'success' &&
-          (needs.build.outputs.desktop == 'false' || needs.sign-android.result == 'success') &&
+          (needs.build.outputs.desktop == 'false' || needs.android.result == 'success') &&
           (needs.desktop.result == 'success' ||
            (github.event_name == 'push' && needs.build.outputs.desktop == 'false' && needs.desktop.result == 'skipped')) }}
-    needs: [tests, desktop, sign-android, build]
+    needs: [tests, desktop, android, build]
     permissions:
       pages: write
       id-token: write
@@ -398,7 +387,6 @@ jobs:
           needs.publish.result == 'success' && needs.build.outputs.desktop == 'true' &&
           needs.build.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
-    environment: android-release
     permissions:
       contents: read
       id-token: write

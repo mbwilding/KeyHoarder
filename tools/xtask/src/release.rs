@@ -171,6 +171,10 @@ fn desktop_changed(file: &str, roots: &[String]) -> bool {
         return true;
     }
     if file.ends_with(".md")
+        || matches!(
+            file,
+            "apps/android/publish.py" | "apps/android/test_publish.py"
+        )
         || [
             "apps/configurator/assets/web/",
             "apps/configurator/xtask/",
@@ -396,6 +400,8 @@ mod tests {
         ];
         for path in [
             ".github/workflows/release.yml",
+            "apps/android/publish.py",
+            "apps/android/test_publish.py",
             "apps/configurator/assets/web/index.html",
             "apps/configurator/xtask/src/main.rs",
             "firmware/targets/zsa-wired/src/main.rs",
@@ -411,6 +417,7 @@ mod tests {
             "apps/android/AndroidManifest.xml",
             "apps/android/kotlin/MainActivity.kt",
             "apps/android/build.sh",
+            "apps/android/bundle.sh",
             "apps/configurator/Cargo.toml",
             "apps/configurator/src/lib.rs",
             "crates/config-client/src/lib.rs",

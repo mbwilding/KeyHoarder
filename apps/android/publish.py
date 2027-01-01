@@ -10,6 +10,12 @@ from urllib.request import Request, urlopen
 
 APP = "androidpublisher/v3/applications/com.keyhoarder.configurator"
 PUBLISHED = "RELEASE_LIFECYCLE_STATE_PUBLISHED"
+PENDING = {
+    "RELEASE_LIFECYCLE_STATE_NOT_SENT_FOR_REVIEW": "awaiting submission in Play Console",
+    "RELEASE_LIFECYCLE_STATE_IN_REVIEW": "in review",
+    "RELEASE_LIFECYCLE_STATE_QUEUED": "queued for review",
+    "RELEASE_LIFECYCLE_STATE_APPROVED_NOT_PUBLISHED": "awaiting publication in Play Console",
+}
 
 
 def request(method, path, data=None):
@@ -32,28 +38,35 @@ def request(method, path, data=None):
         raise RuntimeError(f"Play API {method} {path} ({error.code}): {message}") from error
 
 
-def select_track(api, override):
+def select_track(api, override, code):
     if override and override not in ("alpha", "production"):
         raise ValueError("GOOGLE_PLAY_TRACK must be alpha, production or empty")
     for track in ("production", "alpha"):
         releases = api("GET", f"{APP}/tracks/{track}/releases").get("releases", [])
+        if releases and override and override != track:
+            raise RuntimeError("Refusing to publish to alpha after production has started")
         if not override and track == "alpha" and releases and all(
             r.get("releaseLifecycleState") == "RELEASE_LIFECYCLE_STATE_DRAFT" for r in releases
         ):
-            return None
-        if any(r.get("releaseLifecycleState") != PUBLISHED for r in releases):
+            break
+        pending = [r for r in releases if r.get("releaseLifecycleState") != PUBLISHED]
+        if len(pending) == 1:
+            state = PENDING.get(pending[0].get("releaseLifecycleState"))
+            versions = {a.get("versionCode") for a in pending[0].get("activeArtifacts", [])}
+            if state and versions == {code}:
+                print(f"::notice::Play {track} version {code} is already {state}. Skipping upload.")
+                return None
+        if pending:
             raise RuntimeError(f"Resolve the pending {track} release in Play Console before retrying")
         if releases or override == track:
-            if override and override != track:
-                raise RuntimeError("Refusing to publish to alpha after production has started")
             return track
+    print("::notice::No live Play release yet. Complete the first release in Play Console.")
     return None
 
 
 def publish(bundle, code, override="", api=request):
-    track = select_track(api, override)
+    track = select_track(api, override, code)
     if not track:
-        print("::notice::No live Play release yet. Complete the first release in Play Console.")
         return
     edit = api("POST", f"{APP}/edits", {})["id"]
     path = f"{APP}/edits/{edit}"

@@ -27,17 +27,37 @@ class PlayReleaseTests(unittest.TestCase):
         self.assertEqual(api.call_count, 2)
 
     def test_production_takes_priority(self):
-        self.assertEqual(select_track(Mock(return_value=LIVE), ""), "production")
-        self.assertEqual(select_track(Mock(return_value={}), "production"), "production")
+        self.assertEqual(select_track(Mock(return_value=LIVE), "", 76), "production")
+        self.assertEqual(select_track(Mock(return_value={}), "production", 76), "production")
         for invalid in ("alpha", "beta"):
             with self.assertRaises((ValueError, RuntimeError)):
-                select_track(Mock(return_value=LIVE), invalid)
+                select_track(Mock(return_value=LIVE), invalid, 76)
 
-    def test_pending_review_stops_before_edit(self):
-        api = Mock(return_value={"releases": [{"releaseLifecycleState": "RELEASE_LIFECYCLE_STATE_IN_REVIEW"}]})
-        with self.assertRaisesRegex(RuntimeError, "pending"):
-            publish(None, 76, api=api)
-        api.assert_called_once()
+    def test_same_version_in_play_console_does_not_open_an_edit(self):
+        for state in ("NOT_SENT_FOR_REVIEW", "IN_REVIEW", "QUEUED", "APPROVED_NOT_PUBLISHED"):
+            with self.subTest(state=state):
+                release = {
+                    "releaseLifecycleState": f"RELEASE_LIFECYCLE_STATE_{state}",
+                    "activeArtifacts": [{"versionCode": 76}],
+                }
+                api = Mock(side_effect=[{}, {"releases": [release]}])
+                publish(None, 76, api=api)
+                self.assertEqual(api.call_count, 2)
+                api = Mock(return_value={"releases": [*LIVE["releases"], release]})
+                publish(None, 76, api=api)
+                api.assert_called_once_with("GET", f"{APP}/tracks/production/releases")
+
+    def test_conflicting_or_rejected_release_stops_before_edit(self):
+        for state, versions in (("IN_REVIEW", []), ("IN_REVIEW", [75]), ("IN_REVIEW", [75, 76]), ("NOT_APPROVED", [76])):
+            with self.subTest(state=state, versions=versions):
+                release = {
+                    "releaseLifecycleState": f"RELEASE_LIFECYCLE_STATE_{state}",
+                    "activeArtifacts": [{"versionCode": v} for v in versions],
+                }
+                api = Mock(return_value={"releases": [release]})
+                with self.assertRaisesRegex(RuntimeError, "pending"):
+                    publish(None, 76, api=api)
+                api.assert_called_once()
 
     def test_closed_test_is_submitted_for_review(self):
         api = Mock(side_effect=[{}, LIVE, {"id": "123"}, {}, UPLOAD, {}, {}])

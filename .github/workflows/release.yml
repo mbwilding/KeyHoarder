@@ -40,14 +40,16 @@ env:
 
 jobs:
   tests:
-    runs-on: [self-hosted, Linux, X64, proxmox-linux]
+    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && fromJSON('["self-hosted", "Linux", "X64", "proxmox-linux"]') || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/persistent-cache
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: rustfmt, rust-src
           targets: thumbv7em-none-eabihf, wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@v2
       - if: runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev mesa-vulkan-drivers
       - run: cargo fmt --all --check
@@ -97,22 +99,27 @@ jobs:
       matrix:
         include:
           - os: linux
-            runner: [self-hosted, Linux, X64, proxmox-linux]
+            self: ["self-hosted", "Linux", "X64", "proxmox-linux"]
+            hosted: ubuntu-22.04
           - os: windows
-            runner: [self-hosted, Windows, X64, proxmox-windows]
+            self: ["self-hosted", "Windows", "X64", "proxmox-windows"]
+            hosted: windows-latest
           - os: macos
-            runner: [self-hosted, macOS, X64, proxmox-mac]
-    runs-on: ${{ matrix.runner }}
+            self: ["self-hosted", "macOS", "X64", "proxmox-mac"]
+            hosted: macos-26-intel
+    runs-on: ${{ (github.ref == 'refs/heads/main' && github.event_name != 'pull_request') && matrix.self || matrix.hosted }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "11.0"
     steps:
       - uses: actions/checkout@v7
+      - uses: ./.github/actions/persistent-cache
       - uses: dtolnay/rust-toolchain@1.100.1
       - if: runner.os == 'macOS'
         run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
       - if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev squashfs-tools desktop-file-utils
-      - uses: Swatinem/rust-cache@v2
+      - if: runner.environment == 'github-hosted'
+        uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.os }}
       - name: Test native HID reports and installation drivers
@@ -198,6 +205,24 @@ jobs:
         run: apps/android/build.sh "$VERSION"
       - name: Build and validate the Play app bundle
         run: apps/android/bundle.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-build
+          path: |
+            target/android/package/keyhoarder-android-universal.apk
+            target/android/package/keyhoarder-android.aab
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-android:
+    needs: [build, tests, desktop, android]
+    runs-on: [self-hosted, Linux, X64, proxmox-linux]
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-build
       - name: Sign and verify the release APK and Play app bundle
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -209,14 +234,13 @@ jobs:
           trap 'rm -f "$keystore"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
           unset ANDROID_KEYSTORE_BASE64
-          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          package=target/android/package
+          signer=$(command -v apksigner)
           apk="KeyHoarder-$VERSION-android.apk"
           bundle="KeyHoarder-$VERSION-android.aab"
           "$signer" sign --ks "$keystore" --ks-key-alias keyhoarder --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" "$package/keyhoarder-android-universal.apk"
+            --out "$apk" keyhoarder-android-universal.apk
           jarsigner -keystore "$keystore" -storepass:env ANDROID_KEYSTORE_PASSWORD \
-            -signedjar "$bundle" "$package/keyhoarder-android.aab" keyhoarder
+            -signedjar "$bundle" keyhoarder-android.aab keyhoarder
           unset ANDROID_KEYSTORE_PASSWORD
           fingerprint=f4fe8ebed665bde155104c24eefd257643853d9c0328abac5be075cf3462f9a0
           "$signer" verify --print-certs "$apk" | grep -Fx "Signer #1 certificate SHA-256 digest: $fingerprint"
@@ -299,10 +323,10 @@ jobs:
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
           needs.tests.result == 'success' && needs.build.result == 'success' &&
-          (needs.build.outputs.desktop == 'false' || needs.android.result == 'success') &&
+          (needs.build.outputs.desktop == 'false' || needs.sign-android.result == 'success') &&
           (needs.desktop.result == 'success' ||
            (github.event_name == 'push' && needs.build.outputs.desktop == 'false' && needs.desktop.result == 'skipped')) }}
-    needs: [tests, desktop, android, build]
+    needs: [tests, desktop, sign-android, build]
     permissions:
       pages: write
       id-token: write

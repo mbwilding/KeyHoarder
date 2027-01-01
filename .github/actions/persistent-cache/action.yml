@@ -1,0 +1,32 @@
+name: Persistent build cache
+description: On self-hosted runners, keep Cargo output between runs. Output from main is kept apart from everything else.
+
+runs:
+  using: composite
+  steps:
+    - name: Link the persistent target directory
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: |
+        trust=other
+        if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request ]]; then
+          trust=main
+        fi
+        base="$HOME/ci-cache/${GITHUB_REPOSITORY//\//_}/$trust"
+        mkdir -p "$base/target" "$base/vcpkg-archives"
+        if [[ $(du -sk "$base" | cut -f1) -gt 41943040 ]]; then
+          echo "Cache is over 40 GiB, starting again"
+          rm -rf "$base"
+          mkdir -p "$base/target" "$base/vcpkg-archives"
+        fi
+        rm -rf target
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          if ! cmd //c "mklink /D target $(cygpath -w "$base/target")" > /dev/null; then
+            echo "::warning::Cannot create a symlink, building without the persistent cache"
+            exit 0
+          fi
+        else
+          ln -s "$base/target" target
+        fi
+        echo "VCPKG_ARCHIVES=$base/vcpkg-archives" >> "$GITHUB_ENV"
+        echo "Using $base"

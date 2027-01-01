@@ -130,7 +130,7 @@ Choose **Dygma Defy Wired** only for the **Y-shaped Wired Neuron** (`35ef:0010`)
 4. Once both halves pass verification, the installer asks the Neuron to restart. Wait for **RPI-RP2** to appear. If it doesn’t, follow steps 1 to 3 under [Wired Neuron recovery](#wired-neuron). Copy the saved **KeyHoarder** UF2 to the Neuron’s drive. Wait for the drive to disappear and the keyboard to restart.
 5. Choose **Connect Defy Wired**. Test typing, layer changes and lighting on both halves. Save a change and check it after reconnecting power.
 
-For local installation, download `dygma-defy-wired-neuron.uf2` and `dygma-defy-wired-halves.bin` from the [same KeyHoarder release](https://github.com/mbwilding/KeyHoarder/releases/latest). In step 2, choose **Choose Neuron UF2**, then **Choose file for both halves**. Never copy a scanner BIN to **RPI-RP2**.
+For local installation, download `dygma-defy-wired-neuron.uf2` and `dygma-defy-wired-halves.bin` from the [same KeyHoarder release](https://github.com/wildingstudios/KeyHoarder/releases/latest). In step 2, choose **Choose Neuron UF2**, then **Choose file for both halves**. Never copy a scanner BIN to **RPI-RP2**.
 
 For updates, export a KeyHoarder backup first. If only the Neuron has changed, mount **RPI-RP2** using steps 1 to 3 under [Wired Neuron recovery](#wired-neuron). Copy the new KeyHoarder UF2 to the drive and reconnect as in step 5. To update the halves, restore the stock Neuron using steps 1 to 4 under [Wired Neuron recovery](#wired-neuron), then repeat the installation. The scanner installer needs Dygma’s serial interface.
 

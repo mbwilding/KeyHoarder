@@ -147,5 +147,5 @@ const MANUAL: crate::workflow::Manual = crate::workflow::Manual {
     title: crate::workflow::Prompt::WiredGuide,
     instructions: crate::workflow::Prompt::WiredUpdate,
     warning: crate::workflow::Prompt::WiredWarning,
-    url: "https://github.com/mbwilding/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates",
+    url: "https://github.com/wildingstudios/KeyHoarder/blob/main/docs/devices/dygma/defy.md#wired-neuron-installation-and-updates",
 };

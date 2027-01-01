@@ -587,7 +587,7 @@ pub(crate) fn project_links(p: &Palette) -> El {
         .child(link(
             "github",
             "GitHub",
-            "https://github.com/mbwilding/KeyHoarder",
+            "https://github.com/wildingstudios/KeyHoarder",
             logo(
                 include_str!("../../../assets/icons/github.path"),
                 496.,

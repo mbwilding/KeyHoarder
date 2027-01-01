@@ -124,7 +124,7 @@ fn risk_notice(s: &State, p: &Palette) -> El {
                 .focusable(true)
                 .hover_brightness(1.15)
                 .self_start()
-                .href("https://github.com/mbwilding/KeyHoarder/blob/main/DISCLAIMER.md"),
+                .href("https://github.com/wildingstudios/KeyHoarder/blob/main/DISCLAIMER.md"),
         );
     if s.needs_acknowledgement() {
         let label = tr!("firmware.i_accept_the_risks_of_flashing_firmware");

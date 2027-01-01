@@ -1,6 +1,6 @@
 # KeyHoarder
 
-[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Desktop overlay](docs/overlay.md) · [Configurator guide](apps/configurator/README.md) · [Desktop and Android downloads](https://github.com/mbwilding/KeyHoarder/releases)
+[Open KeyHoarder](https://keyhoarder.com/) · [Quick start](docs/quick-start.md) · [Desktop overlay](docs/overlay.md) · [Configurator guide](apps/configurator/README.md) · [Desktop and Android downloads](https://github.com/wildingstudios/KeyHoarder/releases)
 
 > [!WARNING]
 > Flashing firmware can permanently damage your keyboard or erase settings. Check your exact model, back up your layout and read the [firmware disclaimer](DISCLAIMER.md) before installing or updating.
@@ -35,7 +35,7 @@ Record a macro or build one from text, key presses, releases and delays. For exa
 
 ### Desktop overlay and system tray
 
-The [desktop app](https://github.com/mbwilding/KeyHoarder/releases) can show your active layer, typing speed and recent keystrokes over KeyHoarder and other apps. Clicks pass through to the app underneath.
+The [desktop app](https://github.com/wildingstudios/KeyHoarder/releases) can show your active layer, typing speed and recent keystrokes over KeyHoarder and other apps. Clicks pass through to the app underneath.
 
 [![Defy layer with held keys, a typing speed graph and three recent shortcuts](docs/images/overlay-views.png)](docs/overlay.md)
 
@@ -48,7 +48,7 @@ Assign an **Overlay** key to hide all views and press it again to restore them. 
 * **Connect several keyboards at once.** The first keyboard that finishes connecting opens in the editor. Select its name to see live previews, check connections and switch keyboards. Each keyboard keeps its pending edits.
 * **Use hardware controls where available.** Switch between Bluetooth hosts, set sleep and battery saving preferences, or assign the Moonlander's speaker and music controls.
 * **Keep a copy of your layout.** [Save a TOML backup](apps/configurator/README.md#save-a-backup) including pending edits, restore it on a matching keyboard or return to factory defaults. Export virtual layouts before closing the app.
-* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.
+* **[Install and update firmware](docs/quick-start.md#first-installation)** over USB in desktop Chrome or Edge, or use the Windows, macOS or Linux app. The [latest release](https://github.com/wildingstudios/KeyHoarder/releases/latest) includes firmware for every supported model. The Defy Wireless also supports updating just the halves.
 
 ## How KeyHoarder differs from Bazecor
 

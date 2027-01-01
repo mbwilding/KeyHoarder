@@ -17,15 +17,15 @@ The screenshots show a virtual Dygma Defy. Choose **Dygma Defy Wireless (virtual
 
 On Linux, choose **Linux setup (udev)** on the welcome screen or in **App settings**. [Install the device rules](linux.md#install) before connecting a keyboard.
 
-Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/mbwilding/KeyHoarder/releases) for your system. Both versions download the same firmware. Choose the desktop app for the [live keyboard overlay](overlay.md) and [system tray and login options](../apps/configurator/README.md#desktop-settings). See [what has been tested](verification.md) before installing.
+Open [keyhoarder.com](https://keyhoarder.com/) in desktop Chrome or Edge, or [download the desktop app](https://github.com/wildingstudios/KeyHoarder/releases) for your system. Both versions download the same firmware. Choose the desktop app for the [live keyboard overlay](overlay.md) and [system tray and login options](../apps/configurator/README.md#desktop-settings). See [what has been tested](verification.md) before installing.
 
-For a local file, open the [latest release](https://github.com/mbwilding/KeyHoarder/releases/latest). It includes firmware for every supported model. Unchanged components keep their previous version number, so a file can be current even if its version is lower than the release number.
+For a local file, open the [latest release](https://github.com/wildingstudios/KeyHoarder/releases/latest). It includes firmware for every supported model. Unchanged components keep their previous version number, so a file can be current even if its version is lower than the release number.
 
 * **Linux x86_64** requires glibc 2.35 or later. Download `KeyHoarder-<version>-linux-x86_64.AppImage`. [Make it executable and run it](linux.md#start-the-appimage).
 * On **Windows x64**, open `KeyHoarder-<version>-windows-x86_64.exe` directly. It includes the Visual C++ runtime.
 * On **macOS 11 or later**, open `KeyHoarder-<version>-macos-universal.dmg` on either Intel or Apple silicon. Drag **KeyHoarder.app** onto the **Applications** shortcut, eject the disk image and open **KeyHoarder** from Applications. Allow keyboard access if prompted. If the keyboard connects but reports no input, check **System Settings → Privacy & Security → Input Monitoring**.
 
-On **Android 8.0 or later**, download `KeyHoarder-<version>-android.apk` from the most recent [GitHub release](https://github.com/mbwilding/KeyHoarder/releases) with app downloads. Open it and allow installation from your browser or file manager if prompted. The same APK covers 32 bit and 64 bit ARM and x86 devices. Use it to edit a keyboard that already runs KeyHoarder firmware. Use the web or desktop app to install firmware.
+On **Android 8.0 or later**, download `KeyHoarder-<version>-android.apk` from the most recent [GitHub release](https://github.com/wildingstudios/KeyHoarder/releases) with app downloads. Open it and allow installation from your browser or file manager if prompted. The same APK covers 32 bit and 64 bit ARM and x86 devices. Use it to edit a keyboard that already runs KeyHoarder firmware. Use the web or desktop app to install firmware.
 
 The desktop apps have no publisher signature. The Mac app has an ad hoc signature and is not notarised.
 

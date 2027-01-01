@@ -61,7 +61,7 @@ async function catalogue(browser, name, images, corrupt) {
     if (dygma) {
       assert.ok(await start.isDisabled());
       assert.equal(await page.getByRole('link', { name: 'Read the disclaimer' }).getAttribute('href'),
-        'https://github.com/mbwilding/KeyHoarder/blob/main/DISCLAIMER.md');
+        'https://github.com/wildingstudios/KeyHoarder/blob/main/DISCLAIMER.md');
       await click(risk);
       await start.and(page.getByRole('button', { disabled: false })).waitFor();
     } else {
@@ -307,10 +307,10 @@ async function test(browser, hid) {
   }
   assert.equal(await page.getByRole('link', { name: 'Quick start' }).count(), 0);
   assert.equal(await page.getByRole('link', { name: 'Discord' }).getAttribute('href'), 'https://discord.gg/Eu6tPhn8TH');
-  assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/mbwilding/KeyHoarder');
+  assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/wildingstudios/KeyHoarder');
   const manifestPath = path.join(root, 'firmware', 'manifest.json');
   const desktop = fs.existsSync(manifestPath) && JSON.parse(fs.readFileSync(manifestPath)).desktop;
-  const releases = 'https://github.com/mbwilding/KeyHoarder/releases';
+  const releases = 'https://github.com/wildingstudios/KeyHoarder/releases';
   const href = desktop
     ? `${releases}/download/v${desktop}/KeyHoarder-${desktop}-linux-x86_64.AppImage`
     : releases;

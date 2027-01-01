@@ -4,7 +4,7 @@ use crate::platform::Os;
 use firmware_installer::{Hosted, Package, desktop_filename};
 use semver::Version;
 
-const RELEASES: &str = "https://github.com/mbwilding/KeyHoarder/releases";
+const RELEASES: &str = "https://github.com/wildingstudios/KeyHoarder/releases";
 #[cfg(not(target_arch = "wasm32"))]
 const PREFERENCE: &str = "desktop-updates";
 

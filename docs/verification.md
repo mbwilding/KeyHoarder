@@ -1,8 +1,8 @@
 # Compatibility and release checks
 
-The [0.1.42 release](https://github.com/mbwilding/KeyHoarder/releases/tag/v0.1.42) passed the [automated checks](https://github.com/mbwilding/KeyHoarder/actions/runs/51995140772). The three desktop archives, four firmware images and manifest matched the published checksums. The website served the same firmware as the release.
+The [0.1.42 release](https://github.com/wildingstudios/KeyHoarder/releases/tag/v0.1.42) passed the [automated checks](https://github.com/wildingstudios/KeyHoarder/actions/runs/51995140772). The three desktop archives, four firmware images and manifest matched the published checksums. The website served the same firmware as the release.
 
-The physical browser and Linux checks below used [build 0.1.41](https://github.com/mbwilding/KeyHoarder/actions/runs/51986572869). Those checks predate the Linux AppImage, standalone Windows executable and macOS disk image. See [desktop setup](quick-start.md#use-a-real-keyboard) for the new downloads and check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
+The physical browser and Linux checks below used [build 0.1.41](https://github.com/wildingstudios/KeyHoarder/actions/runs/51986572869). Those checks predate the Linux AppImage, standalone Windows executable and macOS disk image. See [desktop setup](quick-start.md#use-a-real-keyboard) for the new downloads and check the [installation and recovery guide](quick-start.md#first-installation) for your exact model before flashing.
 
 ## Configurator
 

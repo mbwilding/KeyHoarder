@@ -62,7 +62,7 @@ pub(super) fn view(p: &Palette) -> El {
         .self_start()
         .focusable(true)
         .wrap()
-        .href("https://github.com/mbwilding/KeyHoarder/blob/main/docs/linux.md");
+        .href("https://github.com/wildingstudios/KeyHoarder/blob/main/docs/linux.md");
     let steps = col()
         .gap(14.)
         .w_full()
